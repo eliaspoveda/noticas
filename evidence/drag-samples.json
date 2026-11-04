@@ -1,0 +1,660 @@
+{
+  "description": "Pointer drag in a 390px viewport, sampled through read-only DOM observations; not a frame-rate benchmark.",
+  "frames": [
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 59.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 59.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 102.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 102.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 144.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 144.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 144.70338439941406,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 187.7033843994141,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 229.7033843994141,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 229.7033843994141,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 271.7033996582031,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 20
+        },
+        {
+          "name": "Experiments",
+          "x": 337.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 655.9765625
+        }
+      ],
+      "ghostX": 271.7033996582031,
+      "placeholder": true,
+      "scroll": 0
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 16.25
+        },
+        {
+          "name": "Experiments",
+          "x": 334.23828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 652.2265625
+        }
+      ],
+      "ghostX": 314.7033996582031,
+      "placeholder": true,
+      "scroll": 3.75
+    },
+    {
+      "first": [
+        {
+          "name": "Last column",
+          "x": 8.75
+        },
+        {
+          "name": "Experiments",
+          "x": 326.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 644.7265625
+        }
+      ],
+      "ghostX": 314.7033996582031,
+      "placeholder": true,
+      "scroll": 11.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": 315.48828125
+        },
+        {
+          "name": "Last column",
+          "x": 315.48828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 633.4765625
+        }
+      ],
+      "ghostX": 356.703369140625,
+      "placeholder": true,
+      "scroll": 22.5
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": 93.79222869873048
+        },
+        {
+          "name": "Last column",
+          "x": 292.98828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 610.9765625
+        }
+      ],
+      "ghostX": 356.703369140625,
+      "placeholder": true,
+      "scroll": 45
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": 4.5040130615234375
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 356.703369140625,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -11.674497604370115
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 325.76593017578125,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -21.64628791809082
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 304.3229064941406,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -27.95915985107422
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 293.72625732421875,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -31.940519332885746
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 288.31011962890625,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -35.67485427856445
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 283.54888916015625,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.2080078125
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 282.5423278808594,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 282.0014343261719,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "ghostX": 281.77056884765625,
+      "placeholder": true,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    },
+    {
+      "first": [
+        {
+          "name": "Experiments",
+          "x": -36.25
+        },
+        {
+          "name": "Last column",
+          "x": 281.73828125
+        },
+        {
+          "name": "A column with a deliberately long name that wraps comfortably across multiple lines",
+          "x": 599.7265625
+        }
+      ],
+      "placeholder": false,
+      "scroll": 56.25
+    }
+  ]
+}

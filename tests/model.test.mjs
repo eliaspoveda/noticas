@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialState, transition as act, validateState } from '../src/model.js';
+import { load, save, STORAGE_KEY } from '../src/storage.js';
+import { linkify } from '../src/text.js';
+const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
+
+test('category lifecycle, isolation and selected fallback', () => {
+  let s = initialState(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
+  s = act(s, { type: 'category.add', name: '  Garden  ', id: 'garden' });
+  assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].name, 'Garden');
+  s = act(s, { type: 'category.rename', name: 'Weekend' });
+  s = act(s, { type: 'column.add', name: 'Ideas', id: 'ideas' });
+  s = act(s, { type: 'task.add', columnId: 'ideas', title: 'A seed', body: 'Try this', id: 'seed' });
+  assert.deepEqual(s.categories[0], work); assert.deepEqual(s.categories[1], personal);
+  s = act(s, { type: 'category.delete' }); assert.equal(s.selectedId, personal.id);
+  s = act(s, { type: 'undo' }); assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].columns[0].tasks[0].title, 'A seed');
+  assert.ok(validateState(s));
+});
+test('column CRUD, clamped order, independent category and restored position', () => {
+  let s = initialState(); const original = structuredClone(s.categories[1]);
+  const first = s.categories[0].columns[0];
+  s = act(s, { type: 'column.move', columnId: first.id, index: 999 });
+  assert.equal(s.categories[0].columns[2].id, first.id);
+  assert.deepEqual(s.categories[1], original);
+  s = act(s, { type: 'column.rename', columnId: first.id, name: 'Now' });
+  s = act(s, { type: 'column.delete', columnId: first.id });
+  s = act(s, { type: 'column.add', name: 'Later', id: 'later' });
+  s = act(s, { type: 'undo' }); assert.equal(s.categories[0].columns[2].name, 'Now'); assert.equal(s.categories[0].columns[3].name, 'Later');
+});
+test('task CRUD, completion, reopen, and undo does not roll back later edits', () => {
+  let s = initialState(); const columnId = s.categories[0].columns[0].id;
+  s = act(s, { type: 'task.add', columnId, id: 'new', title: 'Draft', body: 'https://example.org' });
+  s = act(s, { type: 'task.edit', columnId, taskId: 'new', title: 'Updated', body: '<b>Text only</b>' });
+  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, true);
+  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, false);
+  s = act(s, { type: 'task.delete', columnId, taskId: 'new' });
+  s = act(s, { type: 'category.rename', name: 'Renamed after deletion' });
+  s = act(s, { type: 'undo' }); assert.equal(s.categories[0].name, 'Renamed after deletion'); assert.equal(s.categories[0].columns[0].tasks.at(-1).title, 'Updated');
+});
+test('stacked deletion undo survives parent deletion and reload', () => {
+  let s = initialState(); const columnId = s.categories[0].columns[0].id; const taskId = s.categories[0].columns[0].tasks[0].id;
+  for (const a of [{ type: 'task.delete', columnId, taskId }, { type: 'column.delete', columnId }, { type: 'category.delete' }]) s = act(s, a);
+  const storage = memory(); save(storage,s); s = load(storage).state;
+  for (let i=0;i<3;i++) s = act(s,{type:'undo'});
+  assert.equal(s.categories[0].columns[0].tasks[0].id, taskId); assert.ok(validateState(s));
+});
+test('all content, selection, sidebar, haptic preference and order persist', () => {
+  let s = initialState(); const col = s.categories[0].columns[0];
+  s = act(s, { type: 'column.move', columnId: col.id, index: 2 });
+  s = act(s, { type: 'sidebar', collapsed: true }); s = act(s, { type: 'haptics', enabled: true });
+  s = act(s, { type: 'category.select', categoryId: s.categories[1].id });
+  const storage = memory(); assert.equal(save(storage,s).ok,true); assert.deepEqual(load(storage).state,s);
+});
+test('empty saved workspace is never reseeded', () => {
+  let s = initialState(); while(s.categories.length) s = act(s,{type:'category.delete'});
+  const storage = memory(); save(storage,s); const result=load(storage);
+  assert.equal(result.state.categories.length,0); assert.equal(result.fresh,undefined); assert.equal(result.state.selectedId,null);
+});
+test('blocked storage and malformed content preserve existing raw data', () => {
+  const storage = memory(); storage.setItem(STORAGE_KEY,'{broken');
+  const result=load(storage); assert.equal(result.readOnly,true); assert.equal(storage.getItem(STORAGE_KEY),'{broken');
+  assert.equal(save({ setItem(){throw new Error('QuotaExceeded');}},initialState()).ok,false);
+  assert.equal(load({ getItem(){throw new Error('Security');}}).readOnly,true);
+  const s=initialState(); s.categories[0].columns[0].tasks[0].done='yes'; assert.equal(validateState(s),false);
+});
+test('link parsing preserves literal content and only links website protocols', () => {
+  const text = 'Read https://example.com/a?q=1&x=2. (www.example.org) <img onerror=alert(1)> javascript:alert(1) data:text/html,hi';
+  const html=linkify(text);
+  assert.match(html,/href="https:\/\/example.com\/a\?q=1&amp;x=2"/);
+  assert.match(html,/href="https:\/\/www.example.org\/"/);
+  assert.match(html,/rel="noopener noreferrer"/); assert.match(html,/&lt;img/); assert.equal((html.match(/<a /g)||[]).length,2);
+  assert.equal(linkify('https://user:password@example.com'),'https://user:password@example.com');
+  assert.equal(linkify('https://'),'https://');
+});
+test('invalid blank names/titles cannot corrupt state', () => {
+  const s=initialState(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));
+  assert.throws(()=>act(s,{type:'task.add',columnId:s.categories[0].columns[0].id,title:'  '}));
+  assert.ok(validateState(s));
+});

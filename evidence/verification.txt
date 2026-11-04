@@ -1,0 +1,21 @@
+✔ keyboard preview is transient; Escape cancels and drop commits once (5.189146ms)
+✔ pointer threshold avoids accidental drag; cancel restores order and cleans listeners (1.101161ms)
+✔ pointer drop animates neighbors, follows pointer, edge-scrolls, and commits the final order (1.132382ms)
+✔ blur and Tab cancel keyboard preview without a write (0.679742ms)
+✔ category lifecycle, isolation and selected fallback (9.162196ms)
+✔ column CRUD, clamped order, independent category and restored position (0.949622ms)
+✔ task CRUD, completion, reopen, and undo does not roll back later edits (0.82184ms)
+✔ stacked deletion undo survives parent deletion and reload (1.329799ms)
+✔ all content, selection, sidebar, haptic preference and order persist (1.148712ms)
+✔ empty saved workspace is never reseeded (1.055576ms)
+✔ blocked storage and malformed content preserve existing raw data (0.795483ms)
+✔ link parsing preserves literal content and only links website protocols (1.513145ms)
+✔ invalid blank names/titles cannot corrupt state (1.181339ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 59.176698

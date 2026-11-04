@@ -1,0 +1,9 @@
+/dist/
+/node_modules/
+/.agents/
+/.aws/
+/.codex/
+.env
+.env.*
+*.log
+.DS_Store

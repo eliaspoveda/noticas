@@ -28,13 +28,16 @@ test('column CRUD, clamped order, independent category and restored position', (
   s = act(s, { type: 'column.add', name: 'Later', id: 'later' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].columns[2].name, 'Now'); assert.equal(s.categories[0].columns[3].name, 'Later');
 });
-test('tasks can be added, edited, completed, and reopened', () => {
+test('tasks are added at the top, and can be edited, completed, and reopened', () => {
   let s = initialState(); const columnId = s.categories[0].columns[0].id;
+  const previousTasks = structuredClone(s.categories[0].columns[0].tasks);
   s = act(s, { type: 'task.add', columnId, id: 'new', title: 'Draft', body: 'https://example.org' });
+  assert.equal(s.categories[0].columns[0].tasks[0].id, 'new');
+  assert.deepEqual(s.categories[0].columns[0].tasks.slice(1), previousTasks);
   s = act(s, { type: 'task.edit', columnId, taskId: 'new', title: 'Updated', body: '<b>Text only</b>' });
-  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, true);
-  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, false);
-  assert.equal(s.categories[0].columns[0].tasks.at(-1).title, 'Updated');
+  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks[0].done, true);
+  s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks[0].done, false);
+  assert.equal(s.categories[0].columns[0].tasks[0].title, 'Updated');
 });
 test('task moves preserve content and completion within a column, across columns, and after reload', () => {
   let s = initialState();

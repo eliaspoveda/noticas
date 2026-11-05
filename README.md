@@ -2,7 +2,7 @@
 
 A working local web prototype for plain-text tasks and ideas, organized into categories and columns. Built from the brief at `/tmp/notes-app-prompt-en.txt`.
 
-The interface follows the supplied dark Tasks reference: charcoal canvas, rounded near-black lists, circular checkboxes, pale blue actions, and grey menus. Categories remain in the top bar. Each column's **Add a task** action sits immediately below its title. Empty descriptions appear on task hover or focus, and stay visible on touch devices.
+The interface follows the supplied dark Tasks reference: charcoal canvas, rounded near-black lists, circular checkboxes, pale blue actions, and grey menus. Categories remain in the top bar. Each column has a blue **+** to add a task, immediately left of its vertical three-dot menu. Tasks without descriptions show only their title, with no empty description field on hover, keyboard focus, or touch devices.
 
 **Use fictional information only.** This version stores unencrypted data in this browser. It has no account, backend, encryption, synchronization, deployment, or Android application.
 
@@ -27,14 +27,14 @@ If that port is occupied, use `PORT=4174 npm run dev`. Each hostname/port is a s
 
 ## Using the app
 
-- Select a category tab in the top bar. Each category has its own columns and tasks. Use the **+** beside the tabs for **New category**, and the **…** menu for Rename and Delete on the selected category.
+- Select a category tab in the top bar. Each category has its own columns and tasks. Use the **+** beside the tabs for **New category**, and the **…** menu for Rename and Delete on the selected category, **Preferences**, and **Undo last deletion** when available. The menu remains available when there are no categories.
 - Use Left / Right arrow keys, Home, or End while focused on a category tab to switch categories. On narrow screens, the tabs scroll horizontally; the category controls remain visible.
 - Drag a category tab to reorder it. On touch, hold the tab before moving it. With the keyboard, press Shift+Space on a tab, move it with Left / Right, then press Enter to save or Escape to cancel.
-- Use **Add column**, then **Add a task**. A new row appears immediately with **Untitled task** focused and selected, ready to replace by typing. Tasks have a required title and optional notes. Click a task's title or description to type directly in the row. Click away or press `Ctrl+Enter` / `Cmd+Enter` to save; `Escape` cancels that field's edit. **Add description…** fills an empty description. Checking a task moves it to **Completed** at the bottom of its column. Expand that section and uncheck the task to return it to the active list.
+- Use **Add column**, then the blue **+** beside the column's vertical three-dot menu to start a task. A draft row appears at the top of the column with **Untitled task** focused and selected, ready to replace by typing. The task is saved only after you enter a title and click away or press `Ctrl+Enter` / `Cmd+Enter`. Leaving the title unchanged or blank discards the draft; `Escape` also discards a new draft. Tasks have a required title and optional notes. Click a saved task's title or existing description to type directly in the row. Empty descriptions have no field. Click away or press `Ctrl+Enter` / `Cmd+Enter` to save; `Escape` cancels that field's edit. Checking a task moves it to **Completed** at the bottom of its column. Expand that section and uncheck the task to return it to the active list.
 - Explicit `https://`, `http://`, and `www.` website URLs become clickable after saving. Text is escaped, not interpreted as HTML. Links request a separate tab and use `noopener noreferrer`.
 - Press and drag anywhere in a column's title area. The whole column follows the pointer, the reserved position is outlined, and adjacent columns move aside. Holding near the board edge scrolls it. Release to place; `Escape` cancels. The title has no separate drag icon.
 - For keyboard reordering, focus a column title and press `Space` or `Enter`, use `Left` / `Right`, then `Enter` to place. `Escape` or `Tab` cancels. Feedback announces the new position. The column menu contains **Rename** and **Delete column**.
-- Populated category/column deletions show the affected scope before confirmation. **Undo** appears in a persistent notification and the top bar; the last 20 deletions can be recovered even after reloading. Undo restores the deleted entity without discarding subsequent edits.
+- Populated category/column deletions show the affected scope before confirmation. **Undo** appears in a persistent notification and the top bar’s **…** menu; the last 20 deletions can be recovered even after reloading. Undo restores the deleted entity without discarding subsequent edits.
 - `Ctrl+Enter` / `Cmd+Enter` also saves category/column creation and rename dialogs. Canceling a changed dialog asks whether to discard edits. Menus support arrow keys, Home, End, and Escape. Dialogs contain keyboard focus.
 - **Preferences** contains an opt-in haptic feedback toggle. Haptics are optional and never the only feedback. Motion follows the operating system's reduced-motion setting.
 

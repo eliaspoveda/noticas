@@ -54,7 +54,7 @@ export function transition(current, action) {
     case 'column.rename': if (col) col.name = nameValue(action.name); break;
     case 'column.delete': if (col) { const i = category.columns.indexOf(col); keep('column', col, i, { categoryId: category.id }); category.columns.splice(i, 1); } break;
     case 'column.move': if (col) { const i = category.columns.indexOf(col); category.columns.splice(i, 1); category.columns.splice(Math.max(0, Math.min(category.columns.length, action.index)), 0, col); } break;
-    case 'task.add': if (col) col.tasks.push({ id: action.id || uid(), ...taskValue(action), done: false }); break;
+    case 'task.add': if (col) col.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;
     case 'task.move': {

@@ -1,4 +1,4 @@
-import { transition, taskCount } from './model.js';
+import { transition, taskCount, uid } from './model.js';
 import { load, save } from './storage.js';
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
@@ -46,6 +46,7 @@ function persist() {
   refreshStatus();
 }
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
+  if (render) activeInlineEdit?.();
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
     : action.type === 'column.delete' || undoKind === 'column' ? '.column'
@@ -71,9 +72,10 @@ function refreshStatus() {
   if (warning) { warning.hidden = !storageError; warning.innerHTML = `<span>${e(storageError)}</span>${loaded.readOnly ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
 }
 function categoryTabsHTML() {
+  const cat = current();
   return `<div class="category-navigation">
     <div class="category-tabs" role="tablist" aria-label="Categories">${state.categories.map(c => `<button type="button" id="category-tab-${c.id}" class="category-tab" role="tab" aria-selected="${c.id === state.selectedId}" aria-controls="category-panel" aria-keyshortcuts="Shift+Space" tabindex="${c.id === state.selectedId ? 0 : -1}" data-action="category.select" data-id="${c.id}" data-category="${c.id}"><span class="category-tab-content">${icon(categoryIcon(c))}<span class="category-name">${e(c.name)}</span></span></button>`).join('')}</div>
-    <div class="category-actions">${iconButton('category.add', t.newCategory, 'plus')}${current() ? iconButton('category.menu', p.menu(current().name), 'dots', `data-id="${state.selectedId}" aria-haspopup="menu" aria-expanded="false"`) : ''}</div>
+    <div class="category-actions">${iconButton('category.add', t.newCategory, 'plus')}${iconButton('category.menu', cat ? p.menu(cat.name) : 'Options', 'dots', `data-id="${state.selectedId || ''}" aria-haspopup="menu" aria-expanded="false"`)}</div>
   </div>`;
 }
 function focusCategory(id = state.selectedId) {
@@ -94,9 +96,10 @@ function selectCategory(id) {
   focusCategory(id);
 }
 function taskFieldHTML(task, field) {
+  if (field === 'body' && !task.body) return '';
   const tag = field === 'title' ? 'h3' : 'p';
   const label = p.editField(field, task.title);
-  const content = task[field] ? linkify(task[field]) : `<span class="task-field-placeholder">${t.addDescription}</span>`;
+  const content = linkify(task[field]);
   return `<${tag} class="task-field">${content}<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(label)}"></button></${tag}>`;
 }
 function updateTaskLabels(card, task) {
@@ -108,10 +111,10 @@ function updateTaskLabels(card, task) {
   }
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
-function editTaskField(trigger, { select = false, hideOutline = false } = {}) {
+function editTaskField(trigger, { select = false, hideOutline = false, draft = null } = {}) {
   const card = trigger.closest('[data-task]');
   const columnId = card.dataset.columnId, taskId = card.dataset.task, categoryId = state.selectedId;
-  const findTask = () => state.categories.find(c => c.id === categoryId)?.columns.find(c => c.id === columnId)?.tasks.find(task => task.id === taskId);
+  const findTask = () => draft || state.categories.find(c => c.id === categoryId)?.columns.find(c => c.id === columnId)?.tasks.find(task => task.id === taskId);
   const task = findTask(), field = trigger.dataset.field;
   if (!task) return;
   closeMenu(false);
@@ -123,7 +126,7 @@ function editTaskField(trigger, { select = false, hideOutline = false } = {}) {
   input.maxLength = field === 'title' ? 300 : 10000;
   input.required = field === 'title';
   input.value = task[field];
-  input.placeholder = field === 'body' ? t.addDescription : t.titlePlaceholder;
+  input.placeholder = field === 'body' ? t.bodyPlaceholder : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
   input.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter Escape');
@@ -150,10 +153,21 @@ function editTaskField(trigger, { select = false, hideOutline = false } = {}) {
     const latest = findTask();
     if (!latest) return;
     const value = input.value.trim();
+    if (draft && (cancel || !value || value === t.untitledTask)) {
+      finished = true;
+      if (activeInlineEdit === finish) activeInlineEdit = null;
+      card.remove();
+      if (focus) document.querySelector(`[data-column="${columnId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
+      if (cancel) announce(t.inlineCancelled);
+      return;
+    }
     const invalid = !cancel && field === 'title' && !value;
     if (invalid && focus) { showError(t.inlineTitleRequired); return; }
     clearError();
-    if (!cancel && !invalid && value !== latest[field]) {
+    if (draft) {
+      if (!dispatch({ type: 'task.add', categoryId, columnId, id: taskId, title: value, body: latest.body }, { render: false, message: 'Task added.' })) return;
+      draft = null;
+    } else if (!cancel && !invalid && value !== latest[field]) {
       if (!dispatch({ type: 'task.edit', categoryId, columnId, taskId, title: latest.title, body: latest.body, [field]: value }, { render: false, message: 'Task updated.' })) return;
     }
     finished = true;
@@ -162,7 +176,7 @@ function editTaskField(trigger, { select = false, hideOutline = false } = {}) {
     const updated = findTask();
     element.outerHTML = taskFieldHTML(updated, field);
     updateTaskLabels(card, updated);
-    if (focus) card.querySelector(`[data-field="${field}"]`)?.focus({ preventScroll: true });
+    if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
   }
   clearError();
@@ -194,8 +208,7 @@ function columnHTML(col) {
   const active = col.tasks.filter(task => !task.done);
   const completed = col.tasks.filter(task => task.done);
   return `<section class="column tone-${tone}" data-column="${col.id}" aria-labelledby="col-${col.id}">
-    <header class="column-head"><h2 id="col-${col.id}"><button type="button" class="column-title-drag" data-drag="${col.id}" aria-label="${e(p.drag(col.name))}" aria-describedby="column-move-help">${e(col.name)}</button></h2>${iconButton('column.menu', p.menu(col.name), 'dots', `data-id="${col.id}" aria-haspopup="menu" aria-expanded="false"`)}</header>
-    ${button('task.add', 'Add a task', 'plus', 'add-task', `data-id="${col.id}"`)}
+    <header class="column-head"><h2 id="col-${col.id}"><button type="button" class="column-title-drag" data-drag="${col.id}" aria-label="${e(p.drag(col.name))}" aria-describedby="column-move-help">${e(col.name)}</button></h2>${iconButton('task.add', 'Add a task', 'plus', `data-id="${col.id}"`)}${iconButton('column.menu', p.menu(col.name), 'dots', `data-id="${col.id}" aria-haspopup="menu" aria-expanded="false"`)}</header>
     <div class="task-list">${active.map(task => taskHTML(task, col.id)).join('')}</div>
     <details class="completed-section" ${completed.length && expandedCompleted.has(col.id) ? 'open' : ''}>
       <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
@@ -217,7 +230,7 @@ function renderApp(focus = null) {
   closeMenu(false);
   const cat = current();
   app.innerHTML = `<main id="main" tabindex="-1" aria-label="Tasks and ideas">
-      <header class="topbar">${categoryTabsHTML()}<div class="topbar-right"><span class="local-badge"><span></span>${t.local}</span>${state.trash.length ? iconButton('undo', 'Undo last deletion', 'undo') : ''}${iconButton('settings', t.settings, 'settings')}</div></header>
+      <header class="topbar">${categoryTabsHTML()}</header>
       <div id="category-panel" class="category-panel" ${cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"'}>
       <div id="storage-warning" role="alert" hidden></div>
       <div id="board" class="board ${!cat?.columns.length ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} columns" tabindex="0">
@@ -273,8 +286,13 @@ function showMenu(kind, id, trigger) {
   if (menu?.trigger === trigger) return closeMenu();
   closeMenu(false);
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
-  el.setAttribute('aria-label', `${kind === 'category' ? 'Category' : 'Column'} options`);
-  el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`) + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
+  el.setAttribute('aria-label', kind === 'category' ? 'Options' : 'Column options');
+  if (id) el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`) + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
+  if (kind === 'category') {
+    if (id) el.innerHTML += '<div class="menu-divider"></div>';
+    if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
+    el.innerHTML += button('settings', t.settings, null, '', 'role="menuitem"');
+  }
   document.body.append(el);
   const rect = trigger.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, rect.right - el.offsetWidth))}px`;
@@ -284,8 +302,8 @@ function showMenu(kind, id, trigger) {
   el.querySelector('button:not(:disabled)')?.focus();
 }
 function openDialog(content, returnTo) {
+  dialogReturn = returnTo || menu?.trigger || document.activeElement;
   closeMenu(false);
-  dialogReturn = returnTo || document.activeElement;
   dialog.innerHTML = content;
   dialogDirty = () => false;
   dialog.showModal();
@@ -331,11 +349,13 @@ function addTask(colId) {
   const col = current()?.columns.find(c => c.id === colId);
   if (!col) return;
   activeInlineEdit?.();
-  if (!dispatch({ type: 'task.add', columnId: colId, title: t.untitledTask }, { message: 'Task added.' })) return;
-  const taskId = current().columns.find(c => c.id === colId).tasks.at(-1).id;
-  const card = document.querySelector(`[data-task="${taskId}"]`);
+  closeMenu(false);
+  const draft = { id: uid(), title: t.untitledTask, body: '', done: false };
+  const list = document.querySelector(`[data-column="${colId}"] .task-list`);
+  list.insertAdjacentHTML('afterbegin', taskHTML(draft, colId));
+  const card = list.firstElementChild;
   card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  editTaskField(card.querySelector('[data-field="title"]'), { select: true, hideOutline: true });
+  editTaskField(card.querySelector('[data-field="title"]'), { select: true, hideOutline: true, draft });
 }
 function removeEntity(kind, id) {
   const cat = kind === 'category' ? state.categories.find(c => c.id === id) : current();
@@ -401,7 +421,7 @@ document.addEventListener('click', event => {
       break;
     }
     case 'undo': undo(); break;
-    case 'toast.close': toast = ''; document.querySelector('#toast').hidden = true; document.querySelector('.topbar [data-action="undo"]')?.focus(); break;
+    case 'toast.close': toast = ''; document.querySelector('#toast').hidden = true; document.querySelector('.topbar [data-action="category.menu"]')?.focus(); break;
     case 'settings': settings(); break;
     case 'dialog.close': closeDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;

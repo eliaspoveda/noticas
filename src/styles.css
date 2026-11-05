@@ -78,12 +78,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:8px; background:var(--hover) }
 .category-tab svg { width:18px; height:18px }
 .category-name { overflow:hidden; text-overflow:ellipsis }
-.category-actions,.topbar-right { display:flex; align-items:center; flex-shrink:0; gap:4px }
+.category-actions { display:flex; align-items:center; flex-shrink:0; gap:4px }
 .category-actions .icon-button { width:40px; min-width:40px; height:40px }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
-.topbar-right { gap:8px; margin-left:auto }
-.local-badge { font-size:11px; color:var(--muted); display:flex; align-items:center; gap:6px; white-space:nowrap }
-.local-badge>span { width:5px; height:5px; border-radius:50%; background:var(--muted) }
 .primary-button {
   min-height:40px; border-radius:20px; background:var(--accent); color:#062e6f;
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
@@ -110,8 +107,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   text-align:left; font:inherit; overflow-wrap:anywhere; cursor:grab; touch-action:none; user-select:none
 }
 .column-head h2 { font-size:18px; line-height:1.4; font-weight:400; flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
-.column-head>.icon-button { height:36px; width:36px; min-width:36px; margin-right:-8px; color:#9aa0a6 }
+.column-head>.icon-button { height:36px; width:36px; min-width:36px; color:#9aa0a6 }
 .column-head>.icon-button svg { width:20px; height:20px }
+.column-head>[data-action="task.add"] { color:var(--accent) }
+.column-head>[data-action="column.menu"] { margin-right:-8px }
 .column-head [data-action="column.menu"] svg { transform:rotate(90deg) }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 .completed-section:not(:has(.completed-task-list>[data-task])) { display:none }
@@ -154,7 +153,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px; cursor:text }
 .task-field-edit:hover { background:#ffffff05 }
 .task-field a { position:relative; z-index:1 }
-.task-field-placeholder { color:#9aa0a6 }
 .task-field textarea.task-inline-input {
   display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
   border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit;
@@ -165,16 +163,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
 .task h3 { font-size:15px; line-height:1.4; font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }
 .task p { font-size:13px; color:var(--muted); line-height:1.4; white-space:pre-wrap; margin:2px 0 0 }
-.task p:has(.task-field-placeholder) { height:0; overflow:hidden; opacity:0; margin-top:0 }
-.task:hover p:has(.task-field-placeholder),.task:focus-within p:has(.task-field-placeholder) { height:auto; min-height:20px; opacity:1; margin-top:2px }
 .completed h3 { text-decoration:line-through; text-decoration-color:#9aa0a6; color:var(--muted) }
 .completed .task-text>p { color:#9aa0a6 }
-.add-task {
-  justify-content:flex-start; width:100%; font-size:15px; color:var(--accent); padding:5px 0;
-  min-height:40px; border-radius:8px; margin:0 0 4px; gap:8px
-}
-.add-task svg { width:28px; height:24px; padding:1px 3px; stroke-width:1.8 }
-.add-task:hover { background:#a8c7fa0d }
 .add-column-tile {
   flex:0 0 160px; min-height:54px; justify-content:flex-start; padding:0 18px;
   border-radius:16px; font-size:14px; color:var(--accent); background:var(--surface)
@@ -268,7 +258,6 @@ textarea#task-body { min-height:100px }
 @keyframes toast-in { from { opacity:0; translate:0 8px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
   .task { min-height:44px }
-  .task p:has(.task-field-placeholder) { height:auto; min-height:20px; opacity:1; margin-top:2px }
   .column-head>.icon-button { width:40px; min-width:40px; height:44px }
   .task-check { min-width:32px; height:40px; margin-top:-9px }
   .completed-toggle { min-height:44px }
@@ -279,15 +268,11 @@ textarea#task-body { min-height:100px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
   .category-tabs { flex:1 }
   .category-tab { max-width:210px }
-  .topbar-right { gap:4px }
-  .topbar-right>.icon-button { width:36px; min-width:36px; height:40px }
-  .local-badge { font-size:10px }
   .board { padding:0 12px 20px; gap:8px; scroll-padding:12px }
   .column { flex-basis:min(316px,calc(100vw - 40px)); width:min(316px,calc(100vw - 40px)); padding-inline:14px }
   .column-head h2 { font-size:18px }
   .task h3 { font-size:15px }
   .task p { font-size:13px }
-  .add-task { font-size:15px; min-height:44px }
   .toast { gap:7px; width:max-content }
   .toast>span { max-width:160px }
   .toast .icon-button { width:36px; min-width:36px; height:40px }

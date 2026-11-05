@@ -8,7 +8,7 @@ export const copy = {
   save: 'Save changes', cancel: 'Cancel', renameCategory: 'Rename category', renameColumn: 'Rename column', editTask: 'Edit task',
   name: 'Name', title: 'Title', notes: 'Notes', optional: 'optional', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
   fieldHint: 'Plain text. Website links become clickable after saving.', shortcut: 'Ctrl / ⌘ + Enter to save',
-  addDescription: 'Add description…', inlineHelp: 'Edit in place. Click away or press Control or Command plus Enter to save. Escape cancels.',
+  inlineHelp: 'Edit in place. Click away or press Control or Command plus Enter to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change columns. Press Enter to place or Escape to cancel.',
   columnMoveHelp: 'Press Space or Enter to pick up this column. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',

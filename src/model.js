@@ -41,6 +41,14 @@ export function transition(current, action) {
     case 'category.add': { const c = { id: action.id || uid(), name: nameValue(action.name), columns: [] }; state.categories.push(c); state.selectedId = c.id; break; }
     case 'category.rename': if (category) category.name = nameValue(action.name); break;
     case 'category.select': if (category) state.selectedId = category.id; break;
+    case 'category.move': {
+      if (!category || !Number.isInteger(action.index)) break;
+      const from = state.categories.indexOf(category);
+      state.categories.splice(from, 1);
+      const to = Math.max(0, Math.min(state.categories.length, action.index));
+      state.categories.splice(to, 0, category);
+      break;
+    }
     case 'category.delete': if (category) { const i = state.categories.indexOf(category); keep('category', category, i); state.categories.splice(i, 1); if (state.selectedId === category.id) state.selectedId = state.categories[Math.min(i, state.categories.length - 1)]?.id ?? null; } break;
     case 'column.add': if (category) category.columns.push({ id: action.id || uid(), name: nameValue(action.name), tasks: [] }); break;
     case 'column.rename': if (col) col.name = nameValue(action.name); break;
@@ -57,9 +65,9 @@ export function transition(current, action) {
       }
       break;
     }
-    case 'task.delete': if (item) { const i = col.tasks.indexOf(item); keep('task', item, i, { categoryId: category.id, columnId: col.id }); col.tasks.splice(i, 1); } break;
     case 'undo': {
       const last = state.trash.at(-1); if (!last) break;
+      // Older saves can contain individually deleted tasks. Keep those recoverable.
       const parentCategory = state.categories.find(c => c.id === last.categoryId);
       const parentColumn = parentCategory?.columns.find(c => c.id === last.columnId);
       const list = last.kind === 'category' ? state.categories : last.kind === 'column' ? parentCategory?.columns : parentColumn?.tasks;

@@ -28,15 +28,13 @@ test('column CRUD, clamped order, independent category and restored position', (
   s = act(s, { type: 'column.add', name: 'Later', id: 'later' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].columns[2].name, 'Now'); assert.equal(s.categories[0].columns[3].name, 'Later');
 });
-test('task CRUD, completion, reopen, and undo does not roll back later edits', () => {
+test('tasks can be added, edited, completed, and reopened', () => {
   let s = initialState(); const columnId = s.categories[0].columns[0].id;
   s = act(s, { type: 'task.add', columnId, id: 'new', title: 'Draft', body: 'https://example.org' });
   s = act(s, { type: 'task.edit', columnId, taskId: 'new', title: 'Updated', body: '<b>Text only</b>' });
   s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, true);
   s = act(s, { type: 'task.toggle', columnId, taskId: 'new' }); assert.equal(s.categories[0].columns[0].tasks.at(-1).done, false);
-  s = act(s, { type: 'task.delete', columnId, taskId: 'new' });
-  s = act(s, { type: 'category.rename', name: 'Renamed after deletion' });
-  s = act(s, { type: 'undo' }); assert.equal(s.categories[0].name, 'Renamed after deletion'); assert.equal(s.categories[0].columns[0].tasks.at(-1).title, 'Updated');
+  assert.equal(s.categories[0].columns[0].tasks.at(-1).title, 'Updated');
 });
 test('task moves preserve content and completion within a column, across columns, and after reload', () => {
   let s = initialState();
@@ -70,12 +68,18 @@ test('task moves handle empty columns, clamped positions and invalid destination
   assert.equal(s.categories[0].columns[0].tasks[0].id, move.taskId);
   assert.equal(s.categories[0].columns.at(-1).tasks.length, 0);
 });
-test('stacked deletion undo survives parent deletion and reload', () => {
-  let s = initialState(); const columnId = s.categories[0].columns[0].id; const taskId = s.categories[0].columns[0].tasks[0].id;
-  for (const a of [{ type: 'task.delete', columnId, taskId }, { type: 'column.delete', columnId }, { type: 'category.delete' }]) s = act(s, a);
+test('undo restores a previously deleted task from an older save after restoring its parents', () => {
+  let s = initialState();
+  const category = s.categories[0];
+  const column = category.columns[0];
+  const task = column.tasks.shift();
+  s.trash.push({ kind: 'task', entity: task, index: 0, categoryId: category.id, columnId: column.id });
+  s = act(s, { type: 'column.delete', columnId: column.id });
+  s = act(s, { type: 'category.delete' });
   const storage = memory(); save(storage,s); s = load(storage).state;
   for (let i=0;i<3;i++) s = act(s,{type:'undo'});
-  assert.equal(s.categories[0].columns[0].tasks[0].id, taskId); assert.ok(validateState(s));
+  assert.deepEqual(s.categories[0].columns[0].tasks[0], task);
+  assert.ok(validateState(s));
 });
 test('all content, selection, sidebar, haptic preference and order persist', () => {
   let s = initialState(); const col = s.categories[0].columns[0];

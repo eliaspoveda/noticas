@@ -49,6 +49,14 @@ export function transition(current, action) {
     case 'task.add': if (col) col.tasks.push({ id: action.id || uid(), ...taskValue(action), done: false }); break;
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;
+    case 'task.move': {
+      const destination = category?.columns.find(c => c.id === action.toColumnId);
+      if (item && destination && Number.isInteger(action.index)) {
+        col.tasks.splice(col.tasks.indexOf(item), 1);
+        destination.tasks.splice(Math.max(0, Math.min(destination.tasks.length, action.index)), 0, item);
+      }
+      break;
+    }
     case 'task.delete': if (item) { const i = col.tasks.indexOf(item); keep('task', item, i, { categoryId: category.id, columnId: col.id }); col.tasks.splice(i, 1); } break;
     case 'undo': {
       const last = state.trash.at(-1); if (!last) break;

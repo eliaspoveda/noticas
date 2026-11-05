@@ -38,6 +38,38 @@ test('task CRUD, completion, reopen, and undo does not roll back later edits', (
   s = act(s, { type: 'category.rename', name: 'Renamed after deletion' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].name, 'Renamed after deletion'); assert.equal(s.categories[0].columns[0].tasks.at(-1).title, 'Updated');
 });
+test('task moves preserve content and completion within a column, across columns, and after reload', () => {
+  let s = initialState();
+  const original = structuredClone(s);
+  const [source, destination] = s.categories[0].columns;
+  const moved = structuredClone(source.tasks.at(-1));
+  s = act(s, { type: 'task.move', columnId: source.id, taskId: moved.id, toColumnId: source.id, index: 0 });
+  assert.deepEqual(s.categories[0].columns[0].tasks[0], moved);
+  s = act(s, { type: 'task.move', columnId: source.id, taskId: moved.id, toColumnId: destination.id, index: 1 });
+  assert.deepEqual(s.categories[0].columns[1].tasks[1], moved);
+  assert.equal(s.categories[0].columns[0].tasks.some(t => t.id === moved.id), false);
+  assert.deepEqual(s.categories[1], original.categories[1]);
+  assert.deepEqual(s.trash, original.trash);
+  assert.equal(taskIds(s).length, new Set(taskIds(s)).size);
+  const storage = memory(); save(storage, s);
+  assert.deepEqual(load(storage).state, s);
+  assert.ok(validateState(s));
+});
+const taskIds = s => s.categories.flatMap(c => c.columns.flatMap(col => col.tasks.map(t => t.id)));
+test('task moves handle empty columns, clamped positions and invalid destinations without losing notes', () => {
+  let s = initialState();
+  const source = s.categories[0].columns[0];
+  s = act(s, { type: 'column.add', name: 'Empty', id: 'empty' });
+  const move = { type: 'task.move', columnId: source.id, taskId: source.tasks[0].id, toColumnId: 'empty', index: 99 };
+  for (const toColumnId of ['missing', s.categories[1].columns[0].id]) assert.deepEqual(act(s, { ...move, toColumnId }), s);
+  assert.deepEqual(act(s, { ...move, index: NaN }), s);
+  assert.deepEqual(act(s, { ...move, index: 1.5 }), s);
+  s = act(s, move);
+  assert.equal(s.categories[0].columns.at(-1).tasks[0].id, move.taskId);
+  s = act(s, { ...move, columnId: 'empty', toColumnId: source.id, index: -99 });
+  assert.equal(s.categories[0].columns[0].tasks[0].id, move.taskId);
+  assert.equal(s.categories[0].columns.at(-1).tasks.length, 0);
+});
 test('stacked deletion undo survives parent deletion and reload', () => {
   let s = initialState(); const columnId = s.categories[0].columns[0].id; const taskId = s.categories[0].columns[0].tasks[0].id;
   for (const a of [{ type: 'task.delete', columnId, taskId }, { type: 'column.delete', columnId }, { type: 'category.delete' }]) s = act(s, a);

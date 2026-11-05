@@ -1,5 +1,6 @@
 const paths = {
-  mark: '<path d="M5 19V7m7 12V3m7 16V10"/>',
+  mark: '<path d="m5 12 4 4L19 6"/>',
+  taskAdd: '<path d="M20 11a9 9 0 1 0-8 10M7 11l4 4L21 5M19 16v6m-3-3h6"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',

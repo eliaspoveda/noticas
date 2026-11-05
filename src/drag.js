@@ -146,8 +146,8 @@ export function attachColumnDrag({ board, onDrop, announce, reducedMotion, pulse
     window.addEventListener('blur', cancel);
   });
   board.addEventListener('pointerdown', event => {
-    const handle = event.target.closest('[data-drag]');
-    if (!handle || event.button !== 0 || drag) return;
+    const handle = event.target.closest('[data-drag]') || event.target.closest('.column-head')?.querySelector('[data-drag]');
+    if (!handle || event.target.closest('[data-action]') || event.button !== 0 || event.isPrimary === false || drag) return;
     const element = handle.closest('.column');
     handle.focus({ preventScroll: true });
     drag = { handle, element, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original: columns(), index: columns().indexOf(element) };

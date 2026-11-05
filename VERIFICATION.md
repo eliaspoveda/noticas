@@ -73,3 +73,84 @@ Start with the local design/interaction review, then test on real devices. Desig
 After the initial review, removed the workspace footer strip, “Yours to arrange,” the sidebar tagline and demo notice, the logo subtitle, and the visible Categories heading. Storage failure feedback remains in its dedicated alert. The original functional verification above predates this cosmetic cleanup; its footer-specific observations are historical.
 
 The cleanup was rechecked at 1440 × 960 and 390 × 844: all six removed UI selectors were absent, the three columns and eight Work tasks remained present, document width matched the viewport, and no browser console warnings/errors appeared. Desktop, mobile, and drag screenshots were refreshed. Build and both regression test files passed after the cleanup.
+
+## Category tabs — 5 November 2026
+
+The large category introduction and category sidebar have been removed. Categories now appear as top-bar tabs; the earlier heading/sidebar/drawer observations above describe the previous interface.
+
+Checked the updated interface in Chromium at 1440 × 960, 390 × 844, and 320 × 740. Work and Personal switched to their own columns, arrow-key and Home navigation retained focus on the selected tab, and the sidebar was absent. A long test category scrolled into view, stayed selected and visible after reload, and supported creation, rename, deletion, and undo through the new controls. Document width matched the viewport on desktop and both narrow layouts; the category controls remained within the viewport. No browser warnings or errors were reported.
+
+Interaction checks used a separate loopback origin on port 4183 to avoid changing the user's notes. The normal preview on port 4173 was then inspected with the existing Work data. Existing model/storage/drag tests, JavaScript syntax checks, and the static build passed. Browser checks do not verify physical touch, screen-reader output, or OS forced-colors/reduced-motion rendering.
+
+## Direct editing and column counts — 5 November 2026
+
+The dialog-based field editing below is superseded by the inline editing checks in the next section.
+
+Clicking a task title or description opens the existing editor with that field focused. Checked title save, description save with Ctrl+Enter, persistence after reload, keyboard activation, the unsaved-edit discard prompt, and focus returning to the description after cancellation. Column headers have no task-count badge. Moving a task to another column with the keyboard still commits successfully, and clicking a saved link leaves the editor closed. Browser console checks returned no warnings or errors.
+
+Checks ran on the separate loopback origin at port 4185. The existing model/storage/drag test files, JavaScript syntax check, and static build passed. Screenshot: `evidence/direct-editing.png`. Physical touch and screen-reader output were not tested.
+
+## Inline editing — 5 November 2026
+
+Existing titles and descriptions now become textareas in the card, without opening a dialog. Pencil buttons are removed. Task creation still uses its form dialog, and deletion is available through a trash button with Undo.
+
+Verified in the separate browser origin on port 4185:
+
+- Switching from title to description saved the title without interrupting the next click. Ctrl+Enter saved a multiline description, and both changes survived reload.
+- Reloading during an active description edit saved the draft through the page-exit handler.
+- Keyboard activation and Tab navigation worked. Escape canceled an edit and returned focus to its field control.
+- An empty title showed an inline validation message on Ctrl+Enter. Leaving a blank title restored the previous title and explained why.
+- Plain HTML-like text remained literal text, with no HTML elements created. Website links retained their URL and safe target/rel attributes.
+- Created a note with an empty description, added its description in place, deleted it with the trash button, and restored its updated content with Undo.
+- The final view had one inline textarea, zero open dialogs, zero pencil actions on notes, and zero column-count badges. No browser warnings or errors appeared in the checked flows.
+
+All three existing model/storage/column-drag/task-drag test files, the JavaScript syntax check, the static build, and diff whitespace checks passed. Screenshot: `evidence/inline-editing.png`. Physical touch, screen-reader output, and other browser engines were not tested.
+
+## Note drag and drop — 5 November 2026
+
+Added note reordering within a column and insertion into any column in the selected category, including empty columns. Moves preserve title, body, completion, identity and other categories; ordering is saved through the existing storage adapter. Pointer previews and keyboard previews remain transient until drop. Escape, Tab (keyboard), pointer cancellation, window blur and releases outside the board restore the source position. The board scrolls on both axes near its edges.
+
+Browser checks used the separate test origin `http://127.0.0.1:4183/`. A note was dragged within its column and into another column; reload preserved the destination and position. Keyboard moves reached a fourth empty column, cancellation returned the note to its source, and a committed move hid the destination's empty state. Clicking the moved description opened the editor with the correct destination breadcrumb and focused description field. The sample note was restored to its original position and the temporary empty column was deleted. No browser warnings or errors were observed.
+
+The drag handle is hidden at rest, shown on note hover or keyboard-visible focus, and remains available on devices with a coarse pointer and no hover. Mouse dragging also works on the title/description edit surfaces while simple clicks retain editing. Checkboxes, separate edit buttons and links are excluded as drag origins. Real touch devices and OS-level media preference rendering remain unverified.
+
+`npm test`, all 21 individual checks with `node --test --test-isolation=none --test-reporter=spec tests/*.test.mjs`, JavaScript syntax checks, `git diff --check`, and the static build passed. New checks cover same-column and cross-column moves, empty and invalid destinations, reload persistence, cancellation, pointer thresholds, excluded controls, touch-handle initiation, scrolling and reduced-motion behavior.
+
+## Column title dragging — 5 November 2026
+
+Removed the separate grip beside each column title. Pressing and dragging the title button or surrounding header space now reorders the column; the options button is excluded. The title remains keyboard focusable with Space/Enter, Left/Right and Escape controls.
+
+On the separate test origin, a column was dragged from its title into the second position and retained that order after reload. The options button still opened Rename/Delete, and keyboard movement returned the column to its original position. DOM inspection confirmed all three column headers had a title drag target and no separate grip. The latest inline description editor also opened correctly after moving a note between columns; its textarea remained editable. All 22 regression checks and the static build passed.
+
+## Inline task creation — 5 November 2026
+
+Add task now immediately creates a card in that column and opens its title editor. “Untitled task” is selected and focused so typing replaces it. This supersedes the task-creation dialog described in the earlier checks. Leaving the title unchanged or canceling its edit retains the new card with that default title.
+
+Checked in Chromium on the separate loopback origin at port 4187:
+
+- Pointer activation added exactly one card, opened zero dialogs, and focused its title textarea with selection spanning the entire default title.
+- Typing immediately replaced the selected title. Clicking its description saved the title and opened the inline description editor. Ctrl+Enter saved the description; both fields survived reload.
+- Keyboard activation of Add task in another column created the card in that column and selected its title. Escape canceled a typed title and restored “Untitled task” with focus on its title control.
+- No browser warnings or errors appeared in the checked flows.
+
+`npm test` passed all three test files; the static build, JavaScript syntax check, and diff whitespace check passed. Screenshot: `evidence/inline-task-creation.png`. Real touch/phone keyboard behavior and other browser engines remain unverified. The temporary test server was stopped after verification.
+
+## Dark Tasks reference — 5 November 2026
+
+Restyled the local app from the two supplied Tasks screenshots. The canvas is `#1b1b1b`, the list panels are `#131314`, menus use `#36373a`, and actions/links use `#a8c7fa`. Columns now contain unboxed task rows, circular completion controls, larger regular-weight headings, and Add a task immediately below the title. Category tabs remain in the top bar. Dialogs, feedback, drag placeholders, favicon and focus states follow the dark palette. Existing stored content and identifiers are unchanged.
+
+The user story is: select a category, create/edit/complete/reorder tasks and columns, then reload to recover the saved browser-local state. No API, backend, environment credentials or remote service is involved. Browser interactions used the separate loopback origin `http://127.0.0.1:4189/`, so the normal `4173` workspace was not edited.
+
+Verified in the browser:
+
+- Desktop at 1440 × 960, and compact layouts at 390 × 844 and 320 × 740. Document width matched the viewport and category controls remained inside it. The board scrolls horizontally.
+- Add a task created an immediate inline title editor. Title and multiline description edits saved; website links retained `_blank` and `noopener noreferrer`.
+- Completion, cross-column keyboard movement, pointer insertion at the first position, and reload preserved task content, completion and destination.
+- Task deletion and Undo restored the moved task, including its edited content, after reload. The existing task-deletion model action is reachable through a trash control on hover/focus, with a touch-device fallback. Its accessible label follows title edits.
+- Category creation, Arrow/Home switching, column creation/rename/deletion/Undo, and populated-category deletion confirmation worked. Pointer and keyboard column reordering worked; a subsequent reload retained the final order.
+- Tab navigation revealed the empty-description control; Enter opened its editor and Escape canceled. The Preferences dialog remained usable in the 320px layout.
+- Menus used the reference grey surface and remained keyboard accessible. No browser warnings/errors were recorded in the checked flows.
+
+`npm test`, all 22 individual regression checks, the static build, JavaScript syntax checks and diff whitespace checks passed. Reduced-motion and forced-colors fallbacks remain in the stylesheet; controller regressions cover reduced motion. Actual OS media rendering, physical touch/haptics, screen-reader output and other browser engines were not tested. The temporary browser viewport override was reset and the verification server stopped.
+
+Evidence: `evidence/dark-tasks-desktop.png`, `evidence/dark-tasks-mobile.png`, and `evidence/dark-tasks-menu.png`.

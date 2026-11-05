@@ -2,6 +2,8 @@
 
 A working local web prototype for plain-text tasks and ideas, organized into categories and columns. Built from the brief at `/tmp/notes-app-prompt-en.txt`.
 
+The interface follows the supplied dark Tasks reference: charcoal canvas, rounded near-black lists, circular checkboxes, pale blue actions, and grey menus. Categories remain in the top bar. Each column's **Add a task** action sits immediately below its title. Empty descriptions appear on task hover or focus, and stay visible on touch devices.
+
 **Use fictional information only.** This version stores unencrypted data in this browser. It has no account, backend, encryption, synchronization, deployment, or Android application.
 
 ## Run locally
@@ -25,19 +27,19 @@ If that port is occupied, use `PORT=4174 npm run dev`. Each hostname/port is a s
 
 ## Using the app
 
-- Use **New category** in the sidebar. Each category has its own columns and tasks. Category and column menus contain Rename and Delete.
-- Collapse the desktop sidebar using its top button. On a narrow screen, the top-left button opens a dismissible drawer. The current category stays visible in the heading and top bar.
-- Use **Add column**, then **Add task**. Tasks have a required title and optional notes. Use the pencil button to edit; check or uncheck the completion box to complete or reopen a task. Completed tasks stay in their column.
+- Select a category tab in the top bar. Each category has its own columns and tasks. Use the **+** beside the tabs for **New category**, and the **…** menu for Rename and Delete on the selected category.
+- Use Left / Right arrow keys, Home, or End while focused on a category tab to switch categories. On narrow screens, the tabs scroll horizontally; the category controls remain visible.
+- Use **Add column**, then **Add a task**. A new row appears immediately with **Untitled task** focused and selected, ready to replace by typing. Tasks have a required title and optional notes. Click a task's title or description to type directly in the row. Click away or press `Ctrl+Enter` / `Cmd+Enter` to save; `Escape` cancels that field's edit. **Add description…** fills an empty description. Check or uncheck the circular completion box to complete or reopen a task. Completed tasks stay in their column. The task's trash control appears on hover or focus (always on touch devices), and deletes with **Undo** available.
 - Explicit `https://`, `http://`, and `www.` website URLs become clickable after saving. Text is escaped, not interpreted as HTML. Links request a separate tab and use `noopener noreferrer`.
-- Drag a column's six-dot handle. The whole column follows the pointer, the reserved position is outlined, and adjacent columns move aside. Holding near the board edge scrolls it. Release to place; `Escape` cancels.
-- For keyboard reordering, focus a handle and press `Space` or `Enter`, use `Left` / `Right`, then `Enter` to place. `Escape` or `Tab` cancels. Alternatively, use **Move left** / **Move right** in the column menu. Feedback announces the new position.
-- Populated category/column deletions show the affected scope before confirmation. Task deletion is immediate. **Undo** appears in a persistent notification and the top bar; the last 20 deletions can be recovered even after reloading. Undo restores the deleted entity without discarding subsequent edits.
-- `Ctrl+Enter` / `Cmd+Enter` saves an editor. Canceling a changed editor asks whether to discard edits. Menus support arrow keys, Home, End, and Escape. Dialogs and the mobile drawer contain keyboard focus.
+- Press and drag anywhere in a column's title area. The whole column follows the pointer, the reserved position is outlined, and adjacent columns move aside. Holding near the board edge scrolls it. Release to place; `Escape` cancels. The title has no separate drag icon.
+- For keyboard reordering, focus a column title and press `Space` or `Enter`, use `Left` / `Right`, then `Enter` to place. `Escape` or `Tab` cancels. Feedback announces the new position. The column menu contains **Rename** and **Delete column**.
+- Populated category/column deletions show the affected scope before confirmation. **Undo** appears in a persistent notification and the top bar; the last 20 deletions can be recovered even after reloading. Undo restores the deleted entity without discarding subsequent edits.
+- `Ctrl+Enter` / `Cmd+Enter` also saves category/column creation and rename dialogs. Canceling a changed dialog asks whether to discard edits. Menus support arrow keys, Home, End, and Escape. Dialogs contain keyboard focus.
 - **Preferences** contains an opt-in haptic feedback toggle. Haptics are optional and never the only feedback. Motion follows the operating system's reduced-motion setting.
 
 ## Storage and boundaries
 
-State lives under `still.local.v1` in localStorage: categories, names, columns and their order, task titles/bodies/completion, selection, desktop sidebar preference, haptic preference, and the last 20 deleted entities. Examples are seeded only if no saved state exists. An intentionally empty workspace stays empty.
+State lives under `still.local.v1` in localStorage: categories, names, columns and their order, task titles/bodies/completion, selection, haptic preference, and the last 20 deleted entities. The legacy sidebar preference remains in the stored format for compatibility and no longer changes the layout. Examples are seeded only if no saved state exists. An intentionally empty workspace stays empty.
 
 The application makes no upload, analytics, remote font, or service requests. Following a website link is ordinary browser navigation to that website. Clearing site data deletes the local workspace, including undo history. Browser storage is **not an encrypted vault** and this prototype is unsuitable for sensitive notes.
 
@@ -51,6 +53,7 @@ Storage write failures show a persistent warning and a retry control; the UI nev
 | `src/storage.js` | Versioned localStorage adapter and explicit failure results |
 | `src/app.js` | Interface, forms, focus, actions, local save feedback |
 | `src/drag.js` | Pointer/keyboard preview, edge scrolling, cancellation, drop and motion |
+| `src/task-drag.js` | Note ordering and moves between columns, preview, keyboard controls and cancellation |
 | `src/text.js` | English copy, contextual messages, text escaping and safe URL rendering |
 | `src/styles.css` | Responsive design, interaction states, reduced motion, forced colors |
 | `scripts/` | Dependency-free loopback server and static build |
@@ -66,3 +69,9 @@ See [VERIFICATION.md](VERIFICATION.md) for the checked flows, browser observatio
 Physical haptics, real touch gestures, a real phone keyboard, and Safari/Firefox remain unverified. A reduced-height viewport was used for the editor; it is not a physical keyboard test. Reduced-motion logic is covered by controller tests and source review; the browser tool does not expose operating-system media emulation.
 
 The next stage is your local design review. Before any real notes or synchronization, define a threat model and key lifecycle: creation/unlocking, protected local storage, adding another device, recovery, and conflicts involving edits, deletions, and reordering. Select established cryptographic tools and a reviewed protocol; encrypt private content **and organization/order metadata on the device before upload**. The server must not hold decryption keys. Document operational metadata that remains visible. HTTPS or server disk encryption alone is not end-to-end encryption. No cryptographic security is claimed by this prototype.
+
+### Moving notes
+
+Drag a note's card or six-dot handle to reorder it within its column or insert it anywhere in another column, including an empty one. The handle appears on hover or keyboard focus; touch devices keep it visible and use the handle for dragging so the rest of the card can still scroll. The placeholder marks the drop position. Holding near the board edges scrolls horizontally or vertically. Release to save; Escape or releasing outside the board cancels.
+
+For keyboard moves, focus the note's handle and press Space or Enter. Up / Down reorders within a column; Left / Right moves between columns. Enter or Space saves; Escape or Tab cancels. Clicking a title or description still edits it, and checkboxes and links keep their usual behavior.

@@ -59,6 +59,7 @@ test('keyboard preview is transient; Escape cancels and drop commits once', asyn
   const f = fixture({ reduced: true });
   try {
     f.board.emit('keydown', { target: f.handle('a'), key: ' ' });
+    f.doc.emit('keydown', { key: ' ', repeat: true });
     f.doc.emit('keydown', { key: 'ArrowRight' });
     f.doc.emit('keydown', { key: 'ArrowRight' });
     assert.deepEqual(f.order(), ['b', 'c', 'a', 'd']); assert.equal(f.commits.length, 0);
@@ -82,6 +83,8 @@ test('pointer threshold avoids accidental drag; cancel restores order and cleans
     f.doc.emit('pointermove', { pointerId: 1, clientX: 430, clientY: 230 });
     assert.equal(f.controller.isDragging(), true); assert.equal(f.floating.length, 1);
     assert.notDeepEqual(f.order(), ['a', 'b', 'c', 'd']);
+    f.doc.emit('pointercancel', { pointerId: 2 });
+    assert.equal(f.controller.isDragging(), true);
     f.doc.emit('pointercancel', { pointerId: 1 });
     assert.deepEqual(f.order(), ['a', 'b', 'c', 'd']); assert.equal(f.commits.length, 0);
     assert.equal(f.floating.length, 0); assert.equal(f.doc.handlers.get('keydown').size, 0);

@@ -1,9 +1,14 @@
+import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
 import { phrases as p } from './text.js';
 
-// Note moves stay in the DOM until drop; cancellation never changes saved state.
+// Task moves stay in the DOM until drop; cancellation never changes saved state.
 export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {} }) {
   let drag = null;
-  let suppressClick = false;
+  let settlePrevious;
+  const input = attachDragInput(board, {
+    begin, move, up, finish, moveKeyboard, touch: true,
+    arrowKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
+  });
   const columns = () => [...board.querySelectorAll(':scope > .column')];
   const tasks = list => [...list.querySelectorAll(':scope > [data-task]')];
   const listFor = (column, completed = drag?.completed) => column.querySelector(completed ? '.completed-task-list' : '.task-list');
@@ -102,22 +107,15 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.raf = requestAnimationFrame(frame);
   }
   function begin() {
+    settlePrevious?.();
     onStart();
     drag.active = true;
     drag.element.focus({ preventScroll: true });
     const rect = drag.element.getBoundingClientRect();
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    const ghost = drag.element.cloneNode(true);
-    ghost.classList.add('drag-ghost', 'task-drag-ghost');
-    ghost.setAttribute('aria-hidden', 'true');
-    ghost.removeAttribute('data-task');
-    ghost.inert = true;
-    ghost.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
-    ghost.style.width = `${rect.width}px`;
-    ghost.style.left = '0'; ghost.style.top = '0';
-    document.body.append(ghost);
-    drag.ghost = ghost;
+    drag.ghost = createDragGhost(drag.element, document.body, rect, 'task-drag-ghost');
+    drag.ghost.removeAttribute('data-task');
     follow();
     drag.element.classList.add('task-drop-placeholder');
     document.body.classList.add('is-dragging');
@@ -126,15 +124,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     announce('Task picked up. Move up or down to reorder, or left or right to another column. Enter to place; Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
-  function move(event) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    drag.x = event.clientX; drag.y = event.clientY;
-    if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 6) {
-      if (drag.touch) return cancel();
-      begin();
-    }
-    if (!drag.active) return;
-    event.preventDefault();
+  function move() {
     follow();
     preview();
   }
@@ -143,16 +133,8 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const previous = drag;
     const destination = previous.active ? location() : null;
     drag = null;
-    clearTimeout(previous.hold);
-    cancelAnimationFrame(previous.raf);
-    document.removeEventListener('pointermove', move);
-    document.removeEventListener('pointerup', up);
-    document.removeEventListener('pointercancel', cancel);
-    document.removeEventListener('keydown', key, true);
-    window.removeEventListener('blur', cancel);
+    input.release();
     if (!previous.active) return;
-    suppressClick = true;
-    setTimeout(() => { suppressClick = false; }, 0);
     if (cancelled) {
       previous.source.insertBefore(previous.element, previous.next);
       if (previous.revealed) previous.revealed.open = false;
@@ -167,40 +149,31 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     board.classList.remove('drag-active');
     const rect = previous.element.getBoundingClientRect();
     const settle = () => {
+      if (settlePrevious !== settle) return;
+      settlePrevious = null;
       previous.ghost.remove();
       previous.element.classList.remove('task-drop-placeholder');
       if (previous.element.isConnected && (document.activeElement === document.body || document.activeElement === previous.element)) previous.element.focus({ preventScroll: true });
     };
-    const animation = !reducedMotion() && previous.ghost.animate([
-      { transform: previous.ghost.style.transform },
-      { transform: `translate3d(${rect.left}px, ${rect.top}px, 0) rotate(0deg)` },
-    ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
-    if (animation) animation.finished.then(settle, settle); else settle();
+    settlePrevious = settle;
+    settleDragGhost(previous.ghost, rect, reducedMotion, settle);
     if (!cancelled) {
       onDrop(previous.element.dataset.task, previous.columnId, destination.column.dataset.column, destination.index);
       pulse(12);
     }
   }
   function up(event) {
-    if (drag?.pointerId !== event.pointerId) return;
     if (drag.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
       drag.x = event.clientX; drag.y = event.clientY; preview();
     }
     finish(Boolean(drag.active && !drag.valid));
   }
-  function cancel() { finish(true); }
-  function key(event) {
-    if (!drag) return;
-    if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finish(true); return; }
-    if (!drag.keyboard || ![' ', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    if (event.key === ' ' || event.key === 'Enter') { finish(); return; }
-    if (event.key === 'Tab') { finish(true); return; }
+  function moveKeyboard(key) {
     const { column, index } = location();
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') place(column, index + (event.key === 'ArrowDown' ? 1 : -1));
+    if (key === 'ArrowUp' || key === 'ArrowDown') place(column, index + (key === 'ArrowDown' ? 1 : -1));
     else {
       const all = columns();
-      const next = all[all.indexOf(column) + (event.key === 'ArrowRight' ? 1 : -1)];
+      const next = all[all.indexOf(column) + (key === 'ArrowRight' ? 1 : -1)];
       if (next) {
         const list = listFor(next);
         place(next, drag.completed && !list.parentElement.open ? tasks(list).length : index);
@@ -214,8 +187,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   function prepare(element, extra) {
     const source = element.parentElement;
     drag = { element, source, next: element.nextElementSibling, columnId: element.dataset.columnId, completed: element.classList.contains('completed'), ...extra };
-    document.addEventListener('keydown', key, true);
-    window.addEventListener('blur', cancel);
+    input.track(drag);
   }
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
@@ -224,21 +196,10 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (element.querySelector('.task-inline-input')) { announce('Finish editing this task before moving it.'); return; }
     const touch = event.pointerType === 'touch';
     prepare(element, { touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY });
-    if (touch) drag.hold = setTimeout(begin, 350);
-    document.addEventListener('pointermove', move, { passive: false });
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', cancel);
-  });
-  // Let a swipe scroll the board. Once a hold picks up the card, keep its movement in the drag.
-  board.addEventListener('touchmove', event => {
-    if (drag?.touch && drag.active && event.cancelable) event.preventDefault();
-  }, { passive: false });
-  board.addEventListener('contextmenu', event => {
-    if (drag?.touch) event.preventDefault();
   });
   board.addEventListener('keydown', event => {
     const element = event.target.closest('[data-task]');
-    if (event.target !== element || drag || !canStart() || (event.key !== ' ' && event.key !== 'Enter')) return;
+    if ((event.key !== ' ' && event.key !== 'Enter') || event.repeat || event.target !== element || drag || !canStart()) return;
     if (element.querySelector('.task-inline-input')) { announce('Finish editing this task before moving it.'); return; }
     event.preventDefault();
     const rect = element.getBoundingClientRect();
@@ -246,8 +207,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     begin();
   });
   board.addEventListener('dragstart', event => { if (drag) event.preventDefault(); });
-  board.addEventListener('click', event => {
-    if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation(); }
-  }, true);
-  return { cancel, isDragging: () => Boolean(drag?.active) };
+  return {
+    cancel: () => finish(true),
+    isDragging: () => Boolean(drag?.active),
+    isTracking: () => drag !== null,
+  };
 }

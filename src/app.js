@@ -1,7 +1,8 @@
 import { transition, taskCount, uid } from './model.js';
-import { load, save } from './storage.js';
-import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
+import { load, save, STORAGE_CONFLICT, STORAGE_KEY } from './storage.js';
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
+import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, workspaceHTML } from './view.js';
 import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 
@@ -19,6 +20,7 @@ let categoryManagerDrag;
 let activeInlineEdit = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
@@ -26,8 +28,6 @@ document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#column-move-help').textContent = t.columnMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
-const button = (action, label, glyph, cls = '', attrs = '') => `<button type="button" data-action="${action}" class="${cls}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
-const iconButton = (action, label, glyph, attrs = '') => button(action, label, glyph, 'icon-button', `aria-label="${e(label)}" title="${e(label)}" ${attrs}`);
 let announceTimer;
 function announce(text) {
   const live = document.querySelector('#category-manager[open] [role="status"]') || document.querySelector('#announcer');
@@ -42,7 +42,9 @@ function pulse(ms = 10) {
 }
 function persist() {
   if (!loaded.readOnly) {
-    const result = save(storage, state);
+    const result = save(storage, state, loaded.raw);
+    if (result.ok) loaded.raw = result.raw;
+    if (result.readOnly) loaded.readOnly = true;
     storageError = result.ok ? '' : result.error;
   }
   refreshStatus();
@@ -53,11 +55,11 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const layoutSelector = undoKind === 'task' ? '[data-task]'
     : action.type === 'column.delete' || undoKind === 'column' ? '.column'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
-  const before = new Map(layoutSelector && !reduce.matches ? [...document.querySelectorAll(layoutSelector)].map(el => [el.dataset.task || el.dataset.column || el.dataset.category, el.getBoundingClientRect()]) : []);
+  const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [el.dataset.task || el.dataset.column || el.dataset.category, el.getBoundingClientRect()]) : []);
   try { state = transition(state, action); persist(); }
   catch (error) { announce(error.message); return false; }
   if (render) renderApp(focus);
-  if (render && layoutSelector && !reduce.matches) for (const el of document.querySelectorAll(layoutSelector)) {
+  if (render && layoutSelector && !reduce.matches) for (const el of app.querySelectorAll(layoutSelector)) {
     const old = before.get(el.dataset.task || el.dataset.column || el.dataset.category);
     const rect = el.getBoundingClientRect();
     if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
@@ -71,15 +73,6 @@ function refreshStatus() {
     const warning = document.querySelector(selector);
     if (warning) { warning.hidden = !storageError; warning.innerHTML = `<span>${e(storageError)}</span>${loaded.readOnly ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
   }
-}
-function categoryTabsHTML() {
-  return `<div class="category-navigation">
-    <div class="category-tabs" role="tablist" aria-label="Categories">${state.categories.map(c => {
-      const selected = c.id === state.selectedId;
-      return `<button type="button" id="category-tab-${c.id}" class="category-tab" role="tab" aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}" data-action="category.select" data-id="${c.id}" data-category="${c.id}"><span class="category-tab-content"><span class="category-name">${e(c.name)}</span>${selected ? '<span class="category-underline" aria-hidden="true"></span>' : ''}</span></button>`;
-    }).join('')}</div>
-    ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
-  </div>`;
 }
 function focusCategory(id = state.selectedId) {
   const tab = document.querySelector(`#category-tab-${id}`);
@@ -116,15 +109,8 @@ function moveCategory(categoryId, index, { render = true } = {}) {
   const { name } = state.categories[from];
   dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
 }
-function taskFieldHTML(task, field) {
-  if (field === 'body' && !task.body) return '';
-  const tag = field === 'title' ? 'h3' : 'p';
-  const label = p.editField(field, task.title);
-  const content = linkify(task[field]);
-  return `<${tag} class="task-field">${content}<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(label)}"></button></${tag}>`;
-}
 function updateTaskLabels(card, task) {
-  const toggleLabel = task.done ? p.reopen(task.title) : p.complete(task.title);
+  const toggleLabel = taskToggleLabel(task);
   card.querySelector('.task-check').title = toggleLabel;
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', toggleLabel);
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
@@ -218,25 +204,54 @@ function editTaskField(trigger, { select = false, hideOutline = false, draft = n
     }
   });
 }
-function taskHTML(task, colId) {
-  return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-column-id="${colId}" tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help">
-    <label class="task-check" title="${e(task.done ? p.reopen(task.title) : p.complete(task.title))}"><input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${e(task.done ? p.reopen(task.title) : p.complete(task.title))}"><span>${icon('check')}</span></label>
-    <div class="task-text">${taskFieldHTML(task, 'title')}${taskFieldHTML(task, 'body')}</div>
-  </article>`;
+function moveColumn(columnId, index) {
+  const columns = current()?.columns ?? [];
+  const from = columns.findIndex(col => col.id === columnId);
+  if (from < 0 || from === index) return;
+  dispatch({ type: 'column.move', columnId, index }, {
+    render: false,
+    message: p.position(columns[from].name, index, columns.length),
+  });
 }
-function columnHTML(col) {
-  const tone = [...col.id].reduce((total, char) => total + char.charCodeAt(0), 0) % 3;
-  const active = col.tasks.filter(task => !task.done);
-  const completed = col.tasks.filter(task => task.done);
-  return `<section class="column tone-${tone}" data-column="${col.id}" aria-labelledby="col-${col.id}">
-    <header class="column-head"><h2 id="col-${col.id}"><button type="button" class="column-title-drag" data-drag="${col.id}" aria-label="${e(p.drag(col.name))}" aria-describedby="column-move-help">${e(col.name)}</button></h2>${iconButton('task.add', 'Add a task', 'plus', `data-id="${col.id}"`)}${iconButton('column.menu', p.menu(col.name), 'dots', `data-id="${col.id}" aria-haspopup="menu" aria-expanded="false"`)}</header>
-    <div class="task-list">${active.map(task => taskHTML(task, col.id)).join('')}</div>
-    <details class="completed-section" ${completed.length && expandedCompleted.has(col.id) ? 'open' : ''}>
-      <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-      <div class="completed-task-list">${completed.map(task => taskHTML(task, col.id)).join('')}</div>
-    </details>
-  </section>`;
+
+function moveTask(taskId, columnId, toColumnId, index) {
+  const columns = current()?.columns ?? [];
+  const destination = columns.find(col => col.id === toColumnId);
+  const source = columns.find(col => col.id === columnId);
+  const task = source?.tasks.find(task => task.id === taskId);
+  if (!destination || !task) return;
+  if (source === destination && source.tasks.filter(peer => peer.done === task.done).indexOf(task) === index) return;
+
+  // The drag index is relative to the visible group. The saved array interleaves both groups.
+  const rest = destination.tasks.filter(task => task.id !== taskId);
+  const peers = rest.filter(peer => peer.done === task.done);
+  const before = peers[index];
+  const after = peers[index - 1];
+  const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
+  dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex }, {
+    render: false,
+    message: p.taskPosition(destination.name, index, peers.length + 1),
+  });
 }
+
+function attachBoardDrags(board, tabs) {
+  const drags = [];
+  const options = {
+    ...dragFeedback,
+    canStart: () => !drags.some(drag => drag.isTracking()),
+    onStart: () => closeMenu(false),
+  };
+  drags.push(
+    attachColumnDrag({ ...options, board, onDrop: moveColumn }),
+    attachTaskDrag({ ...options, board, onDrop: moveTask }),
+    attachTabDrag({ ...options, tabs, onDrop: (id, index) => moveCategory(id, index, { render: false }) }),
+  );
+  return {
+    cancel() { for (const drag of drags) drag.cancel(); },
+    isDragging: () => drags.some(drag => drag.isDragging()),
+  };
+}
+
 function renderApp(focus = null) {
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
@@ -250,45 +265,11 @@ function renderApp(focus = null) {
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
-  app.innerHTML = `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-      <header class="topbar">${categoryTabsHTML()}</header>
-      <div id="category-panel" class="category-panel" ${cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"'}>
-      <div id="storage-warning" role="alert" hidden></div>
-      <div id="board" class="board ${!cat?.columns.length ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} columns" tabindex="0">
-        ${cat?.columns.length ? cat.columns.map(columnHTML).join('') + button('column.add', t.addColumn, 'plus', 'add-column-tile') : `<div class="empty-board"><span class="empty-symbol">${icon('sprout')}</span><h2>${cat ? t.emptyColumns : t.emptyCategories}</h2><p>${cat ? t.emptyColumnsBody : t.emptyCategoriesBody}</p>${button(cat ? 'column.add' : 'category.add', cat ? t.addColumn : t.newCategory, 'plus', 'primary-button')}</div>`}
-      </div>
-      </div>
-    </main><div id="toast" class="toast" ${toast ? '' : 'hidden'}><span>${e(toast)}</span>${state.trash.length ? button('undo', t.undo, 'undo', 'toast-undo') : ''}${iconButton('toast.close', t.dismiss, 'close')}</div>`;
+  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, toast);
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   board.scrollLeft = boardScroll; board.scrollTop = boardTop;
-  const columnDrag = attachColumnDrag({ board, reducedMotion: () => reduce.matches, announce, pulse, canStart: () => !tabDrag.isDragging() && !taskDrag.isDragging(), onDrop: (columnId, index) => {
-    const col = current()?.columns.find(c => c.id === columnId);
-    if (col) dispatch({ type: 'column.move', columnId, index }, { render: false, message: p.position(col.name, index, current().columns.length) });
-  } });
-  const taskDrag = attachTaskDrag({ board, reducedMotion: () => reduce.matches, announce, pulse, canStart: () => !tabDrag.isDragging() && !columnDrag.isDragging(), onStart: () => closeMenu(false), onDrop: (taskId, columnId, toColumnId, index) => {
-    const cols = current()?.columns;
-    const destination = cols?.find(c => c.id === toColumnId);
-    const source = cols?.find(c => c.id === columnId);
-    const task = source?.tasks.find(t => t.id === taskId);
-    if (!destination || !task) return;
-    if (source === destination && source.tasks.filter(t => t.done === task.done).indexOf(task) === index) return;
-    // The drag index is relative to the visible group; the saved array interleaves both groups.
-    const rest = destination.tasks.filter(t => t.id !== taskId);
-    const peers = rest.filter(t => t.done === task.done);
-    const before = peers[index];
-    const after = peers[index - 1];
-    const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
-    dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex }, { render: false, message: p.taskPosition(destination.name, index, peers.length + 1) });
-  } });
-  const tabDrag = attachTabDrag({ tabs, reducedMotion: () => reduce.matches, announce, pulse, canStart: () => !columnDrag.isDragging() && !taskDrag.isDragging(), onStart: () => closeMenu(false), onDrop: (categoryId, index) => {
-    moveCategory(categoryId, index, { render: false });
-  } });
-  const drags = [tabDrag, columnDrag, taskDrag];
-  dragController = {
-    cancel() { for (const drag of drags) drag.cancel(); },
-    isDragging: () => drags.some(drag => drag.isDragging()),
-  };
+  dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
   if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   refreshStatus();
@@ -344,7 +325,7 @@ function renderCategoryManager(focusId, action) {
     : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`;
   const list = content.querySelector('.managed-categories');
   categoryManagerDrag = list ? attachCategoryDrag({
-    list, dialog: categoryManager, reducedMotion: () => reduce.matches, announce, pulse, onDrop: moveCategory,
+    ...dragFeedback, list, dialog: categoryManager, onDrop: moveCategory,
   }) : null;
   if (action) {
     const row = list?.querySelector(`[data-managed-category="${focusId}"]`);
@@ -390,7 +371,7 @@ function nameDialog(kind, id = null, returnTo) {
   const original = entity?.name || '';
   const heading = entity ? (kind === 'category' ? t.renameCategory : t.renameColumn) : (kind === 'category' ? t.newCategory : t.addColumn);
   const compact = kind === 'column' && !entity;
-  openDialog(`<form id="name-form"${compact ? ' class="compact-name-form"' : ''}><div class="dialog-heading">${compact ? '' : `<span class="dialog-icon">${icon(kind === 'category' ? 'folder' : 'panel')}</span>`}${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, returnTo);
+  openDialog(`<form${compact ? ' class="compact-name-form"' : ''}>${dialogHeading(compact ? null : kind === 'category' ? 'folder' : 'panel')}<h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, returnTo);
   const input = dialog.querySelector('#name'); input.focus(); input.select();
   dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
@@ -440,12 +421,12 @@ function removeEntity(kind, id, returnTo) {
     else document.querySelector('[data-action="column.add"]')?.focus({ preventScroll: true });
   };
   if (kind === 'column' ? col.tasks.length === 0 : cat.columns.length === 0) return doRemove();
-  openDialog(`<div class="dialog-heading"><span class="dialog-icon warning">${icon('trash')}</span>${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.columns.length, kind === 'category' ? taskCount(cat) : col.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
+  openDialog(`${dialogHeading('trash', true)}<h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.columns.length, kind === 'category' ? taskCount(cat) : col.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
 }
 function settings() {
-  openDialog(`<div class="dialog-heading"><span class="dialog-icon">${icon('settings')}</span>${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title">${t.settings}</h2><p class="dialog-description">${t.preferencesBody}</p><label class="preference"><span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${typeof navigator.vibrate === 'function' ? t.hapticsDetail : t.hapticsUnavailable}</small></span><input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''} ${typeof navigator.vibrate === 'function' ? '' : 'disabled'}></label><p class="settings-motion">${t.motion}</p><div class="settings-local"><strong>${t.local}</strong><p>${t.localDetail}</p><p>${t.undoDetail}</p></div><div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
+  openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.settings}</h2><p class="dialog-description">${t.preferencesBody}</p><label class="preference"><span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${typeof navigator.vibrate === 'function' ? t.hapticsDetail : t.hapticsUnavailable}</small></span><input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''} ${typeof navigator.vibrate === 'function' ? '' : 'disabled'}></label><p class="settings-motion">${t.motion}</p><div class="settings-local"><strong>${t.local}</strong><p>${t.localDetail}</p><p>${t.undoDetail}</p></div><div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
@@ -471,7 +452,7 @@ document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) return;
-  if (dragController?.isDragging()) dragController.cancel();
+  dragController?.cancel();
   if (categoryManager.open) categoryManagerDrag?.cancel();
   const action = target.dataset.action;
   const id = target.dataset.id;
@@ -535,9 +516,12 @@ categoryManager.addEventListener('close', () => {
 window.addEventListener('pagehide', () => activeInlineEdit?.());
 window.addEventListener('resize', () => { dragController?.cancel(); categoryManagerDrag?.cancel(); closeMenu(false); });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
-// Avoid silent cross-tab overwrites: another tab's write makes this tab read-only until reload.
 window.addEventListener('storage', event => {
-  if (event.storageArea === storage) { loaded.readOnly = true; storageError = 'Saved data changed in another tab. Reload this tab before making further changes; this session will not overwrite it.'; refreshStatus(); announce(storageError); }
+  if (event.storageArea !== storage || (event.key !== STORAGE_KEY && event.key !== null)) return;
+  loaded.readOnly = true;
+  storageError = STORAGE_CONFLICT;
+  refreshStatus();
+  announce(storageError);
 });
 renderApp();
 if (loaded.fresh) persist();

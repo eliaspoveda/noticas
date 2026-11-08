@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, transition as act, validateState } from '../src/model.js';
-import { load, save, STORAGE_KEY } from '../src/storage.js';
+import { load, save, STORAGE_CONFLICT, STORAGE_KEY } from '../src/storage.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
@@ -20,6 +20,9 @@ test('category lifecycle, isolation and selected fallback', () => {
 test('column CRUD, clamped order, independent category and restored position', () => {
   let s = initialState(); const original = structuredClone(s.categories[1]);
   const first = s.categories[0].columns[0];
+  for (const index of [undefined, NaN, 1.5]) {
+    assert.deepEqual(act(s, { type: 'column.move', columnId: first.id, index }), s);
+  }
   s = act(s, { type: 'column.move', columnId: first.id, index: 999 });
   assert.equal(s.categories[0].columns[2].id, first.id);
   assert.deepEqual(s.categories[1], original);
@@ -52,7 +55,7 @@ test('task moves preserve content and completion within a column, across columns
   assert.deepEqual(s.categories[1], original.categories[1]);
   assert.deepEqual(s.trash, original.trash);
   assert.equal(taskIds(s).length, new Set(taskIds(s)).size);
-  const storage = memory(); save(storage, s);
+  const storage = memory(); save(storage, s, null);
   assert.deepEqual(load(storage).state, s);
   assert.ok(validateState(s));
 });
@@ -79,27 +82,54 @@ test('undo restores a previously deleted task from an older save after restoring
   s.trash.push({ kind: 'task', entity: task, index: 0, categoryId: category.id, columnId: column.id });
   s = act(s, { type: 'column.delete', columnId: column.id });
   s = act(s, { type: 'category.delete' });
-  const storage = memory(); save(storage,s); s = load(storage).state;
+  const storage = memory(); save(storage,s,null); s = load(storage).state;
   for (let i=0;i<3;i++) s = act(s,{type:'undo'});
   assert.deepEqual(s.categories[0].columns[0].tasks[0], task);
   assert.ok(validateState(s));
 });
-test('all content, selection, sidebar, haptic preference and order persist', () => {
+test('content, selection, haptic preference and order persist', () => {
   let s = initialState(); const col = s.categories[0].columns[0];
   s = act(s, { type: 'column.move', columnId: col.id, index: 2 });
-  s = act(s, { type: 'sidebar', collapsed: true }); s = act(s, { type: 'haptics', enabled: true });
+  s = act(s, { type: 'haptics', enabled: true });
   s = act(s, { type: 'category.select', categoryId: s.categories[1].id });
-  const storage = memory(); assert.equal(save(storage,s).ok,true); assert.deepEqual(load(storage).state,s);
+  const storage = memory(); assert.equal(save(storage,s,null).ok,true); assert.deepEqual(load(storage).state,s);
+});
+test('older workspaces keep their content when the obsolete sidebar preference is removed', () => {
+  const state = initialState();
+  const storage = memory();
+  const legacy = JSON.stringify({ ...state, sidebarCollapsed: true });
+  storage.setItem(STORAGE_KEY, legacy);
+
+  const loaded = load(storage);
+  assert.deepEqual(loaded.state, state);
+  assert.equal(storage.getItem(STORAGE_KEY), legacy);
+  assert.equal(save(storage, loaded.state, loaded.raw).ok, true);
+  assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), state);
+});
+test('a stale workspace cannot overwrite a newer save or recreate a cleared one', () => {
+  const storage = memory();
+  const first = load(storage);
+  assert.equal(save(storage, first.state, first.raw).ok, true);
+  const second = load(storage);
+  const updated = act(second.state, { type: 'category.add', name: 'Later' });
+  const result = save(storage, updated, second.raw);
+  assert.equal(result.ok, true);
+
+  assert.deepEqual(save(storage, first.state, second.raw), { ok: false, error: STORAGE_CONFLICT, readOnly: true });
+  assert.deepEqual(load(storage).state, updated);
+  storage.data.clear();
+  assert.equal(save(storage, updated, result.raw).readOnly, true);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
 });
 test('empty saved workspace is never reseeded', () => {
   let s = initialState(); while(s.categories.length) s = act(s,{type:'category.delete'});
-  const storage = memory(); save(storage,s); const result=load(storage);
+  const storage = memory(); save(storage,s,null); const result=load(storage);
   assert.equal(result.state.categories.length,0); assert.equal(result.fresh,undefined); assert.equal(result.state.selectedId,null);
 });
 test('blocked storage and malformed content preserve existing raw data', () => {
   const storage = memory(); storage.setItem(STORAGE_KEY,'{broken');
   const result=load(storage); assert.equal(result.readOnly,true); assert.equal(storage.getItem(STORAGE_KEY),'{broken');
-  assert.equal(save({ setItem(){throw new Error('QuotaExceeded');}},initialState()).ok,false);
+  assert.equal(save({ getItem: () => null, setItem() { throw new Error('QuotaExceeded'); } }, initialState(), null).ok,false);
   assert.equal(load({ getItem(){throw new Error('Security');}}).readOnly,true);
   const s=initialState(); s.categories[0].columns[0].tasks[0].done='yes'; assert.equal(validateState(s),false);
 });

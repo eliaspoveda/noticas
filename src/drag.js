@@ -1,3 +1,5 @@
+import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
+
 export function attachColumnDrag(options) {
   return attachListDrag(options, 'column');
 }
@@ -13,7 +15,6 @@ export function attachCategoryDrag({ list, dialog, ...options }) {
 // The preview order stays in the DOM until a successful drop.
 function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {}, ghostHost = document.body }, type) {
   let drag = null;
-  let suppressClick = false;
   let settlePrevious = null;
   const tabs = type === 'tab';
   const vertical = type === 'category';
@@ -24,6 +25,7 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs ? itemSelector : '[data-drag]';
+  const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const end = () => type === 'column' ? board.querySelector('.add-column-tile') : null;
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
@@ -85,34 +87,15 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    const ghost = drag.element.cloneNode(true);
-    ghost.classList.add('drag-ghost');
-    if (vertical) ghost.classList.add('category-drag-ghost');
-    ghost.setAttribute('aria-hidden', 'true');
-    ghost.inert = true;
-    if (tabs) ghost.removeAttribute('id');
-    ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-    ghost.style.width = `${rect.width}px`;
-    if (tabs || vertical) ghost.style.height = `${rect.height}px`;
-    ghost.style.left = '0'; ghost.style.top = '0';
-    ghostHost.append(ghost);
-    drag.ghost = ghost;
-    ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - 5}px, 0) rotate(1deg)`;
+    drag.ghost = createDragGhost(drag.element, ghostHost, rect, vertical ? 'category-drag-ghost' : '', tabs || vertical);
+    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - 5}px, 0) rotate(1deg)`;
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     announce(`${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
-  function move(event) {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    drag.x = event.clientX; drag.y = event.clientY;
-    if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 6) {
-      if (drag.touch) return cancel();
-      begin();
-    }
-    if (!drag.active) return;
-    event.preventDefault();
+  function move() {
     drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0) rotate(1deg)`;
     preview();
   }
@@ -120,16 +103,8 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     if (!drag) return;
     const previous = drag;
     drag = null;
-    clearTimeout(previous.hold);
-    cancelAnimationFrame(previous.raf);
-    document.removeEventListener('pointermove', move);
-    document.removeEventListener('pointerup', up);
-    document.removeEventListener('pointercancel', cancel);
-    document.removeEventListener('keydown', key, true);
-    window.removeEventListener('blur', cancel);
+    input.release();
     if (!previous.active) return;
-    suppressClick = true;
-    setTimeout(() => { suppressClick = false; }, 0);
     const index = items().indexOf(previous.element);
     if (cancelled) {
       const before = new Map(items().map(el => [el.dataset[idKey], el.getBoundingClientRect()]));
@@ -138,50 +113,37 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
       flip(before);
     }
     const destination = dragRect(previous.element);
-    const ghost = previous.ghost;
-    // Keep the item hidden until its floating preview settles.
-    const animation = !reducedMotion() && ghost.animate([
-      { transform: ghost.style.transform },
-      { transform: `translate3d(${destination.left}px, ${destination.top}px, 0) rotate(0deg)` }
-    ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
     const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
-      ghost.remove(); previous.element.classList.remove(placeholder);
+      previous.ghost.remove();
+      previous.element.classList.remove(placeholder);
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
-    if (animation) animation.finished.then(settle, settle); else settle();
+    // Keep the item hidden until its floating preview settles.
+    settleDragGhost(previous.ghost, destination, reducedMotion, settle);
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else { onDrop(previous.element.dataset[idKey], index); pulse(12); }
     if (vertical && previous.keyboard) previous.handle.focus();
-    else if (!animation) previous.handle.focus({ preventScroll: true });
+    else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
   }
   function up(event) {
-    if (drag?.pointerId !== event.pointerId) return;
     if ((tabs || vertical) && drag.active) {
       const rect = board.getBoundingClientRect();
       const { clientX: x, clientY: y } = event;
-      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return cancel();
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return finish(true);
       drag.x = x;
       drag.y = y;
       preview();
     }
     finish();
   }
-  function cancel() { finish(true); }
-  function key(event) {
-    if (!drag) return;
-    if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finish(true); return; }
-    if (!drag.keyboard) return;
-    if ([' ', 'Enter', previousKey, nextKey, 'Tab'].includes(event.key)) { event.preventDefault(); event.stopImmediatePropagation(); }
-    if (event.key === ' ' || event.key === 'Enter') { finish(); return; }
-    if (event.key === 'Tab') { finish(true); return; }
-    if (event.key !== previousKey && event.key !== nextKey) return;
+  function moveKeyboard(key) {
     const list = items(); const from = list.indexOf(drag.element);
-    const to = Math.max(0, Math.min(list.length - 1, from + (event.key === nextKey ? 1 : -1)));
+    const to = Math.max(0, Math.min(list.length - 1, from + (key === nextKey ? 1 : -1)));
     if (to === from) return;
     const before = new Map(list.map(el => [el.dataset[idKey], el.getBoundingClientRect()]));
     if (to < from) board.insertBefore(drag.element, list[to]);
@@ -196,15 +158,14 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
   board.addEventListener('keydown', event => {
     const handle = event.target.closest(handleSelector);
     const lift = tabs ? event.shiftKey && event.key === ' ' : event.key === ' ' || event.key === 'Enter';
-    if (!handle || handle.disabled || drag || !canStart() || !lift) return;
+    if (!lift || event.repeat || !handle || handle.disabled || drag || !canStart()) return;
     event.preventDefault();
     const element = handle.closest(itemSelector);
     const rect = dragRect(element);
     const original = items();
     drag = { handle, element, keyboard: true, startX: rect.left + 20, startY: rect.top + 20, original, index: original.indexOf(element) };
+    input.track(drag);
     begin();
-    document.addEventListener('keydown', key, true);
-    window.addEventListener('blur', cancel);
   });
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
@@ -216,23 +177,11 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     const original = items();
     const touch = tabs && event.pointerType === 'touch';
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
-    if (touch) drag.hold = setTimeout(begin, 350);
-    document.addEventListener('pointermove', move, { passive: false });
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', cancel);
-    document.addEventListener('keydown', key, true);
-    window.addEventListener('blur', cancel);
+    input.track(drag);
   });
-  if (tabs) {
-    board.addEventListener('touchmove', event => {
-      if (drag?.touch && drag.active && event.cancelable) event.preventDefault();
-    }, { passive: false });
-    board.addEventListener('contextmenu', event => {
-      if (drag?.touch) event.preventDefault();
-    });
-  }
-  board.addEventListener('click', event => {
-    if (suppressClick) { event.preventDefault(); event.stopImmediatePropagation(); }
-  }, true);
-  return { cancel, isDragging: () => Boolean(drag?.active) };
+  return {
+    cancel: () => finish(true),
+    isDragging: () => Boolean(drag?.active),
+    isTracking: () => drag !== null,
+  };
 }

@@ -1,6 +1,6 @@
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', addColumn: 'Add column', addTask: 'Add task',
+  newCategory: 'New category', addColumn: 'Add column', addTask: 'Add a task',
   editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder the tabs. Changes save as you go.',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
@@ -8,9 +8,8 @@ export const copy = {
   saved: 'Saved in this browser', local: 'Local prototype',
   emptyCategories: 'Make room for something.', emptyCategoriesBody: 'Create your first category, then give your tasks and ideas a home.',
   emptyColumns: 'A fresh page, just for you.', emptyColumnsBody: 'Add a column to collect a few tasks or let an idea take shape.',
-  save: 'Save changes', cancel: 'Cancel', renameCategory: 'Rename category', renameColumn: 'Rename column', editTask: 'Edit task',
-  name: 'Name', title: 'Title', notes: 'Notes', optional: 'optional', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
-  fieldHint: 'Plain text. Website links become clickable after saving.', shortcut: 'Ctrl / ⌘ + Enter to save',
+  save: 'Save changes', cancel: 'Cancel', renameCategory: 'Rename category', renameColumn: 'Rename column',
+  name: 'Name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
   inlineHelp: 'Edit in place. Click away or press Control or Command plus Enter to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change columns. Press Enter to place or Escape to cancel.',
   columnMoveHelp: 'Press Space or Enter to pick up this column. Use Left or Right to move it. Press Enter to place or Escape to cancel.',

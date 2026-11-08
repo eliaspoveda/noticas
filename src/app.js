@@ -2,7 +2,7 @@ import { transition, taskCount, uid } from './model.js';
 import { load, save } from './storage.js';
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
-import { attachColumnDrag, attachTabDrag } from './drag.js';
+import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 
 let storage;
@@ -15,11 +15,13 @@ let toast = '';
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let categoryManagerDrag;
 let activeInlineEdit = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#editor');
+const categoryManager = document.querySelector('#category-manager');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#column-move-help').textContent = t.columnMoveHelp;
@@ -28,7 +30,7 @@ const button = (action, label, glyph, cls = '', attrs = '') => `<button type="bu
 const iconButton = (action, label, glyph, attrs = '') => button(action, label, glyph, 'icon-button', `aria-label="${e(label)}" title="${e(label)}" ${attrs}`);
 let announceTimer;
 function announce(text) {
-  const live = document.querySelector('#announcer');
+  const live = document.querySelector('#category-manager[open] [role="status"]') || document.querySelector('#announcer');
   live.textContent = '';
   clearTimeout(announceTimer);
   announceTimer = setTimeout(() => { live.textContent = text; }, 35);
@@ -64,18 +66,19 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (message) announce(storageError ? `${message} ${storageError}` : message);
   return true;
 }
-function categoryIcon(category) {
-  return category.name.toLowerCase() === 'work' ? 'work' : category.name.toLowerCase() === 'personal' ? 'personal' : 'folder';
-}
 function refreshStatus() {
-  const warning = document.querySelector('#storage-warning');
-  if (warning) { warning.hidden = !storageError; warning.innerHTML = `<span>${e(storageError)}</span>${loaded.readOnly ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
+  for (const selector of ['#storage-warning', '#category-manager-warning']) {
+    const warning = document.querySelector(selector);
+    if (warning) { warning.hidden = !storageError; warning.innerHTML = `<span>${e(storageError)}</span>${loaded.readOnly ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
+  }
 }
 function categoryTabsHTML() {
-  const cat = current();
   return `<div class="category-navigation">
-    <div class="category-tabs" role="tablist" aria-label="Categories">${state.categories.map(c => `<button type="button" id="category-tab-${c.id}" class="category-tab" role="tab" aria-selected="${c.id === state.selectedId}" aria-controls="category-panel" aria-keyshortcuts="Shift+Space" tabindex="${c.id === state.selectedId ? 0 : -1}" data-action="category.select" data-id="${c.id}" data-category="${c.id}"><span class="category-tab-content">${icon(categoryIcon(c))}<span class="category-name">${e(c.name)}</span></span></button>`).join('')}</div>
-    <div class="category-actions">${iconButton('category.add', t.newCategory, 'plus')}${iconButton('category.menu', cat ? p.menu(cat.name) : 'Options', 'dots', `data-id="${state.selectedId || ''}" aria-haspopup="menu" aria-expanded="false"`)}</div>
+    <div class="category-tabs" role="tablist" aria-label="Categories">${state.categories.map(c => {
+      const selected = c.id === state.selectedId;
+      return `<button type="button" id="category-tab-${c.id}" class="category-tab" role="tab" aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false" aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}" data-action="category.select" data-id="${c.id}" data-category="${c.id}"><span class="category-tab-content"><span class="category-name">${e(c.name)}</span>${selected ? '<span class="category-underline" aria-hidden="true"></span>' : ''}</span></button>`;
+    }).join('')}</div>
+    ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
   </div>`;
 }
 function focusCategory(id = state.selectedId) {
@@ -83,17 +86,35 @@ function focusCategory(id = state.selectedId) {
   if (tab) {
     tab.focus({ preventScroll: true });
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  } else document.querySelector('[data-action="category.add"]')?.focus({ preventScroll: true });
+  } else document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
 }
 function selectCategory(id) {
+  closeMenu(false);
   if (id === state.selectedId) { focusCategory(id); return; }
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
+  const previousUnderline = !reduce.matches && document.querySelector('.category-tabs .category-underline')?.getBoundingClientRect();
   dragController?.cancel(); toast = '';
   dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) });
   const board = document.querySelector('#board'); board.scrollLeft = 0; board.scrollTop = 0;
   if (!reduce.matches) board.animate([{ opacity: .3, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180 });
   focusCategory(id);
+  if (previousUnderline?.width) {
+    const underline = document.querySelector('.category-tabs .category-underline');
+    const next = underline.getBoundingClientRect();
+    if (next.width) {
+      underline.animate([
+        { transform: `translateX(${previousUnderline.left - next.left}px) scaleX(${previousUnderline.width / next.width})` },
+        { transform: 'none' },
+      ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  }
+}
+function moveCategory(categoryId, index, { render = true } = {}) {
+  const from = state.categories.findIndex(c => c.id === categoryId);
+  if (from < 0 || from === index) return;
+  const { name } = state.categories[from];
+  dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
 }
 function taskFieldHTML(task, field) {
   if (field === 'body' && !task.body) return '';
@@ -261,10 +282,7 @@ function renderApp(focus = null) {
     dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex }, { render: false, message: p.taskPosition(destination.name, index, peers.length + 1) });
   } });
   const tabDrag = attachTabDrag({ tabs, reducedMotion: () => reduce.matches, announce, pulse, canStart: () => !columnDrag.isDragging() && !taskDrag.isDragging(), onStart: () => closeMenu(false), onDrop: (categoryId, index) => {
-    const from = state.categories.findIndex(c => c.id === categoryId);
-    if (from < 0 || from === index) return;
-    const { name } = state.categories[from];
-    dispatch({ type: 'category.move', categoryId, index }, { render: false, message: p.position(name, index, state.categories.length) });
+    moveCategory(categoryId, index, { render: false });
   } });
   const drags = [tabDrag, columnDrag, taskDrag];
   dragController = {
@@ -282,27 +300,74 @@ function closeMenu(restoreFocus = true) {
   if (restoreFocus && menu.trigger.isConnected) menu.trigger.focus();
   menu = null;
 }
-function showMenu(kind, id, trigger) {
-  if (menu?.trigger === trigger) return closeMenu();
+function showMenu(kind, id, trigger, point) {
+  const fromTab = trigger.matches('.category-tab');
+  if (!fromTab && menu?.trigger === trigger) return closeMenu();
   closeMenu(false);
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
-  el.setAttribute('aria-label', kind === 'category' ? 'Options' : 'Column options');
-  if (id) el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`) + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
-  if (kind === 'category') {
-    if (id) el.innerHTML += '<div class="menu-divider"></div>';
+  const label = fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
+    : kind === 'category' ? 'Options' : 'Column options';
+  el.setAttribute('aria-label', label);
+  if (kind === 'category' && !fromTab) {
+    el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
+      + button('category.manage', t.editCategories, null, '', 'role="menuitem"') + '<div class="menu-divider"></div>';
     if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
     el.innerHTML += button('settings', t.settings, null, '', 'role="menuitem"');
+  } else if (id) {
+    el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
+      + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
   }
   document.body.append(el);
   const rect = trigger.getBoundingClientRect();
-  el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, rect.right - el.offsetWidth))}px`;
-  el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, rect.bottom + 6))}px`;
+  const left = point?.x ?? (fromTab ? rect.left : rect.right - el.offsetWidth);
+  const top = point?.y ?? rect.bottom + 6;
+  el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left))}px`;
+  el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top))}px`;
   menu = { element: el, trigger };
   trigger.setAttribute('aria-expanded', 'true');
   el.querySelector('button:not(:disabled)')?.focus();
 }
+function renderCategoryManager(focusId, action) {
+  categoryManagerDrag?.cancel();
+  const content = categoryManager.querySelector('.category-manager-categories');
+  const rows = state.categories.map(({ id, name }) => {
+    const attrs = `data-id="${id}"`;
+    return `<li data-managed-category="${id}">
+      <button type="button" class="icon-button category-drag-handle" data-drag aria-label="${e(p.drag(name))}" aria-describedby="category-manager-drag-help"${state.categories.length === 1 ? ' disabled' : ''}>${icon('grip')}</button>
+      <span class="managed-category-name">${e(name)}</span>
+      <div class="managed-category-actions">
+        ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs)}
+        ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs)}
+      </div></li>`;
+  });
+  content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
+    : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`;
+  const list = content.querySelector('.managed-categories');
+  categoryManagerDrag = list ? attachCategoryDrag({
+    list, dialog: categoryManager, reducedMotion: () => reduce.matches, announce, pulse, onDrop: moveCategory,
+  }) : null;
+  if (action) {
+    const row = list?.querySelector(`[data-managed-category="${focusId}"]`);
+    const control = row?.querySelector(`[data-action="${action}"]`)
+      || categoryManager.querySelector('[data-action="category.manage-close"]');
+    control.focus();
+  }
+}
+function editCategories() {
+  closeMenu();
+  categoryManager.innerHTML = `<div class="dialog-heading"><h2 id="category-manager-title" tabindex="-1">${t.editCategories}</h2>${iconButton('category.manage-close', t.close, 'close')}</div>
+    <p class="dialog-description">${t.editCategoriesHelp}</p>
+    <div id="category-manager-warning" role="alert" hidden></div>
+    <div class="category-manager-categories"></div>
+    <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`;
+  renderCategoryManager();
+  refreshStatus();
+  categoryManager.showModal();
+  categoryManager.querySelector('#category-manager-title').focus();
+}
 function openDialog(content, returnTo) {
-  dialogReturn = returnTo || menu?.trigger || document.activeElement;
+  dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
   dialog.innerHTML = content;
   dialogDirty = () => false;
@@ -320,13 +385,12 @@ function closeDialog(force = false) {
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
-function nameDialog(kind, id = null) {
+function nameDialog(kind, id = null, returnTo) {
   const entity = kind === 'category' ? state.categories.find(c => c.id === id) : current()?.columns.find(c => c.id === id);
   const original = entity?.name || '';
-  const trigger = menu?.trigger || document.activeElement;
   const heading = entity ? (kind === 'category' ? t.renameCategory : t.renameColumn) : (kind === 'category' ? t.newCategory : t.addColumn);
   const compact = kind === 'column' && !entity;
-  openDialog(`<form id="name-form"${compact ? ' class="compact-name-form"' : ''}><div class="dialog-heading">${compact ? '' : `<span class="dialog-icon">${icon(kind === 'category' ? 'folder' : 'panel')}</span>`}${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, trigger);
+  openDialog(`<form id="name-form"${compact ? ' class="compact-name-form"' : ''}><div class="dialog-heading">${compact ? '' : `<span class="dialog-icon">${icon(kind === 'category' ? 'folder' : 'panel')}</span>`}${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, returnTo);
   const input = dialog.querySelector('#name'); input.focus(); input.select();
   dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
@@ -336,8 +400,10 @@ function nameDialog(kind, id = null) {
     closeDialog(true);
     const catId = kind === 'category' ? id : state.selectedId;
     dispatch({ type: `${kind}.${entity ? 'rename' : 'add'}`, name, categoryId: catId, columnId: id }, { message: entity ? p.renamed(name) : p.created(name) });
-    if (kind === 'category') {
-      focusCategory();
+    if (kind === 'category' && categoryManager.open) {
+      renderCategoryManager(id, 'category.rename');
+    } else if (kind === 'category') {
+      focusCategory(entity?.id ?? state.selectedId);
     } else {
       const targetId = id || current().columns.at(-1).id;
       document.querySelector(`[data-column="${targetId}"] [data-action="column.menu"]`)?.focus();
@@ -357,7 +423,7 @@ function addTask(colId) {
   card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   editTaskField(card.querySelector('[data-field="title"]'), { select: true, hideOutline: true, draft });
 }
-function removeEntity(kind, id) {
+function removeEntity(kind, id, returnTo) {
   const cat = kind === 'category' ? state.categories.find(c => c.id === id) : current();
   const col = kind === 'column' ? cat?.columns.find(c => c.id === id) : null;
   const entity = kind === 'category' ? cat : col;
@@ -365,13 +431,16 @@ function removeEntity(kind, id) {
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
     toast = p.deleted(entity.name);
+    const index = state.categories.indexOf(cat);
     dispatch({ type: `${kind}.delete`, categoryId: cat.id, columnId: col?.id }, { message: toast });
-    if (kind === 'category') focusCategory();
+    if (kind === 'category' && categoryManager.open) {
+      const next = state.categories[index] || state.categories.at(-1);
+      renderCategoryManager(next?.id, 'category.delete');
+    } else if (kind === 'category') focusCategory();
     else document.querySelector('[data-action="column.add"]')?.focus({ preventScroll: true });
   };
   if (kind === 'column' ? col.tasks.length === 0 : cat.columns.length === 0) return doRemove();
-  const trigger = menu?.trigger || document.activeElement;
-  openDialog(`<div class="dialog-heading"><span class="dialog-icon warning">${icon('trash')}</span>${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.columns.length, kind === 'category' ? taskCount(cat) : col.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, trigger);
+  openDialog(`<div class="dialog-heading"><span class="dialog-icon warning">${icon('trash')}</span>${iconButton('dialog.close', t.close, 'close')}</div><h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.columns.length, kind === 'category' ? taskCount(cat) : col.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
 }
@@ -392,22 +461,32 @@ function undo() {
   if (deleted.kind === 'category') focusCategory();
   else focus?.focus();
 }
+document.addEventListener('contextmenu', event => {
+  const tab = event.target.closest('.category-tab');
+  if (!tab || event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
+  event.preventDefault();
+  showMenu('category', tab.dataset.id, tab, { x: event.clientX, y: event.clientY });
+});
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
-  if (!target) { if (menu && !menu.element.contains(event.target)) closeMenu(false); return; }
+  if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
+  if (!target) return;
   if (dragController?.isDragging()) dragController.cancel();
+  if (categoryManager.open) categoryManagerDrag?.cancel();
   const action = target.dataset.action;
   const id = target.dataset.id;
   const task = target.closest('[data-task]');
   switch (action) {
     case 'category.select': selectCategory(id); break;
     case 'category.add': nameDialog('category'); break;
-    case 'category.rename': nameDialog('category', id); break;
+    case 'category.manage': editCategories(); break;
+    case 'category.manage-close': categoryManager.close(); break;
+    case 'category.rename': nameDialog('category', id, target); break;
     case 'column.add': nameDialog('column'); break;
     case 'column.rename': nameDialog('column', id); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'column.menu': showMenu('column', id, target); break;
-    case 'category.delete': removeEntity('category', id); break;
+    case 'category.delete': removeEntity('category', id, target); break;
     case 'column.delete': removeEntity('column', id); break;
     case 'task.add': addTask(id); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
@@ -431,7 +510,11 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('keydown', event => {
   if (dialog.open && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); dialog.querySelector('form')?.requestSubmit(); }
-  if (menu) {
+  if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
+      && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    event.preventDefault();
+    showMenu('category', event.target.dataset.id, event.target);
+  } else if (menu) {
     const items = [...menu.element.querySelectorAll('button:not(:disabled)')]; const index = items.indexOf(document.activeElement);
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault(); items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
@@ -444,8 +527,13 @@ document.addEventListener('keydown', event => {
   }
 });
 dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
+categoryManager.addEventListener('close', () => {
+  categoryManagerDrag?.cancel();
+  categoryManagerDrag = null;
+  document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
+});
 window.addEventListener('pagehide', () => activeInlineEdit?.());
-window.addEventListener('resize', () => { dragController?.cancel(); closeMenu(false); });
+window.addEventListener('resize', () => { dragController?.cancel(); categoryManagerDrag?.cancel(); closeMenu(false); });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
 // Avoid silent cross-tab overwrites: another tab's write makes this tab read-only until reload.
 window.addEventListener('storage', event => {

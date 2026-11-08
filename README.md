@@ -30,5 +30,3 @@ Noticas saves your workspace in this browser’s local storage as plain text. Us
 - `npm test` runs the regression tests.
 - `npm run build` writes the static app to `dist/`.
 - `npm run preview` serves that build locally. Stop the dev server first or use a different port.
-
-Earlier screenshots and test output are in [evidence/](evidence/).

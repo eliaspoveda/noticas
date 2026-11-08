@@ -1,4 +1,5 @@
 import { initialState, validateState } from './model.js';
+// Keep the original key so Noticas opens existing workspaces.
 export const STORAGE_KEY = 'still.local.v1';
 // Replace this adapter with an encrypted repository in a later milestone.
 export function load(storage) {

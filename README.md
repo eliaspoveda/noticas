@@ -1,4 +1,4 @@
-# Still — tasks & ideas
+# Noticas
 
 A working local web prototype for plain-text tasks and ideas, organized into categories and columns. Built from the brief at `/tmp/notes-app-prompt-en.txt`.
 
@@ -11,7 +11,7 @@ The interface follows the supplied dark Tasks reference: charcoal canvas, rounde
 Requires Node.js 20 or newer. There are no packages to install and no external runtime dependencies.
 
 ```bash
-cd /home/elias/Work/notes
+cd /home/elias/Work/noticas
 npm run dev
 ```
 

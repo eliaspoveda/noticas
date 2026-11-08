@@ -229,7 +229,7 @@ function renderApp(focus = null) {
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
-  app.innerHTML = `<main id="main" tabindex="-1" aria-label="Tasks and ideas">
+  app.innerHTML = `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
       <header class="topbar">${categoryTabsHTML()}</header>
       <div id="category-panel" class="category-panel" ${cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"'}>
       <div id="storage-warning" role="alert" hidden></div>

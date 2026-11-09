@@ -1,0 +1,444 @@
+package com.grupico.noticas;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
+import android.view.WindowInsets;
+import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.UUID;
+
+public final class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String ORIGIN = "https://" + HOST;
+    private static final String ENTRY = ORIGIN + "/index.html";
+    private static final int OPEN_BACKUP = 1;
+    private static final int SAVE_BACKUP = 2;
+    private static final int CAMERA = 3;
+    private static final int MAX_SHARES = 4;
+    private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
+
+    private final ArrayList<Bundle> shares = new ArrayList<>();
+    private WebView web;
+    private WebMessagePort port;
+    private boolean boardReady;
+    private boolean exportPending;
+    private ValueCallback<Uri[]> fileChooser;
+    private PermissionRequest cameraRequest;
+    private File pendingBackup;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
+        if (state == null) {
+            pendingBackup.delete();
+            acceptShare(getIntent());
+        } else {
+            ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
+            if (saved != null) shares.addAll(saved);
+            exportPending = state.getBoolean("exportPending") && pendingBackup.isFile();
+        }
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        }
+        try {
+            showWorkspace();
+        } catch (RuntimeException failure) {
+            new android.app.AlertDialog.Builder(this)
+                    .setMessage("Noticas needs an up-to-date Android System WebView. Update it in your app store, then reopen Noticas.")
+                    .setPositiveButton("Close", (dialog, button) -> finish())
+                    .setOnCancelListener(dialog -> finish())
+                    .show();
+        }
+    }
+
+    // Scripts come from the installed bundle. Remote navigation opens in Android’s browser.
+    @SuppressLint("SetJavaScriptEnabled")
+    private void showWorkspace() {
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarContrastEnforced(false);
+        getWindow().setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        }
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(getColor(R.color.surface));
+        frame.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return WindowInsets.CONSUMED;
+        });
+
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.surface));
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.getSettings().setTextZoom(getResources().getConfiguration().fontScale >= 1.0f
+                ? Math.round(getResources().getConfiguration().fontScale * 100) : 100);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setWebViewClient(new WorkspaceClient());
+        web.setWebChromeClient(new WorkspaceChrome());
+        frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(frame);
+        web.loadUrl(ENTRY);
+    }
+
+    private static boolean localOrigin(Uri uri) {
+        return "https".equals(uri.getScheme()) && HOST.equals(uri.getAuthority());
+    }
+
+    private class WorkspaceClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (!localOrigin(url)) return null; // The app CSP allows connections only to the configured Supabase origin.
+            String path = url.getEncodedPath();
+            if (path != null && (path.equals("/index.html") || path.equals("/favicon.svg")
+                    || path.matches("/src/[A-Za-z0-9.-]+"))) {
+                try {
+                    String mime = path.endsWith(".js") ? "text/javascript"
+                            : path.endsWith(".css") ? "text/css"
+                            : path.endsWith(".svg") ? "image/svg+xml"
+                            : path.endsWith(".html") ? "text/html" : "text/plain";
+                    return new WebResourceResponse(mime, "UTF-8", 200, "OK",
+                            Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff",
+                                    "Content-Security-Policy", "frame-ancestors 'none'",
+                                    "Referrer-Policy", "no-referrer"),
+                            getAssets().open(path.substring(1)));
+                } catch (IOException missing) {
+                    // A missing bundle resource must never be fetched from the network.
+                }
+            }
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
+                    new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (request.isForMainFrame() && localOrigin(url) && "/index.html".equals(url.getPath())) return false;
+            if (request.isForMainFrame() && request.hasGesture() && !localOrigin(url)) openLink(url);
+            return true;
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            closePort();
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (port != null || !localOrigin(Uri.parse(url))) return;
+            WebMessagePort[] ports = view.createWebMessageChannel();
+            port = ports[0];
+            port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                @Override
+                public void onMessage(WebMessagePort source, WebMessage message) {
+                    if (source == port) onWorkspaceMessage(message.getData());
+                }
+            });
+            view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            closePort();
+            ((FrameLayout) view.getParent()).removeView(view);
+            view.destroy();
+            web = null;
+            recreate();
+            return true;
+        }
+    }
+
+    private class WorkspaceChrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
+            if (fileChooser != null) fileChooser.onReceiveValue(null);
+            fileChooser = result;
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*");
+            try {
+                startActivityForResult(picker, OPEN_BACKUP);
+            } catch (ActivityNotFoundException unavailable) {
+                fileChooser = null;
+                result.onReceiveValue(null);
+                notice("Android Files is unavailable.");
+            }
+            return true;
+        }
+
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            String[] resources = request.getResources();
+            if (!localOrigin(request.getOrigin()) || resources.length != 1
+                    || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) {
+                request.deny();
+            } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                request.grant(resources);
+            } else if (cameraRequest == null) {
+                cameraRequest = request;
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+            } else {
+                request.deny();
+            }
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest request) {
+            if (cameraRequest == request) cameraRequest = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != CAMERA || cameraRequest == null) return;
+        PermissionRequest request = cameraRequest;
+        cameraRequest = null;
+        if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+            request.deny();
+        }
+    }
+
+    private void openLink(Uri url) {
+        String scheme = url.getScheme();
+        if (!"https".equals(scheme) && !"http".equals(scheme)) return;
+        if (url.getHost() == null || url.getUserInfo() != null) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException unavailable) {
+            notice("No browser is available to open this link.");
+        }
+    }
+
+    private void onWorkspaceMessage(String data) {
+        if (data == null) return;
+        try {
+            JSONObject message = new JSONObject(data);
+            switch (message.optString("type")) {
+                case "ready":
+                    boardReady = true;
+                    deliverShare();
+                    break;
+                case "shareFinished":
+                    if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
+                        shares.remove(0);
+                        deliverShare();
+                    }
+                    break;
+                case "exportBackup":
+                    String backup = message.optString("backup");
+                    String filename = message.optString("filename");
+                    if (backup.length() <= MAX_BACKUP_CHARS
+                            && filename.matches("noticas-backup-[0-9-]+(?:-(?:device|cloud|recovery))?\\.json")) {
+                        exportBackup(backup, filename);
+                    } else {
+                        notice("This backup could not be exported.");
+                    }
+                    break;
+                case "haptic":
+                    web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    break;
+            }
+        } catch (JSONException invalid) {
+            // Only messages from the app's bundled board are part of this protocol.
+        }
+    }
+
+    private void exportBackup(String backup, String filename) {
+        if (exportPending) return;
+        exportPending = true;
+        try {
+            Files.write(pendingBackup.toPath(), backup.getBytes(StandardCharsets.UTF_8));
+            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json")
+                    .putExtra(Intent.EXTRA_TITLE, filename);
+            startActivityForResult(picker, SAVE_BACKUP);
+        } catch (IOException | ActivityNotFoundException | SecurityException error) {
+            pendingBackup.delete();
+            exportPending = false;
+            notice("Couldn’t open Android Files to save the backup.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        Uri file = result == RESULT_OK && data != null ? data.getData() : null;
+        if (file != null && !"content".equals(file.getScheme())) file = null;
+        if (code == OPEN_BACKUP && fileChooser != null) {
+            ValueCallback<Uri[]> callback = fileChooser;
+            fileChooser = null;
+            callback.onReceiveValue(file == null ? null : new Uri[]{file});
+        } else if (code == SAVE_BACKUP) {
+            if (file != null && exportPending) {
+                Uri destination = file;
+                new Thread(() -> writeBackup(destination), "noticas-backup").start();
+            } else {
+                pendingBackup.delete();
+                exportPending = false;
+            }
+        }
+    }
+
+    private void writeBackup(Uri file) {
+        boolean saved;
+        try (OutputStream target = getContentResolver().openOutputStream(file, "wt")) {
+            if (target == null) throw new IOException("Couldn’t open destination");
+            Files.copy(pendingBackup.toPath(), target);
+            saved = true;
+        } catch (IOException | SecurityException error) {
+            saved = false;
+        } finally {
+            pendingBackup.delete();
+        }
+        String message = saved ? "Noticas backup saved." : "Couldn’t save this backup. Try a different location.";
+        runOnUiThread(() -> {
+            exportPending = false;
+            if (!isDestroyed()) notice(message);
+        });
+    }
+
+    private void acceptShare(Intent intent) {
+        if (!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
+        CharSequence input = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (input == null || input.toString().trim().isEmpty()) return;
+        if (shares.size() == MAX_SHARES) {
+            notice("Finish the open tasks before sharing more to Noticas.");
+            return;
+        }
+        Bundle share = new Bundle();
+        share.putString("id", UUID.randomUUID().toString());
+        share.putString("text", input.subSequence(0, Math.min(input.length(), 10301)).toString());
+        shares.add(share);
+        intent.removeExtra(Intent.EXTRA_TEXT);
+    }
+
+    private void deliverShare() {
+        if (!boardReady || port == null || shares.isEmpty()) return;
+        Bundle share = shares.get(0);
+        try {
+            JSONObject payload = new JSONObject()
+                    .put("type", "share")
+                    .put("id", share.getString("id"))
+                    .put("text", share.getString("text"));
+            port.postMessage(new WebMessage(payload.toString()));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        acceptShare(intent);
+        deliverShare();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putParcelableArrayList("shares", shares);
+        state.putBoolean("exportPending", exportPending);
+        super.onSaveInstanceState(state);
+    }
+
+    private void back() {
+        if (web == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        web.evaluateJavascript("window.noticasBack?.() === true", handled -> {
+            if (!"true".equals(handled)) moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation") // Android 13+ uses the platform dispatcher registered in onCreate.
+    public void onBackPressed() {
+        if (Build.VERSION.SDK_INT < 33) back();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        if (web != null) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    private void closePort() {
+        boardReady = false;
+        if (port != null) {
+            port.close();
+            port = null;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        closePort();
+        if (web != null) {
+            ((FrameLayout) web.getParent()).removeView(web);
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+
+    private void notice(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+}

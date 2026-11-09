@@ -94,8 +94,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transform-origin:left center; pointer-events:none
 }
 .category-tab:focus-visible { outline:none }
-.category-tab:focus-visible .category-tab-content { outline:2px solid var(--focus) }
-.tab-drop-placeholder .category-tab-content { outline:1px dashed var(--focus); outline-offset:-1px }
+.category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid var(--focus) }
+.category-tab.tab-drop-placeholder .category-tab-content { background:var(--accent-soft) }
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:8px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
@@ -158,11 +158,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   overflow-wrap:anywhere; cursor:default
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task-drop-target { outline:2px solid var(--focus); outline-offset:-2px }
-.task-drop-placeholder,.task-drag-ghost { border-radius:8px }
-.task.task-drop-placeholder { border:2px dashed var(--focus); background:#a8c7fa12; box-shadow:none }
+.task.task-drop-placeholder { outline:none; background:transparent; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-.task-drag-ghost { opacity:.97; background:var(--surface) }
+.task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
   --task-check-height:32px;
   width:28px; height:var(--task-check-height);
@@ -249,7 +247,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .managed-categories button:focus-visible { outline-offset:-2px }
 .category-drag-handle { cursor:grab; touch-action:none; user-select:none }
 .category-drag-handle:disabled { background:none }
-.category-drop-placeholder { background:var(--accent-soft); outline:1px dashed var(--focus); outline-offset:-1px; border-radius:8px }
+.category-drop-placeholder { background:var(--accent-soft); border-radius:8px }
 .category-drop-placeholder>* { opacity:0 }
 .category-drag-ghost { background:var(--hover); border-radius:8px }
 .managed-category-actions [data-action="category.delete"] { color:var(--danger) }
@@ -284,11 +282,15 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .toast-undo svg { width:16px; height:16px }
 #storage-warning,#category-manager-warning { background:#493b23; color:#ffdfa6; font-size:13px; line-height:1.6; padding:12px 24px; flex-shrink:0 }
 #storage-warning .text-button,#category-manager-warning .text-button { font-weight:600; text-decoration:underline; margin-left:10px }
-.drop-placeholder { border:2px dashed var(--focus); background:#a8c7fa12; min-height:190px }
+.column::before,.task-drop-placeholder::before {
+  content:""; position:absolute; inset:-1px; pointer-events:none; background:#a8c7fa12
+}
+.column::before { border-radius:inherit; opacity:0; transition:opacity 160ms ease }
+.drop-placeholder:not(.column-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .drag-ghost {
   position:fixed!important; z-index:100; pointer-events:none; box-shadow:0 16px 35px #0006;
-  border:1px solid var(--focus); max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
+  max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
 }
 .is-dragging,.is-dragging * { cursor:grabbing!important; user-select:none }
 .drag-active { scroll-behavior:auto }
@@ -338,6 +340,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   .task-check>span { border-color:ButtonText }
   .task-check input:checked+span { forced-color-adjust:none; color:Highlight; border-color:transparent }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"] .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
-  .drop-placeholder,.task-drop-placeholder,.task-drop-target,.tab-drop-placeholder .category-tab-content { outline:3px dashed Highlight }
+  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
+  .column::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
+    forced-color-adjust:none; background:Highlight; border-color:transparent
+  }
 }

@@ -117,11 +117,12 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
-      previous.element.classList.remove(placeholder);
+      previous.element.classList.remove(placeholder, 'column-drop-settling');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
     // Keep the item hidden until its floating preview settles.
+    if (type === 'column') previous.element.classList.add('column-drop-settling');
     settleDragGhost(previous.ghost, destination, reducedMotion, settle);
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');

@@ -43,9 +43,6 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       }
     }
   }
-  function highlight(column) {
-    for (const candidate of columns()) candidate.classList.toggle('task-drop-target', candidate === column);
-  }
   function location() {
     const column = columnFor(drag.element);
     return { column, index: tasks(listFor(column)).indexOf(drag.element) };
@@ -65,7 +62,6 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (typeof index === 'function') index = index(others);
     index = Math.max(0, Math.min(others.length, index));
     const next = others[index] ?? null;
-    highlight(column);
     if (previous.column === column && previous.index === index) return;
     before ??= positions();
     list.insertBefore(drag.element, next);
@@ -83,7 +79,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       return drag.x >= box.left - 9 && drag.x <= box.right + 9 && drag.x >= rect.left && drag.x <= rect.right;
     });
     drag.valid = Boolean(target);
-    if (!target) { highlight(null); return; }
+    if (!target) return;
     place(target, others => {
       const index = others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
       return index < 0 ? others.length : index;
@@ -120,7 +116,6 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.element.classList.add('task-drop-placeholder');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
-    highlight(columnFor(drag.element));
     announce('Task picked up. Move up or down to reorder, or left or right to another column. Enter to place; Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
@@ -144,7 +139,6 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       if (previous.completed && !tasks(previous.source).length) previous.source.parentElement.open = false;
     }
     if (previous.completed) updateCompletedCounts();
-    highlight(null);
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
     const rect = previous.element.getBoundingClientRect();

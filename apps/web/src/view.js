@@ -40,9 +40,9 @@ export function taskToggleLabel(task) {
   return task.done ? p.reopen(task.title) : p.complete(task.title);
 }
 
-export function taskHTML(task, colId) {
+export function taskHTML(task, listId) {
   const toggleLabel = e(taskToggleLabel(task));
-  return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-column-id="${colId}"
+  return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help">
     <label class="task-check" title="${toggleLabel}">
       <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${toggleLabel}">
@@ -68,41 +68,41 @@ export function taskDraftHTML() {
   </article>`;
 }
 
-function columnHTML(col, expanded) {
-  const active = col.tasks.filter(task => !task.done);
-  const completed = col.tasks.filter(task => task.done);
-  const attrs = `data-id="${col.id}"`;
-  return `<section class="column" data-column="${col.id}" aria-labelledby="col-${col.id}">
-    <header class="column-head">
-      <h2 id="col-${col.id}"><button type="button" class="column-title-drag" data-drag="${col.id}"
-        aria-label="${e(p.drag(col.name))}" aria-describedby="column-move-help">${e(col.name)}</button></h2>
+function listHTML(list, expanded) {
+  const active = list.tasks.filter(task => !task.done);
+  const completed = list.tasks.filter(task => task.done);
+  const attrs = `data-id="${list.id}"`;
+  return `<section class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
+    <header class="list-head">
+      <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag="${list.id}"
+        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${iconButton('task.add', t.addTask, 'plus', attrs)}
-      ${iconButton('column.menu', p.menu(col.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`)}
+      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`)}
     </header>
-    <div class="task-list">${active.map(task => taskHTML(task, col.id)).join('')}</div>
+    <div class="task-list">${active.map(task => taskHTML(task, list.id)).join('')}</div>
     <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
       <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-      <div class="completed-task-list">${completed.map(task => taskHTML(task, col.id)).join('')}</div>
+      <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id)).join('')}</div>
     </details>
   </section>`;
 }
 
 export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
-  const hasColumns = Boolean(cat?.columns.length);
-  const contents = hasColumns
-    ? cat.columns.map(col => columnHTML(col, expandedCompleted.has(col.id))).join('') + button('column.add', t.addColumn, 'plus', 'add-column-tile')
+  const hasLists = Boolean(cat?.lists.length);
+  const contents = hasLists
+    ? cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('') + button('list.add', t.addList, 'plus', 'add-list-tile')
     : `<div class="empty-board">
         <span class="empty-symbol">${icon('sprout')}</span>
-        <h2>${cat ? t.emptyColumns : t.emptyCategories}</h2>
-        <p>${cat ? t.emptyColumnsBody : t.emptyCategoriesBody}</p>
-        ${button(cat ? 'column.add' : 'category.add', cat ? t.addColumn : t.newCategory, 'plus', 'primary-button')}
+        <h2>${cat ? t.emptyLists : t.emptyCategories}</h2>
+        <p>${cat ? t.emptyListsBody : t.emptyCategoriesBody}</p>
+        ${button(cat ? 'list.add' : 'category.add', cat ? t.addList : t.newCategory, 'plus', 'primary-button')}
       </div>`;
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
     <header class="topbar">${categoryTabsHTML(state, hosted)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
-      <div id="board" class="board ${hasColumns ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} columns" tabindex="0">
+      <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
         ${contents}
       </div>
     </div>
@@ -110,7 +110,7 @@ export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
 }
 
 export function toastHTML(toast, hasDeletions) {
-  return `<span${toast.columnMove ? ' class="column-move-message"' : ''}>${e(toast.message)}</span>
+  return `<span${toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction !== 'undo' || hasDeletions ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }

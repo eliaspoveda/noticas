@@ -24,8 +24,8 @@ function fixture({ reduced = true } = {}) {
   globalThis.document = doc; globalThis.window = win;
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
-  const board = { ...target(), classList: classes(), scrollLeft: 0, scrollTop: 0, columns: [],
-    querySelectorAll() { return this.columns; },
+  const board = { ...target(), classList: classes(), scrollLeft: 0, scrollTop: 0, lists: [],
+    querySelectorAll() { return this.lists; },
     getBoundingClientRect() { return { left: 0, right: 640, top: 80, bottom: 600 }; },
   };
   const elements = new Map();
@@ -33,7 +33,7 @@ function fixture({ reduced = true } = {}) {
     const makeList = () => ({ children: [], querySelectorAll() { return this.children; },
       get childElementCount() { return this.children.length; },
       get offsetHeight() { return this.children.length * 100; },
-      matches(selector) { return selector === '.task-list' && this === list; },
+      matches(selector) { return selector === '.task-list' && this === active; },
       getAnimations() { return []; },
       animate() { animations++; },
       insertBefore(element, next) {
@@ -43,7 +43,7 @@ function fixture({ reduced = true } = {}) {
         element.parentElement = this;
       },
     });
-    const list = makeList(), completed = makeList();
+    const active = makeList(), completed = makeList();
     const label = { textContent: '' };
     const section = { open: false, classList: classes(),
       querySelector(selector) {
@@ -51,39 +51,39 @@ function fixture({ reduced = true } = {}) {
       },
       getBoundingClientRect() {
         if (!completed.children.length && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
-        const top = column.getBoundingClientRect().top + 65 + list.children.length * 100;
+        const top = list.getBoundingClientRect().top + 65 + active.children.length * 100;
         return { top, bottom: top + 40 + (this.open ? completed.children.length * 100 : 0) };
       },
     };
-    const column = { dataset: { column: id }, classList: classes(), clientTop: 1, list,
+    const list = { dataset: { list: id }, classList: classes(), clientTop: 1, active,
       completed, section,
-      querySelector(selector) { return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : list; },
-      getBoundingClientRect() { const left = board.columns.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100 - board.scrollTop }; },
+      querySelector(selector) { return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
+      getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100 - board.scrollTop }; },
     };
-    list.column = completed.column = column;
-    list.parentElement = column;
+    active.list = completed.list = list;
+    active.parentElement = list;
     completed.parentElement = section;
-    board.columns.push(column);
+    board.lists.push(list);
     for (const taskId of ids) {
-      const element = { dataset: { task: taskId, columnId: id }, classList: classes(), parentElement: list, offsetHeight: 90, isConnected: true,
+      const element = { dataset: { task: taskId, listId: id }, classList: classes(), parentElement: active, offsetHeight: 90, isConnected: true,
         get offsetTop() {
-          const parent = this.parentElement.column;
+          const parent = this.parentElement.list;
           const start = this.parentElement === parent.completed
             ? parent.section.getBoundingClientRect().top - parent.getBoundingClientRect().top + 40 : 70;
           return this.parentElement.children.indexOf(this) * 100 + start;
         },
         get nextElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) + 1] || null; },
-        closest(selector) { return selector === '.column' ? this.parentElement.column : selector === '[data-task]' ? this : null; },
+        closest(selector) { return selector === '.list' ? this.parentElement.list : selector === '[data-task]' ? this : null; },
         querySelector() { return null; },
         focus() { doc.activeElement = this; },
-        getBoundingClientRect() { const box = this.parentElement.column.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop, width: 280, height: 90 }; },
+        getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop, width: 280, height: 90 }; },
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
         cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
       };
       elements.set(taskId, element);
-      list.children.push(element);
+      active.children.push(element);
     }
   }
   const controller = attachTaskDrag({ board, onDrop(...args) {
@@ -91,7 +91,7 @@ function fixture({ reduced = true } = {}) {
     return () => arrivals.push(args[0]);
   }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
   return { board, doc, win, controller, commits, arrivals, floating, elements, announcements,
-    order: () => board.columns.map(column => column.list.querySelectorAll().map(element => element.dataset.task)),
+    order: () => board.lists.map(list => list.active.querySelectorAll().map(element => element.dataset.task)),
     lift(id) { board.emit('keydown', { target: elements.get(id), key: ' ' }); },
     key(key) { doc.emit('keydown', { key }); },
     pointer(id, extra = {}) { const element = elements.get(id); const rect = element.getBoundingClientRect(); board.emit('pointerdown', { target: element, button: 0, pointerId: 1, clientX: rect.left + 20, clientY: rect.top + 20, ...extra }); },
@@ -101,7 +101,7 @@ function fixture({ reduced = true } = {}) {
   };
 }
 
-test('keyboard moves reorder and cross into an empty column, committing only on drop', () => {
+test('keyboard moves reorder and cross into an empty list, committing only on drop', () => {
   const f = fixture();
   try {
     f.lift('a2'); f.key('ArrowDown');
@@ -111,7 +111,7 @@ test('keyboard moves reorder and cross into an empty column, committing only on 
     assert.equal(f.commits.length, 0);
     f.key('Enter');
     assert.deepEqual(f.commits, [['a2', 'a', 'c', 0, false]]);
-    assert.equal(f.elements.get('a2').dataset.columnId, 'c');
+    assert.equal(f.elements.get('a2').dataset.listId, 'c');
     assert.equal(f.doc.activeElement, f.elements.get('a2'));
     assert.equal(f.floating.length, 0); assert.equal(f.animations(), 0); assert.equal(f.pulses(), 1);
   } finally { f.cleanup(); }
@@ -158,7 +158,7 @@ test('releasing outside the board or receiving pointercancel restores the origin
       if (reason === 'outside') f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 30 });
       else f.doc.emit('pointercancel', { pointerId: 1 });
       assert.deepEqual(f.order(), [['a1', 'a2', 'a3'], ['b1'], []]);
-      assert.equal(f.elements.get('a2').dataset.columnId, 'a');
+      assert.equal(f.elements.get('a2').dataset.listId, 'a');
       assert.equal(f.floating.length, 0);
     }
     assert.equal(f.commits.length, 0);
@@ -168,12 +168,12 @@ test('releasing outside the board or receiving pointercancel restores the origin
 test('dropping where an empty Completed summary would be keeps the task active', () => {
   const f = fixture();
   try {
-    const [, column] = f.board.columns;
+    const [, list] = f.board.lists;
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 280 });
-    assert.equal(column.section.getBoundingClientRect().bottom, 0);
+    assert.equal(list.section.getBoundingClientRect().bottom, 0);
     assert.deepEqual(f.order(), [['a2', 'a3'], ['b1', 'a1'], []]);
-    assert.deepEqual(column.completed.children, []);
+    assert.deepEqual(list.completed.children, []);
     assert.equal(f.commits.length, 0);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 280 });
     assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, false]]);
@@ -183,30 +183,30 @@ test('dropping where an empty Completed summary would be keeps the task active',
 test('the original Completed section stays available while its last task is dragged', () => {
   const f = fixture();
   try {
-    const [column] = f.board.columns;
+    const [list] = f.board.lists;
     const task = f.elements.get('a1');
-    column.completed.insertBefore(task, null);
-    column.section.open = true;
+    list.completed.insertBefore(task, null);
+    list.section.open = true;
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 185 });
     assert.deepEqual(f.order()[0], ['a1', 'a2', 'a3']);
-    assert.ok(column.section.getBoundingClientRect().bottom > 0);
-    const summaryY = column.section.getBoundingClientRect().top + 20;
+    assert.ok(list.section.getBoundingClientRect().bottom > 0);
+    const summaryY = list.section.getBoundingClientRect().top + 20;
     f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: summaryY });
-    assert.deepEqual(column.completed.children, [task]);
+    assert.deepEqual(list.completed.children, [task]);
 
     f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 185 });
     f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 185 });
     assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false]]);
-    assert.equal(column.section.open, false);
-    assert.equal(column.section.getBoundingClientRect().bottom, 0);
+    assert.equal(list.section.open, false);
+    assert.equal(list.section.getBoundingClientRect().bottom, 0);
   } finally { f.cleanup(); }
 });
 
 test('the task-sized gap follows the exact slot across status groups', () => {
   const f = fixture();
   try {
-    const [source, destination] = f.board.columns;
+    const [source, destination] = f.board.lists;
     const [first, last] = ['b1', 'a3'].map(id => f.elements.get(id));
     destination.completed.insertBefore(first, null);
     destination.completed.insertBefore(last, null);
@@ -258,10 +258,10 @@ test('the task-sized gap follows the exact slot across status groups', () => {
   } finally { f.cleanup(); }
 });
 
-test('an active gap opened from below a column does not immediately switch to Completed', () => {
+test('an active gap opened from below a list does not immediately switch to Completed', () => {
   const f = fixture();
   try {
-    const [, destination] = f.board.columns;
+    const [, destination] = f.board.lists;
     destination.completed.insertBefore(f.elements.get('a3'), null);
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 380 });

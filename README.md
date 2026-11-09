@@ -1,6 +1,6 @@
 # Noticas
 
-Noticas organizes tasks into categories and columns. The web and Android apps use the same encrypted workspace sync service and JSON backup format.
+Noticas organizes tasks into categories and lists. The web and Android apps use the same encrypted workspace sync service and JSON backup format.
 
 | App | Documentation |
 | --- | --- |

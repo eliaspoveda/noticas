@@ -1,5 +1,5 @@
 import { emptyState } from './model.js';
-import { load, save, parseBackup, serializeBackup, STORAGE_CONFLICT } from './storage.js';
+import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT } from './storage.js';
 import {
   deviceKey, encryptWorkspace, decryptWorkspace, importRecoveryKey,
   openPairingKey, prepareDeviceKey, sealPairingKey, unwrapDeviceKey,
@@ -28,7 +28,7 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
       for (const field of ['revision', 'pending', 'sent']) {
         if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
       }
-      record.workspace = parseBackup(serializeBackup(record.workspace));
+      record.workspace = normalizeWorkspace(record.workspace);
     }
   } catch {
     error = 'Saved data could not be read. Your workspace has been left in browser storage.';

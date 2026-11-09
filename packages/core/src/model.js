@@ -1,8 +1,8 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 export const uid = () => crypto.randomUUID();
-export const taskCount = category => category.columns.reduce((n, col) => n + col.tasks.length, 0);
+export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
 const task = (title, body = '', done = false) => ({ id: uid(), title, body, done });
-const column = (name, tasks, id = uid()) => ({ id, name, tasks });
+const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 const TRASH_LIMIT = 20;
 
 export function emptyState() {
@@ -11,15 +11,15 @@ export function emptyState() {
 
 export function initialState() {
   const categories = [
-    { id: uid(), name: 'Work', columns: [
-      column('To do at work', [task('Make space for the next big idea', 'Sketch a few directions for the fictional Fieldwork project. Start with the simplest one.'), task('Review the first sketches', 'A fresh pair of eyes and a cup of coffee.'), task('Collect a little inspiration', 'A starting point: https://example.com'), task('Clear the desk, clear the mind', '', true)]),
-      column('Project ideas', [task('A small guide to getting started', 'What if the first five minutes felt effortless?'), task('Friday show & tell', 'A place to share unfinished ideas. No slide decks required.')]),
-      column('Things to improve', [task('Leave more room between meetings', 'A little breathing space goes a long way.'), task('Simplify the weekly update', 'Less reporting. More useful conversations.')])
+    { id: uid(), name: 'Work', lists: [
+      createList('To do at work', [task('Make space for the next big idea', 'Sketch a few directions for the fictional Fieldwork project. Start with the simplest one.'), task('Review the first sketches', 'A fresh pair of eyes and a cup of coffee.'), task('Collect a little inspiration', 'A starting point: https://example.com'), task('Clear the desk, clear the mind', '', true)]),
+      createList('Project ideas', [task('A small guide to getting started', 'What if the first five minutes felt effortless?'), task('Friday show & tell', 'A place to share unfinished ideas. No slide decks required.')]),
+      createList('Things to improve', [task('Leave more room between meetings', 'A little breathing space goes a long way.'), task('Simplify the weekly update', 'Less reporting. More useful conversations.')])
     ] },
-    { id: uid(), name: 'Personal', columns: [
-      column('Personal ideas', [task('Learn something just for fun', 'Try a sketchbook and a pencil.'), task('A weekend without a plan')]),
-      column('Home', [task('Find a sunny spot for a new plant'), task('Make a cozy reading corner', '', true)]),
-      column('With my partner', [task('Cook something we have never tried', 'Pick a recipe together.'), task('Explore a new walking route')])
+    { id: uid(), name: 'Personal', lists: [
+      createList('Personal ideas', [task('Learn something just for fun', 'Try a sketchbook and a pencil.'), task('A weekend without a plan')]),
+      createList('Home', [task('Find a sunny spot for a new plant'), task('Make a cozy reading corner', '', true)]),
+      createList('With my partner', [task('Cook something we have never tried', 'Pick a recipe together.'), task('Explore a new walking route')])
     ] }
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
@@ -47,12 +47,12 @@ export function transition(current, action) {
   const state = structuredClone(current);
   const { categories, trash } = state;
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
-  const col = category?.columns.find(c => c.id === action.columnId);
-  const item = col?.tasks.find(t => t.id === action.taskId);
+  const list = category?.lists.find(c => c.id === action.listId);
+  const item = list?.tasks.find(t => t.id === action.taskId);
 
-  function remove(kind, list, entity, parent = {}) {
-    const index = list.indexOf(entity);
-    list.splice(index, 1);
+  function remove(kind, items, entity, parent = {}) {
+    const index = items.indexOf(entity);
+    items.splice(index, 1);
     trash.push({ kind, entity, index, ...parent });
     if (trash.length > TRASH_LIMIT) trash.shift();
     return index;
@@ -61,7 +61,7 @@ export function transition(current, action) {
   switch (action.type) {
     case 'category.add': {
       const id = action.id || uid();
-      categories.push({ id, name: nameValue(action.name), columns: [] });
+      categories.push({ id, name: nameValue(action.name), lists: [] });
       state.selectedId = id;
       break;
     }
@@ -74,29 +74,29 @@ export function transition(current, action) {
       if (state.selectedId === category.id) state.selectedId = (categories[index] ?? categories.at(-1))?.id ?? null;
       break;
     }
-    case 'column.add': if (category) category.columns.push(column(nameValue(action.name), [], action.id || undefined)); break;
-    case 'column.rename': if (col) col.name = nameValue(action.name); break;
-    case 'column.delete': if (col) remove('column', category.columns, col, { categoryId: category.id }); break;
-    case 'column.move': {
+    case 'list.add': if (category) category.lists.push(createList(nameValue(action.name), [], action.id || undefined)); break;
+    case 'list.rename': if (list) list.name = nameValue(action.name); break;
+    case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
+    case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
-      if (!col || !destination || !Number.isInteger(action.index)) break;
-      move(category.columns, col, action.index, destination.columns);
+      if (!list || !destination || !Number.isInteger(action.index)) break;
+      move(category.lists, list, action.index, destination.lists);
       if (action.selectDestination) state.selectedId = destination.id;
       if (destination !== category) {
-        // A task deleted in an older workspace still belongs to the column that moved.
+        // A task deleted in an older workspace still belongs to the list that moved.
         for (const entry of trash) {
-          if (entry.kind === 'task' && entry.columnId === col.id && entry.categoryId === category.id) entry.categoryId = destination.id;
+          if (entry.kind === 'task' && entry.listId === list.id && entry.categoryId === category.id) entry.categoryId = destination.id;
         }
       }
       break;
     }
-    case 'task.add': if (col) col.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
+    case 'task.add': if (list) list.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;
     case 'task.move': {
-      const destination = category?.columns.find(c => c.id === action.toColumnId);
+      const destination = category?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
-      move(col.tasks, item, action.index, destination.tasks);
+      move(list.tasks, item, action.index, destination.tasks);
       if (typeof action.done === 'boolean') item.done = action.done;
       break;
     }
@@ -105,10 +105,10 @@ export function transition(current, action) {
       if (!last) break;
       // Older saves can contain individually deleted tasks. Keep those recoverable.
       const parentCategory = categories.find(c => c.id === last.categoryId);
-      const parentColumn = parentCategory?.columns.find(c => c.id === last.columnId);
-      const list = last.kind === 'category' ? categories : last.kind === 'column' ? parentCategory?.columns : parentColumn?.tasks;
-      if (!list) throw new Error('Restore the containing category or column first.');
-      list.splice(Math.min(last.index, list.length), 0, last.entity);
+      const parentList = parentCategory?.lists.find(c => c.id === last.listId);
+      const items = last.kind === 'category' ? categories : last.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
+      if (!items) throw new Error('Restore the containing category or list first.');
+      items.splice(Math.min(last.index, items.length), 0, last.entity);
       state.selectedId = last.kind === 'category' ? last.entity.id : last.categoryId;
       trash.pop();
       break;
@@ -124,13 +124,13 @@ export function validateState(s) {
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100;
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.body === 'string' && t.body.length <= 10000 && typeof t.done === 'boolean';
-  const colOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
-  const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.columns) && c.columns.every(colOk);
+  const listOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
+  const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.lists) && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0) return false;
-    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'column' ? !colOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity) || typeof t.categoryId !== 'string' || typeof t.columnId !== 'string' : true) return false;
+    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string' : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
 }

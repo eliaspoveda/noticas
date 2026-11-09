@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachColumnDrag } from '../src/drag.js';
+import { attachListDrag } from '../src/drag.js';
 
 // Small DOM contract double: tests the controller's order/commit/cancellation behavior.
 // Actual layout, paint, and motion are checked separately in the browser.
@@ -38,7 +38,7 @@ function fixture({ reduced = false } = {}) {
     insertBefore(el, next) { this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
   };
   for (const id of ['a', 'b', 'c', 'd']) {
-    const el = { dataset: { column: id }, classList: classes(), offsetWidth: 300,
+    const el = { dataset: { list: id }, classList: classes(), offsetWidth: 300,
       get offsetLeft() { return board.children.indexOf(this) * 320; },
       get nextElementSibling() { return board.children[board.children.indexOf(this) + 1]; },
       getBoundingClientRect() { return { left: this.offsetLeft - board.scrollLeft, top: 200, width: 300, height: 350 }; },
@@ -46,15 +46,15 @@ function fixture({ reduced = false } = {}) {
       scrollIntoView() { board.scrollLeft = Math.max(0, this.offsetLeft - 320); },
       cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
     };
-    el.handle = { isConnected: true, closest(selector) { return selector === '.column' ? el : selector === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
+    el.handle = { isConnected: true, closest(selector) { return selector === '.list' ? el : selector === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
     board.children.push(el);
   }
   board.children.push(tile);
   const commits = [], announcements = [];
-  const controller = attachColumnDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }) });
+  const controller = attachListDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }) });
   return { board, doc, win, commits, controller, floating, announcements,
-    order: () => board.children.filter(x => x !== tile).map(x => x.dataset.column),
-    handle: id => board.children.find(el => el.dataset?.column === id).handle,
+    order: () => board.children.filter(x => x !== tile).map(x => x.dataset.list),
+    handle: id => board.children.find(el => el.dataset?.list === id).handle,
     animations: () => animations,
     tick(time) { const scheduled = [...ticks.values()]; ticks.clear(); scheduled.forEach(fn => fn(time)); },
     cleanup() { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } },
@@ -125,15 +125,15 @@ test('blur and Tab cancel keyboard preview without a write', () => {
   } finally { f.cleanup(); }
 });
 
-test('the whole column title area starts a drag while its options button stays clickable', () => {
+test('the whole list title area starts a drag while its options button stays clickable', () => {
   const f = fixture({ reduced: true });
   try {
     const handle = f.handle('a');
     const head = { querySelector() { return handle; } };
-    const menu = { closest(selector) { return selector === '.column-head' ? head : selector === '[data-action]' ? this : null; } };
+    const menu = { closest(selector) { return selector === '.list-head' ? head : selector === '[data-action]' ? this : null; } };
     f.board.emit('pointerdown', { target: menu, button: 0, pointerId: 1, clientX: 280, clientY: 220 });
     assert.equal(f.doc.handlers.get('pointermove')?.size || 0, 0);
-    const background = { closest(selector) { return selector === '.column-head' ? head : null; } };
+    const background = { closest(selector) { return selector === '.list-head' ? head : null; } };
     f.board.emit('pointerdown', { target: background, button: 0, pointerId: 1, clientX: 100, clientY: 220 });
     f.doc.emit('pointermove', { pointerId: 1, clientX: 510, clientY: 230 });
     assert.equal(f.controller.isDragging(), true);

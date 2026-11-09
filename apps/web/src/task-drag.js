@@ -9,26 +9,26 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     begin, move, up, finish, moveKeyboard, touch: true,
     arrowKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
   });
-  const columns = () => [...board.querySelectorAll(':scope > .column')];
-  const tasks = list => [...list.querySelectorAll(':scope > [data-task]')];
-  const listFor = (column, completed) => column.querySelector(completed ? '.completed-task-list' : '.task-list');
-  const columnFor = element => element.closest('.column');
+  const lists = () => [...board.querySelectorAll(':scope > .list')];
+  const tasks = taskGroup => [...taskGroup.querySelectorAll(':scope > [data-task]')];
+  const taskGroupFor = (list, completed) => list.querySelector(completed ? '.completed-task-list' : '.task-list');
+  const listFor = element => element.closest('.list');
   function updateCompletedCounts() {
-    for (const column of columns()) {
-      const list = listFor(column, true);
-      list.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(list).length);
+    for (const list of lists()) {
+      const taskGroup = taskGroupFor(list, true);
+      taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length);
     }
   }
   function layoutRect(element) {
     const rect = element.getBoundingClientRect();
-    const column = columnFor(element);
+    const list = listFor(element);
     // offsetTop ignores the temporary FLIP transform of a moving neighbor.
-    return { left: rect.left, top: column.getBoundingClientRect().top + column.clientTop + element.offsetTop };
+    return { left: rect.left, top: list.getBoundingClientRect().top + list.clientTop + element.offsetTop };
   }
   function positions() {
-    return new Map(columns().flatMap(column => {
-      const completed = listFor(column, true);
-      return [...tasks(listFor(column, false)), ...(completed.parentElement.open ? tasks(completed) : [])];
+    return new Map(lists().flatMap(list => {
+      const completed = taskGroupFor(list, true);
+      return [...tasks(taskGroupFor(list, false)), ...(completed.parentElement.open ? tasks(completed) : [])];
     }).map(element => [element, layoutRect(element)]));
   }
   function flip(before) {
@@ -44,56 +44,56 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     }
   }
   function location() {
-    const column = columnFor(drag.element);
-    const list = drag.element.parentElement;
-    return { column, list, completed: list === listFor(column, true), index: tasks(list).indexOf(drag.element) };
+    const list = listFor(drag.element);
+    const taskGroup = drag.element.parentElement;
+    return { list, taskGroup, completed: taskGroup === taskGroupFor(list, true), index: tasks(taskGroup).indexOf(drag.element) };
   }
   function movePlaceholder(element, destination, next) {
     const source = element.parentElement;
     const heights = new Map();
     if (source !== destination && !reducedMotion()) {
-      for (const list of [source, destination]) {
-        if (!list.matches('.task-list') || list.childElementCount !== (list === source ? 1 : 0)) continue;
-        const completed = listFor(list.parentElement, true).parentElement.getBoundingClientRect();
+      for (const taskGroup of [source, destination]) {
+        if (!taskGroup.matches('.task-list') || taskGroup.childElementCount !== (taskGroup === source ? 1 : 0)) continue;
+        const completed = taskGroupFor(taskGroup.parentElement, true).parentElement.getBoundingClientRect();
         if (completed.bottom > completed.top) continue;
-        heights.set(list, list.offsetHeight);
-        list.getAnimations().forEach(animation => animation.cancel());
+        heights.set(taskGroup, taskGroup.offsetHeight);
+        taskGroup.getAnimations().forEach(animation => animation.cancel());
       }
     }
     destination.insertBefore(element, next);
-    for (const [list, height] of heights) {
-      const targetHeight = list.offsetHeight;
+    for (const [taskGroup, height] of heights) {
+      const targetHeight = taskGroup.offsetHeight;
       if (height === targetHeight) continue;
-      list.animate([
+      taskGroup.animate([
         { height: `${height}px`, overflow: 'clip' },
         { height: `${targetHeight}px`, overflow: 'clip' },
       ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
-  function place(column, completed, index) {
-    const list = listFor(column, completed);
+  function place(list, completed, index) {
+    const taskGroup = taskGroupFor(list, completed);
     const previous = location();
-    const others = tasks(list).filter(element => element !== drag.element);
+    const others = tasks(taskGroup).filter(element => element !== drag.element);
     index = Math.max(0, Math.min(others.length, index));
-    if (previous.list === list && previous.index === index) return;
+    if (previous.taskGroup === taskGroup && previous.index === index) return;
     const before = positions();
-    if (previous.list !== list) {
+    if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
-      const section = list.parentElement;
+      const section = taskGroup.parentElement;
       drag.revealed = completed && !section.open ? section : null;
       if (drag.revealed) drag.revealed.open = true;
     }
-    movePlaceholder(drag.element, list, others[index] ?? null);
+    movePlaceholder(drag.element, taskGroup, others[index] ?? null);
     if (completed || previous.completed) updateCompletedCounts();
     flip(before);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
-    const name = column.querySelector('h2').textContent;
+    const name = list.querySelector('h2').textContent;
     announce(`${name}, position ${index + 1} of ${others.length + 1}. Enter to place; Escape to cancel.`);
   }
   function preview() {
     const rect = board.getBoundingClientRect();
-    const target = drag.y >= rect.top && drag.y <= rect.bottom && columns().find(column => {
-      const box = column.getBoundingClientRect();
+    const target = drag.y >= rect.top && drag.y <= rect.bottom && lists().find(list => {
+      const box = list.getBoundingClientRect();
       return drag.x >= box.left - 9 && drag.x <= box.right + 9 && drag.x >= rect.left && drag.x <= rect.right;
     });
     drag.valid = Boolean(target);
@@ -101,18 +101,18 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       drag.belowCompleted = null;
       return;
     }
-    const section = listFor(target, true).parentElement;
+    const section = taskGroupFor(target, true).parentElement;
     const box = section.getBoundingClientRect();
-    const columnTop = target.getBoundingClientRect().top;
-    const y = drag.y - columnTop;
+    const listTop = target.getBoundingClientRect().top;
+    const y = drag.y - listTop;
     // A gap opened from below can push Completed under the pointer. Require a
     // small pointer movement before that layout change can switch the target.
     const entry = drag.belowCompleted;
-    if (entry && (entry.column !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
+    if (entry && (entry.list !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
     const completed = !drag.belowCompleted && drag.y >= box.top && drag.y < box.bottom;
-    const list = listFor(target, completed);
-    if (box.bottom > box.top && drag.y >= box.bottom && drag.element.parentElement !== list) drag.belowCompleted = { column: target, y };
-    const others = tasks(list).filter(element => element !== drag.element);
+    const taskGroup = taskGroupFor(target, completed);
+    if (box.bottom > box.top && drag.y >= box.bottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
+    const others = tasks(taskGroup).filter(element => element !== drag.element);
     const onSummary = completed && drag.y < section.querySelector('summary').getBoundingClientRect().bottom;
     const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
@@ -150,7 +150,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
-    announce('Task picked up. Move up or down to reorder, or left or right to another column. Enter to place; Escape cancels.');
+    announce('Task picked up. Move up or down to reorder, or left or right to another list. Enter to place; Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function move() {
@@ -169,7 +169,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       if (previous.revealed) previous.revealed.open = false;
       announce('Task move cancelled. Position unchanged.');
     } else {
-      previous.element.dataset.columnId = destination.column.dataset.column;
+      previous.element.dataset.listId = destination.list.dataset.list;
       if (previous.completed && !tasks(previous.source).length) previous.source.parentElement.open = false;
     }
     if (previous.completed) previous.source.parentElement.classList.remove('completed-drag-source');
@@ -178,7 +178,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     board.classList.remove('drag-active');
     // Save immediately, then let the caller play feedback once the card is visible.
     const onArrival = cancelled ? null
-      : onDrop(previous.element.dataset.task, previous.columnId, destination.column.dataset.column, destination.index, destination.completed);
+      : onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed);
     const rect = previous.element.getBoundingClientRect();
     const settle = (playFeedback = true) => {
       if (settlePrevious !== settle) return;
@@ -201,14 +201,14 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     finish(Boolean(drag.active && !drag.valid));
   }
   function moveKeyboard(key) {
-    const { column, completed, index } = location();
-    if (key === 'ArrowUp' || key === 'ArrowDown') place(column, completed, index + (key === 'ArrowDown' ? 1 : -1));
+    const { list, completed, index } = location();
+    if (key === 'ArrowUp' || key === 'ArrowDown') place(list, completed, index + (key === 'ArrowDown' ? 1 : -1));
     else {
-      const all = columns();
-      const next = all[all.indexOf(column) + (key === 'ArrowRight' ? 1 : -1)];
+      const all = lists();
+      const next = all[all.indexOf(list) + (key === 'ArrowRight' ? 1 : -1)];
       if (next) {
-        const list = listFor(next, completed);
-        place(next, completed, completed && !list.parentElement.open ? tasks(list).length : index);
+        const taskGroup = taskGroupFor(next, completed);
+        place(next, completed, completed && !taskGroup.parentElement.open ? tasks(taskGroup).length : index);
       }
     }
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -220,7 +220,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const source = element.parentElement;
     const peers = tasks(source);
     const next = peers[peers.indexOf(element) + 1] ?? null;
-    drag = { element, source, next, columnId: element.dataset.columnId, completed: source === listFor(columnFor(element), true), ...extra };
+    drag = { element, source, next, listId: element.dataset.listId, completed: source === taskGroupFor(listFor(element), true), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

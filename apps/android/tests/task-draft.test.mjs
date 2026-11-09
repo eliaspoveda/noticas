@@ -51,7 +51,7 @@ async function fixture() {
         insertAdjacentHTML(position, html) {
           assert.equal(position, 'afterbegin');
           const list = this, card = node();
-          card.dataset = { columnId: id };
+          card.dataset = { listId: id };
           const fields = Object.fromEntries(['title', 'body'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
@@ -109,15 +109,15 @@ async function fixture() {
   const app = node(), board = node(), tabs = node(), dialog = node();
   Object.defineProperty(app, 'innerHTML', { set() { for (const list of lists.values()) list.cards.length = 0; } });
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['toast', 'category-manager', 'inline-edit-help', 'task-move-help', 'column-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
   doc.createElement = () => node();
   doc.querySelector = selector => {
     if (fixed.has(selector)) return fixed.get(selector);
-    const columnId = selector.match(/\[data-column="([^"]+)"\]/)?.[1];
-    if (columnId && selector.endsWith('.task-list')) return listFor(columnId);
-    if (columnId && selector.includes('task.add')) {
-      if (!addButtons.has(columnId)) addButtons.set(columnId, control('task.add', columnId));
-      return addButtons.get(columnId);
+    const listId = selector.match(/\[data-list="([^"]+)"\]/)?.[1];
+    if (listId && selector.endsWith('.task-list')) return listFor(listId);
+    if (listId && selector.includes('task.add')) {
+      if (!addButtons.has(listId)) addButtons.set(listId, control('task.add', listId));
+      return addButtons.get(listId);
     }
     return null;
   };
@@ -130,13 +130,13 @@ async function fixture() {
   await import(`data:text/javascript;base64,${Buffer.from(`${source}\n// fixture ${++fixtureId}`).toString('base64')}`);
   const saved = () => JSON.parse(data.get(STORAGE_KEY));
   const original = saved(), initialWrites = writes;
-  const columnId = original.categories[0].columns[0].id;
+  const listId = original.categories[0].lists[0].id;
   return {
-    doc, win, original, columnId, saved, writes: () => writes - initialWrites,
-    list: listFor(columnId),
+    doc, win, original, listId, saved, writes: () => writes - initialWrites,
+    list: listFor(listId),
     add() {
-      doc.emit('click', { target: doc.querySelector(`[data-column="${columnId}"] [data-action="task.add"]`) });
-      return listFor(columnId).firstElementChild.querySelector('[name="title"]');
+      doc.emit('click', { target: doc.querySelector(`[data-list="${listId}"] [data-action="task.add"]`) });
+      return listFor(listId).firstElementChild.querySelector('[name="title"]');
     },
     blur(input, relatedTarget = null) {
       doc.activeElement = relatedTarget || doc.body;
@@ -194,7 +194,7 @@ test('title and description can be filled in either order before saving', async 
       }
       f.key(f.doc.activeElement, 'Enter');
       assert.equal(f.doc.activeElement, f.doc.body);
-      const [saved] = f.saved().categories[0].columns[0].tasks;
+      const [saved] = f.saved().categories[0].lists[0].tasks;
       assert.equal(saved.title, title.value);
       assert.equal(saved.body, description.value);
       assert.equal(f.writes(), 1);
@@ -211,10 +211,10 @@ test('named drafts save once at the top on blur, keyboard save, or page exit', a
       else if (action === 'pagehide') f.win.emit('pagehide');
       else f.key(input, 'Enter');
       f.blur(input);
-      const state = f.saved(), tasks = state.categories[0].columns[0].tasks;
+      const state = f.saved(), tasks = state.categories[0].lists[0].tasks;
       assert.equal(tasks[0].title, 'A real task');
       assert.equal(tasks[0].body, '');
-      assert.deepEqual(tasks.slice(1), f.original.categories[0].columns[0].tasks);
+      assert.deepEqual(tasks.slice(1), f.original.categories[0].lists[0].tasks);
       assert.deepEqual(state.trash, f.original.trash);
       assert.equal(f.writes(), 1);
       assert.equal(f.list.cards.length, 1);
@@ -228,21 +228,21 @@ test('repeated add clicks replace an untouched draft and save a named one', asyn
     f.add(); const input = f.add();
     assert.equal(f.list.cards.length, 1); assert.equal(f.writes(), 0);
     input.value = 'First task'; const next = f.add();
-    assert.equal(f.saved().categories[0].columns[0].tasks[0].title, 'First task');
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].title, 'First task');
     assert.equal(f.list.cards.length, 2);
     f.blur(next);
     assert.equal(f.list.cards.length, 1); assert.equal(f.writes(), 1);
   } finally { f.cleanup(); }
 });
 
-test('switching categories finishes a draft in its original column before rerendering', async () => {
+test('switching categories finishes a draft in its original list before rerendering', async () => {
   const f = await fixture();
   try {
     const input = f.add(); input.value = 'Keep this idea';
     const categoryId = f.original.categories[1].id;
     f.selectCategory(categoryId);
     assert.equal(f.saved().selectedId, categoryId);
-    assert.equal(f.saved().categories[0].columns[0].tasks[0].title, 'Keep this idea');
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].title, 'Keep this idea');
     assert.equal(f.list.cards.length, 0);
   } finally { f.cleanup(); }
 });
@@ -291,7 +291,7 @@ test('editing a title reveals an empty description and saves both fields togethe
     f.key(description, 'Enter', { preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(f.doc.activeElement, f.doc.body);
-    const [saved] = f.saved().categories[0].columns[0].tasks;
+    const [saved] = f.saved().categories[0].lists[0].tasks;
     assert.equal(saved.title, 'Updated title');
     assert.equal(saved.body, 'Added description');
     assert.equal(card.description, null);

@@ -12,7 +12,7 @@ test('a recovery key unlocks a full workspace on a new device', async () => {
   const secondDevice = await importRecoveryKey(recovery);
   assert.equal(firstDevice.extractable, false);
   const workspace = initialState();
-  workspace.categories[0].columns[0].tasks[0].body = 'Sample notes: café ☕';
+  workspace.categories[0].lists[0].tasks[0].body = 'Sample notes: café ☕';
   const owner = crypto.randomUUID();
   const revision = crypto.randomUUID();
   const ciphertext = await encryptWorkspace(firstDevice, owner, revision, workspace);

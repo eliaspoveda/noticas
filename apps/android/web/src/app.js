@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { button, iconButton, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML } from './view.js';
-import { animateColumnReturn, attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
+import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
@@ -28,7 +28,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
-let settleColumnReturn;
+let settleListReturn;
 let settleTaskStatus;
 let categoryManagerDrag;
 let activeInlineEdit = null;
@@ -48,7 +48,7 @@ const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
-document.querySelector('#column-move-help').textContent = t.columnMoveHelp;
+document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
 let announceTimer;
 function announce(text) {
@@ -79,12 +79,12 @@ function persist(preferenceOnly = false) {
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (render) activeInlineEdit?.();
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
-  const transferringColumn = action.type === 'column.move' && action.toCategoryId && !action.selectDestination;
+  const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
-    : transferringColumn ? '.column, .add-column-tile'
-    : action.type === 'column.delete' || undoKind === 'column' ? '.column'
+    : transferringList ? '.list, .add-list-tile'
+    : action.type === 'list.delete' || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
-  const layoutId = el => el.dataset.task || el.dataset.column || el.dataset.category || el.dataset.action;
+  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action;
   const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [layoutId(el), el.getBoundingClientRect()]) : []);
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
@@ -129,7 +129,7 @@ function selectCategory(id) {
   if (!cat) return;
   const previousUnderline = !reduce.matches && document.querySelector('.category-tabs .category-underline')?.getBoundingClientRect();
   dragController?.cancel();
-  if (!toast?.columnMove) toast = null;
+  if (!toast?.listMove) toast = null;
   dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) });
   const board = document.querySelector('#board'); board.scrollLeft = 0; board.scrollTop = 0;
   if (!reduce.matches) board.animate([{ opacity: .3, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180 });
@@ -203,8 +203,8 @@ function watchTaskEdit(inputs, finish) {
 function editTaskField(trigger, { hideOutline = false } = {}) {
   activeInlineEdit?.();
   const card = trigger.closest('[data-task]');
-  const columnId = card.dataset.columnId, taskId = card.dataset.task, categoryId = state.selectedId;
-  const findTask = () => state.categories.find(c => c.id === categoryId)?.columns.find(c => c.id === columnId)?.tasks.find(task => task.id === taskId);
+  const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state.selectedId;
+  const findTask = () => state.categories.find(c => c.id === categoryId)?.lists.find(c => c.id === listId)?.tasks.find(task => task.id === taskId);
   const task = findTask(), field = trigger.dataset.field;
   if (!task) return;
   closeMenu(false);
@@ -253,7 +253,7 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
     const title = field === 'title' && value ? value : latest.title;
     const body = description ? description.value.trim() : field === 'body' ? value : latest.body;
     if (!cancel && (title !== latest.title || body !== latest.body)) {
-      if (!dispatch({ type: 'task.edit', categoryId, columnId, taskId, title, body }, { render: false, message: 'Task updated.' })) return;
+      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, body }, { render: false, message: 'Task updated.' })) return;
     }
     activeInlineEdit = null;
     events.abort();
@@ -290,34 +290,34 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
   input.addEventListener('input', () => { clearError(); resizeTaskInput(input); });
 }
-function moveColumn(columnId, index) {
-  const columns = current()?.columns ?? [];
-  const from = columns.findIndex(col => col.id === columnId);
+function moveList(listId, index) {
+  const lists = current()?.lists ?? [];
+  const from = lists.findIndex(list => list.id === listId);
   if (from < 0 || from === index) return;
-  dispatch({ type: 'column.move', columnId, index }, {
+  dispatch({ type: 'list.move', listId, index }, {
     render: false,
-    message: p.position(columns[from].name, index, columns.length),
+    message: p.position(lists[from].name, index, lists.length),
   });
 }
 
-function moveColumnToCategory(columnId, toCategoryId, arrival) {
+function moveListToCategory(listId, toCategoryId, arrival) {
   const source = current();
   const destination = state.categories.find(cat => cat.id === toCategoryId);
-  const index = source?.columns.findIndex(col => col.id === columnId) ?? -1;
+  const index = source?.lists.findIndex(list => list.id === listId) ?? -1;
   if (!destination || source === destination || index < 0) return;
 
   const previousToast = toast;
-  const message = p.columnMoved(source.columns[index].name, destination.name);
+  const message = p.listMoved(source.lists[index].name, destination.name);
   const announcement = `${message} Undo is available.`;
   const moveToast = {
     message,
     arrival,
-    undoAction: 'column.undo-move',
-    columnMove: { columnId, categoryId: destination.id, toCategoryId: source.id, index },
+    undoAction: 'list.undo-move',
+    listMove: { listId, categoryId: destination.id, toCategoryId: source.id, index },
   };
   toast = moveToast;
   if (!dispatch({
-    type: 'column.move', columnId, categoryId: source.id, toCategoryId, index: destination.columns.length,
+    type: 'list.move', listId, categoryId: source.id, toCategoryId, index: destination.lists.length,
   }, { focus: '#board', message: arrival ? '' : announcement })) {
     toast = previousToast;
     return;
@@ -330,16 +330,16 @@ function moveColumnToCategory(columnId, toCategoryId, arrival) {
   });
 }
 
-function undoColumnMove() {
-  const move = toast?.columnMove;
+function undoListMove() {
+  const move = toast?.listMove;
   if (!move) return;
   const source = state.categories.find(cat => cat.id === move.categoryId);
   const destination = state.categories.find(cat => cat.id === move.toCategoryId);
-  const column = source?.columns.find(col => col.id === move.columnId);
+  const list = source?.lists.find(list => list.id === move.listId);
   const previousToast = toast;
   toast = null;
-  if (!destination || !column) return renderToast();
-  if (!dispatch({ type: 'column.move', ...move, selectDestination: true }, { message: p.columnMoved(column.name, destination.name) })) {
+  if (!destination || !list) return renderToast();
+  if (!dispatch({ type: 'list.move', ...move, selectDestination: true }, { message: p.listMoved(list.name, destination.name) })) {
     toast = previousToast;
     return;
   }
@@ -347,22 +347,22 @@ function undoColumnMove() {
 
   const board = app.querySelector('#board');
   board.focus({ preventScroll: true });
-  const restored = board.querySelector(`[data-column="${column.id}"]`);
+  const restored = board.querySelector(`[data-list="${list.id}"]`);
   if (!restored) return;
   restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
   const handle = restored.querySelector('[data-drag]');
   const tab = app.querySelector(`#category-tab-${source.id}`);
   if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
-  settleColumnReturn = animateColumnReturn(restored, tab, () => {
-    settleColumnReturn = null;
+  settleListReturn = animateListReturn(restored, tab, () => {
+    settleListReturn = null;
     if (document.activeElement === board) handle?.focus({ preventScroll: true });
   });
 }
 
-function moveTask(taskId, columnId, toColumnId, index, done) {
-  const columns = current()?.columns ?? [];
-  const destination = columns.find(col => col.id === toColumnId);
-  const source = columns.find(col => col.id === columnId);
+function moveTask(taskId, listId, toListId, index, done) {
+  const lists = current()?.lists ?? [];
+  const destination = lists.find(list => list.id === toListId);
+  const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
   if (!destination || !task) return;
   const changesStatus = task.done !== done;
@@ -376,7 +376,7 @@ function moveTask(taskId, columnId, toColumnId, index, done) {
   const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
   const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
     : p.taskPosition(destination.name, index, peers.length + 1);
-  if (!dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex, done }, {
+  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done }, {
     render: false,
     message,
   }) || !changesStatus) return;
@@ -397,13 +397,13 @@ function attachBoardDrags(board, tabs) {
     ...dragFeedback,
     canStart: () => !drags.some(drag => drag.isTracking()),
     onStart: () => {
-      settleColumnReturn?.();
+      settleListReturn?.();
       settleTaskStatus?.();
       closeMenu(false);
     },
   };
   drags.push(
-    attachColumnDrag({ ...options, board, onDrop: moveColumn, categoryStrip: tabs, onCategoryDrop: moveColumnToCategory }),
+    attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory }),
     attachTaskDrag({ ...options, board, onDrop: moveTask }),
     attachTabDrag({ ...options, tabs, onDrop: (id, index) => moveCategory(id, index, { render: false }) }),
   );
@@ -414,10 +414,10 @@ function attachBoardDrags(board, tabs) {
 }
 
 function renderApp(focus = null) {
-  settleColumnReturn?.();
+  settleListReturn?.();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
-    const id = section.closest('[data-column]').dataset.column;
+    const id = section.closest('[data-list]').dataset.list;
     if (section.open && section.querySelector('[data-task]')) expandedCompleted.add(id);
     else expandedCompleted.delete(id);
   }
@@ -487,7 +487,7 @@ function showMenu(kind, id, trigger, point) {
   closeMenu(false);
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'category' ? 'Options' : 'Column options';
+    : kind === 'category' ? 'Options' : 'List options';
   el.setAttribute('aria-label', label);
   if (kind === 'category' && !fromTab) {
     el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
@@ -573,10 +573,10 @@ function closeDialog(force = false) {
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
 function nameDialog(kind, id = null, returnTo) {
-  const entity = kind === 'category' ? state.categories.find(c => c.id === id) : current()?.columns.find(c => c.id === id);
+  const entity = kind === 'category' ? state.categories.find(c => c.id === id) : current()?.lists.find(c => c.id === id);
   const original = entity?.name || '';
-  const heading = entity ? (kind === 'category' ? t.renameCategory : t.renameColumn) : (kind === 'category' ? t.newCategory : t.addColumn);
-  const compact = kind === 'column' && !entity;
+  const heading = entity ? (kind === 'category' ? t.renameCategory : t.renameList) : (kind === 'category' ? t.newCategory : t.addList);
+  const compact = kind === 'list' && !entity;
   openDialog(`<form${compact ? ' class="compact-name-form"' : ''}>${dialogHeading(compact ? null : kind === 'category' ? 'folder' : 'panel')}<h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, returnTo);
   const input = dialog.querySelector('#name'); input.focus(); input.select();
   dialogDirty = () => input.value !== original;
@@ -586,42 +586,42 @@ function nameDialog(kind, id = null, returnTo) {
     const name = input.value.trim();
     closeDialog(true);
     const catId = kind === 'category' ? id : state.selectedId;
-    dispatch({ type: `${kind}.${entity ? 'rename' : 'add'}`, name, categoryId: catId, columnId: id }, { message: entity ? p.renamed(name) : p.created(name) });
+    dispatch({ type: `${kind}.${entity ? 'rename' : 'add'}`, name, categoryId: catId, listId: id }, { message: entity ? p.renamed(name) : p.created(name) });
     if (kind === 'category' && categoryManager.open) {
       renderCategoryManager(id, 'category.rename');
     } else if (kind === 'category') {
       focusCategory(entity?.id ?? state.selectedId);
     } else {
-      const targetId = id || current().columns.at(-1).id;
-      document.querySelector(`[data-column="${targetId}"] [data-action="column.menu"]`)?.focus();
+      const targetId = id || current().lists.at(-1).id;
+      document.querySelector(`[data-list="${targetId}"] [data-action="list.menu"]`)?.focus();
     }
   };
   input.oninput = () => input.setCustomValidity('');
 }
-function addTask(colId) {
-  const col = current()?.columns.find(c => c.id === colId);
-  if (!col) return;
+function addTask(listId) {
+  const list = current()?.lists.find(c => c.id === listId);
+  if (!list) return;
   activeInlineEdit?.();
   closeMenu(false);
   const id = uid(), categoryId = state.selectedId;
-  const list = document.querySelector(`[data-column="${colId}"] .task-list`);
-  list.insertAdjacentHTML('afterbegin', taskDraftHTML());
-  const card = list.firstElementChild;
+  const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
+  activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
+  const card = activeTasks.firstElementChild;
   const titleInput = card.querySelector('[name="title"]');
   const bodyInput = card.querySelector('[name="body"]');
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), body = bodyInput.value.trim();
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, columnId: colId, id, title, body }, { render: false, message: 'Task added.' })) return;
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, body }, { render: false, message: 'Task added.' })) return;
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
-      card.outerHTML = taskHTML({ id, title, body, done: false }, colId);
-      if (focus) list.querySelector(`[data-task="${id}"] [data-field="title"]`)?.focus({ preventScroll: true });
+      card.outerHTML = taskHTML({ id, title, body, done: false }, listId);
+      if (focus) activeTasks.querySelector(`[data-task="${id}"] [data-field="title"]`)?.focus({ preventScroll: true });
     } else {
       card.remove();
-      if (focus || submit) document.querySelector(`[data-column="${colId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
+      if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
   }
@@ -636,22 +636,22 @@ function addTask(colId) {
 }
 function removeEntity(kind, id, returnTo) {
   const cat = kind === 'category' ? state.categories.find(c => c.id === id) : current();
-  const col = kind === 'column' ? cat?.columns.find(c => c.id === id) : null;
-  const entity = kind === 'category' ? cat : col;
+  const list = kind === 'list' ? cat?.lists.find(c => c.id === id) : null;
+  const entity = kind === 'category' ? cat : list;
   if (!entity) return;
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
     toast = { message: p.deleted(entity.name), undoAction: 'undo' };
     const index = state.categories.indexOf(cat);
-    dispatch({ type: `${kind}.delete`, categoryId: cat.id, columnId: col?.id }, { message: toast.message });
+    dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: toast.message });
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
     } else if (kind === 'category') focusCategory();
-    else document.querySelector('[data-action="column.add"]')?.focus({ preventScroll: true });
+    else document.querySelector('[data-action="list.add"]')?.focus({ preventScroll: true });
   };
-  if (kind === 'column' ? col.tasks.length === 0 : cat.columns.length === 0) return doRemove();
-  openDialog(`${dialogHeading('trash', true)}<h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.columns.length, kind === 'category' ? taskCount(cat) : col.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
+  if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
+  openDialog(`${dialogHeading('trash', true)}<h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
 }
@@ -736,10 +736,10 @@ function restoreBackup() {
     announce(t.backupRestored);
   };
 }
-function animateCompletion(task, columnId, nextId, height) {
-  const column = app.querySelector(`[data-column="${columnId}"]`);
-  const list = column.querySelector('.task-list');
-  const destination = column.querySelector(`.completed-task-list [data-task="${task.dataset.task}"]`);
+function animateCompletion(task, listId, nextId, height) {
+  const list = app.querySelector(`[data-list="${listId}"]`);
+  const activeTasks = list.querySelector('.task-list');
+  const destination = list.querySelector(`.completed-task-list [data-task="${task.dataset.task}"]`);
   const section = destination.closest('.completed-section');
   const completedCount = destination.parentElement.childElementCount;
   const label = section.querySelector('.completed-label');
@@ -754,7 +754,7 @@ function animateCompletion(task, columnId, nextId, height) {
   task.classList.remove('task-reopening');
   task.classList.add('completed');
   exit.append(task);
-  list.insertBefore(exit, nextId ? list.querySelector(`[data-task="${nextId}"]`) : null);
+  activeTasks.insertBefore(exit, nextId ? activeTasks.querySelector(`[data-task="${nextId}"]`) : null);
   const holdDuration = 1200;
   const duration = holdDuration + 260;
   const animation = exit.animate([
@@ -798,13 +798,13 @@ function animateTaskStatus(task, done) {
   else settle();
 }
 
-function reopenTask(columnId, taskId) {
+function reopenTask(listId, taskId) {
   const selector = `[data-task="${taskId}"]`;
   const focus = `${selector} input`;
   const previousToast = toast;
   if (toast?.taskId === taskId) toast = null;
 
-  if (!dispatch({ type: 'task.toggle', columnId, taskId }, { focus, message: t.taskReopened })) {
+  if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskReopened })) {
     toast = previousToast;
     const check = app.querySelector(focus);
     if (check) check.checked = true;
@@ -814,36 +814,36 @@ function reopenTask(columnId, taskId) {
 }
 
 function toggleTask(task, completed, keyboard) {
-  const { task: taskId, columnId } = task.dataset;
-  const column = current()?.columns.find(col => col.id === columnId);
-  if (!column?.tasks.some(item => item.id === taskId)) return;
-  if (!completed) return reopenTask(columnId, taskId);
+  const { task: taskId, listId } = task.dataset;
+  const list = current()?.lists.find(list => list.id === listId);
+  if (!list?.tasks.some(item => item.id === taskId)) return;
+  if (!completed) return reopenTask(listId, taskId);
 
   const peers = [...task.parentElement.querySelectorAll('[data-task]')];
   const index = peers.indexOf(task);
   const nextId = peers[index + 1]?.dataset.task;
   const adjacent = nextId || peers[index - 1]?.dataset.task;
   const height = reduce.matches ? 0 : task.offsetHeight;
-  const fallback = height && !column.tasks.some(item => item.done) ? '[data-action="task.add"]' : '.completed-toggle';
+  const fallback = height && !list.tasks.some(item => item.done) ? '[data-action="task.add"]' : '.completed-toggle';
   const focus = keyboard ? '#toast [data-action="task.undo-completion"]'
-    : adjacent ? `[data-task="${adjacent}"] input` : `[data-column="${columnId}"] ${fallback}`;
+    : adjacent ? `[data-task="${adjacent}"] input` : `[data-list="${listId}"] ${fallback}`;
 
   const previousToast = toast;
   toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
-  if (!dispatch({ type: 'task.toggle', columnId, taskId }, { focus, message: t.taskCompletedWithUndo })) {
+  if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskCompletedWithUndo })) {
     toast = previousToast;
     task.querySelector('input').checked = false;
     return;
   }
   pulse();
-  if (height) animateCompletion(task, columnId, nextId, height);
+  if (height) animateCompletion(task, listId, nextId, height);
 }
 
 function undoCompletion() {
   const taskId = toast?.taskId;
   if (!taskId) return;
-  const column = current()?.columns.find(col => col.tasks.some(task => task.id === taskId && task.done));
-  if (column) return reopenTask(column.id, taskId);
+  const list = current()?.lists.find(list => list.tasks.some(task => task.id === taskId && task.done));
+  if (list) return reopenTask(list.id, taskId);
   toast = null;
   renderApp();
 }
@@ -854,7 +854,7 @@ function undo() {
   dispatch({ type: 'undo' }, { message: toast.message }); pulse();
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
-  const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'column' ? document.querySelector(`[data-column="${deleted.entity.id}"] [data-action="column.menu"]`) : null;
+  const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'list' ? document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`) : null;
   if (deleted.kind === 'category') focusCategory();
   else focus?.focus();
 }
@@ -892,13 +892,13 @@ document.addEventListener('click', event => {
     case 'category.manage': editCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': nameDialog('category', id, target); break;
-    case 'column.add': nameDialog('column'); break;
-    case 'column.rename': nameDialog('column', id); break;
-    case 'column.undo-move': undoColumnMove(); break;
+    case 'list.add': nameDialog('list'); break;
+    case 'list.rename': nameDialog('list', id); break;
+    case 'list.undo-move': undoListMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
-    case 'column.menu': showMenu('column', id, target); break;
+    case 'list.menu': showMenu('list', id, target); break;
     case 'category.delete': removeEntity('category', id, target); break;
-    case 'column.delete': removeEntity('column', id); break;
+    case 'list.delete': removeEntity('list', id); break;
     case 'task.add': addTask(id); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
     case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
@@ -1015,16 +1015,16 @@ function showSharedTask(text, finishShare) {
   }
   activeInlineEdit?.();
   const { title, body } = sharedTask(text);
-  const groups = state.categories.filter(category => category.columns.length);
-  const firstDestination = (current()?.columns.length ? current() : groups[0])?.columns[0]?.id;
-  const destinations = groups.flatMap(category => category.columns.map(column => ({ categoryId: category.id, columnId: column.id })));
+  const groups = state.categories.filter(category => category.lists.length);
+  const firstDestination = (current()?.lists.length ? current() : groups[0])?.lists[0]?.id;
+  const destinations = groups.flatMap(category => category.lists.map(list => ({ categoryId: category.id, listId: list.id })));
   const destinationPicker = destinations.length
     ? `<label class="field-label" for="share-destination">Save to</label>
-      <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.columns.map(column =>
-        `<option value="${e(column.id)}"${column.id === firstDestination ? ' selected' : ''}>${e(column.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
+      <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
+        `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
     : `${state.categories.length ? '' : '<label class="field-label" for="share-category">New category</label><input id="share-category" name="categoryName" maxlength="100" value="Inbox" required>'}
-      <label class="field-label" for="share-column">New column${current() ? ` in ${e(current().name)}` : ''}</label>
-      <input id="share-column" name="columnName" maxlength="100" value="To do" required>`;
+      <label class="field-label" for="share-list">New list${current() ? ` in ${e(current().name)}` : ''}</label>
+      <input id="share-list" name="listName" maxlength="100" value="To do" required>`;
   openDialog(`${dialogHeading('panel')}<h2 id="dialog-title">Add shared task</h2>
     <form class="share-form">
       <label class="field-label" for="share-title">Title</label>
@@ -1045,17 +1045,17 @@ function showSharedTask(text, finishShare) {
     event.preventDefault();
     try {
       const fields = new FormData(form);
-      const target = destinations.find(item => item.columnId === fields.get('destination'));
+      const target = destinations.find(item => item.listId === fields.get('destination'));
       let next = state;
       let categoryId = target?.categoryId ?? current()?.id;
-      const columnId = target?.columnId ?? uid();
+      const listId = target?.listId ?? uid();
       if (!categoryId) {
         categoryId = uid();
         next = transition(next, { type: 'category.add', id: categoryId, name: fields.get('categoryName') });
       }
-      if (!target) next = transition(next, { type: 'column.add', categoryId, id: columnId, name: fields.get('columnName') });
+      if (!target) next = transition(next, { type: 'list.add', categoryId, id: listId, name: fields.get('listName') });
       const id = uid();
-      next = transition(next, { type: 'task.add', id, categoryId, columnId, title: fields.get('title'), body: fields.get('body') });
+      next = transition(next, { type: 'task.add', id, categoryId, listId, title: fields.get('title'), body: fields.get('body') });
       next = transition(next, { type: 'category.select', categoryId });
       const result = writeWorkspace(next);
       if (!result.ok) {

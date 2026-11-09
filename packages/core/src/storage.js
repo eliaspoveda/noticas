@@ -6,7 +6,25 @@ export const STORAGE_CONFLICT = 'Saved data changed in another tab. Reload to op
 const BACKUP_FORMAT = 'noticas-backup';
 const BACKUP_VERSION = 1;
 
-function normalizeWorkspace(state) {
+function normalizeCategory(category) {
+  if (category && Object.hasOwn(category, 'columns')) {
+    if (!Object.hasOwn(category, 'lists')) category.lists = category.columns;
+    delete category.columns;
+  }
+}
+
+export function normalizeWorkspace(state) {
+  if (Array.isArray(state?.categories)) state.categories.forEach(normalizeCategory);
+  if (Array.isArray(state?.trash)) {
+    for (const entry of state.trash) {
+      if (entry?.kind === 'category') normalizeCategory(entry.entity);
+      else if (entry?.kind === 'column') entry.kind = 'list';
+      else if (entry?.kind === 'task' && Object.hasOwn(entry, 'columnId')) {
+        if (!Object.hasOwn(entry, 'listId')) entry.listId = entry.columnId;
+        delete entry.columnId;
+      }
+    }
+  }
   if (!validateState(state)) throw new Error('The workspace data is invalid.');
   // Older workspaces stored a preference for the sidebar that tabs replaced.
   delete state.sidebarCollapsed;
@@ -15,7 +33,16 @@ function normalizeWorkspace(state) {
 }
 
 export function serializeBackup(workspace) {
-  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, workspace });
+  // Keep v1 backups and encrypted snapshots readable by older Noticas clients.
+  const encodeCategory = ({ lists, ...category }) => ({ ...category, columns: lists });
+  const categories = workspace.categories.map(encodeCategory);
+  const trash = workspace.trash.map(entry => {
+    if (entry.kind === 'category') return { ...entry, entity: encodeCategory(entry.entity) };
+    if (entry.kind === 'list') return { ...entry, kind: 'column' };
+    const { listId, ...taskEntry } = entry;
+    return { ...taskEntry, columnId: listId };
+  });
+  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, workspace: { ...workspace, categories, trash } });
 }
 
 export function parseBackup(raw) {

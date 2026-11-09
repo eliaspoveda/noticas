@@ -9,7 +9,7 @@ Noticas runs on Android 11 and later with a current Android System WebView. The 
 3. If your workspace is already synced, tap **Unlock sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **⋯ → Scan pairing code**. Review the request before approving it.
 4. If your notes still live only in the web browser, enable encrypted sync there first, or export a JSON backup from the web app and restore it on Android.
 
-Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. Hold tasks, column titles, and category tabs to drag them. **⋯ → Preferences** enables haptics. **Export backup** and **Restore backup** use Android Files and accept the same JSON format as the web app.
+Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. Hold tasks, list titles, and category tabs to drag them. **⋯ → Preferences** enables haptics. **Export backup** and **Restore backup** use Android Files and accept the same JSON format as the web app.
 
 The sync service receives encrypted workspaces. App-private copies and exported JSON are plain text. Save your recovery key somewhere you can reach if you lose this device. Clearing app storage or uninstalling removes local copies and unsynced edits.
 

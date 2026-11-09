@@ -7,10 +7,15 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
+    "build:hosted": "node scripts/build.mjs --hosted",
     "preview": "node scripts/serve.mjs --dist",
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.117.2",
+    "qrcode-generator": "2.0.4"
   }
 }

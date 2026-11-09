@@ -1,16 +1,26 @@
 import { transition, taskCount, uid } from './model.js';
-import { load, save, STORAGE_CONFLICT, STORAGE_KEY } from './storage.js';
+import { load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY } from './storage.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, workspaceHTML } from './view.js';
 import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
+import { account } from './account.js';
+import { createSync } from './sync.js';
+import { showSyncDialog } from './sync-dialog.js';
+import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
-const loaded = load(storage);
-let state = loaded.state;
-let storageError = loaded.error || '';
+const sync = account.client ? createSync({
+  storage, owner: account.id, client: account.client,
+  canApply: () => !activeInlineEdit && !menu && !dialog.open && !categoryManager.open && !dragController?.isDragging(),
+  applyWorkspace(workspace) { state = workspace; toast = ''; renderApp(); },
+  changed: refreshStatus,
+}) : null;
+const loaded = sync ? null : load(storage);
+let state = sync?.workspace || loaded.state;
+let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let toast = '';
 let dialogReturn = null;
@@ -40,13 +50,18 @@ function pulse(ms = 10) {
     try { navigator.vibrate(ms); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
-function persist() {
-  if (!loaded.readOnly) {
-    const result = save(storage, state, loaded.raw);
-    if (result.ok) loaded.raw = result.raw;
-    if (result.readOnly) loaded.readOnly = true;
-    storageError = result.ok ? '' : result.error;
+function writeWorkspace(workspace, preferenceOnly) {
+  if (sync) {
+    const ok = sync.saveWorkspace(workspace, preferenceOnly && !storageError);
+    return { ok, readOnly: sync.readOnly, error: sync.error };
   }
+  const result = save(storage, workspace, loaded.raw);
+  if (result.ok) loaded.raw = result.raw;
+  loaded.readOnly = Boolean(result.readOnly);
+  return result;
+}
+function persist(preferenceOnly = false) {
+  if (!(sync?.readOnly ?? loaded?.readOnly)) storageError = writeWorkspace(state, preferenceOnly).error || '';
   refreshStatus();
 }
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
@@ -56,7 +71,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     : action.type === 'column.delete' || undoKind === 'column' ? '.column'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
   const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [el.dataset.task || el.dataset.column || el.dataset.category, el.getBoundingClientRect()]) : []);
-  try { state = transition(state, action); persist(); }
+  try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
   if (render) renderApp(focus);
   if (render && layoutSelector && !reduce.matches) for (const el of app.querySelectorAll(layoutSelector)) {
@@ -69,10 +84,21 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   return true;
 }
 function refreshStatus() {
+  const message = storageError || sync?.error;
   for (const selector of ['#storage-warning', '#category-manager-warning']) {
     const warning = document.querySelector(selector);
-    if (warning) { warning.hidden = !storageError; warning.innerHTML = `<span>${e(storageError)}</span>${loaded.readOnly ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
+    if (warning) { warning.hidden = !message; warning.innerHTML = `<span>${e(message || '')}</span>${(sync?.readOnly ?? loaded?.readOnly) ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
   }
+  refreshSyncStatus();
+}
+function refreshSyncStatus() {
+  if (!sync) return;
+  const control = app.querySelector('[data-action="sync"]');
+  if (!control) return;
+  const { label, mode } = sync.status;
+  control.dataset.mode = mode;
+  const status = control.querySelector('[role="status"]');
+  if (status.textContent !== label) status.textContent = label;
 }
 function focusCategory(id = state.selectedId) {
   const tab = document.querySelector(`#category-tab-${id}`);
@@ -265,7 +291,7 @@ function renderApp(focus = null) {
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
-  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, toast);
+  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, toast, Boolean(sync));
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   board.scrollLeft = boardScroll; board.scrollTop = boardTop;
@@ -293,7 +319,10 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
       + button('category.manage', t.editCategories, null, '', 'role="menuitem"') + '<div class="menu-divider"></div>';
     if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
-    el.innerHTML += button('settings', t.settings, null, '', 'role="menuitem"');
+    el.innerHTML += button('backup.export', t.exportBackup, null, '', 'role="menuitem"')
+      + button('backup.restore', t.restoreBackup, null, '', 'role="menuitem"')
+      + '<div class="menu-divider"></div>' + button('settings', t.settings, null, '', 'role="menuitem"');
+    if (account.signOut) el.innerHTML += button('account.signOut', t.signOut, null, '', 'role="menuitem"');
   } else if (id) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
       + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
@@ -426,10 +455,82 @@ function removeEntity(kind, id, returnTo) {
   dialog.querySelector('#confirm-delete').onclick = doRemove;
 }
 function settings() {
-  openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.settings}</h2><p class="dialog-description">${t.preferencesBody}</p><label class="preference"><span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${typeof navigator.vibrate === 'function' ? t.hapticsDetail : t.hapticsUnavailable}</small></span><input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''} ${typeof navigator.vibrate === 'function' ? '' : 'disabled'}></label><p class="settings-motion">${t.motion}</p><div class="settings-local"><strong>${t.local}</strong><p>${t.localDetail}</p><p>${t.undoDetail}</p></div><div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
+  const localDetail = sync
+    ? 'Sync encrypts your workspace before upload. The local copy and JSON backups are plain text. Clearing site data removes this device’s copy and any edits waiting to sync.'
+    : t.localDetail;
+  openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.settings}</h2><p class="dialog-description">${t.preferencesBody}</p><label class="preference"><span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${typeof navigator.vibrate === 'function' ? t.hapticsDetail : t.hapticsUnavailable}</small></span><input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''} ${typeof navigator.vibrate === 'function' ? '' : 'disabled'}></label><p class="settings-motion">${t.motion}</p><div class="settings-local"><strong>${t.local}</strong><p>${localDetail}</p><p>${t.undoDetail}</p></div><div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
+  };
+}
+async function signOut() {
+  activeInlineEdit?.();
+  closeMenu();
+  const error = await account.signOut();
+  if (error) openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.signOutFailed}</h2>
+    <p class="dialog-description">${t.signOutRetry}</p>
+    <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
+}
+function exportBackup() {
+  activeInlineEdit?.();
+  closeMenu();
+  downloadBackup(serializeBackup(state));
+}
+function downloadBackup(backup, suffix = '') {
+  const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  announce(t.backupDownloaded);
+}
+function restoreBackup() {
+  openDialog(`${dialogHeading('folder')}<h2 id="dialog-title">${t.restoreBackup}</h2>
+    <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
+    <label class="field-label" for="backup-file">${t.backupFile}</label>
+    <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail">
+    <div class="danger-text" role="alert"></div>
+    <div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}
+      <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button></div>`);
+  const input = dialog.querySelector('#backup-file');
+  const confirm = dialog.querySelector('#confirm-restore');
+  const error = dialog.querySelector('[role="alert"]');
+  let workspace = null;
+  input.focus();
+  input.onchange = async () => {
+    workspace = null;
+    confirm.disabled = true;
+    error.textContent = '';
+    const file = input.files[0];
+    if (!file) return;
+    const text = await file.text().catch(() => null);
+    if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
+    if (text === null) { error.textContent = t.backupUnreadable; return; }
+    try { workspace = parseBackup(text); }
+    catch (err) { error.textContent = err.message; return; }
+    confirm.disabled = false;
+  };
+  confirm.onclick = () => {
+    const result = writeWorkspace(workspace);
+    if (!result.ok) {
+      if (result.readOnly) {
+        storageError = result.error;
+        refreshStatus();
+      }
+      error.textContent = result.readOnly ? result.error : t.restoreFailed;
+      return;
+    }
+    storageError = '';
+    state = workspace;
+    toast = '';
+    closeDialog(true);
+    renderApp();
+    focusCategory();
+    announce(t.backupRestored);
   };
 }
 function undo() {
@@ -482,7 +583,17 @@ document.addEventListener('click', event => {
     }
     case 'undo': undo(); break;
     case 'toast.close': toast = ''; document.querySelector('#toast').hidden = true; document.querySelector('.topbar [data-action="category.menu"]')?.focus(); break;
+    case 'backup.export': exportBackup(); break;
+    case 'backup.restore': restoreBackup(); break;
+    case 'sync':
+      activeInlineEdit?.();
+      showSyncDialog({
+        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target,
+        pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, target), close: closeDialog, announce }),
+      });
+      break;
     case 'settings': settings(); break;
+    case 'account.signOut': signOut(); break;
     case 'dialog.close': closeDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;
@@ -517,11 +628,35 @@ window.addEventListener('pagehide', () => activeInlineEdit?.());
 window.addEventListener('resize', () => { dragController?.cancel(); categoryManagerDrag?.cancel(); closeMenu(false); });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
 window.addEventListener('storage', event => {
-  if (event.storageArea !== storage || (event.key !== STORAGE_KEY && event.key !== null)) return;
-  loaded.readOnly = true;
+  if (event.storageArea !== storage) return;
+  const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
+  if (event.key !== null && !keys.includes(event.key)) return;
+  if (sync) sync.stale();
+  else loaded.readOnly = true;
   storageError = STORAGE_CONFLICT;
   refreshStatus();
   announce(storageError);
 });
 renderApp();
-if (loaded.fresh) persist();
+if (loaded?.fresh) persist();
+if (sync) {
+  account.closeWorkspace = () => { activeInlineEdit?.(); sync.stop(); };
+  sync.start();
+  account.showPairingApproval = request => {
+    const activeDialog = dialog.open ? dialog : categoryManager.open ? categoryManager : null;
+    if (activeDialog) {
+      activeDialog.addEventListener('close', () => account.showPairingApproval(request), { once: true });
+    } else if (account.id) {
+      showPairingApproval({ client: account.client, sync, request, dialog, open: openDialog });
+    }
+  };
+  if (account.pairingRequest) {
+    account.showPairingApproval(account.pairingRequest);
+    account.pairingRequest = null;
+  }
+  window.addEventListener('online', () => sync.wake());
+  window.addEventListener('offline', () => sync.wake());
+  for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.wake(); });
+  setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
+}

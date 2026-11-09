@@ -67,7 +67,7 @@ function columnHTML(col, expanded) {
   </section>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted, toast) {
+export function workspaceHTML(state, cat, expandedCompleted, toast, hosted = false) {
   const hasColumns = Boolean(cat?.columns.length);
   const contents = hasColumns
     ? cat.columns.map(col => columnHTML(col, expandedCompleted.has(col.id))).join('') + button('column.add', t.addColumn, 'plus', 'add-column-tile')
@@ -80,6 +80,7 @@ export function workspaceHTML(state, cat, expandedCompleted, toast) {
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
     <header class="topbar">${categoryTabsHTML(state)}</header>
+    ${hosted ? '<div class="sync-bar"><button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button></div>' : ''}
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
       <div id="board" class="board ${hasColumns ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} columns" tabindex="0">

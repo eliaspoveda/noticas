@@ -1,0 +1,135 @@
+import { account } from './account.js';
+import { ownerId, supabaseUrl, publishableKey } from './auth-config.js';
+import { copy as t } from './text.js';
+import { takePairingRequest } from './pairing.js';
+
+let pairingRequest = takePairingRequest();
+window.addEventListener('hashchange', () => {
+  const request = takePairingRequest();
+  if (!request) return;
+  if (account.showPairingApproval) account.showPairingApproval(request);
+  else pairingRequest = request;
+});
+
+const client = window.supabase.createClient(supabaseUrl, publishableKey, {
+  auth: { detectSessionInUrl: false },
+  global: {
+    fetch: (input, options) => fetch(input, {
+      ...options,
+      cache: 'no-store',
+      signal: options?.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)])
+        : AbortSignal.timeout(12000),
+    }),
+  },
+});
+const { auth } = client;
+const app = document.querySelector('#app');
+const verifiedKey = `noticas.account.${ownerId}.verified`;
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
+
+function leaveWorkspace() {
+  try { localStorage.removeItem(verifiedKey); } catch { /* Storage can be disabled. */ }
+  account.closeWorkspace?.();
+  account.id = null;
+  app.replaceChildren();
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.close();
+    dialog.replaceChildren();
+  }
+  location.reload();
+}
+
+// Also close a board when its session ends in another tab.
+auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT' || session && session.user.id !== ownerId) {
+    try { localStorage.removeItem(verifiedKey); } catch { /* Storage can be disabled. */ }
+    if (account.id) leaveWorkspace();
+  }
+});
+window.addEventListener('storage', event => {
+  if (account.id && (event.key === verifiedKey || event.key === null) && event.newValue === null) leaveWorkspace();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted && account.id) location.reload();
+});
+
+async function openWorkspace() {
+  account.id = ownerId;
+  account.client = client;
+  account.pairingRequest = pairingRequest;
+  pairingRequest = null;
+  account.signOut = async () => {
+    try {
+      const { error } = await auth.signOut({ scope: 'local' });
+      if (!error && account.id) leaveWorkspace();
+      return account.id ? error : null;
+    } catch (error) { return error; }
+  };
+  await import('./app.js');
+}
+
+function showSignIn(message = '') {
+  app.innerHTML = `<main id="main" class="signin-page" tabindex="-1">
+    <form class="signin-card" aria-labelledby="signin-title">
+      <h1 id="signin-title">${t.signInTitle}</h1>
+      <label class="field-label" for="email">${t.email}</label>
+      <input type="email" id="email" name="email" autocomplete="username" required>
+      <label class="field-label" for="password">${t.password}</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required>
+      <div class="signin-error danger-text" role="alert"></div>
+      <div class="dialog-actions"><button type="submit" class="primary-button">${t.signIn}</button></div>
+    </form></main>`;
+  const form = app.querySelector('form');
+  const { email, password } = form.elements;
+  const submit = form.querySelector('button');
+  const alert = form.querySelector('[role="alert"]');
+  alert.textContent = message;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    submit.textContent = t.signingIn;
+    alert.textContent = '';
+    try {
+      const { data, error } = await auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+      if (!error && data.user?.id === ownerId) {
+        try { localStorage.setItem(verifiedKey, '1'); } catch { /* Online sign-in still works. */ }
+        if (pairingRequest) await openWorkspace();
+        else location.reload();
+        return;
+      }
+      if (data.session) await auth.signOut({ scope: 'local' });
+      alert.textContent = error && (!error.status || error.status >= 500) ? t.signInUnavailable : t.signInRejected;
+    } catch {
+      alert.textContent = t.signInUnavailable;
+    } finally {
+      password.value = '';
+      submit.disabled = false;
+      submit.textContent = t.signIn;
+    }
+  };
+}
+
+app.innerHTML = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
+const networkError = { name: 'AuthRetryableFetchError' };
+const { data, error } = navigator.onLine
+  ? await auth.getUser().catch(() => ({ data: {}, error: networkError }))
+  : { data: {}, error: networkError };
+const verified = !error && data.user?.id === ownerId;
+let returningOffline = false;
+try {
+  if (verified) localStorage.setItem(verifiedKey, '1');
+  else if (error?.name === 'AuthRetryableFetchError' || error?.status >= 500) {
+    returningOffline = localStorage.getItem(verifiedKey) === '1';
+  }
+  else localStorage.removeItem(verifiedKey);
+} catch { /* Local access is unavailable without browser storage. */ }
+if (verified || returningOffline) {
+  await openWorkspace();
+} else {
+  showSignIn(data.user ? t.signInRejected : error?.name === 'AuthSessionMissingError' ? '' : t.signInUnavailable);
+}

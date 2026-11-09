@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, transition as act, validateState } from '../src/model.js';
-import { load, save, STORAGE_CONFLICT, STORAGE_KEY } from '../src/storage.js';
+import { load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY } from '../src/storage.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
@@ -105,6 +105,26 @@ test('older workspaces keep their content when the obsolete sidebar preference i
   assert.equal(storage.getItem(STORAGE_KEY), legacy);
   assert.equal(save(storage, loaded.state, loaded.raw).ok, true);
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), state);
+});
+test('a backup round trip preserves workspace order, content, settings and undo history', () => {
+  let workspace = initialState();
+  const [work, personal] = workspace.categories;
+  workspace = act(workspace, { type: 'column.delete', columnId: work.columns[0].id });
+  workspace = act(workspace, { type: 'category.move', categoryId: personal.id, index: 0 });
+  workspace = act(workspace, { type: 'category.select', categoryId: personal.id });
+  workspace = act(workspace, { type: 'haptics', enabled: true });
+  const restored = parseBackup(serializeBackup(workspace));
+  assert.deepEqual(restored, workspace);
+  assert.deepEqual(act(restored, { type: 'undo' }).categories[1], work);
+});
+test('restore rejects malformed, unrelated, unsupported and invalid backups', () => {
+  const workspace = initialState();
+  const backup = JSON.parse(serializeBackup(workspace));
+  assert.throws(() => parseBackup('{broken'), /valid JSON/);
+  assert.throws(() => parseBackup(JSON.stringify(workspace)), /exported from Noticas/);
+  assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 2 })), /backup version/);
+  workspace.categories[0].columns[0].tasks[0].body = null;
+  assert.throws(() => parseBackup(serializeBackup(workspace)), /workspace data is invalid/);
 });
 test('a stale workspace cannot overwrite a newer save or recreate a cleared one', () => {
   const storage = memory();

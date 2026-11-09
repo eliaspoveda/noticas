@@ -18,8 +18,17 @@ export const copy = {
   haptics: 'Haptic feedback', hapticsDetail: 'Brief vibration for completing a task, dropping a task or column, or undoing a deletion. Requires a compatible device; the browser cannot confirm the hardware.',
   hapticsUnavailable: 'This browser does not expose the Vibration API. All actions still have visual feedback.',
   motion: 'Motion follows your device’s Reduce motion preference.',
-  localDetail: 'Everything stays in this browser’s local storage, in plain text. Clearing site data removes it. Nothing is uploaded. Use fictional information while encryption and synchronization are being designed.',
+  localDetail: 'Noticas saves your workspace in this browser in plain text. Clearing site data removes the workspace. Backup files are also plain text. Use fictional information while encryption and synchronization are being designed.',
   undoDetail: 'The last 20 deletions can be undone, including after a reload.', close: 'Close',
+  exportBackup: 'Export backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
+  restoreDetail: 'Restoring replaces your current workspace and its undo history. Export a backup first if you want to keep a copy of this workspace.',
+  backupUnreadable: 'The backup file could not be read. Choose it again or try another backup.',
+  restoreFailed: 'The backup could not be saved in this browser. Your current workspace is still open.',
+  backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
+  signOut: 'Sign out', signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
+  signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…', checkingSession: 'Checking your Noticas session…',
+  email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
+  signInUnavailable: 'Couldn’t reach Noticas sign-in. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard changes', keepEditing: 'Keep editing',
 };
 export const phrases = {

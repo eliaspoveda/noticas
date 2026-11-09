@@ -1,10 +1,10 @@
 # Noticas
 
-Noticas is a local browser app for organizing tasks into categories and columns.
+Noticas is a browser app for organizing tasks into categories and columns. The hosted app can sync an encrypted workspace across devices.
 
 ## Run locally
 
-With Node.js 20 or newer, run `npm run dev` from the project folder. There are no dependencies to install. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/).
+With Node.js 20 or newer, run `npm run dev` from the project folder. The local app needs no dependency install. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/).
 
 If the port is busy, use `PORT=4174 npm run dev`. Keep using the same browser address to access your saved workspace.
 
@@ -23,7 +23,31 @@ If the port is busy, use `PORT=4174 npm run dev`. Keep using the same browser ad
 
 ## Storage
 
-Noticas saves your workspace in this browser’s local storage as plain text. Use fictional data only. Clearing site data removes the workspace and undo history.
+Noticas saves a plain-text copy of your workspace in this browser. Clearing site data removes the device’s copy, including unsynced edits and local recovery copies.
+
+- **Export backup.** Open the top-right **⋯** menu and choose **Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
+- **Restore backup.** Choose **Restore backup** from the same menu, select a Noticas backup file, and confirm. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
+
+## Encrypted sync
+
+1. Sign in on the device with your notes. Open **Set up sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
+2. On another device, sign in with the same account and choose **Unlock sync → Show pairing code**. Scan the code with a phone that has access to your notes and approve in Noticas. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
+3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
+
+If both devices edit from the same revision, **Sync needs attention** lets you export both versions and choose which to sync. The other version stays under **Recovery copies** on the device where you made the choice. Download it there and use **Restore backup** to open it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
+
+The recovery key is separate from your sign-in password. If you lose a device, sign in on another and enter the recovery key to get the latest synced workspace. If you lose the key but still have a device with your notes, export a JSON backup from it. If you lose both the key and every local copy or backup, the cloud workspace cannot be recovered. An account password reset leaves the encryption key unchanged.
+
+Noticas encrypts the entire backup payload with AES-256-GCM before sending it to Supabase. The browser remembers a non-extractable key for sync and stores a locally encrypted copy for approving new browsers. The QR code contains a temporary secret used to encrypt the key for transfer. Supabase receives only the encrypted transfer. Local copies and downloaded JSON backups are plain text. The trusted browser can open its local copy offline after a successful sign-in.
+
+## Hosted release
+
+The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Keep the existing owner account and keep public sign-ups and anonymous sign-in disabled.
+
+- With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the existing owner's Auth user ID. Run `npm run build:hosted`. The build contains only public Supabase configuration.
+- After review, apply any pending migrations in `supabase/migrations/` to the existing Noticas project before deploying `dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
+- Existing hosted browser workspaces are picked up from the original per-account storage key. For notes from the standalone app or another origin, export a JSON backup there and restore it in the hosted app. The previous browser copy stays in place.
+- If a release needs to be rolled back after the app has been cached, ship a newer service worker with the rollback assets so returning browsers pick up the change. The service worker activates the new cache after all tabs using the previous build close.
 
 ## Development
 

@@ -1,5 +1,7 @@
 /dist/
+/dist-hosted/
 /node_modules/
+/supabase/.temp/
 /.agents/
 /.aws/
 /.codex/

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/serve.mjs",
+    "dev": "node scripts/serve.mjs --auth",
+    "dev:auth": "npm run dev",
+    "dev:offline": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "build:hosted": "node scripts/build.mjs --hosted",
@@ -17,5 +19,8 @@
   "dependencies": {
     "@supabase/supabase-js": "2.117.2",
     "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "supabase": "3.1.0"
   }
 }

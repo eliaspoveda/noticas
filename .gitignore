@@ -2,6 +2,7 @@
 /.aws/
 /.codex/
 /supabase/.temp/
+/supabase/.branches/
 .env
 .env.*
 *.log

@@ -1,5 +1,6 @@
 import { mkdir, cp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { authConfig, authenticatedIndex, authLibraries } from './auth-assets.mjs';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
@@ -19,20 +20,13 @@ await cp(coreSource, `${output}/src`, { recursive: true });
 
 if (hosted) {
   const html = await readFile('index.html', 'utf8');
-  await writeFile(`${output}/index.html`, html
-    .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.')
-    .replace("connect-src 'self';", `connect-src 'self' ${SUPABASE_URL};`)
-    .replace('<script type="module" src="./src/app.js"></script>',
-      '<script defer src="./src/supabase.js"></script>\n  <script type="module" src="./src/auth.js"></script>'));
-  const sdk = 'node_modules/@supabase/supabase-js';
-  await cp(`${sdk}/dist/umd/supabase.js`, `${output}/src/supabase.js`);
-  await cp(`${sdk}/LICENSE`, `${output}/src/supabase.LICENSE.txt`);
-  await cp('node_modules/qrcode-generator/dist/qrcode.mjs', `${output}/src/qrcode.js`);
-  await writeFile(`${output}/src/auth-config.js`, [
-    `export const supabaseUrl = ${JSON.stringify(SUPABASE_URL)};`,
-    `export const publishableKey = ${JSON.stringify(SUPABASE_PUBLISHABLE_KEY)};`,
-    `export const ownerId = ${JSON.stringify(NOTICAS_OWNER_ID.toLowerCase())};`,
-  ].join('\n') + '\n');
+  await writeFile(`${output}/index.html`, authenticatedIndex(html
+    .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.'), SUPABASE_URL));
+  for (const [file, source] of Object.entries(authLibraries)) await cp(source, `${output}/${file}`);
+  await cp('node_modules/@supabase/supabase-js/LICENSE', `${output}/src/supabase.LICENSE.txt`);
+  await writeFile(`${output}/src/auth-config.js`, authConfig({
+    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, ownerId: NOTICAS_OWNER_ID,
+  }));
   const worker = await readFile('scripts/sw.js', 'utf8');
   const scripts = (await readdir(`${output}/src`)).filter(file => /\.(js|css)$/.test(file)).sort();
   const shell = ['index.html', 'favicon.svg', ...scripts.map(file => `src/${file}`)];

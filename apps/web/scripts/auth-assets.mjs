@@ -1,0 +1,19 @@
+export const authLibraries = {
+  'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
+  'src/qrcode.js': 'node_modules/qrcode-generator/dist/qrcode.mjs',
+};
+
+export function authenticatedIndex(html, supabaseUrl) {
+  return html
+    .replace("connect-src 'self';", `connect-src 'self' ${supabaseUrl};`)
+    .replace('<script type="module" src="./src/app.js"></script>',
+      '<script defer src="./src/supabase.js"></script>\n  <script type="module" src="./src/auth.js"></script>');
+}
+
+export function authConfig({ supabaseUrl, publishableKey, ownerId }) {
+  return [
+    `export const supabaseUrl = ${JSON.stringify(supabaseUrl)};`,
+    `export const publishableKey = ${JSON.stringify(publishableKey)};`,
+    `export const ownerId = ${JSON.stringify(ownerId.toLowerCase())};`,
+  ].join('\n') + '\n';
+}

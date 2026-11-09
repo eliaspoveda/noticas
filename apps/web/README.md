@@ -4,9 +4,13 @@ Noticas is a browser app for organizing tasks into categories and lists. The hos
 
 ## Run locally
 
-With Node.js 20 or newer, run `npm run dev` from `apps/web`. The local app needs no dependency install. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/).
+With Node.js 22 or newer and Docker running, run `npm ci` and `npm run dev` from `apps/web`. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) and sign in as `owner@noticas.test` with `noticas-local-test`. The board’s **⋯ Options** menu gives access to **Sign out**.
 
-If the port is busy, use `PORT=4174 npm run dev`. Keep using the same browser address to access your saved workspace.
+The dev server serves the current source and starts a loopback-only Supabase project with its own database. The first run downloads the Docker images and applies the repository migrations locally. The stack stays running between dev sessions. To stop it, run `npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth` from `apps/web`.
+
+`npm run dev:auth` is an alias for `npm run dev`. For the standalone app without sign-in, run `npm run dev:offline`. The standalone app needs only Node.js 20 or newer and can run without installing dependencies.
+
+If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser address to access your saved workspace.
 
 ## Use Noticas
 

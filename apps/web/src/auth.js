@@ -27,7 +27,8 @@ const { auth } = client;
 const app = document.querySelector('#app');
 const verifiedKey = `noticas.account.${ownerId}.verified`;
 
-if ('serviceWorker' in navigator) {
+// Local auth development serves source files directly, without an offline cache.
+if ('serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 

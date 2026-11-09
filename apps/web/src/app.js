@@ -262,6 +262,7 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
       if (updated.body) prompt.outerHTML = taskFieldHTML(updated, 'body');
       else {
         prompt.inert = true;
+        description.classList.remove('no-outline');
         description.value = '';
         resizeTaskInput(description);
       }
@@ -278,6 +279,8 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   const events = watchTaskEdit(description ? [input, description] : [input], finish);
   if (prompt) {
     resizeTaskInput(description);
+    description.addEventListener('mousedown', () => description.classList.add('no-outline'), { signal: events.signal });
+    description.addEventListener('blur', () => description.classList.remove('no-outline'), { signal: events.signal });
     description.addEventListener('input', () => resizeTaskInput(description), { signal: events.signal });
     prompt.inert = false;
   }

@@ -1,12 +1,12 @@
-import { transition, taskCount, uid } from './model.js';
-import { load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY } from './storage.js';
+import {
+  transition, taskCount, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+} from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, workspaceHTML } from './view.js';
 import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
-import { createSync } from './sync.js';
 import { showSyncDialog } from './sync-dialog.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 import { showPairingScanner } from './qr-camera.js';

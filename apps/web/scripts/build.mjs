@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
+const coreSource = new URL('../../../packages/core/src/', import.meta.url);
 const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, NOTICAS_OWNER_ID } = process.env;
 
 if (hosted) {
@@ -14,6 +15,7 @@ if (hosted) {
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const file of ['index.html', 'favicon.svg', 'src']) await cp(file, `${output}/${file}`, { recursive: true });
+await cp(coreSource, `${output}/src`, { recursive: true });
 
 if (hosted) {
   const html = await readFile('index.html', 'utf8');

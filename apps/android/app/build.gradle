@@ -83,6 +83,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         mode.set(flavor)
         node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))
         webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
+        webInputs.from(root.dir('../../packages/core/src'))
         if (flavor == 'personal') {
             configPath.set(configFile)
             webInputs.from(configFile.map { root.file(it) })

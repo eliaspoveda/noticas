@@ -8,3 +8,5 @@ Noticas organizes tasks into categories and columns. The web and Android apps us
 | Android | [Install the APK and build with Gradle](apps/android/README.md) |
 
 Each app's README lists its dependencies, build commands, and tests. Shared database migrations live in [`supabase/migrations/`](supabase/migrations/).
+
+Both builds bundle the workspace model, local storage, backup format, encryption, and sync from [`packages/core/`](packages/core/). Each app handles QR pairing and file pickers in its own source.

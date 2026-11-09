@@ -31,4 +31,4 @@ The `local` APKs use the machine’s Android debug signing key for sideloading a
 
 ## Web source
 
-`web/` is based on Noticas web commit `e4fa060b47934d5b5314abf21296bd5a8afc498c`. The Android app bundles this pinned copy of the board, storage, and encryption modules. When updating from `apps/web`, merge the changes into Android's `web/` directory and run the regression tests and Android smoke tests. The Android entry points are `MainActivity.java`, `android-platform.js`, and `qr-camera.js`.
+`web/` contains the Android board and pairing screens, based on Noticas web commit `e4fa060b47934d5b5314abf21296bd5a8afc498c`. The build takes the workspace model, storage, backups, encryption, and sync directly from [`packages/core/`](../../packages/core/). The Android entry points are `MainActivity.java`, `android-platform.js`, and `qr-camera.js`.

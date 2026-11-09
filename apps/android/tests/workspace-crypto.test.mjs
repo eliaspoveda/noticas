@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initialState } from '../web/src/model.js';
 import {
-  newRecoveryKey, importRecoveryKey, encryptWorkspace, decryptWorkspace,
+  initialState, newRecoveryKey, importRecoveryKey, encryptWorkspace, decryptWorkspace,
   openPairingKey, prepareDeviceKey, sealPairingKey, unwrapDeviceKey,
-} from '../web/src/workspace-crypto.js';
+} from '../web/src/core.js';
 import { newPairingRequest } from '../web/src/pairing.js';
 
 test('a recovery key unlocks a full workspace on a new device', async () => {

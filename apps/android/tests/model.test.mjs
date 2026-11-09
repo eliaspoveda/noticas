@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, transition as act, validateState } from '../web/src/model.js';
-import { load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY } from '../web/src/storage.js';
+import {
+  initialState, transition as act, validateState, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY,
+} from '../web/src/core.js';
 import { linkify } from '../web/src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 

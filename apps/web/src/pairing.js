@@ -1,4 +1,4 @@
-import { randomSecret } from './workspace-crypto.js';
+import { randomSecret } from './core.js';
 
 export const pairingLifetime = 5 * 60 * 1000;
 

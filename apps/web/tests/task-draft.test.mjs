@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { STORAGE_KEY } from '../src/storage.js';
+import { STORAGE_KEY } from '../src/core.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.

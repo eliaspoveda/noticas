@@ -10,6 +10,7 @@ if (!output.startsWith(resolve('app/build/generated/noticas') + sep)) {
   throw new Error('The asset bundle must be generated under app/build/generated/noticas.');
 }
 const personal = mode === 'personal';
+const coreSource = new URL('../../../packages/core/src/', import.meta.url);
 
 let authConfig;
 if (personal) {
@@ -35,6 +36,7 @@ if (personal) {
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const file of ['favicon.svg', 'src']) await cp(`web/${file}`, `${output}/${file}`, { recursive: true });
+await cp(coreSource, `${output}/src`, { recursive: true });
 let html = await readFile('web/index.html', 'utf8');
 if (personal) {
   html = html

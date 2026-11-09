@@ -1,6 +1,4 @@
-import { newRecoveryKey } from './workspace-crypto.js';
-import { taskCount } from './model.js';
-import { serializeBackup } from './storage.js';
+import { newRecoveryKey, taskCount, serializeBackup } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { dialogHeading } from './view.js';
 

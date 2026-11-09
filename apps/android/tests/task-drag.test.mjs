@@ -31,6 +31,11 @@ function fixture({ reduced = true } = {}) {
   const elements = new Map();
   for (const [id, ids] of [['a', ['a1', 'a2', 'a3']], ['b', ['b1']], ['c', []]]) {
     const makeList = () => ({ children: [], querySelectorAll() { return this.children; },
+      get childElementCount() { return this.children.length; },
+      get offsetHeight() { return this.children.length * 100; },
+      matches(selector) { return selector === '.task-list' && this === list; },
+      getAnimations() { return []; },
+      animate() { animations++; },
       insertBefore(element, next) {
         element.parentElement.children.splice(element.parentElement.children.indexOf(element), 1);
         const index = this.children.indexOf(next);
@@ -45,6 +50,7 @@ function fixture({ reduced = true } = {}) {
         return selector === 'summary' ? { getBoundingClientRect: () => ({ bottom: this.getBoundingClientRect().top + 40 }) } : label;
       },
       getBoundingClientRect() {
+        if (!completed.children.length && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
         const top = column.getBoundingClientRect().top + 65 + list.children.length * 100;
         return { top, bottom: top + 40 + (this.open ? completed.children.length * 100 : 0) };
       },
@@ -159,37 +165,41 @@ test('releasing outside the board or receiving pointercancel restores the origin
   } finally { f.cleanup(); }
 });
 
-test('dropping onto an empty Completed summary completes a task, and dropping into active tasks reopens it', () => {
+test('dropping where an empty Completed summary would be keeps the task active', () => {
   const f = fixture();
   try {
     const [, column] = f.board.columns;
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 280 });
-    assert.equal(column.section.open, true);
-    assert.deepEqual(f.order(), [['a2', 'a3'], ['b1'], []]);
-    assert.equal(column.completed.children[0], f.elements.get('a1'));
+    assert.equal(column.section.getBoundingClientRect().bottom, 0);
+    assert.deepEqual(f.order(), [['a2', 'a3'], ['b1', 'a1'], []]);
+    assert.deepEqual(column.completed.children, []);
     assert.equal(f.commits.length, 0);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 280 });
-    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, true]]);
-    assert.equal(column.completed.children[0], f.elements.get('a1'));
-    assert.equal(column.section.open, true);
-    assert.equal(column.section.querySelector('.completed-label').textContent, 'Completed (1)');
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, false]]);
+  } finally { f.cleanup(); }
+});
 
+test('the original Completed section stays available while its last task is dragged', () => {
+  const f = fixture();
+  try {
+    const [column] = f.board.columns;
+    const task = f.elements.get('a1');
+    column.completed.insertBefore(task, null);
+    column.section.open = true;
     f.pointer('a1');
-    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 185 });
-    assert.deepEqual(f.order()[1], ['a1', 'b1']);
-    f.key('Escape');
-    assert.equal(column.completed.children[0], f.elements.get('a1'));
-    assert.deepEqual(f.order()[1], ['b1']);
-    assert.equal(f.commits.length, 1);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 185 });
+    assert.deepEqual(f.order()[0], ['a1', 'a2', 'a3']);
+    assert.ok(column.section.getBoundingClientRect().bottom > 0);
+    const summaryY = column.section.getBoundingClientRect().top + 20;
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: summaryY });
+    assert.deepEqual(column.completed.children, [task]);
 
-    f.pointer('a1');
-    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 185 });
-    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 185 });
-    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'b', 0, false]);
-    assert.deepEqual(f.order(), [['a2', 'a3'], ['a1', 'b1'], []]);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 185 });
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 185 });
+    assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false]]);
     assert.equal(column.section.open, false);
-    assert.equal(column.section.querySelector('.completed-label').textContent, 'Completed (0)');
+    assert.equal(column.section.getBoundingClientRect().bottom, 0);
   } finally { f.cleanup(); }
 });
 
@@ -228,6 +238,13 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     assert.deepEqual(completedOrder(), ['b1', 'a1', 'a3']);
 
     f.pointer('a1');
+    const summaryY = destination.section.getBoundingClientRect().top + 20;
+    move(360, summaryY);
+    assert.deepEqual(completedOrder(), ['a1', 'b1', 'a3']);
+    drop(360, summaryY);
+    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'b', 0, true]);
+
+    f.pointer('a1');
     const active = f.elements.get('a2');
     move(40, 185);
     assert.deepEqual(f.order()[0], ['a1', 'a2']);
@@ -245,6 +262,7 @@ test('an active gap opened from below a column does not immediately switch to Co
   const f = fixture();
   try {
     const [, destination] = f.board.columns;
+    destination.completed.insertBefore(f.elements.get('a3'), null);
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 380 });
     assert.deepEqual(f.order()[1], ['b1', 'a1']);

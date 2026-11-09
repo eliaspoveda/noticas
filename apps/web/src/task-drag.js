@@ -48,6 +48,28 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const list = drag.element.parentElement;
     return { column, list, completed: list === listFor(column, true), index: tasks(list).indexOf(drag.element) };
   }
+  function movePlaceholder(element, destination, next) {
+    const source = element.parentElement;
+    const heights = new Map();
+    if (source !== destination && !reducedMotion()) {
+      for (const list of [source, destination]) {
+        if (!list.matches('.task-list') || list.childElementCount !== (list === source ? 1 : 0)) continue;
+        const completed = listFor(list.parentElement, true).parentElement.getBoundingClientRect();
+        if (completed.bottom > completed.top) continue;
+        heights.set(list, list.offsetHeight);
+        list.getAnimations().forEach(animation => animation.cancel());
+      }
+    }
+    destination.insertBefore(element, next);
+    for (const [list, height] of heights) {
+      const targetHeight = list.offsetHeight;
+      if (height === targetHeight) continue;
+      list.animate([
+        { height: `${height}px`, overflow: 'clip' },
+        { height: `${targetHeight}px`, overflow: 'clip' },
+      ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  }
   function place(column, completed, index) {
     const list = listFor(column, completed);
     const previous = location();
@@ -61,7 +83,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       drag.revealed = completed && !section.open ? section : null;
       if (drag.revealed) drag.revealed.open = true;
     }
-    list.insertBefore(drag.element, others[index] ?? null);
+    movePlaceholder(drag.element, list, others[index] ?? null);
     if (completed || previous.completed) updateCompletedCounts();
     flip(before);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
@@ -89,10 +111,10 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (entry && (entry.column !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
     const completed = !drag.belowCompleted && drag.y >= box.top && drag.y < box.bottom;
     const list = listFor(target, completed);
-    if (drag.y >= box.bottom && drag.element.parentElement !== list) drag.belowCompleted = { column: target, y };
+    if (box.bottom > box.top && drag.y >= box.bottom && drag.element.parentElement !== list) drag.belowCompleted = { column: target, y };
     const others = tasks(list).filter(element => element !== drag.element);
     const onSummary = completed && drag.y < section.querySelector('summary').getBoundingClientRect().bottom;
-    const next = onSummary ? (drag.completed ? -1 : 0)
+    const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
     place(target, completed, next < 0 ? others.length : next);
   }
@@ -125,8 +147,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.ghost.removeAttribute('data-task');
     follow();
     drag.element.classList.add('task-drop-placeholder');
+    if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');
     document.body.classList.add('is-dragging');
-    board.classList.add('drag-active', 'task-drag-active');
+    board.classList.add('drag-active');
     announce('Task picked up. Move up or down to reorder, or left or right to another column. Enter to place; Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
@@ -142,16 +165,17 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     input.release();
     if (!previous.active) return;
     if (cancelled) {
-      previous.source.insertBefore(previous.element, previous.next);
+      movePlaceholder(previous.element, previous.source, previous.next);
       if (previous.revealed) previous.revealed.open = false;
       announce('Task move cancelled. Position unchanged.');
     } else {
       previous.element.dataset.columnId = destination.column.dataset.column;
       if (previous.completed && !tasks(previous.source).length) previous.source.parentElement.open = false;
     }
+    if (previous.completed) previous.source.parentElement.classList.remove('completed-drag-source');
     if (previous.completed || destination.completed) updateCompletedCounts();
     document.body.classList.remove('is-dragging');
-    board.classList.remove('drag-active', 'task-drag-active');
+    board.classList.remove('drag-active');
     // Save immediately, then let the caller play feedback once the card is visible.
     const onArrival = cancelled ? null
       : onDrop(previous.element.dataset.task, previous.columnId, destination.column.dataset.column, destination.index, destination.completed);

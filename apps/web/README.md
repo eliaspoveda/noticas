@@ -25,8 +25,8 @@ If the port is busy, use `PORT=4174 npm run dev`. Keep using the same browser ad
 
 Noticas saves a plain-text copy of your workspace in this browser. Clearing site data removes the device’s copy, including unsynced edits and local recovery copies.
 
-- **Export backup.** Open the top-right **⋯** menu and choose **Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
-- **Restore backup.** Choose **Restore backup** from the same menu, select a Noticas backup file, and confirm. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
+- **Export backup.** Open the top-right **⋯** menu and choose **Backup → Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
+- **Restore backup.** Open **⋯ → Backup**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
 
 ## Encrypted sync
 
@@ -34,7 +34,7 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 2. On another device, sign in with the same account and choose **Unlock sync → Show pairing code**. Scan the code with a phone that has access to your notes and approve in Noticas. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
-If both devices edit from the same revision, **Sync needs attention** lets you export both versions and choose which to sync. The other version stays under **Recovery copies** on the device where you made the choice. Download it there and use **Restore backup** to open it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
+If both devices edit from the same revision, **Sync needs attention** lets you export both versions and choose which to sync. The other version stays under **Recovery copies** on the device where you made the choice. Download it there and use **⋯ → Backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
 
 The recovery key is separate from your sign-in password. If you lose a device, sign in on another and enter the recovery key to get the latest synced workspace. If you lose the key but still have a device with your notes, export a JSON backup from it. If you lose both the key and every local copy or backup, the cloud workspace cannot be recovered. An account password reset leaves the encryption key unchanged.
 

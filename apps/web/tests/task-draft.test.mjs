@@ -30,7 +30,7 @@ async function fixture() {
     focus() { doc.activeElement = this; },
     setSelectionRange() {}, scrollIntoView() {},
   });
-  const doc = { ...eventTarget(), body: node() };
+  const doc = { ...eventTarget(), body: node(), documentElement: node() };
   doc.activeElement = doc.body;
   const lists = new Map(), addButtons = new Map();
   function control(action, id) {

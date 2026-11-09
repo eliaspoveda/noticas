@@ -10,18 +10,34 @@ export function iconButton(action, label, glyph, attrs = '') {
   return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" title="${escapedLabel}" ${attrs}`);
 }
 
-function categoryTabsHTML({ categories, selectedId }, hosted) {
+export function highlightPickerHTML(selected) {
+  const options = Object.entries(t.highlightColours).map(([colour, label]) => `<label class="highlight-option">
+    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
+    <span class="highlight-swatch" data-highlight="${colour}" aria-hidden="true"></span>
+    ${label}
+  </label>`).join('');
+  return `<fieldset class="highlight-picker">
+    <legend>${t.highlightColour}</legend>
+    <div class="highlight-options">${options}</div>
+    <p class="highlight-status danger-text" role="status"></p>
+  </fieldset>`;
+}
+
+function categoryNavigationHTML({ categories }, cat, hosted) {
   const tabs = categories.map(({ id, name }) => {
-    const selected = id === selectedId;
+    const selected = id === cat?.id;
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
-      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content"><span class="category-name">${e(name)}</span>${selected ? '<span class="category-underline" aria-hidden="true"></span>' : ''}</span></button>`;
+      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content"><span class="category-tab-pill"><span class="category-name">${e(name)}</span></span></span></button>`;
   }).join('');
   return `<div class="category-navigation">
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
     ${hosted ? '<button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button>' : ''}
-    ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+    <div class="category-actions">
+      ${cat ? button('list.add', t.addList, 'plus', 'add-list-button') : ''}
+      ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+    </div>
   </div>`;
 }
 
@@ -74,8 +90,8 @@ function listHTML(list, expanded) {
   const attrs = `data-id="${list.id}"`;
   return `<section class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
     <header class="list-head">
-      <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag="${list.id}"
-        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
+      <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag="${list.id}" data-action="list.title"
+        aria-label="${e(p.editField('title', list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${iconButton('task.add', t.addTask, 'plus', attrs)}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`)}
     </header>
@@ -89,17 +105,22 @@ function listHTML(list, expanded) {
 
 export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
   const hasLists = Boolean(cat?.lists.length);
-  const contents = hasLists
-    ? cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('') + button('list.add', t.addList, 'plus', 'add-list-tile')
-    : `<div class="empty-board">
-        <span class="empty-symbol">${icon('sprout')}</span>
-        <h2>${cat ? t.emptyLists : t.emptyCategories}</h2>
-        <p>${cat ? t.emptyListsBody : t.emptyCategoriesBody}</p>
-        ${button(cat ? 'list.add' : 'category.add', cat ? t.addList : t.newCategory, 'plus', 'primary-button')}
-      </div>`;
+  let contents;
+  if (hasLists) {
+    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('');
+  } else if (cat) {
+    contents = button('list.add', t.addList, 'plus', 'primary-button empty-list-button');
+  } else {
+    contents = `<div class="empty-board">
+      <span class="empty-symbol">${icon('sprout')}</span>
+      <h2>${t.emptyCategories}</h2>
+      <p>${t.emptyCategoriesBody}</p>
+      ${button('category.add', t.newCategory, 'plus', 'primary-button')}
+    </div>`;
+  }
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-    <header class="topbar">${categoryTabsHTML(state, hosted)}</header>
+    <header class="topbar">${categoryNavigationHTML(state, cat, hosted)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
@@ -115,7 +136,16 @@ export function toastHTML(toast, hasDeletions) {
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 
-export function dialogHeading(glyph, warning = false) {
-  const symbol = glyph ? `<span class="dialog-icon${warning ? ' warning' : ''}">${icon(glyph)}</span>` : '';
+export function compactDialogHTML(title, body, actions, { wide = false, form = false, titleId = 'dialog-title' } = {}) {
+  const tag = form ? 'form' : 'div';
+  return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
+    <h2 id="${titleId}" tabindex="-1">${e(title)}</h2>
+    <div class="compact-dialog-body">${body}</div>
+    <div class="dialog-actions">${actions}</div>
+  </${tag}>`;
+}
+
+export function dialogHeading(glyph) {
+  const symbol = glyph ? `<span class="dialog-icon">${icon(glyph)}</span>` : '';
   return `<div class="dialog-heading">${symbol}${iconButton('dialog.close', t.close, 'close')}</div>`;
 }

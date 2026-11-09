@@ -27,20 +27,16 @@ function fixture({ reduced = false } = {}) {
   globalThis.document = doc; globalThis.window = win;
   globalThis.requestAnimationFrame = fn => { ticks.set(++frameId, fn); return frameId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
-  const tile = {
-    getBoundingClientRect() { return { left: board.children.indexOf(this) * 320 - board.scrollLeft }; },
-    animate,
-  };
   const board = { ...target(), classList: classes(), scrollLeft: 0, offsetLeft: 0, children: [],
-    querySelectorAll() { return this.children.filter(el => el !== tile); },
-    querySelector() { return tile; },
+    querySelectorAll() { return this.children.slice(); },
     getBoundingClientRect() { return { left: 0, right: 640, width: 640 }; },
     insertBefore(el, next) { this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
+    append(...elements) { elements.forEach(el => this.insertBefore(el, null)); },
   };
   for (const id of ['a', 'b', 'c', 'd']) {
     const el = { dataset: { list: id }, classList: classes(), offsetWidth: 300,
       get offsetLeft() { return board.children.indexOf(this) * 320; },
-      get nextElementSibling() { return board.children[board.children.indexOf(this) + 1]; },
+      get nextElementSibling() { return board.children[board.children.indexOf(this) + 1] ?? null; },
       getBoundingClientRect() { return { left: this.offsetLeft - board.scrollLeft, top: 200, width: 300, height: 350 }; },
       animate,
       scrollIntoView() { board.scrollLeft = Math.max(0, this.offsetLeft - 320); },
@@ -49,11 +45,10 @@ function fixture({ reduced = false } = {}) {
     el.handle = { isConnected: true, closest(selector) { return selector === '.list' ? el : selector === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
     board.children.push(el);
   }
-  board.children.push(tile);
   const commits = [], announcements = [];
   const controller = attachListDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }) });
   return { board, doc, win, commits, controller, floating, announcements,
-    order: () => board.children.filter(x => x !== tile).map(x => x.dataset.list),
+    order: () => board.children.map(el => el.dataset.list),
     handle: id => board.children.find(el => el.dataset?.list === id).handle,
     animations: () => animations,
     tick(time) { const scheduled = [...ticks.values()]; ticks.clear(); scheduled.forEach(fn => fn(time)); },
@@ -86,9 +81,9 @@ test('pointer threshold avoids accidental drag; cancel restores order and cleans
     f.board.emit('pointerdown', { target: f.handle('a'), button: 0, pointerId: 1, clientX: 20, clientY: 220 });
     f.doc.emit('pointermove', { pointerId: 1, clientX: 23, clientY: 220 });
     assert.equal(f.controller.isDragging(), false);
-    f.doc.emit('pointermove', { pointerId: 1, clientX: 430, clientY: 230 });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 1030, clientY: 230 });
     assert.equal(f.controller.isDragging(), true); assert.equal(f.floating.length, 1);
-    assert.notDeepEqual(f.order(), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(f.order(), ['b', 'c', 'd', 'a']);
     f.doc.emit('pointercancel', { pointerId: 2 });
     assert.equal(f.controller.isDragging(), true);
     f.doc.emit('pointercancel', { pointerId: 1 });

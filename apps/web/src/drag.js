@@ -74,9 +74,8 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const handleSelector = tabs ? itemSelector : '[data-drag]';
   const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
-  const end = () => type === 'list' ? board.querySelector('.add-list-tile') : null;
   const positions = (excluded = drag?.element) => new Map(
-    [...items(), end()].filter(el => el && el !== excluded).map(el => [el, el.getBoundingClientRect()]),
+    items().filter(el => el !== excluded).map(el => [el, el.getBoundingClientRect()]),
   );
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
   function categoryTargetAt(x, y) {
@@ -121,7 +120,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const next = others.find(el => {
       const middle = vertical ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
       return center < origin + middle;
-    }) || end();
+    }) || null;
     const sameSlot = drag.element.nextElementSibling === next;
     if (sameSlot && !gapClosed) return;
     const before = positions();
@@ -212,8 +211,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       const arrival = flyIntoCategory(previous.ghost, categoryTarget);
       onCategoryDrop(previous.element.dataset[idKey], categoryTarget.dataset.category, arrival);
       if (previous.element.isConnected) {
-        const after = end();
-        previous.original.forEach(el => board.insertBefore(el, after));
+        board.append(...previous.original);
         previous.element.classList.remove(placeholder, 'list-gap-closed');
       }
       pulse(12);
@@ -221,8 +219,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     }
     if (cancelled) {
       const before = positions(previous.element);
-      const after = end();
-      previous.original.forEach(el => board.insertBefore(el, after));
+      board.append(...previous.original);
       previous.element.classList.remove('list-gap-closed');
       flip(before);
     }
@@ -282,6 +279,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   }
   board.addEventListener('keydown', event => {
     const handle = event.target.closest(handleSelector);
+    if (type === 'list' && event.key === 'Enter' && handle?.dataset?.action) return;
     const lift = tabs ? event.shiftKey && event.key === ' ' : event.key === ' ' || event.key === 'Enter';
     if (!lift || event.repeat || !handle || handle.disabled || drag || !canStart()) return;
     event.preventDefault();
@@ -296,7 +294,8 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
     const handle = event.target.closest(handleSelector)
       || (type === 'list' ? event.target.closest('.list-head')?.querySelector('[data-drag]') : null);
-    if (!handle || handle.disabled || (type === 'list' && event.target.closest('[data-action]'))) return;
+    const action = type === 'list' && event.target.closest('[data-action]');
+    if (!handle || handle.disabled || (action && action !== handle)) return;
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
     const original = items();

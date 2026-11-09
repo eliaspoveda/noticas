@@ -3,7 +3,9 @@ import {
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { button, iconButton, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML } from './view.js';
+import {
+  button, iconButton, compactDialogHTML, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML,
+} from './view.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -12,6 +14,7 @@ import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 import { showPairingScanner } from './qr-camera.js';
 import { androidHaptic, exportToFiles, readyForShares, sharedTask } from './android-platform.js';
 
+const highlightKey = 'noticas.highlight.v1';
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const sync = account.client ? createSync({
@@ -28,6 +31,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let settleBoardCrossfade;
 let settleListReturn;
 let settleTaskStatus;
 let categoryManagerDrag;
@@ -81,14 +85,13 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
-    : transferringList ? '.list, .add-list-tile'
-    : action.type === 'list.delete' || undoKind === 'list' ? '.list'
+    : transferringList || action.type === 'list.delete' || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
-  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action;
+  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category;
   const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [layoutId(el), el.getBoundingClientRect()]) : []);
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
-  if (render) renderApp(focus);
+  if (render) renderApp(focus, { switchingCategory: action.type === 'category.select' });
   if (render && layoutSelector && !reduce.matches) for (const el of app.querySelectorAll(layoutSelector)) {
     const old = before.get(layoutId(el));
     const rect = el.getBoundingClientRect();
@@ -127,23 +130,10 @@ function selectCategory(id) {
   if (id === state.selectedId) { focusCategory(id); return; }
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
-  const previousUnderline = !reduce.matches && document.querySelector('.category-tabs .category-underline')?.getBoundingClientRect();
   dragController?.cancel();
   if (!toast?.listMove) toast = null;
-  dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) });
-  const board = document.querySelector('#board'); board.scrollLeft = 0; board.scrollTop = 0;
-  if (!reduce.matches) board.animate([{ opacity: .3, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180 });
+  if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
   focusCategory(id);
-  if (previousUnderline?.width) {
-    const underline = document.querySelector('.category-tabs .category-underline');
-    const next = underline.getBoundingClientRect();
-    if (next.width) {
-      underline.animate([
-        { transform: `translateX(${previousUnderline.left - next.left}px) scaleX(${previousUnderline.width / next.width})` },
-        { transform: 'none' },
-      ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    }
-  }
 }
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
@@ -164,7 +154,7 @@ function resizeTaskInput(input) {
   input.style.height = '0';
   input.style.height = `${input.scrollHeight}px`;
 }
-function handleTaskEditKey(event, finish) {
+function handleInlineEditKey(event, finish) {
   if (event.isComposing) return;
   if (event.key === 'Escape' || event.key === 'Enter') {
     event.preventDefault();
@@ -172,7 +162,7 @@ function handleTaskEditKey(event, finish) {
     finish(event.key === 'Escape' ? { cancel: true, focus: true } : { submit: true });
   }
 }
-function watchTaskEdit(inputs, finish) {
+function watchInlineEdit(inputs, finish) {
   const events = new AbortController();
   const { signal } = events;
   let outsidePointer = null;
@@ -196,7 +186,7 @@ function watchTaskEdit(inputs, finish) {
     input.addEventListener('blur', event => {
       if (outsidePointer === null && !inputs.includes(event.relatedTarget)) finish();
     }, { signal });
-    input.addEventListener('keydown', event => handleTaskEditKey(event, finish), { signal });
+    input.addEventListener('keydown', event => handleInlineEditKey(event, finish), { signal });
   }
   return events;
 }
@@ -278,7 +268,7 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   element.classList.add('is-editing');
   element.replaceChildren(input);
   resizeTaskInput(input);
-  const events = watchTaskEdit(description ? [input, description] : [input], finish);
+  const events = watchInlineEdit(description ? [input, description] : [input], finish);
   if (prompt) {
     resizeTaskInput(description);
     description.addEventListener('mousedown', () => description.classList.add('no-outline'), { signal: events.signal });
@@ -413,7 +403,35 @@ function attachBoardDrags(board, tabs) {
   };
 }
 
-function renderApp(focus = null) {
+function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, scrollTop) {
+  outgoing.removeAttribute('id');
+  outgoing.setAttribute('aria-hidden', 'true');
+  outgoing.inert = true;
+  outgoing.classList.add('board-outgoing');
+  Object.assign(outgoing.style, {
+    left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
+  });
+  app.after(outgoing);
+  outgoing.scrollLeft = scrollLeft;
+  outgoing.scrollTop = scrollTop;
+
+  // The outgoing board's opaque background reveals the new board as it fades.
+  const fade = outgoing.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 180, easing: 'ease-out', fill: 'forwards',
+  });
+  const settle = () => {
+    if (settleBoardCrossfade !== settle) return;
+    settleBoardCrossfade = null;
+    outgoing.remove();
+    fade.cancel();
+  };
+  settleBoardCrossfade = settle;
+  fade.finished.then(settle, settle);
+}
+
+function renderApp(focus = null, { switchingCategory = false } = {}) {
+  const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
+  settleBoardCrossfade?.();
   settleListReturn?.();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
@@ -421,22 +439,28 @@ function renderApp(focus = null) {
     if (section.open && section.querySelector('[data-task]')) expandedCompleted.add(id);
     else expandedCompleted.delete(id);
   }
-  const boardScroll = document.querySelector('#board')?.scrollLeft || 0;
-  const boardTop = document.querySelector('#board')?.scrollTop || 0;
+  const outgoing = document.querySelector('#board');
+  const boardScroll = outgoing?.scrollLeft || 0;
+  const boardTop = outgoing?.scrollTop || 0;
   const tabsScroll = document.querySelector('.category-tabs')?.scrollLeft || 0;
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
   settleTaskStatus?.();
+  const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
   app.innerHTML = workspaceHTML(state, cat, expandedCompleted, Boolean(sync));
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
-  board.scrollLeft = boardScroll; board.scrollTop = boardTop;
+  if (!switchingCategory) {
+    board.scrollLeft = boardScroll;
+    board.scrollTop = boardTop;
+  }
   dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
   if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   refreshStatus();
+  if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, boardTop);
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {
@@ -493,8 +517,7 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
       + button('category.manage', t.editCategories, null, '', 'role="menuitem"') + '<div class="menu-divider"></div>';
     if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
-    el.innerHTML += button('backup.export', t.exportBackup, null, '', 'role="menuitem"')
-      + button('backup.restore', t.restoreBackup, null, '', 'role="menuitem"')
+    el.innerHTML += button('backup', t.backup, null, '', 'role="menuitem"')
       + '<div class="menu-divider"></div>' + button('settings', t.settings, null, '', 'role="menuitem"');
     if (account.signOut) {
       el.innerHTML += button('pair.scan', 'Scan pairing code', null, '', 'role="menuitem"')
@@ -542,12 +565,13 @@ function renderCategoryManager(focusId, action) {
 }
 function editCategories() {
   closeMenu();
-  categoryManager.innerHTML = `<div class="dialog-heading"><h2 id="category-manager-title" tabindex="-1">${t.editCategories}</h2>${iconButton('category.manage-close', t.close, 'close')}</div>
+  categoryManager.innerHTML = compactDialogHTML(t.editCategories, `
     <p class="dialog-description">${t.editCategoriesHelp}</p>
     <div id="category-manager-warning" role="alert" hidden></div>
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
-    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`;
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
+  button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
   renderCategoryManager();
   refreshStatus();
   categoryManager.showModal();
@@ -566,18 +590,50 @@ function closeDialog(force = false) {
     if (existing) return;
     const warning = document.createElement('div'); warning.className = 'discard-prompt'; warning.setAttribute('role', 'group'); warning.setAttribute('aria-label', t.discardTitle);
     warning.innerHTML = `<strong>${t.discardTitle}</strong><p>${t.discardBody}</p><div>${button('dialog.keep', t.keepEditing, null, 'secondary-button')}${button('dialog.discard', t.discard, null, 'danger-button')}</div>`;
-    dialog.append(warning); warning.querySelector('button').focus(); return;
+    const content = dialog.querySelector('.compact-dialog-body') || dialog;
+    content.append(warning); warning.querySelector('button').focus(); return;
   }
   dialog.close(); dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
-function nameDialog(kind, id = null, returnTo) {
-  const entity = kind === 'category' ? state.categories.find(c => c.id === id) : current()?.lists.find(c => c.id === id);
+function dismissOnBackdrop(surface, dismiss) {
+  let backdropPointer = null;
+  let releasedOutside = false;
+  function isOutside(event) {
+    const { left, right, top, bottom } = surface.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+  }
+  // Touch browsers can retarget a tap near the edge to a control inside the dialog.
+  surface.addEventListener('pointerdown', event => {
+    if (!event.isPrimary) return;
+    releasedOutside = false;
+    const onBackdrop = event.button === 0 && surface.querySelector(':scope > .compact-dialog') && isOutside(event);
+    backdropPointer = onBackdrop ? event.pointerId : null;
+    if (onBackdrop) event.stopPropagation();
+  }, true);
+  surface.addEventListener('pointerup', event => {
+    if (event.pointerId === backdropPointer) releasedOutside = isOutside(event);
+  }, true);
+  surface.addEventListener('pointercancel', event => {
+    if (event.pointerId === backdropPointer) backdropPointer = null;
+  }, true);
+  surface.addEventListener('click', event => {
+    if (backdropPointer === null || event.detail === 0) return;
+    backdropPointer = null;
+    event.preventDefault();
+    event.stopPropagation();
+    if (releasedOutside) dismiss();
+  }, true);
+}
+function categoryNameDialog(id = null, returnTo) {
+  const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
-  const heading = entity ? (kind === 'category' ? t.renameCategory : t.renameList) : (kind === 'category' ? t.newCategory : t.addList);
-  const compact = kind === 'list' && !entity;
-  openDialog(`<form${compact ? ' class="compact-name-form"' : ''}>${dialogHeading(compact ? null : kind === 'category' ? 'folder' : 'panel')}<h2 id="dialog-title"${compact ? ' class="sr-only"' : ''}>${heading}</h2><label class="field-label" for="name">${t.name}</label><input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" placeholder="${kind === 'category' ? 'e.g. A side project' : 'e.g. Things to explore'}"><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button class="primary-button" type="submit">${entity ? t.save : heading}</button></div></form>`, returnTo);
+  const heading = entity ? t.renameCategory : t.newCategory;
+  const field = `<input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" aria-label="${t.name}" placeholder="${t.name}">`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
+  openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
   const input = dialog.querySelector('#name'); input.focus(); input.select();
   dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
@@ -585,18 +641,62 @@ function nameDialog(kind, id = null, returnTo) {
     if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
     const name = input.value.trim();
     closeDialog(true);
-    const catId = kind === 'category' ? id : state.selectedId;
-    dispatch({ type: `${kind}.${entity ? 'rename' : 'add'}`, name, categoryId: catId, listId: id }, { message: entity ? p.renamed(name) : p.created(name) });
-    if (kind === 'category' && categoryManager.open) {
-      renderCategoryManager(id, 'category.rename');
-    } else if (kind === 'category') {
-      focusCategory(entity?.id ?? state.selectedId);
-    } else {
-      const targetId = id || current().lists.at(-1).id;
-      document.querySelector(`[data-list="${targetId}"] [data-action="list.menu"]`)?.focus();
-    }
+    const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
+    if (!applied) return;
+    if (categoryManager.open) renderCategoryManager(id, 'category.rename');
+    else focusCategory(entity?.id ?? state.selectedId);
   };
   input.oninput = () => input.setCustomValidity('');
+}
+function addList({ hideOutline }) {
+  const categoryId = state.selectedId, listId = uid();
+  if (!categoryId || !dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
+  editListTitle(listId, { hideOutline });
+}
+
+function editListTitle(listId, { hideOutline = false } = {}) {
+  activeInlineEdit?.();
+  const categoryId = state.selectedId;
+  const list = document.querySelector(`[data-list="${listId}"]`);
+  const title = list?.querySelector('[data-action="list.title"]');
+  if (!title) return;
+  closeMenu(false);
+  const original = title.textContent;
+  const menuButton = list.querySelector('[data-action="list.menu"]');
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'list-title-input';
+  if (hideOutline) input.classList.add('no-outline');
+  input.maxLength = 100;
+  input.value = original === t.newList ? '' : original;
+  input.placeholder = t.newList;
+  input.autocomplete = 'off';
+  input.enterKeyHint = 'done';
+  input.setAttribute('aria-label', t.listName);
+  input.setAttribute('aria-describedby', 'inline-edit-help');
+
+  function finish({ cancel = false, focus = false, submit = false } = {}) {
+    if (activeInlineEdit !== finish) return;
+    const name = input.value.trim();
+    if (!cancel && name && name !== original) {
+      if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
+      title.textContent = name;
+      title.setAttribute('aria-label', p.editField('title', name));
+      menuButton.setAttribute('aria-label', p.menu(name));
+      menuButton.title = p.menu(name);
+    }
+    activeInlineEdit = null;
+    events.abort();
+    input.replaceWith(title);
+    if (focus || submit) title.focus({ preventScroll: true });
+  }
+
+  activeInlineEdit = finish;
+  title.replaceWith(input);
+  const events = watchInlineEdit([input], finish);
+  list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
@@ -626,7 +726,7 @@ function addTask(listId) {
     }
   }
   activeInlineEdit = finish;
-  const events = watchTaskEdit([titleInput, bodyInput], finish);
+  const events = watchInlineEdit([titleInput, bodyInput], finish);
   for (const input of [titleInput, bodyInput]) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input));
@@ -651,15 +751,48 @@ function removeEntity(kind, id, returnTo) {
     else document.querySelector('[data-action="list.add"]')?.focus({ preventScroll: true });
   };
   if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
-  openDialog(`${dialogHeading('trash', true)}<h2 id="dialog-title">${e(p.deleteTitle(kind, entity.name))}</h2><p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p><div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="button" class="danger-button" id="confirm-delete">Delete ${kind}</button></div>`, returnTo);
+  const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
+  openDialog(compactDialogHTML(p.deleteTitle(kind, entity.name), description, actions), returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
+}
+function applyHighlight(value) {
+  const colour = Object.hasOwn(t.highlightColours, value) ? value : 'yellow';
+  document.documentElement.dataset.highlight = colour;
+  if (!dialog.open) return;
+  const input = dialog.querySelector(`[name="highlight-colour"][value="${colour}"]`);
+  if (input) input.checked = true;
+}
+function restoreHighlight() {
+  let colour;
+  try { colour = storage.getItem(highlightKey); } catch { /* Use the default when storage is unavailable. */ }
+  applyHighlight(colour);
 }
 function settings() {
   const localDetail = sync
     ? 'Sync encrypts your workspace before upload. The local copy and JSON backups are plain text. Clearing the app’s storage removes this device’s copy and any edits waiting to sync.'
     : t.localDetail;
-  openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.settings}</h2><p class="dialog-description">${t.preferencesBody}</p><label class="preference"><span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${t.hapticsDetail}</small></span><input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}></label><p class="settings-motion">${t.motion}</p><div class="settings-local"><strong>${t.local}</strong><p>${localDetail}</p><p>${t.undoDetail}</p></div><div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
+  const content = `
+    ${highlightPickerHTML(document.documentElement.dataset.highlight)}
+    <label class="preference">
+      <span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${t.hapticsDetail}</small></span>
+      <input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
+    </label>
+    <p class="settings-motion">${t.motion}</p>
+    <div class="settings-local"><strong>${t.local}</strong><p>${localDetail}</p><p>${t.undoDetail}</p></div>`;
+  openDialog(compactDialogHTML(t.settings, content, button('dialog.close', t.done, null, 'primary-button'), { wide: true }));
+  dialog.querySelector('.highlight-picker').onchange = ({ target }) => {
+    applyHighlight(target.value);
+    const status = dialog.querySelector('.highlight-status');
+    try {
+      storage.setItem(highlightKey, target.value);
+      status.textContent = '';
+    } catch {
+      status.textContent = t.highlightSaveFailed;
+    }
+  };
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
@@ -672,11 +805,6 @@ async function signOut() {
   if (error) openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.signOutFailed}</h2>
     <p class="dialog-description">${t.signOutRetry}</p>
     <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
-}
-function exportBackup() {
-  activeInlineEdit?.();
-  closeMenu();
-  downloadBackup(serializeBackup(state));
 }
 function downloadBackup(backup, suffix = '') {
   const filename = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
@@ -691,19 +819,31 @@ function downloadBackup(backup, suffix = '') {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   announce(t.backupDownloaded);
 }
-function restoreBackup() {
-  openDialog(`${dialogHeading('folder')}<h2 id="dialog-title">${t.restoreBackup}</h2>
-    <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
-    <label class="field-label" for="backup-file">${t.backupFile}</label>
-    <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail">
-    <div class="danger-text" role="alert"></div>
-    <div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}
-      <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button></div>`);
+function showBackup() {
+  activeInlineEdit?.();
+  const content = `
+    <section class="backup-section" aria-labelledby="backup-export-title">
+      <h3 id="backup-export-title">${t.backupExportTitle}</h3>
+      <p class="dialog-description">${t.exportDetail}</p>
+      <button type="button" id="export-backup" class="secondary-button">${t.exportBackup}</button>
+    </section>
+    <section class="backup-section" aria-labelledby="backup-restore-title">
+      <h3 id="backup-restore-title">${t.backupRestoreTitle}</h3>
+      <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
+      <div><label class="field-label" for="backup-file">${t.backupFile}</label>
+        <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
+      <div class="danger-text" role="alert"></div>
+    </section>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
+  openDialog(compactDialogHTML(t.backup, content, actions, { wide: true }));
+  const exportButton = dialog.querySelector('#export-backup');
+  exportButton.onclick = () => downloadBackup(serializeBackup(state));
+  exportButton.focus();
   const input = dialog.querySelector('#backup-file');
   const confirm = dialog.querySelector('#confirm-restore');
   const error = dialog.querySelector('[role="alert"]');
   let workspace = null;
-  input.focus();
   input.onchange = async () => {
     workspace = null;
     confirm.disabled = true;
@@ -877,6 +1017,24 @@ document.addEventListener('contextmenu', event => {
   event.preventDefault();
   showMenu('category', tab.dataset.id, tab, { x: event.clientX, y: event.clientY });
 });
+let categoryPress;
+function releaseCategoryPress(event) {
+  if (!categoryPress || (event.type !== 'blur' && event.pointerId !== categoryPress.pointerId)) return;
+  categoryPress.tab.classList.remove('category-pressed');
+  categoryPress = null;
+}
+app.addEventListener('pointerdown', event => {
+  const tab = event.target.closest('.category-tab');
+  if (!tab || event.button !== 0 || !event.isPrimary) return;
+  // Drag handling can focus the tab on press, before a click selects it.
+  app.classList.add('category-pointer-focus');
+  if (categoryPress) categoryPress.tab.classList.remove('category-pressed');
+  categoryPress = { tab, pointerId: event.pointerId };
+  tab.classList.add('category-pressed');
+}, true);
+document.addEventListener('pointerup', releaseCategoryPress, true);
+document.addEventListener('pointercancel', releaseCategoryPress, true);
+window.addEventListener('blur', releaseCategoryPress);
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
@@ -888,12 +1046,13 @@ document.addEventListener('click', event => {
   const task = target.closest('[data-task]');
   switch (action) {
     case 'category.select': selectCategory(id); break;
-    case 'category.add': nameDialog('category'); break;
+    case 'category.add': categoryNameDialog(); break;
     case 'category.manage': editCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
-    case 'category.rename': nameDialog('category', id, target); break;
-    case 'list.add': nameDialog('list'); break;
-    case 'list.rename': nameDialog('list', id); break;
+    case 'category.rename': categoryNameDialog(id, target); break;
+    case 'list.add': addList({ hideOutline: event.detail > 0 }); break;
+    case 'list.title':
+    case 'list.rename': editListTitle(id ?? target.dataset.drag, { hideOutline: event.detail > 0 }); break;
     case 'list.undo-move': undoListMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'list.menu': showMenu('list', id, target); break;
@@ -909,8 +1068,7 @@ document.addEventListener('click', event => {
       renderToast();
       document.querySelector('.topbar [data-action="category.menu"]')?.focus();
       break;
-    case 'backup.export': exportBackup(); break;
-    case 'backup.restore': restoreBackup(); break;
+    case 'backup': showBackup(); break;
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
@@ -931,6 +1089,7 @@ document.addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
+  app.classList.remove('category-pointer-focus');
   if (dialog.open && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); dialog.querySelector('form')?.requestSubmit(); }
   if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
@@ -948,6 +1107,8 @@ document.addEventListener('keydown', event => {
     selectCategory(state.categories[next].id);
   }
 });
+dismissOnBackdrop(dialog, () => closeDialog());
+dismissOnBackdrop(categoryManager, () => categoryManager.close());
 dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
 categoryManager.addEventListener('close', () => {
   categoryManagerDrag?.cancel();
@@ -958,10 +1119,16 @@ window.addEventListener('pagehide', () => activeInlineEdit?.());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) activeInlineEdit?.();
 });
-window.addEventListener('resize', () => { dragController?.cancel(); categoryManagerDrag?.cancel(); closeMenu(false); });
+window.addEventListener('resize', () => {
+  settleBoardCrossfade?.();
+  dragController?.cancel();
+  categoryManagerDrag?.cancel();
+  closeMenu(false);
+});
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
+  if (event.key === highlightKey || event.key === null) restoreHighlight();
   const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
   if (event.key !== null && !keys.includes(event.key)) return;
   if (sync) sync.stale();
@@ -970,6 +1137,7 @@ window.addEventListener('storage', event => {
   refreshStatus();
   announce(storageError);
 });
+restoreHighlight();
 renderApp();
 if (loaded?.fresh) persist();
 if (sync) {

@@ -1,0 +1,65 @@
+// English copy lives here so another locale can be added without changing the data model.
+export const copy = {
+  newCategory: 'New category', addColumn: 'Add column', addTask: 'Add a task',
+  editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder the tabs. Changes save as you go.',
+  categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
+  noCategoriesToEdit: 'No categories to edit.',
+  untitledTask: 'Untitled task',
+  saved: 'Saved on this device', local: 'Local storage',
+  emptyCategories: 'Make room for something.', emptyCategoriesBody: 'Create your first category, then give your tasks and ideas a home.',
+  emptyColumns: 'A fresh page, just for you.', emptyColumnsBody: 'Add a column to collect a few tasks or let an idea take shape.',
+  save: 'Save changes', cancel: 'Cancel', renameCategory: 'Rename category', renameColumn: 'Rename column',
+  name: 'Name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
+  inlineHelp: 'Edit in place. Click away or press Control or Command plus Enter to save. Escape cancels.',
+  taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change columns. Press Enter to place or Escape to cancel.',
+  columnMoveHelp: 'Press Space or Enter to pick up this column. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
+  inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
+  undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Preferences', preferencesBody: 'Small details, your way.',
+  haptics: 'Haptic feedback', hapticsDetail: 'Brief vibration for completing a task, dropping a task or column, or undoing a deletion. Uses your device’s haptic feedback setting.',
+  motion: 'Motion follows your device’s Reduce motion preference.',
+  localDetail: 'Noticas Demo saves your workspace on this device in plain text. Clearing the app’s storage removes it. Backup files are also plain text.',
+  undoDetail: 'The last 20 deletions can be undone, including after a reload.', close: 'Close',
+  exportBackup: 'Export backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
+  restoreDetail: 'Restoring replaces your current workspace and its undo history. Export a backup first if you want to keep a copy of this workspace.',
+  backupUnreadable: 'The backup file could not be read. Choose it again or try another backup.',
+  restoreFailed: 'The backup could not be saved on this device. Your current workspace is still open.',
+  backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
+  signOut: 'Sign out', signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
+  signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…', checkingSession: 'Checking your Noticas session…',
+  email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
+  signInUnavailable: 'Couldn’t reach Noticas sign-in. Check your connection and try again.',
+  discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard changes', keepEditing: 'Keep editing',
+};
+export const phrases = {
+  taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,
+  columnCount: n => `${n} ${n === 1 ? 'column' : 'columns'}`,
+  completed: n => `Completed (${n})`,
+  deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
+  deleteScope: (kind, columns, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.columnCount(columns)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the column and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,
+  deleted: name => `“${name}” deleted.`, restored: name => `“${name}” restored.`,
+  position: (name, index, total) => `${name} moved to position ${index + 1} of ${total}.`,
+  editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'description'}: ${title}`,
+  complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
+  menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
+  dragTask: title => `Move task: ${title}`,
+  taskPosition: (column, index, total) => `Task moved to ${column}, position ${index + 1} of ${total}.`,
+  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`,
+};
+export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+export function linkify(value) {
+  // Only explicit HTTP(S) and www website URLs. Never interpret HTML or executable protocols.
+  const pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+  let output = '', cursor = 0;
+  for (const match of value.matchAll(pattern)) {
+    let url = match[0].replace(/[.,!?:;]+$/, '');
+    while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[(\[{]/g)?.length || 0)) url = url.slice(0, -1);
+    output += escapeHTML(value.slice(cursor, match.index));
+    try {
+      const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
+      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
+      output += `<a href="${escapeHTML(parsed.href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(url)} (opens in your browser)">${escapeHTML(url)}</a>`;
+    } catch { output += escapeHTML(url); }
+    cursor = match.index + url.length;
+  }
+  return output + escapeHTML(value.slice(cursor));
+}

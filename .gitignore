@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+node_modules/
+local.properties
+noticas.properties
+*.jks
+*.keystore

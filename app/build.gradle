@@ -1,0 +1,98 @@
+plugins {
+    id 'com.android.application'
+}
+
+abstract class BundleNoticas extends DefaultTask {
+    @Input
+    abstract Property<String> getMode()
+
+    @Input
+    abstract Property<String> getNode()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getWebInputs()
+
+    @Input
+    @Optional
+    abstract Property<String> getConfigPath()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @TaskAction
+    void bundle() {
+        execOperations.exec {
+            workingDir project.rootDir
+            if (configPath.present) environment 'NOTICAS_CONFIG', configPath.get()
+            commandLine node.get(), 'scripts/build-web.mjs', mode.get(), outputDirectory.get().asFile.absolutePath
+        }
+    }
+}
+
+android {
+    namespace 'com.grupico.noticas'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.grupico.noticas'
+        minSdk 30
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    flavorDimensions += 'workspace'
+    productFlavors {
+        personal {
+            dimension 'workspace'
+            manifestPlaceholders = [appLabel: 'Noticas']
+        }
+        demo {
+            dimension 'workspace'
+            applicationIdSuffix '.demo'
+            manifestPlaceholders = [appLabel: 'Noticas Demo']
+        }
+    }
+
+    buildTypes {
+        local {
+            initWith release
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def flavor = variant.flavorName
+    def root = rootProject.layout.projectDirectory
+    def configFile = providers.environmentVariable('NOTICAS_CONFIG')
+        .orElse('../noticas-web/dist-hosted/src/auth-config.js')
+    def bundle = tasks.register("bundle${variant.name.capitalize()}Noticas", BundleNoticas) {
+        mode.set(flavor)
+        node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))
+        webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
+        if (flavor == 'personal') {
+            configPath.set(configFile)
+            webInputs.from(configFile.map { root.file(it) })
+            webInputs.from(root.file('node_modules/@supabase/supabase-js/dist/umd/supabase.js'),
+                root.file('node_modules/@supabase/supabase-js/LICENSE'),
+                root.file('node_modules/qrcode-generator/dist/qrcode.mjs'),
+                root.file('node_modules/jsqr/dist/jsQR.js'),
+                root.file('node_modules/jsqr/LICENSE'))
+        }
+        outputDirectory.set(layout.buildDirectory.dir("generated/noticas/${variant.name}"))
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(bundle, { it.outputDirectory })
+}

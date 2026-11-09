@@ -522,7 +522,9 @@ function showMenu(kind, id, trigger, point) {
     : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'category' ? 'Options' : 'List options';
   el.setAttribute('aria-label', label);
   if (kind === 'category' && !fromTab) {
-    el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
+    const divider = '<div class="menu-divider" role="separator"></div>';
+    el.innerHTML = (current() ? button('list.add', t.addList, null, '', 'role="menuitem"') + divider : '')
+      + button('category.add', t.newCategory, null, '', 'role="menuitem"')
       + button('category.manage', t.editCategories, null, '', 'role="menuitem"') + '<div class="menu-divider"></div>';
     if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
     el.innerHTML += button('backup', t.backup, null, '', 'role="menuitem"')
@@ -757,7 +759,7 @@ function removeEntity(kind, id, returnTo) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
     } else if (kind === 'category') focusCategory();
-    else document.querySelector('[data-action="list.add"]')?.focus({ preventScroll: true });
+    else document.querySelector('.topbar [data-action="category.menu"]')?.focus({ preventScroll: true });
   };
   if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
   const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p>`;

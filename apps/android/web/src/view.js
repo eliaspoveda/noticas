@@ -35,7 +35,6 @@ function categoryNavigationHTML({ categories }, cat, hosted) {
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
     ${hosted ? '<button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button>' : ''}
     <div class="category-actions">
-      ${cat ? button('list.add', t.addList, 'plus', 'add-list-button') : ''}
       ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
     </div>
   </div>`;

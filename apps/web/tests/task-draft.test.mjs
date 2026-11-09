@@ -28,7 +28,6 @@ async function fixture() {
     removeAttribute(key) { this.attributes.delete(key); },
     querySelectorAll() { return []; },
     focus() { doc.activeElement = this; },
-    select() { this.selected = true; },
     setSelectionRange() {}, scrollIntoView() {},
   });
   const doc = { ...eventTarget(), body: node() };
@@ -45,25 +44,60 @@ async function fixture() {
       lists.set(id, {
         cards: [],
         get firstElementChild() { return this.cards[0]; },
+        querySelector(selector) {
+          const id = selector.match(/data-task="([^"]+)"/)[1];
+          return this.cards.find(card => card.dataset.task === id)?.fields.title.trigger;
+        },
         insertAdjacentHTML(position, html) {
           assert.equal(position, 'afterbegin');
           const list = this, card = node();
-          card.dataset = { task: html.match(/data-task="([^"]+)"/)[1], columnId: id };
+          card.dataset = { columnId: id };
           const fields = Object.fromEntries(['title', 'body'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
             trigger.closest = selector => selector === '[data-action]' ? trigger : selector === '[data-task]' ? card : selector === '.task-field' ? container : null;
             container.replaceChildren = input => { container.input = input; };
             container.after = error => { card.error = error; error.remove = () => { card.error = null; }; };
-            Object.defineProperty(container, 'outerHTML', { set(html) { container.html = html; container.input = null; } });
+            Object.defineProperty(container, 'outerHTML', { set(html) {
+              container.html = html;
+              container.input = null;
+              if (field === 'body') renderDescription(html);
+            } });
             return [field, { container, trigger }];
           }));
           card.fields = fields;
+          const inputs = Object.fromEntries(['title', 'body'].map(name => {
+            const placeholder = html.match(new RegExp(`name="${name}"[^>]+placeholder="([^"]+)"`))[1];
+            return [name, Object.assign(node(), { value: '', placeholder })];
+          }));
+          function renderDescription(markup) {
+            const prompt = markup.includes('class="task-description-prompt"');
+            const input = Object.assign(node(), { value: '', placeholder: 'Description' });
+            card.description = prompt ? Object.assign(node(), { inert: true, querySelector: () => input }) : null;
+            if (prompt) {
+              Object.defineProperty(card.description, 'outerHTML', { set(body) {
+                if (doc.activeElement === input) doc.activeElement = doc.body;
+                card.description = null;
+                fields.body.container.html = body;
+              } });
+            }
+          }
+          Object.defineProperty(card, 'outerHTML', { set(markup) {
+            if (Object.values(inputs).includes(doc.activeElement)) doc.activeElement = doc.body;
+            card.dataset.task = markup.match(/data-task="([^"]+)"/)[1];
+            card.html = markup;
+            renderDescription(markup);
+          } });
           const check = node(), toggle = node();
-          card.querySelector = selector => selector === '.inline-edit-error' ? card.error
-            : selector === '.task-check' ? check
-            : selector === '[data-action="task.toggle"]' ? toggle
-            : fields[selector.includes('title') ? 'title' : 'body'].trigger;
+          card.querySelector = selector => {
+            const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
+            if (name) return inputs[name];
+            if (selector === '.task-description-prompt') return card.description;
+            if (selector === '.inline-edit-error') return card.error;
+            if (selector === '.task-check') return check;
+            if (selector === '[data-action="task.toggle"]') return toggle;
+            return fields[selector.includes('title') ? 'title' : 'body'].trigger;
+          };
           card.querySelectorAll = () => Object.values(fields).map(field => field.trigger);
           card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
           this.cards.unshift(card);
@@ -102,9 +136,12 @@ async function fixture() {
     list: listFor(columnId),
     add() {
       doc.emit('click', { target: doc.querySelector(`[data-column="${columnId}"] [data-action="task.add"]`) });
-      return listFor(columnId).firstElementChild.fields.title.container.input;
+      return listFor(columnId).firstElementChild.querySelector('[name="title"]');
     },
-    blur(input) { doc.activeElement = doc.body; input.emit('blur'); },
+    blur(input, relatedTarget = null) {
+      doc.activeElement = relatedTarget || doc.body;
+      input.emit('blur', { relatedTarget });
+    },
     key(input, key, extra = {}) { input.emit('keydown', { key, ...extra }); },
     selectCategory(id) { doc.emit('click', { target: control('category.select', id) }); },
     editTitle(card) { doc.emit('click', { target: card.fields.title.trigger }); return card.fields.title.container.input; },
@@ -114,27 +151,53 @@ async function fixture() {
 
 test('abandoned new tasks leave saved data and undo history untouched', async t => {
   for (const [name, value, action] of [
-    ['unchanged title on blur', 'Untitled task', 'blur'],
     ['empty title on blur', '', 'blur'],
     ['whitespace title on blur', '  \n ', 'blur'],
     ['Escape after typing', 'An unfinished idea', 'Escape'],
-    ['unchanged title on save', 'Untitled task', 'Enter'],
     ['empty title on save', '', 'Enter'],
-    ['page exit without a title', 'Untitled task', 'pagehide'],
+    ['page exit without a title', '', 'pagehide'],
   ]) await t.test(name, async () => {
     const f = await fixture();
     try {
       const input = f.add();
-      assert.equal(input.selected, true);
+      assert.equal(f.doc.activeElement, input);
+      assert.equal(input.value, '');
+      assert.equal(input.placeholder, 'Title');
       assert.deepEqual(f.saved(), f.original);
       assert.equal(f.writes(), 0);
       input.value = value;
       if (action === 'blur') f.blur(input);
       else if (action === 'pagehide') f.win.emit('pagehide');
-      else f.key(input, action, { ctrlKey: action === 'Enter' });
+      else f.key(input, action);
       assert.equal(f.list.cards.length, 0);
       assert.deepEqual(f.saved(), f.original);
       assert.equal(f.writes(), 0);
+    } finally { f.cleanup(); }
+  });
+});
+
+test('title and description can be filled in either order before saving', async t => {
+  for (const firstField of ['title', 'description']) await t.test(firstField, async () => {
+    const f = await fixture();
+    try {
+      const title = f.add();
+      const description = f.list.firstElementChild.querySelector('[name="body"]');
+      assert.equal(description.value, '');
+      assert.equal(description.placeholder, 'Description');
+      if (firstField === 'title') title.value = 'Untitled task';
+      f.blur(title, description);
+      description.value = 'Add some detail';
+      assert.equal(f.writes(), 0);
+      if (firstField === 'description') {
+        f.blur(description, title);
+        title.value = 'Title';
+      }
+      f.key(f.doc.activeElement, 'Enter');
+      assert.equal(f.doc.activeElement, f.doc.body);
+      const [saved] = f.saved().categories[0].columns[0].tasks;
+      assert.equal(saved.title, title.value);
+      assert.equal(saved.body, description.value);
+      assert.equal(f.writes(), 1);
     } finally { f.cleanup(); }
   });
 });
@@ -146,10 +209,11 @@ test('named drafts save once at the top on blur, keyboard save, or page exit', a
       const input = f.add(); input.value = '  A real task  ';
       if (action === 'blur') f.blur(input);
       else if (action === 'pagehide') f.win.emit('pagehide');
-      else f.key(input, 'Enter', { metaKey: true });
+      else f.key(input, 'Enter');
       f.blur(input);
       const state = f.saved(), tasks = state.categories[0].columns[0].tasks;
       assert.equal(tasks[0].title, 'A real task');
+      assert.equal(tasks[0].body, '');
       assert.deepEqual(tasks.slice(1), f.original.categories[0].columns[0].tasks);
       assert.deepEqual(state.trash, f.original.trash);
       assert.equal(f.writes(), 1);
@@ -188,8 +252,49 @@ test('clearing an existing task title keeps the saved task instead of discarding
   try {
     const input = f.add(); input.value = 'Keep this task'; f.blur(input);
     const saved = f.saved(), edit = f.editTitle(f.list.firstElementChild);
-    edit.value = ''; f.blur(edit);
+    edit.value = '';
+    f.key(edit, 'Enter');
+    assert.equal(f.doc.activeElement, edit);
+    assert.equal(edit.attributes.get('aria-invalid'), 'true');
+    f.blur(edit);
     assert.deepEqual(f.saved(), saved);
     assert.equal(f.list.cards.length, 1); assert.equal(f.writes(), 1);
+  } finally { f.cleanup(); }
+});
+
+test('editing a title reveals an empty description and saves both fields together', async () => {
+  const f = await fixture();
+  try {
+    const draft = f.add();
+    draft.value = 'Saved task';
+    f.blur(draft);
+    const card = f.list.firstElementChild;
+    assert.equal(card.description.inert, true);
+    const title = f.editTitle(card);
+    assert.equal(card.description.inert, false);
+    const description = card.description.querySelector('textarea');
+    title.value = 'New title';
+    f.blur(title, description);
+    description.value = 'Cancelled description';
+    f.key(description, 'Escape');
+    assert.equal(f.doc.activeElement, card.fields.title.trigger);
+    assert.equal(card.description.inert, true);
+    assert.equal(description.value, '');
+    assert.equal(f.writes(), 1);
+
+    const edit = f.editTitle(card);
+    edit.value = 'Updated title';
+    f.blur(edit, description);
+    description.value = 'Added description';
+    assert.equal(f.writes(), 1);
+    let prevented = false;
+    f.key(description, 'Enter', { preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(f.doc.activeElement, f.doc.body);
+    const [saved] = f.saved().categories[0].columns[0].tasks;
+    assert.equal(saved.title, 'Updated title');
+    assert.equal(saved.body, 'Added description');
+    assert.equal(card.description, null);
+    assert.equal(f.writes(), 2);
   } finally { f.cleanup(); }
 });

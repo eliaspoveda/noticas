@@ -12,10 +12,57 @@ export function attachCategoryDrag({ list, dialog, ...options }) {
   return attachListDrag({ ...options, board: list, ghostHost: dialog }, 'category');
 }
 
+function transformAtCategory(ghost, target) {
+  const tab = target.getBoundingClientRect();
+  const strip = target.parentElement.getBoundingClientRect();
+  const left = Math.max(strip.left, Math.min(tab.left, strip.right));
+  const right = Math.max(strip.left, Math.min(tab.right, strip.right));
+  const width = ghost.offsetWidth;
+  const height = ghost.offsetHeight;
+  const scale = .6 * Math.min(Math.max(1, right - left) / width, tab.height / height);
+  const x = (left + right - width * scale) / 2;
+  const y = tab.top + (tab.height - height * scale) / 2;
+  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+}
+
+function animateColumnFlight(ghost, from, to, opacity) {
+  ghost.classList.add('column-flight-ghost');
+  return ghost.animate({ transform: [from, to], opacity }, {
+    duration: 240, easing: 'cubic-bezier(.35,0,.2,1)', fill: 'forwards',
+  });
+}
+
+export function animateColumnReturn(column, tab, onSettle) {
+  const board = column.parentElement;
+  const rect = column.getBoundingClientRect();
+  const ghost = createDragGhost(column, document.body, rect);
+  const end = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1)`;
+  const animation = animateColumnFlight(ghost, transformAtCategory(ghost, tab), end, [0, 1, 1]);
+  column.classList.add('column-returning');
+
+  const events = new AbortController();
+  function settle() {
+    if (events.signal.aborted) return;
+    events.abort();
+    ghost.remove();
+    column.classList.remove('column-returning');
+    animation.cancel();
+    onSettle();
+  }
+  board.addEventListener('scroll', () => {
+    const current = column.getBoundingClientRect();
+    if (current.left !== rect.left || current.top !== rect.top) settle();
+  }, { signal: events.signal });
+  window.addEventListener('resize', settle, { signal: events.signal });
+  animation.finished.then(settle, settle);
+  return settle;
+}
+
 // The preview order stays in the DOM until a successful drop.
-function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {}, ghostHost = document.body }, type) {
+function attachListDrag({ board, onDrop, categoryStrip, onCategoryDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {}, ghostHost = document.body }, type) {
   let drag = null;
   let settlePrevious = null;
+  const shifts = new WeakMap();
   const tabs = type === 'tab';
   const vertical = type === 'category';
   const itemSelector = vertical ? '[data-managed-category]' : tabs ? '.category-tab' : '.column';
@@ -28,34 +75,58 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
   const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const end = () => type === 'column' ? board.querySelector('.add-column-tile') : null;
+  const positions = (excluded = drag?.element) => new Map(
+    [...items(), end()].filter(el => el && el !== excluded).map(el => [el, el.getBoundingClientRect()]),
+  );
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
+  function categoryTargetAt(x, y) {
+    const tab = document.elementFromPoint(x, y)?.closest('.category-tab[aria-selected="false"]');
+    return tab && categoryStrip.contains(tab) ? tab : null;
+  }
   function flip(before) {
     if (reducedMotion()) return;
-    for (const el of items()) {
-      if (el === drag?.element) continue;
-      const old = before.get(el.dataset[idKey]);
-      if (!old) continue;
+    for (const [el, old] of before) {
+      shifts.get(el)?.cancel();
       const now = el.getBoundingClientRect();
       const distance = vertical ? old.top - now.top : old.left - now.left;
       if (Math.abs(distance) > 1) {
-        el.getAnimations().forEach(a => a.cancel());
-        el.animate([{ transform: `translate${vertical ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        shifts.set(el, el.animate([{ transform: `translate${vertical ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
     }
   }
   function preview() {
     if (!drag?.active) return;
-    const others = items().filter(el => el !== drag.element);
     const rect = board.getBoundingClientRect();
+    const gapClosed = categoryStrip && drag.element.classList.contains('column-gap-closed');
+    if (categoryStrip) {
+      const aboveBoard = drag.y < rect.top;
+      const target = aboveBoard ? categoryTargetAt(drag.x, drag.y) : null;
+      if (target !== drag.categoryTarget) {
+        drag.categoryTarget?.classList.remove('column-drop-target');
+        target?.classList.add('column-drop-target');
+        drag.categoryTarget = target;
+      }
+      if (aboveBoard) {
+        if (target && !gapClosed) {
+          const before = positions();
+          drag.element.classList.add('column-gap-closed');
+          flip(before);
+        }
+        return;
+      }
+    }
+    const others = items().filter(el => el !== drag.element);
     const center = (vertical ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
     const origin = vertical ? rect.top - board.scrollTop : rect.left - (tabs ? 0 : board.offsetLeft) - board.scrollLeft;
     const next = others.find(el => {
       const middle = vertical ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
       return center < origin + middle;
     }) || end();
-    if (drag.element.nextElementSibling === next) return;
-    const before = new Map(items().map(el => [el.dataset[idKey], el.getBoundingClientRect()]));
-    board.insertBefore(drag.element, next);
+    const sameSlot = drag.element.nextElementSibling === next;
+    if (sameSlot && !gapClosed) return;
+    const before = positions();
+    if (!sameSlot) board.insertBefore(drag.element, next);
+    if (gapClosed) drag.element.classList.remove('column-gap-closed');
     flip(before);
     const i = items().indexOf(drag.element);
     if (i !== drag.index) { drag.index = i; announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`); }
@@ -63,7 +134,9 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
   function frame(time) {
     if (!drag?.active) return;
     if (drag.keyboard) return;
-    const rect = board.getBoundingClientRect();
+    const boardRect = board.getBoundingClientRect();
+    const scroller = categoryStrip && drag.y < boardRect.top ? categoryStrip : board;
+    const rect = scroller === board ? boardRect : scroller.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time || time));
     drag.time = time;
     const start = vertical ? rect.top : rect.left;
@@ -73,8 +146,9 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     let speed = 0;
     if (point < start + edge) speed = -Math.min(1, (start + edge - point) / edge);
     else if (point > end - edge) speed = Math.min(1, (point - end + edge) / edge);
-    if (speed) {
-      board[vertical ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
+    const overScroller = scroller === board || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
+    if (speed && overScroller) {
+      scroller[vertical ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
       preview();
     }
     drag.raf = requestAnimationFrame(frame);
@@ -96,20 +170,60 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function move() {
-    drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0) rotate(1deg)`;
+    const { x, y, offsetX, offsetY, ghost } = drag;
+    const left = x - offsetX;
+    const top = y - offsetY;
+    const strip = categoryStrip?.getBoundingClientRect();
+    let transform = `translate3d(${left}px, ${top}px, 0) rotate(1deg)`;
+    if (strip) {
+      const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
+      const progress = 'var(--column-preview-progress)';
+      const compactScale = .72;
+      const maxLeft = document.documentElement.clientWidth - drag.size * compactScale - 8;
+      const compactLeft = Math.max(8, Math.min(x - offsetX * compactScale, maxLeft));
+      const previewLeft = `calc(${left}px + ${compactLeft - left}px * ${progress})`;
+      // Keep the preview below the labels even before the hover transition starts.
+      const previewTop = `max(${top}px, calc(${strip.bottom}px + 12px * ${progress}))`;
+      const angle = `calc(1deg * (1 - ${progress}))`;
+      const scale = `calc(1 + (${compactScale} - 1) * ${progress})`;
+      ghost.style.setProperty('--column-preview-progress', overStrip ? '1' : '0');
+      transform = `translate3d(${previewLeft}, ${previewTop}, 0) rotate(${angle}) scale(${scale})`;
+    }
+    ghost.style.transform = transform;
     preview();
   }
-  function finish(cancelled = false) {
+  function flyIntoCategory(ghost, target) {
+    const remove = () => ghost.remove();
+    if (reducedMotion()) return remove();
+    const animation = animateColumnFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1, 0]);
+    return animation.finished.then(remove, remove);
+  }
+  function finish(cancelled = false, categoryTarget = null) {
     if (!drag) return;
     const previous = drag;
     drag = null;
     input.release();
     if (!previous.active) return;
     const index = items().indexOf(previous.element);
+    previous.categoryTarget?.classList.remove('column-drop-target');
+    document.body.classList.remove('is-dragging');
+    board.classList.remove('drag-active');
+    if (categoryTarget) {
+      const arrival = flyIntoCategory(previous.ghost, categoryTarget);
+      onCategoryDrop(previous.element.dataset[idKey], categoryTarget.dataset.category, arrival);
+      if (previous.element.isConnected) {
+        const after = end();
+        previous.original.forEach(el => board.insertBefore(el, after));
+        previous.element.classList.remove(placeholder, 'column-gap-closed');
+      }
+      pulse(12);
+      return;
+    }
     if (cancelled) {
-      const before = new Map(items().map(el => [el.dataset[idKey], el.getBoundingClientRect()]));
+      const before = positions(previous.element);
       const after = end();
       previous.original.forEach(el => board.insertBefore(el, after));
+      previous.element.classList.remove('column-gap-closed');
       flip(before);
     }
     const destination = dragRect(previous.element);
@@ -124,14 +238,24 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     // Keep the item hidden until its floating preview settles.
     if (type === 'column') previous.element.classList.add('column-drop-settling');
     settleDragGhost(previous.ghost, destination, reducedMotion, settle);
-    document.body.classList.remove('is-dragging');
-    board.classList.remove('drag-active');
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else { onDrop(previous.element.dataset[idKey], index); pulse(12); }
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
   }
   function up(event) {
+    if (categoryStrip && drag.active) {
+      const { clientX: x, clientY: y } = event;
+      if (y < board.getBoundingClientRect().top) {
+        const target = categoryTargetAt(x, y);
+        return finish(!target, target);
+      }
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        drag.x = x;
+        drag.y = y;
+        preview();
+      }
+    }
     if ((tabs || vertical) && drag.active) {
       const rect = board.getBoundingClientRect();
       const { clientX: x, clientY: y } = event;
@@ -146,7 +270,7 @@ function attachListDrag({ board, onDrop, announce, reducedMotion, pulse, canStar
     const list = items(); const from = list.indexOf(drag.element);
     const to = Math.max(0, Math.min(list.length - 1, from + (key === nextKey ? 1 : -1)));
     if (to === from) return;
-    const before = new Map(list.map(el => [el.dataset[idKey], el.getBoundingClientRect()]));
+    const before = positions();
     if (to < from) board.insertBefore(drag.element, list[to]);
     else board.insertBefore(drag.element, list[to].nextElementSibling);
     flip(before);

@@ -32,6 +32,26 @@ test('column CRUD, clamped order, independent category and restored position', (
   s = act(s, { type: 'column.add', name: 'Later', id: 'later' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].columns[2].name, 'Now'); assert.equal(s.categories[0].columns[3].name, 'Later');
 });
+test('column transfers move the whole column and keep older deleted tasks recoverable', () => {
+  const original = initialState();
+  const [work, personal] = original.categories;
+  const column = work.columns[1];
+  const deletedTask = column.tasks.shift();
+  original.trash.push({ kind: 'task', entity: deletedTask, index: 0, categoryId: work.id, columnId: column.id });
+  const transfer = { type: 'column.move', categoryId: work.id, columnId: column.id, toCategoryId: personal.id, index: personal.columns.length };
+
+  assert.deepEqual(act(original, { ...transfer, toCategoryId: 'missing' }), original);
+  const moved = act(original, transfer);
+  assert.deepEqual(moved.categories[0].columns, [work.columns[0], work.columns[2]]);
+  assert.deepEqual(moved.categories[1].columns, [...personal.columns, column]);
+  assert.equal(moved.selectedId, work.id);
+  assert.ok(validateState(moved));
+  const restored = act(moved, { type: 'undo' });
+  assert.deepEqual(restored.categories[1].columns.at(-1).tasks, [deletedTask, ...column.tasks]);
+  assert.deepEqual(act(moved, { ...transfer, categoryId: personal.id, toCategoryId: work.id, index: 1 }), original);
+  const browsingPersonal = act(moved, { type: 'category.select', categoryId: personal.id });
+  assert.deepEqual(act(browsingPersonal, { ...transfer, categoryId: personal.id, toCategoryId: work.id, index: 1, selectDestination: true }), original);
+});
 test('tasks are added at the top, and can be edited, completed, and reopened', () => {
   let s = initialState(); const columnId = s.categories[0].columns[0].id;
   const previousTasks = structuredClone(s.categories[0].columns[0].tasks);

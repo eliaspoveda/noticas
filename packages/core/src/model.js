@@ -77,7 +77,19 @@ export function transition(current, action) {
     case 'column.add': if (category) category.columns.push(column(nameValue(action.name), [], action.id || undefined)); break;
     case 'column.rename': if (col) col.name = nameValue(action.name); break;
     case 'column.delete': if (col) remove('column', category.columns, col, { categoryId: category.id }); break;
-    case 'column.move': if (col) move(category.columns, col, action.index); break;
+    case 'column.move': {
+      const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
+      if (!col || !destination || !Number.isInteger(action.index)) break;
+      move(category.columns, col, action.index, destination.columns);
+      if (action.selectDestination) state.selectedId = destination.id;
+      if (destination !== category) {
+        // A task deleted in an older workspace still belongs to the column that moved.
+        for (const entry of trash) {
+          if (entry.kind === 'task' && entry.columnId === col.id && entry.categoryId === category.id) entry.categoryId = destination.id;
+        }
+      }
+      break;
+    }
     case 'task.add': if (col) col.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;

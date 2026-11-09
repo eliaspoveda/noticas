@@ -15,6 +15,10 @@ function fixture({ reduced = false } = {}) {
   });
   const classes = () => ({ add() {}, remove() {} });
   let animations = 0;
+  function animate() {
+    animations++;
+    return { finished: Promise.resolve(), cancel() {} };
+  }
   const floating = [];
   const body = { classList: classes(), append(el) { floating.push(el); } };
   const doc = { ...target(), body, activeElement: body };
@@ -23,7 +27,10 @@ function fixture({ reduced = false } = {}) {
   globalThis.document = doc; globalThis.window = win;
   globalThis.requestAnimationFrame = fn => { ticks.set(++frameId, fn); return frameId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
-  const tile = {};
+  const tile = {
+    getBoundingClientRect() { return { left: board.children.indexOf(this) * 320 - board.scrollLeft }; },
+    animate,
+  };
   const board = { ...target(), classList: classes(), scrollLeft: 0, offsetLeft: 0, children: [],
     querySelectorAll() { return this.children.filter(el => el !== tile); },
     querySelector() { return tile; },
@@ -35,8 +42,7 @@ function fixture({ reduced = false } = {}) {
       get offsetLeft() { return board.children.indexOf(this) * 320; },
       get nextElementSibling() { return board.children[board.children.indexOf(this) + 1]; },
       getBoundingClientRect() { return { left: this.offsetLeft - board.scrollLeft, top: 200, width: 300, height: 350 }; },
-      getAnimations() { return []; },
-      animate() { animations++; return { finished: Promise.resolve() }; },
+      animate,
       scrollIntoView() { board.scrollLeft = Math.max(0, this.offsetLeft - 320); },
       cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
     };

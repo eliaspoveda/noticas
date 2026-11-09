@@ -96,6 +96,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab:focus-visible { outline:none }
 .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--accent-soft) }
+.category-tab.column-drop-target .category-tab-content {
+  color:var(--accent); background:var(--accent-soft); outline:2px solid var(--focus); outline-offset:-2px
+}
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:8px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
@@ -170,12 +173,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
 .task-check>span {
-  border:1.8px solid #c4c7c5; width:16px; height:16px; border-radius:50%; display:grid;
+  color:#c4c7c5; border:1.8px solid currentColor; width:16px; height:16px; border-radius:50%; display:grid;
   place-content:center; pointer-events:none; transition:background 150ms,border-color 150ms
 }
 .task-check svg { width:18px; height:18px; stroke-width:2.2; opacity:0 }
 .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
-.task-check input:checked+span { border-color:transparent; color:var(--accent) }
+.task-check input:checked+span { border-color:transparent }
 .task-check input:checked+span svg { opacity:1 }
 .task-completing { overflow:hidden; pointer-events:none }
 .task-completing .task { background-color:transparent; animation:completion-glow 540ms ease-out }
@@ -198,22 +201,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-completing .task-check path {
   stroke-dasharray:1; animation:check-draw 210ms 25ms ease-out both
 }
-.task-reopening .task-check>span { color:var(--accent); animation:check-return 340ms var(--ease) both }
+.task-reopening .task-check>span { animation:check-return 340ms var(--ease) both }
 .task-reopening .task-check svg { opacity:1 }
 .task-reopening .task-check path {
   stroke-dasharray:1; animation:check-draw 210ms ease-out reverse both
 }
 @keyframes check-return {
   0% { border-color:transparent; transform:scale(1.04) }
-  58% { border-color:#c4c7c5; transform:scale(.94) }
-  100% { border-color:#c4c7c5; transform:scale(1) }
+  58% { border-color:currentColor; transform:scale(.94) }
+  100% { border-color:currentColor; transform:scale(1) }
 }
 @keyframes completion-glow {
   0%,100% { background-color:transparent }
   27% { background-color:#a8c7fa0d }
 }
 @keyframes check-pop {
-  0% { transform:scale(.86); background-color:transparent; border-color:#c4c7c5 }
+  0% { transform:scale(.86); background-color:transparent; border-color:currentColor }
   34% { transform:scale(1.13); background-color:var(--accent-soft); border-color:#a8c7fa66 }
   64% { transform:scale(.98); background-color:var(--accent-soft); border-color:#a8c7fa26 }
   100% { transform:scale(1); background-color:transparent; border-color:transparent }
@@ -232,12 +235,29 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
 .task-field a { position:relative; z-index:1 }
-.task-field textarea.task-inline-input {
+.task-field textarea:is(.task-inline-input,.task-prompt-input) {
   display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
   border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit;
-  resize:none; overflow:hidden; outline:2px solid var(--focus); outline-offset:3px; cursor:text
+  resize:none; overflow:hidden; outline:none; cursor:text
 }
-.task-field textarea.task-inline-input.no-outline { outline:none }
+.task-field .task-inline-input:focus:not(.no-outline) {
+  outline:2px solid var(--focus); outline-offset:3px
+}
+.task-description-prompt .task-prompt-input:focus-visible {
+  outline:2px solid var(--focus); outline-offset:-2px
+}
+.task-prompt-input::placeholder { opacity:0 }
+.task-input-hint {
+  position:absolute; top:0; left:0; color:var(--muted); pointer-events:none; user-select:none;
+  opacity:0; transition:opacity 120ms ease-out
+}
+.task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
+.task-description-prompt {
+  display:grid; grid-template-rows:0fr; opacity:0;
+  transition:grid-template-rows 200ms var(--ease),opacity 160ms ease
+}
+.task-description-prompt:not([inert]) { grid-template-rows:1fr; opacity:1 }
+.task-description-prompt>div { min-height:0; overflow:hidden }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
 .task h3 { font-size:15px; line-height:var(--task-title-line-height); font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }
@@ -344,11 +364,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   visibility:visible; opacity:1; translate:0 0; pointer-events:auto; transition-delay:0s
 }
 .toast>span { font-size:13px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.toast>.column-move-message { white-space:normal; overflow-wrap:anywhere }
 .toast .icon-button { color:#444746; width:32px; min-width:32px; height:36px }
 .toast .icon-button:hover { background:#c4c7c5 }
 .toast-undo { color:#0b57d0; font-size:14px; font-weight:500; padding:7px 9px; border-radius:6px; min-height:36px }
 .toast-undo:hover { background:#0b57d014 }
-.toast-undo svg { width:16px; height:16px }
 #storage-warning,#category-manager-warning { background:#493b23; color:#ffdfa6; font-size:13px; line-height:1.6; padding:12px 24px; flex-shrink:0 }
 #storage-warning .text-button,#category-manager-warning .text-button { font-weight:600; text-decoration:underline; margin-left:10px }
 .column::before,.task-drop-placeholder::before {
@@ -357,10 +377,19 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .column::before { border-radius:inherit; opacity:0; transition:opacity 160ms ease }
 .drop-placeholder:not(.column-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
+.column.drop-placeholder.column-gap-closed { display:none }
 .drag-ghost {
   position:fixed!important; z-index:100; pointer-events:none; box-shadow:0 16px 35px #0006;
   max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
 }
+@property --column-preview-progress {
+  syntax:"<number>";
+  inherits:false;
+  initial-value:0
+}
+.column.drag-ghost { transform-origin:top left; transition:--column-preview-progress 180ms var(--ease) }
+body:has(>.column-flight-ghost) .topbar { position:relative; z-index:101 }
+.column-returning { visibility:hidden }
 .is-dragging,.is-dragging * { cursor:grabbing!important; user-select:none }
 .drag-active { scroll-behavior:auto }
 .drag-active .column { flex-shrink:0 }
@@ -405,10 +434,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 @media(forced-colors:active) {
   button,.column,.popover-menu,dialog,.toast { border:1px solid ButtonText }
-  .task-check>span { border-color:ButtonText }
-  .task-check input:checked+span { forced-color-adjust:none; color:Highlight; border-color:transparent }
+  .task-check>span { color:ButtonText; border-color:ButtonText }
+  .task-check input:checked+span { forced-color-adjust:none; border-color:transparent }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
+  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-content,
+  .category-tab.column-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
   .column::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }

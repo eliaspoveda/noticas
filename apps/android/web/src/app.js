@@ -3,8 +3,8 @@ import {
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML } from './view.js';
-import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
+import { button, iconButton, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML } from './view.js';
+import { animateColumnReturn, attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
@@ -28,6 +28,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let settleColumnReturn;
 let settleCompletion;
 let categoryManagerDrag;
 let activeInlineEdit = null;
@@ -78,15 +79,18 @@ function persist(preferenceOnly = false) {
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (render) activeInlineEdit?.();
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
+  const transferringColumn = action.type === 'column.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
+    : transferringColumn ? '.column, .add-column-tile'
     : action.type === 'column.delete' || undoKind === 'column' ? '.column'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
-  const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [el.dataset.task || el.dataset.column || el.dataset.category, el.getBoundingClientRect()]) : []);
+  const layoutId = el => el.dataset.task || el.dataset.column || el.dataset.category || el.dataset.action;
+  const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [layoutId(el), el.getBoundingClientRect()]) : []);
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
   if (render) renderApp(focus);
   if (render && layoutSelector && !reduce.matches) for (const el of app.querySelectorAll(layoutSelector)) {
-    const old = before.get(el.dataset.task || el.dataset.column || el.dataset.category);
+    const old = before.get(layoutId(el));
     const rect = el.getBoundingClientRect();
     if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
     else if (old.top !== rect.top || old.left !== rect.left) el.animate([{ transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` }, { transform: 'translate(0,0)' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -124,7 +128,8 @@ function selectCategory(id) {
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   const previousUnderline = !reduce.matches && document.querySelector('.category-tabs .category-underline')?.getBoundingClientRect();
-  dragController?.cancel(); toast = null;
+  dragController?.cancel();
+  if (!toast?.columnMove) toast = null;
   dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) });
   const board = document.querySelector('#board'); board.scrollLeft = 0; board.scrollTop = 0;
   if (!reduce.matches) board.animate([{ opacity: .3, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180 });
@@ -155,14 +160,57 @@ function updateTaskLabels(card, task) {
   }
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
-function editTaskField(trigger, { select = false, hideOutline = false, draft = null } = {}) {
+function resizeTaskInput(input) {
+  input.style.height = '0';
+  input.style.height = `${input.scrollHeight}px`;
+}
+function handleTaskEditKey(event, finish) {
+  if (event.isComposing) return;
+  if (event.key === 'Escape' || event.key === 'Enter') {
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === 'Escape' ? { cancel: true, focus: true } : { submit: true });
+  }
+}
+function watchTaskEdit(inputs, finish) {
+  const events = new AbortController();
+  const { signal } = events;
+  let outsidePointer = null;
+  const capture = { capture: true, signal };
+  const finishIfBlurred = () => { if (!inputs.includes(document.activeElement)) finish(); };
+  // Keep the fields in place until an outside click has reached its target.
+  document.addEventListener('pointerdown', event => {
+    if (event.isPrimary && !inputs.includes(event.target)) outsidePointer = event.pointerId;
+  }, capture);
+  const releasePointer = event => {
+    if (event.pointerId !== outsidePointer) return;
+    setTimeout(() => {
+      outsidePointer = null;
+      finishIfBlurred();
+    }, 0);
+  };
+  document.addEventListener('pointerup', releasePointer, capture);
+  document.addEventListener('pointercancel', releasePointer, capture);
+  document.addEventListener('click', finishIfBlurred, capture);
+  for (const input of inputs) {
+    input.addEventListener('blur', event => {
+      if (outsidePointer === null && !inputs.includes(event.relatedTarget)) finish();
+    }, { signal });
+    input.addEventListener('keydown', event => handleTaskEditKey(event, finish), { signal });
+  }
+  return events;
+}
+function editTaskField(trigger, { hideOutline = false } = {}) {
+  activeInlineEdit?.();
   const card = trigger.closest('[data-task]');
   const columnId = card.dataset.columnId, taskId = card.dataset.task, categoryId = state.selectedId;
-  const findTask = () => draft || state.categories.find(c => c.id === categoryId)?.columns.find(c => c.id === columnId)?.tasks.find(task => task.id === taskId);
+  const findTask = () => state.categories.find(c => c.id === categoryId)?.columns.find(c => c.id === columnId)?.tasks.find(task => task.id === taskId);
   const task = findTask(), field = trigger.dataset.field;
   if (!task) return;
   closeMenu(false);
   const element = trigger.closest('.task-field');
+  const prompt = field === 'title' && !task.body ? card.querySelector('.task-description-prompt') : null;
+  const description = prompt?.querySelector('textarea');
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
   if (hideOutline) input.classList.add('no-outline');
@@ -173,7 +221,7 @@ function editTaskField(trigger, { select = false, hideOutline = false, draft = n
   input.placeholder = field === 'body' ? t.bodyPlaceholder : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
-  input.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter Escape');
+  input.setAttribute('aria-keyshortcuts', 'Enter Escape');
   const clearError = () => {
     card.querySelector('.inline-edit-error')?.remove();
     input.removeAttribute('aria-invalid');
@@ -190,35 +238,36 @@ function editTaskField(trigger, { select = false, hideOutline = false, draft = n
     input.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
     announce(message);
   };
-  const resize = () => { input.style.height = '0'; input.style.height = `${input.scrollHeight}px`; };
-  let finished = false;
-  function finish({ cancel = false, focus = false } = {}) {
-    if (finished) return;
+  function finish({ cancel = false, focus = false, submit = false } = {}) {
+    if (activeInlineEdit !== finish) return;
     const latest = findTask();
     if (!latest) return;
     const value = input.value.trim();
-    if (draft && (cancel || !value || value === t.untitledTask)) {
-      finished = true;
-      if (activeInlineEdit === finish) activeInlineEdit = null;
-      card.remove();
-      if (focus) document.querySelector(`[data-column="${columnId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
-      if (cancel) announce(t.inlineCancelled);
+    const invalid = !cancel && field === 'title' && !value;
+    if (invalid && (focus || submit)) {
+      showError(t.inlineTitleRequired);
+      input.focus({ preventScroll: true });
       return;
     }
-    const invalid = !cancel && field === 'title' && !value;
-    if (invalid && focus) { showError(t.inlineTitleRequired); return; }
     clearError();
-    if (draft) {
-      if (!dispatch({ type: 'task.add', categoryId, columnId, id: taskId, title: value, body: latest.body }, { render: false, message: 'Task added.' })) return;
-      draft = null;
-    } else if (!cancel && !invalid && value !== latest[field]) {
-      if (!dispatch({ type: 'task.edit', categoryId, columnId, taskId, title: latest.title, body: latest.body, [field]: value }, { render: false, message: 'Task updated.' })) return;
+    const title = field === 'title' && value ? value : latest.title;
+    const body = description ? description.value.trim() : field === 'body' ? value : latest.body;
+    if (!cancel && (title !== latest.title || body !== latest.body)) {
+      if (!dispatch({ type: 'task.edit', categoryId, columnId, taskId, title, body }, { render: false, message: 'Task updated.' })) return;
     }
-    finished = true;
-    if (activeInlineEdit === finish) activeInlineEdit = null;
+    activeInlineEdit = null;
+    events.abort();
     if (invalid) showError(t.inlineTitleKept);
     const updated = findTask();
     element.outerHTML = taskFieldHTML(updated, field);
+    if (prompt) {
+      if (updated.body) prompt.outerHTML = taskFieldHTML(updated, 'body');
+      else {
+        prompt.inert = true;
+        description.value = '';
+        resizeTaskInput(description);
+      }
+    }
     updateTaskLabels(card, updated);
     if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
@@ -227,19 +276,16 @@ function editTaskField(trigger, { select = false, hideOutline = false, draft = n
   activeInlineEdit = finish;
   element.classList.add('is-editing');
   element.replaceChildren(input);
-  resize();
+  resizeTaskInput(input);
+  const events = watchTaskEdit(description ? [input, description] : [input], finish);
+  if (prompt) {
+    resizeTaskInput(description);
+    description.addEventListener('input', () => resizeTaskInput(description), { signal: events.signal });
+    prompt.inert = false;
+  }
   input.focus({ preventScroll: true });
-  if (select) input.select();
-  else input.setSelectionRange(input.value.length, input.value.length);
-  input.addEventListener('input', () => { clearError(); resize(); });
-  input.addEventListener('blur', () => finish());
-  input.addEventListener('keydown', event => {
-    if (event.isComposing) return;
-    if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
-      event.preventDefault(); event.stopPropagation();
-      finish({ cancel: event.key === 'Escape', focus: true });
-    }
-  });
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.addEventListener('input', () => { clearError(); resizeTaskInput(input); });
 }
 function moveColumn(columnId, index) {
   const columns = current()?.columns ?? [];
@@ -248,6 +294,65 @@ function moveColumn(columnId, index) {
   dispatch({ type: 'column.move', columnId, index }, {
     render: false,
     message: p.position(columns[from].name, index, columns.length),
+  });
+}
+
+function moveColumnToCategory(columnId, toCategoryId, arrival) {
+  const source = current();
+  const destination = state.categories.find(cat => cat.id === toCategoryId);
+  const index = source?.columns.findIndex(col => col.id === columnId) ?? -1;
+  if (!destination || source === destination || index < 0) return;
+
+  const previousToast = toast;
+  const message = p.columnMoved(source.columns[index].name, destination.name);
+  const announcement = `${message} Undo is available.`;
+  const moveToast = {
+    message,
+    arrival,
+    undoAction: 'column.undo-move',
+    columnMove: { columnId, categoryId: destination.id, toCategoryId: source.id, index },
+  };
+  toast = moveToast;
+  if (!dispatch({
+    type: 'column.move', columnId, categoryId: source.id, toCategoryId, index: destination.columns.length,
+  }, { focus: '#board', message: arrival ? '' : announcement })) {
+    toast = previousToast;
+    return;
+  }
+  arrival?.then(() => {
+    if (toast !== moveToast) return;
+    moveToast.arrival = null;
+    renderToast();
+    announce(storageError ? `${announcement} ${storageError}` : announcement);
+  });
+}
+
+function undoColumnMove() {
+  const move = toast?.columnMove;
+  if (!move) return;
+  const source = state.categories.find(cat => cat.id === move.categoryId);
+  const destination = state.categories.find(cat => cat.id === move.toCategoryId);
+  const column = source?.columns.find(col => col.id === move.columnId);
+  const previousToast = toast;
+  toast = null;
+  if (!destination || !column) return renderToast();
+  if (!dispatch({ type: 'column.move', ...move, selectDestination: true }, { message: p.columnMoved(column.name, destination.name) })) {
+    toast = previousToast;
+    return;
+  }
+  pulse();
+
+  const board = app.querySelector('#board');
+  board.focus({ preventScroll: true });
+  const restored = board.querySelector(`[data-column="${column.id}"]`);
+  if (!restored) return;
+  restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  const handle = restored.querySelector('[data-drag]');
+  const tab = app.querySelector(`#category-tab-${source.id}`);
+  if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
+  settleColumnReturn = animateColumnReturn(restored, tab, () => {
+    settleColumnReturn = null;
+    if (document.activeElement === board) handle?.focus({ preventScroll: true });
   });
 }
 
@@ -277,12 +382,13 @@ function attachBoardDrags(board, tabs) {
     ...dragFeedback,
     canStart: () => !drags.some(drag => drag.isTracking()),
     onStart: () => {
+      settleColumnReturn?.();
       settleCompletion?.();
       closeMenu(false);
     },
   };
   drags.push(
-    attachColumnDrag({ ...options, board, onDrop: moveColumn }),
+    attachColumnDrag({ ...options, board, onDrop: moveColumn, categoryStrip: tabs, onCategoryDrop: moveColumnToCategory }),
     attachTaskDrag({ ...options, board, onDrop: moveTask }),
     attachTabDrag({ ...options, tabs, onDrop: (id, index) => moveCategory(id, index, { render: false }) }),
   );
@@ -293,6 +399,7 @@ function attachBoardDrags(board, tabs) {
 }
 
 function renderApp(focus = null) {
+  settleColumnReturn?.();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-column]').dataset.column;
@@ -318,20 +425,21 @@ function renderApp(focus = null) {
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {
-  if (toast) {
-    const html = toastHTML(toast, state.trash.length > 0);
+  const visibleToast = toast?.arrival ? null : toast;
+  if (visibleToast) {
+    const html = toastHTML(visibleToast, state.trash.length > 0);
     if (html !== renderedToastHTML) {
       notification.innerHTML = html;
       renderedToastHTML = html;
     }
   }
-  notification.inert = !toast;
-  notification.classList.toggle('toast-visible', Boolean(toast));
-  if (renderedToast === toast) return;
+  notification.inert = !visibleToast;
+  notification.classList.toggle('toast-visible', Boolean(visibleToast));
+  if (renderedToast === visibleToast) return;
   pauseCompletionToast();
-  renderedToast = toast;
+  renderedToast = visibleToast;
   completionToastRemaining = completionToastDuration;
-  if (!toast) notificationHovered = false;
+  if (!visibleToast) notificationHovered = false;
   resumeCompletionToast();
 }
 
@@ -480,12 +588,36 @@ function addTask(colId) {
   if (!col) return;
   activeInlineEdit?.();
   closeMenu(false);
-  const draft = { id: uid(), title: t.untitledTask, body: '', done: false };
+  const id = uid(), categoryId = state.selectedId;
   const list = document.querySelector(`[data-column="${colId}"] .task-list`);
-  list.insertAdjacentHTML('afterbegin', taskHTML(draft, colId));
+  list.insertAdjacentHTML('afterbegin', taskDraftHTML());
   const card = list.firstElementChild;
+  const titleInput = card.querySelector('[name="title"]');
+  const bodyInput = card.querySelector('[name="body"]');
+  function finish({ cancel = false, focus = false, submit = false } = {}) {
+    if (activeInlineEdit !== finish) return;
+    const title = titleInput.value.trim(), body = bodyInput.value.trim();
+    const saveDraft = !cancel && Boolean(title);
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, columnId: colId, id, title, body }, { render: false, message: 'Task added.' })) return;
+    activeInlineEdit = null;
+    events.abort();
+    if (saveDraft) {
+      card.outerHTML = taskHTML({ id, title, body, done: false }, colId);
+      if (focus) list.querySelector(`[data-task="${id}"] [data-field="title"]`)?.focus({ preventScroll: true });
+    } else {
+      card.remove();
+      if (focus || submit) document.querySelector(`[data-column="${colId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
+      if (cancel) announce(t.inlineCancelled);
+    }
+  }
+  activeInlineEdit = finish;
+  const events = watchTaskEdit([titleInput, bodyInput], finish);
+  for (const input of [titleInput, bodyInput]) {
+    resizeTaskInput(input);
+    input.addEventListener('input', () => resizeTaskInput(input));
+  }
   card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  editTaskField(card.querySelector('[data-field="title"]'), { select: true, hideOutline: true, draft });
+  titleInput.focus({ preventScroll: true });
 }
 function removeEntity(kind, id, returnTo) {
   const cat = kind === 'category' ? state.categories.find(c => c.id === id) : current();
@@ -735,6 +867,7 @@ document.addEventListener('click', event => {
     case 'category.rename': nameDialog('category', id, target); break;
     case 'column.add': nameDialog('column'); break;
     case 'column.rename': nameDialog('column', id); break;
+    case 'column.undo-move': undoColumnMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'column.menu': showMenu('column', id, target); break;
     case 'category.delete': removeEntity('category', id, target); break;

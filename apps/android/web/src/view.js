@@ -26,7 +26,9 @@ function categoryTabsHTML({ categories, selectedId }, hosted) {
 }
 
 export function taskFieldHTML(task, field) {
-  if (field === 'body' && !task.body) return '';
+  if (field === 'body' && !task.body) {
+    return `<div class="task-description-prompt" inert><div>${taskPromptFieldHTML('body', 'Description')}</div></div>`;
+  }
   const tag = field === 'title' ? 'h3' : 'p';
   const label = p.editField(field, task.title);
   const content = linkify(task[field]);
@@ -47,6 +49,22 @@ export function taskHTML(task, colId) {
       <span>${icon('check')}</span>
     </label>
     <div class="task-text">${taskFieldHTML(task, 'title')}${taskFieldHTML(task, 'body')}</div>
+  </article>`;
+}
+
+function taskPromptFieldHTML(field, hint) {
+  const tag = field === 'title' ? 'h3' : 'p';
+  const limits = field === 'title' ? 'maxlength="300" required' : 'maxlength="10000"';
+  return `<${tag} class="task-field"><textarea class="task-prompt-input"
+    name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${hint}"
+    aria-describedby="inline-edit-help" aria-keyshortcuts="Enter Escape"></textarea><span
+    class="task-input-hint" aria-hidden="true">${hint}</span></${tag}>`;
+}
+
+export function taskDraftHTML() {
+  return `<article class="task task-draft" aria-label="New task">
+    <span class="task-check" aria-hidden="true"><span></span></span>
+    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('body', 'Description')}</div>
   </article>`;
 }
 
@@ -92,8 +110,8 @@ export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
 }
 
 export function toastHTML(toast, hasDeletions) {
-  return `<span>${e(toast.message)}</span>
-    ${toast.taskId || hasDeletions ? button(toast.undoAction, t.undo, 'undo', 'toast-undo') : ''}
+  return `<span${toast.columnMove ? ' class="column-move-message"' : ''}>${e(toast.message)}</span>
+    ${toast.undoAction !== 'undo' || hasDeletions ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 

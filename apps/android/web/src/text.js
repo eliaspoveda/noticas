@@ -1,6 +1,7 @@
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
+  deleteTask: 'Delete task', addDeadline: 'Add a deadline',
   editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder the tabs. Changes save as you go.',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',

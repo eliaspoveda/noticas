@@ -143,6 +143,9 @@ function updateTaskLabels(card, task) {
   const toggleLabel = taskToggleLabel(task);
   card.querySelector('.task-check').title = toggleLabel;
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', toggleLabel);
+  const menuButton = card.querySelector('[data-action="task.menu"]');
+  menuButton.title = p.menu(task.title);
+  menuButton.setAttribute('aria-label', menuButton.title);
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
@@ -509,7 +512,7 @@ function showMenu(kind, id, trigger, point) {
   closeMenu(false);
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'category' ? 'Options' : 'List options';
+    : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'category' ? 'Options' : 'List options';
   el.setAttribute('aria-label', label);
   if (kind === 'category' && !fromTab) {
     el.innerHTML = button('category.add', t.newCategory, null, '', 'role="menuitem"')
@@ -518,6 +521,10 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML += button('backup', t.backup, null, '', 'role="menuitem"')
       + '<div class="menu-divider"></div>' + button('settings', t.settings, null, '', 'role="menuitem"');
     if (account.signOut) el.innerHTML += button('account.signOut', t.signOut, null, '', 'role="menuitem"');
+  } else if (kind === 'task') {
+    el.innerHTML = button('task.deadline', t.addDeadline, null, '', 'role="menuitem" disabled')
+      + '<div class="menu-divider" role="separator"></div>'
+      + button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
       + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
@@ -972,6 +979,18 @@ function toggleTask(task, completed, keyboard) {
   if (height) animateCompletion(task, listId, nextId, height);
 }
 
+function deleteTask(card) {
+  if (!card) return;
+  const { task: taskId, listId } = card.dataset;
+  const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  if (!task) return;
+  const previousToast = toast;
+  toast = { message: p.deleted(task.title), undoAction: 'undo' };
+  if (!dispatch({ type: 'task.delete', listId, taskId }, { message: toast.message, focus: '#toast [data-action="undo"]' })) {
+    toast = previousToast;
+  }
+}
+
 function undoCompletion() {
   const taskId = toast?.taskId;
   if (!taskId) return;
@@ -1052,6 +1071,8 @@ document.addEventListener('click', event => {
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'task.add': addTask(id); break;
+    case 'task.menu': showMenu('task', task.dataset.task, target); break;
+    case 'task.delete': deleteTask(menu?.trigger.closest('[data-task]')); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
     case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
     case 'task.undo-completion': undoCompletion(); break;

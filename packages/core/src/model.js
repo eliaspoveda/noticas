@@ -83,7 +83,7 @@ export function transition(current, action) {
       move(category.lists, list, action.index, destination.lists);
       if (action.selectDestination) state.selectedId = destination.id;
       if (destination !== category) {
-        // A task deleted in an older workspace still belongs to the list that moved.
+        // Deleted tasks still belong to the list that moved.
         for (const entry of trash) {
           if (entry.kind === 'task' && entry.listId === list.id && entry.categoryId === category.id) entry.categoryId = destination.id;
         }
@@ -93,6 +93,7 @@ export function transition(current, action) {
     case 'task.add': if (list) list.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;
+    case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;
     case 'task.move': {
       const destination = category?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
@@ -103,7 +104,6 @@ export function transition(current, action) {
     case 'undo': {
       const last = trash.at(-1);
       if (!last) break;
-      // Older saves can contain individually deleted tasks. Keep those recoverable.
       const parentCategory = categories.find(c => c.id === last.categoryId);
       const parentList = parentCategory?.lists.find(c => c.id === last.listId);
       const items = last.kind === 'category' ? categories : last.kind === 'list' ? parentCategory?.lists : parentList?.tasks;

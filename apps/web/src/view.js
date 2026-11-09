@@ -64,7 +64,13 @@ export function taskHTML(task, listId) {
       <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${toggleLabel}">
       <span>${icon('check')}</span>
     </label>
-    <div class="task-text">${taskFieldHTML(task, 'title')}${taskFieldHTML(task, 'body')}</div>
+    <div class="task-text">
+      <div class="task-title">
+        ${taskFieldHTML(task, 'title')}
+        ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+      </div>
+      ${taskFieldHTML(task, 'body')}
+    </div>
   </article>`;
 }
 

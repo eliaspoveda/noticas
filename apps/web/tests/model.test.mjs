@@ -52,7 +52,7 @@ test('list transfers move the whole list and keep older deleted tasks recoverabl
   const browsingPersonal = act(moved, { type: 'category.select', categoryId: personal.id });
   assert.deepEqual(act(browsingPersonal, { ...transfer, categoryId: personal.id, toCategoryId: work.id, index: 1, selectDestination: true }), original);
 });
-test('tasks are added at the top, and can be edited, completed, and reopened', () => {
+test('tasks can be added, edited, completed, reopened, deleted, and restored', () => {
   let s = initialState(); const listId = s.categories[0].lists[0].id;
   const previousTasks = structuredClone(s.categories[0].lists[0].tasks);
   s = act(s, { type: 'task.add', listId, id: 'new', title: 'Draft', body: 'https://example.org' });
@@ -62,6 +62,13 @@ test('tasks are added at the top, and can be edited, completed, and reopened', (
   s = act(s, { type: 'task.toggle', listId, taskId: 'new' }); assert.equal(s.categories[0].lists[0].tasks[0].done, true);
   s = act(s, { type: 'task.toggle', listId, taskId: 'new' }); assert.equal(s.categories[0].lists[0].tasks[0].done, false);
   assert.equal(s.categories[0].lists[0].tasks[0].title, 'Updated');
+
+  const deletion = { type: 'task.delete', listId, taskId: 'new' };
+  const deleted = act(s, deletion);
+  assert.deepEqual(deleted.categories[0].lists[0].tasks, previousTasks);
+  assert.deepEqual(act(deleted, deletion), deleted);
+  assert.ok(validateState(deleted));
+  assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
 test('task moves preserve content and completion within a list, across lists, and after reload', () => {
   let s = initialState();

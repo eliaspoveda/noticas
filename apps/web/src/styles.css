@@ -11,6 +11,8 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --board-gutter:18px;
   --list-inset:17px;
+  --list-action-width:36px;
+  --list-menu-overhang:8px;
   font-family:Arial,"Helvetica Neue",sans-serif;
   font-size:14px;
   color:var(--ink);
@@ -160,10 +162,10 @@ input.list-title-input[type="text"] {
   font:inherit; background:transparent; caret-color:var(--accent)
 }
 .list-title-input.no-outline { outline:none }
-.list-head>.icon-button { height:36px; width:36px; min-width:36px; color:#9aa0a6 }
+.list-head>.icon-button { height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:#9aa0a6 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>[data-action="task.add"] { color:var(--accent) }
-.list-head>[data-action="list.menu"] { margin-right:-8px }
+.list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 .task-list,.completed-section { margin-inline:calc(-1 * var(--list-inset)) }
@@ -271,6 +273,21 @@ input.list-title-input[type="text"] {
 }
 @keyframes check-draw { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
 .task-text { min-width:0 }
+.task-title { --task-menu-size:28px; position:relative; padding-inline-end:calc(var(--task-menu-size) + 4px) }
+.task-title>.icon-button {
+  position:absolute; inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
+  /* The task border adds 1px to the title inset relative to the list header. */
+  inset-inline-end:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px);
+  width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0
+}
+.task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
+.task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
+@media (hover:hover) and (not (any-pointer:coarse)) {
+  .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+}
+@media (hover:none), (any-pointer:coarse) {
+  .task-title { --task-menu-size:44px }
+}
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
 .task-field a { position:relative; z-index:1 }
@@ -479,10 +496,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @keyframes pop { from { opacity:0; translate:0 -3px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
+  :root { --list-action-width:40px }
   .sync-status { min-height:44px }
   .compact-dialog>.dialog-actions>button,.backup-section button { min-height:44px }
   .task { min-height:44px }
-  .list-head>.icon-button { width:40px; min-width:40px; height:44px }
+  .list-head>.icon-button { height:44px }
   .task-check { --task-check-height:40px; min-width:32px }
   .completed-toggle { min-height:44px }
 }

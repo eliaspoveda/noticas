@@ -15,7 +15,7 @@ The sync service receives encrypted workspaces. App-private copies and exported 
 
 ## Build
 
-Install Node.js 22+, JDK 17+, and Android SDK Platform 36. Set `ANDROID_HOME` and `JAVA_HOME` as needed. Run these commands from the Android repo.
+Install Node.js 22+, JDK 17+, and Android SDK Platform 36. Set `ANDROID_HOME` and `JAVA_HOME` as needed. For the personal APK, first follow the [hosted web build instructions](../web/README.md#hosted-release) to generate the public config. Then run these commands from `apps/android`.
 
 ```sh
 npm ci
@@ -23,7 +23,7 @@ npm test
 ./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal
 ```
 
-The personal build uses the public configuration from the sibling web project’s hosted build. To choose a different copy, set `NOTICAS_CONFIG` to the path of the generated `auth-config.js`. It contains the Supabase URL, publishable key, and owner ID. The personal build uses the existing Noticas server schema and the pairing link domain `noticas.grupico.com`.
+The personal build reads `../web/dist-hosted/src/auth-config.js` by default. To choose a different copy, set `NOTICAS_CONFIG` to the path of the generated `auth-config.js`. It contains the Supabase URL, publishable key, and owner ID. The personal build uses the existing Noticas server schema and the pairing link domain `noticas.grupico.com`. The demo APK can build independently with `./gradlew :app:assembleDemoLocal`.
 
 `app-personal-local.apk` uses the existing sign-in and sync service. `app-demo-local.apk` installs separately as **Noticas Demo** and starts with fictional tasks. It has a separate, offline workspace. Find them under `app/build/outputs/apk/`.
 
@@ -31,4 +31,4 @@ The `local` APKs use the machine’s Android debug signing key for sideloading a
 
 ## Web source
 
-`web/` is based on Noticas web commit `df1a8aabf224c275b9cf07ab9e322d78856a37d8`. The board, storage, and encryption modules are included in this repo so builds work with a pinned version. When updating from web, merge changes into `web/` and run the regression tests and Android smoke tests. The Android entry points are `MainActivity.java`, `android-platform.js`, and `qr-camera.js`.
+`web/` is based on Noticas web commit `e4fa060b47934d5b5314abf21296bd5a8afc498c`. The Android app bundles this pinned copy of the board, storage, and encryption modules. When updating from `apps/web`, merge the changes into Android's `web/` directory and run the regression tests and Android smoke tests. The Android entry points are `MainActivity.java`, `android-platform.js`, and `qr-camera.js`.

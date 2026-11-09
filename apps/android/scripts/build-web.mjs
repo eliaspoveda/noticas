@@ -13,9 +13,9 @@ const personal = mode === 'personal';
 
 let authConfig;
 if (personal) {
-  const configPath = process.env.NOTICAS_CONFIG || '../noticas-web/dist-hosted/src/auth-config.js';
+  const configPath = process.env.NOTICAS_CONFIG || '../web/dist-hosted/src/auth-config.js';
   const source = await readFile(configPath, 'utf8').catch(() => {
-    throw new Error('Build noticas-web in hosted mode, or set NOTICAS_CONFIG to its generated auth-config.js.');
+    throw new Error('Build apps/web in hosted mode, or set NOTICAS_CONFIG to its generated auth-config.js.');
   });
   // Read the hosted build's public values without executing the input file.
   const fields = [

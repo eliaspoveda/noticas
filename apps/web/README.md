@@ -4,7 +4,7 @@ Noticas is a browser app for organizing tasks into categories and columns. The h
 
 ## Run locally
 
-With Node.js 20 or newer, run `npm run dev` from the project folder. The local app needs no dependency install. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/).
+With Node.js 20 or newer, run `npm run dev` from `apps/web`. The local app needs no dependency install. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/).
 
 If the port is busy, use `PORT=4174 npm run dev`. Keep using the same browser address to access your saved workspace.
 
@@ -45,7 +45,7 @@ Noticas encrypts the entire backup payload with AES-256-GCM before sending it to
 The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Keep the existing owner account and keep public sign-ups and anonymous sign-in disabled.
 
 - With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the existing owner's Auth user ID. Run `npm run build:hosted`. The build contains only public Supabase configuration.
-- After review, apply any pending migrations in `supabase/migrations/` to the existing Noticas project before deploying `dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
+- After review, apply any pending migrations in the repository's [`supabase/migrations/`](../../supabase/migrations/) directory to the existing Noticas project before deploying `apps/web/dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
 - Existing hosted browser workspaces are picked up from the original per-account storage key. For notes from the standalone app or another origin, export a JSON backup there and restore it in the hosted app. The previous browser copy stays in place.
 - If a release needs to be rolled back after the app has been cached, ship a newer service worker with the rollback assets so returning browsers pick up the change. The service worker activates the new cache after all tabs using the previous build close.
 

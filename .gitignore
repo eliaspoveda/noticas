@@ -1,0 +1,8 @@
+/.agents/
+/.aws/
+/.codex/
+/supabase/.temp/
+.env
+.env.*
+*.log
+.DS_Store

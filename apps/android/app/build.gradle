@@ -78,7 +78,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     def flavor = variant.flavorName
     def root = rootProject.layout.projectDirectory
     def configFile = providers.environmentVariable('NOTICAS_CONFIG')
-        .orElse('../noticas-web/dist-hosted/src/auth-config.js')
+        .orElse('../web/dist-hosted/src/auth-config.js')
     def bundle = tasks.register("bundle${variant.name.capitalize()}Noticas", BundleNoticas) {
         mode.set(flavor)
         node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))

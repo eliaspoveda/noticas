@@ -27,7 +27,7 @@ let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
 let settleColumnReturn;
-let settleCompletion;
+let settleTaskStatus;
 let categoryManagerDrag;
 let activeInlineEdit = null;
 const expandedCompleted = new Set();
@@ -357,24 +357,36 @@ function undoColumnMove() {
   });
 }
 
-function moveTask(taskId, columnId, toColumnId, index) {
+function moveTask(taskId, columnId, toColumnId, index, done) {
   const columns = current()?.columns ?? [];
   const destination = columns.find(col => col.id === toColumnId);
   const source = columns.find(col => col.id === columnId);
   const task = source?.tasks.find(task => task.id === taskId);
   if (!destination || !task) return;
-  if (source === destination && source.tasks.filter(peer => peer.done === task.done).indexOf(task) === index) return;
+  const changesStatus = task.done !== done;
+  if (!changesStatus && source === destination && source.tasks.filter(peer => peer.done === done).indexOf(task) === index) return;
 
   // The drag index is relative to the visible group. The saved array interleaves both groups.
   const rest = destination.tasks.filter(task => task.id !== taskId);
-  const peers = rest.filter(peer => peer.done === task.done);
+  const peers = rest.filter(peer => peer.done === done);
   const before = peers[index];
   const after = peers[index - 1];
   const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
-  dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex }, {
+  const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
+    : p.taskPosition(destination.name, index, peers.length + 1);
+  if (!dispatch({ type: 'task.move', taskId, columnId, toColumnId, index: savedIndex, done }, {
     render: false,
-    message: p.taskPosition(destination.name, index, peers.length + 1),
-  });
+    message,
+  }) || !changesStatus) return;
+
+  const card = app.querySelector(`[data-task="${taskId}"]`);
+  card.classList.toggle('completed', done);
+  card.querySelector('[data-action="task.toggle"]').checked = done;
+  updateTaskLabels(card, { ...task, done });
+  if (done) toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
+  else if (toast?.taskId === taskId) toast = null;
+  renderToast();
+  return () => animateTaskStatus(card, done);
 }
 
 function attachBoardDrags(board, tabs) {
@@ -384,7 +396,7 @@ function attachBoardDrags(board, tabs) {
     canStart: () => !drags.some(drag => drag.isTracking()),
     onStart: () => {
       settleColumnReturn?.();
-      settleCompletion?.();
+      settleTaskStatus?.();
       closeMenu(false);
     },
   };
@@ -413,7 +425,7 @@ function renderApp(focus = null) {
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
-  settleCompletion?.();
+  settleTaskStatus?.();
   app.innerHTML = workspaceHTML(state, cat, expandedCompleted, Boolean(sync));
   renderToast();
   const board = document.querySelector('#board');
@@ -744,8 +756,8 @@ function animateCompletion(task, columnId, nextId, height) {
     { height: '0px', opacity: 0 },
   ], { duration, fill: 'forwards' });
   const settle = (fadeIn = false) => {
-    if (settleCompletion !== settle) return;
-    settleCompletion = null;
+    if (settleTaskStatus !== settle) return;
+    settleTaskStatus = null;
     exit.remove();
     destination.hidden = false;
     label.textContent = p.completed(completedCount);
@@ -754,8 +766,29 @@ function animateCompletion(task, columnId, nextId, height) {
       destination.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
     }
   };
-  settleCompletion = settle;
+  settleTaskStatus = settle;
   animation.finished.then(() => settle(true), () => settle());
+}
+
+function animateTaskStatus(task, done) {
+  if (reduce.matches) return;
+  settleTaskStatus?.();
+  const effect = done ? 'task-completing' : 'task-reopening';
+  task.classList.add(effect);
+  const animation = done ? task.getAnimations().find(animation => animation.animationName === 'completion-glow')
+    : task.animate([
+      { opacity: .78, translate: '0 6px' },
+      { opacity: 1, translate: '0 0' },
+    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  const settle = () => {
+    if (settleTaskStatus !== settle) return;
+    settleTaskStatus = null;
+    task.classList.remove(effect);
+    animation?.cancel();
+  };
+  settleTaskStatus = settle;
+  if (animation) animation.finished.then(settle, settle);
+  else settle();
 }
 
 function reopenTask(columnId, taskId) {
@@ -770,16 +803,7 @@ function reopenTask(columnId, taskId) {
     if (check) check.checked = true;
     return;
   }
-  if (reduce.matches) return;
-
-  const task = app.querySelector(selector);
-  task.classList.add('task-reopening');
-  const animation = task.animate([
-    { opacity: .78, translate: '0 6px' },
-    { opacity: 1, translate: '0 0' },
-  ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  const settle = () => task.classList.remove('task-reopening');
-  animation.finished.then(settle, settle);
+  animateTaskStatus(app.querySelector(selector), false);
 }
 
 function toggleTask(task, completed, keyboard) {

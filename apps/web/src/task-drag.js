@@ -11,7 +11,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   });
   const columns = () => [...board.querySelectorAll(':scope > .column')];
   const tasks = list => [...list.querySelectorAll(':scope > [data-task]')];
-  const listFor = (column, completed = drag?.completed) => column.querySelector(completed ? '.completed-task-list' : '.task-list');
+  const listFor = (column, completed) => column.querySelector(completed ? '.completed-task-list' : '.task-list');
   const columnFor = element => element.closest('.column');
   function updateCompletedCounts() {
     for (const column of columns()) {
@@ -27,14 +27,14 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   }
   function positions() {
     return new Map(columns().flatMap(column => {
-      const list = listFor(column);
-      return drag.completed && !list.parentElement.open ? [] : tasks(list);
+      const completed = listFor(column, true);
+      return [...tasks(listFor(column, false)), ...(completed.parentElement.open ? tasks(completed) : [])];
     }).map(element => [element, layoutRect(element)]));
   }
   function flip(before) {
     if (reducedMotion()) return;
     for (const [element, old] of before) {
-      if (element === drag.element || (drag.completed && !element.parentElement.parentElement.open)) continue;
+      if (element === drag.element || element.closest('.completed-section:not([open])')) continue;
       const now = layoutRect(element);
       const dx = old.left - now.left, dy = old.top - now.top;
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
@@ -45,28 +45,24 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   }
   function location() {
     const column = columnFor(drag.element);
-    return { column, index: tasks(listFor(column)).indexOf(drag.element) };
+    const list = drag.element.parentElement;
+    return { column, list, completed: list === listFor(column, true), index: tasks(list).indexOf(drag.element) };
   }
-  function place(column, index) {
-    const list = listFor(column);
+  function place(column, completed, index) {
+    const list = listFor(column, completed);
     const previous = location();
-    let before, closeAfter;
-    if (drag.completed && previous.column !== column) {
-      before = positions();
-      closeAfter = drag.revealed;
-      const section = list.parentElement;
-      drag.revealed = section.open ? null : section;
-      section.open = true;
-    }
     const others = tasks(list).filter(element => element !== drag.element);
-    if (typeof index === 'function') index = index(others);
     index = Math.max(0, Math.min(others.length, index));
-    const next = others[index] ?? null;
-    if (previous.column === column && previous.index === index) return;
-    before ??= positions();
-    list.insertBefore(drag.element, next);
-    if (closeAfter) closeAfter.open = false;
-    if (drag.completed) updateCompletedCounts();
+    if (previous.list === list && previous.index === index) return;
+    const before = positions();
+    if (previous.list !== list) {
+      if (drag.revealed) drag.revealed.open = false;
+      const section = list.parentElement;
+      drag.revealed = completed && !section.open ? section : null;
+      if (drag.revealed) drag.revealed.open = true;
+    }
+    list.insertBefore(drag.element, others[index] ?? null);
+    if (completed || previous.completed) updateCompletedCounts();
     flip(before);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const name = column.querySelector('h2').textContent;
@@ -79,11 +75,26 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       return drag.x >= box.left - 9 && drag.x <= box.right + 9 && drag.x >= rect.left && drag.x <= rect.right;
     });
     drag.valid = Boolean(target);
-    if (!target) return;
-    place(target, others => {
-      const index = others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
-      return index < 0 ? others.length : index;
-    });
+    if (!target) {
+      drag.belowCompleted = null;
+      return;
+    }
+    const section = listFor(target, true).parentElement;
+    const box = section.getBoundingClientRect();
+    const columnTop = target.getBoundingClientRect().top;
+    const y = drag.y - columnTop;
+    // A gap opened from below can push Completed under the pointer. Require a
+    // small pointer movement before that layout change can switch the target.
+    const entry = drag.belowCompleted;
+    if (entry && (entry.column !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
+    const completed = !drag.belowCompleted && drag.y >= box.top && drag.y < box.bottom;
+    const list = listFor(target, completed);
+    if (drag.y >= box.bottom && drag.element.parentElement !== list) drag.belowCompleted = { column: target, y };
+    const others = tasks(list).filter(element => element !== drag.element);
+    const onSummary = completed && drag.y < section.querySelector('summary').getBoundingClientRect().bottom;
+    const next = onSummary ? (drag.completed ? -1 : 0)
+      : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
+    place(target, completed, next < 0 ? others.length : next);
   }
   function follow() {
     drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0) rotate(1deg)`;
@@ -103,7 +114,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.raf = requestAnimationFrame(frame);
   }
   function begin() {
-    settlePrevious?.();
+    settlePrevious?.(false);
     onStart();
     drag.active = true;
     drag.element.focus({ preventScroll: true });
@@ -115,7 +126,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     follow();
     drag.element.classList.add('task-drop-placeholder');
     document.body.classList.add('is-dragging');
-    board.classList.add('drag-active');
+    board.classList.add('drag-active', 'task-drag-active');
     announce('Task picked up. Move up or down to reorder, or left or right to another column. Enter to place; Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
@@ -138,39 +149,42 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       previous.element.dataset.columnId = destination.column.dataset.column;
       if (previous.completed && !tasks(previous.source).length) previous.source.parentElement.open = false;
     }
-    if (previous.completed) updateCompletedCounts();
+    if (previous.completed || destination.completed) updateCompletedCounts();
     document.body.classList.remove('is-dragging');
-    board.classList.remove('drag-active');
+    board.classList.remove('drag-active', 'task-drag-active');
+    // Save immediately, then let the caller play feedback once the card is visible.
+    const onArrival = cancelled ? null
+      : onDrop(previous.element.dataset.task, previous.columnId, destination.column.dataset.column, destination.index, destination.completed);
     const rect = previous.element.getBoundingClientRect();
-    const settle = () => {
+    const settle = (playFeedback = true) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
       previous.element.classList.remove('task-drop-placeholder');
-      if (previous.element.isConnected && (document.activeElement === document.body || document.activeElement === previous.element)) previous.element.focus({ preventScroll: true });
+      if (!previous.element.isConnected) return;
+      if (document.activeElement === document.body || document.activeElement === previous.element) previous.element.focus({ preventScroll: true });
+      if (playFeedback) onArrival?.();
     };
     settlePrevious = settle;
-    settleDragGhost(previous.ghost, rect, reducedMotion, settle);
-    if (!cancelled) {
-      onDrop(previous.element.dataset.task, previous.columnId, destination.column.dataset.column, destination.index);
-      pulse(12);
-    }
+    settleDragGhost(previous.ghost, rect, reducedMotion, () => settle());
+    if (!cancelled) pulse(12);
   }
   function up(event) {
-    if (drag.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+    if (drag.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+      && (drag.valid === undefined || drag.x !== event.clientX || drag.y !== event.clientY)) {
       drag.x = event.clientX; drag.y = event.clientY; preview();
     }
     finish(Boolean(drag.active && !drag.valid));
   }
   function moveKeyboard(key) {
-    const { column, index } = location();
-    if (key === 'ArrowUp' || key === 'ArrowDown') place(column, index + (key === 'ArrowDown' ? 1 : -1));
+    const { column, completed, index } = location();
+    if (key === 'ArrowUp' || key === 'ArrowDown') place(column, completed, index + (key === 'ArrowDown' ? 1 : -1));
     else {
       const all = columns();
       const next = all[all.indexOf(column) + (key === 'ArrowRight' ? 1 : -1)];
       if (next) {
-        const list = listFor(next);
-        place(next, drag.completed && !list.parentElement.open ? tasks(list).length : index);
+        const list = listFor(next, completed);
+        place(next, completed, completed && !list.parentElement.open ? tasks(list).length : index);
       }
     }
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -182,7 +196,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const source = element.parentElement;
     const peers = tasks(source);
     const next = peers[peers.indexOf(element) + 1] ?? null;
-    drag = { element, source, next, columnId: element.dataset.columnId, completed: element.classList.contains('completed'), ...extra };
+    drag = { element, source, next, columnId: element.dataset.columnId, completed: source === listFor(columnFor(element), true), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

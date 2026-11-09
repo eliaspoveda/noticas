@@ -95,6 +95,18 @@ test('task moves handle empty columns, clamped positions and invalid destination
   assert.equal(s.categories[0].columns[0].tasks[0].id, move.taskId);
   assert.equal(s.categories[0].columns.at(-1).tasks.length, 0);
 });
+test('task moves can set completion and order in one transition', () => {
+  const state = initialState();
+  const [source, destination] = state.categories[0].columns;
+  const task = source.tasks[0];
+  const move = { type: 'task.move', columnId: source.id, taskId: task.id, toColumnId: destination.id, index: 1, done: true };
+  const completed = act(state, move);
+  assert.equal(completed.categories[0].columns[0].tasks.some(item => item.id === task.id), false);
+  assert.deepEqual(completed.categories[0].columns[1].tasks[1], { ...task, done: true });
+  const reopened = act(completed, { ...move, columnId: destination.id, index: 0, done: false });
+  assert.deepEqual(reopened.categories[0].columns[1].tasks[0], task);
+  assert.deepEqual(act(state, { ...move, index: NaN }), state);
+});
 test('undo restores a previously deleted task from an older save after restoring its parents', () => {
   let s = initialState();
   const category = s.categories[0];

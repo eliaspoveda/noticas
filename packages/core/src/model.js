@@ -95,7 +95,9 @@ export function transition(current, action) {
     case 'task.toggle': if (item) item.done = !item.done; break;
     case 'task.move': {
       const destination = category?.columns.find(c => c.id === action.toColumnId);
-      if (item && destination) move(col.tasks, item, action.index, destination.tasks);
+      if (!item || !destination || !Number.isInteger(action.index)) break;
+      move(col.tasks, item, action.index, destination.tasks);
+      if (typeof action.done === 'boolean') item.done = action.done;
       break;
     }
     case 'undo': {

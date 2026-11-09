@@ -141,9 +141,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transition:background-color 220ms ease,border-color 140ms
 }
 .task:hover,.completed-toggle:hover { background-color:#ffffff04 }
-.completed-section:not(:has(.completed-task-list>[data-task]:not([hidden]))),
+.board:not(.task-drag-active) .completed-section:not(:has(.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }
 .completed-section { margin-top:6px }
+.task-drag-active .task-list:empty { min-height:40px }
 .completed-toggle {
   align-items:center; column-gap:6px;
   min-height:40px; padding:6px var(--column-inset); list-style:none;
@@ -180,8 +181,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { border-color:transparent }
 .task-check input:checked+span svg { opacity:1 }
-.task-completing { overflow:hidden; pointer-events:none }
-.task-completing .task { background-color:transparent; animation:completion-glow 540ms ease-out }
+.task-completing:not(.task) { overflow:hidden; pointer-events:none }
+.task-completing .task,.task.task-completing { background-color:transparent; animation:completion-glow 540ms ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--ease)
 }

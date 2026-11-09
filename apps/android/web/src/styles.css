@@ -131,22 +131,24 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .column-head>[data-action="column.menu"] { margin-right:-8px }
 .column-head [data-action="column.menu"] svg { transform:rotate(90deg) }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
+.task,.completed-toggle { display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px }
 .completed-section:not(:has(.completed-task-list>[data-task])) { display:none }
 .completed-section { margin-top:6px }
 .completed-toggle {
-  display:grid; grid-template-columns:28px minmax(0,1fr); align-items:center; gap:8px;
+  align-items:center; column-gap:6px;
   min-height:40px; padding:6px 1px; border-radius:8px; list-style:none;
   color:#c4c7c5; font-size:15px; cursor:pointer
 }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;
-  border-block:4px solid transparent; border-left:5px solid #9aa0a6
+  border-block:4px solid transparent; border-left:6px solid #9aa0a6
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
 .completed-toggle:hover { background:var(--hover) }
 .task {
-  position:relative; display:grid; grid-template-columns:28px minmax(0,1fr); column-gap:8px;
+  --task-title-line-height:21px;
+  position:relative;
   padding:7px 0; border:1px solid transparent; border-radius:8px; background:transparent;
   transition:background 140ms,border-color 140ms; overflow-wrap:anywhere; cursor:grab
 }
@@ -156,16 +158,21 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task.task-drop-placeholder { border:2px dashed var(--focus); background:#a8c7fa12; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { opacity:.97; background:var(--surface) }
-.task-check { width:28px; height:32px; margin-top:-5px; display:grid; place-items:center; cursor:pointer; position:relative }
-.task-check input { position:absolute; width:100%; height:100%; opacity:0; cursor:pointer; margin:0 }
-.task-check>span {
-  border:1.8px solid #c4c7c5; width:18px; height:18px; border-radius:50%; display:grid;
-  place-items:center; pointer-events:none; transition:background 150ms,border-color 150ms
+.task-check {
+  --task-check-height:32px;
+  width:28px; height:var(--task-check-height);
+  margin-top:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
+  display:grid; place-items:center start; cursor:pointer; position:relative
 }
-.task-check svg { width:14px; height:14px; stroke-width:2.2; opacity:0 }
+.task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; margin:0 }
+.task-check>span {
+  border:1.8px solid #c4c7c5; width:16px; height:16px; border-radius:50%; display:grid;
+  place-content:center; pointer-events:none; transition:background 150ms,border-color 150ms
+}
+.task-check svg { width:18px; height:18px; stroke-width:2.2; opacity:0 }
 .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { border-color:transparent; color:var(--accent) }
-.task-check input:checked+span svg { width:20px; height:20px; opacity:1 }
+.task-check input:checked+span svg { opacity:1 }
 .task-text { min-width:0 }
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px; cursor:text }
@@ -179,7 +186,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-field textarea.task-inline-input.no-outline { outline:none }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
-.task h3 { font-size:15px; line-height:1.4; font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }
+.task h3 { font-size:15px; line-height:var(--task-title-line-height); font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }
 .task p { font-size:13px; color:var(--muted); line-height:1.4; white-space:pre-wrap; margin:2px 0 0 }
 .completed h3 { text-decoration:line-through; text-decoration-color:#9aa0a6; color:var(--muted) }
 .completed .task-text>p { color:#9aa0a6 }
@@ -290,7 +297,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   .sync-status { min-height:44px }
   .task { min-height:44px }
   .column-head>.icon-button { width:40px; min-width:40px; height:44px }
-  .task-check { min-width:32px; height:40px; margin-top:-9px }
+  .task-check { --task-check-height:40px; min-width:32px }
   .completed-toggle { min-height:44px }
 }
 @media(max-width:1100px) { .topbar { padding-inline:18px; gap:20px } }
@@ -340,5 +347,5 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 dialog:has(.qr-preview) .dialog-actions { flex-wrap:wrap }
 @media(hover:none) {
   .icon-button,.column-head>.icon-button { min-width:48px; width:48px; min-height:48px }
-  .task-check { min-width:48px; height:48px }
+  .task-check { --task-check-height:48px; min-width:48px }
 }

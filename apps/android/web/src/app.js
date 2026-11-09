@@ -1,10 +1,10 @@
 import {
-  transition, taskCount, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, taskCount, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML,
+  button, iconButton, compactDialogHTML, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
 } from './view.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -19,7 +19,7 @@ let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client,
-  canApply: () => !activeInlineEdit && !menu && !dialog.open && !categoryManager.open && !dragController?.isDragging(),
+  canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !dragController?.isDragging(),
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
 }) : null;
@@ -54,6 +54,7 @@ document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
+const activeSearch = () => document.querySelector('#task-search:not([inert])');
 let announceTimer;
 function announce(text) {
   const live = document.querySelector('#category-manager[open] [role="status"]') || document.querySelector('#announcer');
@@ -125,15 +126,15 @@ function focusCategory(id = state.selectedId) {
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   } else document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
 }
-function selectCategory(id) {
+function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
-  if (id === state.selectedId) { focusCategory(id); return; }
+  if (id === state.selectedId) return onSelected();
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
   if (!toast?.listMove) toast = null;
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
-  focusCategory(id);
+  onSelected();
 }
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
@@ -524,17 +525,13 @@ function showMenu(kind, id, trigger, point) {
     : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'category' ? 'Options' : 'List options';
   el.setAttribute('aria-label', label);
   if (kind === 'category' && !fromTab) {
+    el.classList.add('workspace-menu');
     const divider = '<div class="menu-divider" role="separator"></div>';
     el.innerHTML = (current() ? button('list.add', t.addList, null, '', 'role="menuitem"') + divider : '')
       + button('category.add', t.newCategory, null, '', 'role="menuitem"')
-      + button('category.manage', t.editCategories, null, '', 'role="menuitem"') + '<div class="menu-divider"></div>';
-    if (state.trash.length) el.innerHTML += button('undo', 'Undo last deletion', null, '', 'role="menuitem"');
-    el.innerHTML += button('backup', t.backup, null, '', 'role="menuitem"')
-      + '<div class="menu-divider"></div>' + button('settings', t.settings, null, '', 'role="menuitem"');
-    if (account.signOut) {
-      el.innerHTML += button('pair.scan', 'Scan pairing code', null, '', 'role="menuitem"')
-        + button('account.signOut', t.signOut, null, '', 'role="menuitem"');
-    }
+      + button('category.manage', t.editCategories, null, '', 'role="menuitem"')
+      + divider
+      + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
     el.innerHTML = button('task.deadline', t.addDeadline, null, '', 'role="menuitem" disabled')
       + '<div class="menu-divider" role="separator"></div>'
@@ -594,8 +591,10 @@ function editCategories() {
   categoryManager.querySelector('#category-manager-title').focus();
 }
 function openDialog(content, returnTo) {
+  closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
+  dialog.classList.remove('settings-closing');
   dialog.innerHTML = content;
   dialogDirty = () => false;
   dialog.showModal();
@@ -609,9 +608,73 @@ function closeDialog(force = false) {
     const content = dialog.querySelector('.compact-dialog-body') || dialog;
     content.append(warning); warning.querySelector('button').focus(); return;
   }
-  dialog.close(); dialogDirty = () => false;
+  dialog.close(); dialog.classList.remove('settings-closing'); dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
+}
+function showTaskSearch(trigger) {
+  activeInlineEdit?.();
+  const form = document.querySelector('#task-search');
+  const input = form.querySelector('input');
+  const panel = form.querySelector('.search-panel');
+  const status = form.querySelector('.search-status');
+  const results = form.querySelector('.search-results');
+  input.oninput = () => {
+    const matches = searchTasks(state, input.value);
+    panel.hidden = !input.value.trim();
+    status.hidden = matches.length > 0;
+    results.innerHTML = searchResultsHTML(matches);
+    results.hidden = !matches.length;
+    results.scrollTop = 0;
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    results.querySelector('button')?.click();
+  };
+  form.reset();
+  form.inert = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  input.focus({ preventScroll: true });
+}
+function closeTaskSearch(restoreFocus = true) {
+  const form = activeSearch();
+  if (!form) return false;
+  form.inert = true;
+  form.querySelector('.search-panel').hidden = true;
+  form.querySelector('.search-results').replaceChildren();
+  const trigger = document.querySelector('[data-action="search"]');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger.focus({ preventScroll: true });
+  sync?.wake();
+  return true;
+}
+function openSearchResult({ categoryId, id }) {
+  closeTaskSearch(false);
+  selectCategory(categoryId, () => {
+    settleTaskStatus?.();
+    const card = app.querySelector(`[data-task="${id}"]`);
+    if (!card) return;
+    card.classList.add('search-target');
+    card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
+    const completed = card.closest('.completed-section');
+    if (completed) completed.open = true;
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    card.focus({ preventScroll: true });
+  });
+}
+function dismissDialog() {
+  const settings = dialog.querySelector('.settings-content');
+  if (!settings || reduce.matches) return closeDialog();
+  if (dialog.classList.contains('settings-closing')) return;
+
+  dialog.classList.add('settings-closing');
+  dialog.firstElementChild.inert = true;
+  const [fade] = dialog.getAnimations();
+  const finish = () => {
+    if (settings.isConnected && dialog.classList.contains('settings-closing')) closeDialog();
+  };
+  if (fade) fade.finished.then(finish, finish);
+  else finish();
 }
 function dismissOnBackdrop(surface, dismiss) {
   let backdropPointer = null;
@@ -786,19 +849,42 @@ function restoreHighlight() {
   try { colour = storage.getItem(highlightKey); } catch { /* Use the default when storage is unavailable. */ }
   applyHighlight(colour);
 }
-function settings() {
-  const localDetail = sync
-    ? 'Sync encrypts your workspace before upload. The local copy and JSON backups are plain text. Clearing the app’s storage removes this device’s copy and any edits waiting to sync.'
-    : t.localDetail;
-  const content = `
-    ${highlightPickerHTML(document.documentElement.dataset.highlight)}
-    <label class="preference">
-      <span><strong id="haptics-label">${t.haptics}</strong><small id="haptics-description">${t.hapticsDetail}</small></span>
-      <input type="checkbox" id="haptics-toggle" aria-labelledby="haptics-label" aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
-    </label>
-    <p class="settings-motion">${t.motion}</p>
-    <div class="settings-local"><strong>${t.local}</strong><p>${localDetail}</p><p>${t.undoDetail}</p></div>`;
-  openDialog(compactDialogHTML(t.settings, content, button('dialog.close', t.done, null, 'primary-button'), { wide: true }));
+function positionSettings() {
+  const trigger = app.querySelector('.topbar [data-action="category.menu"]');
+  if (!trigger) return;
+  const { bottom, right } = trigger.getBoundingClientRect();
+  dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
+  dialog.style.setProperty('--settings-right', `${Math.max(12, innerWidth - right)}px`);
+}
+
+function settings({ fromRestore = false } = {}) {
+  const content = `<div class="settings-content">
+    <div class="settings-section">
+      ${highlightPickerHTML(document.documentElement.dataset.highlight)}
+      <label class="settings-haptics">
+        <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
+        <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
+          aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>
+    </div>
+    <div class="settings-actions">
+      ${button('backup.export', t.exportBackup)}
+      ${button('backup.restore', t.restoreBackup)}
+    </div>
+    ${account.signOut ? `<section class="settings-section" aria-labelledby="settings-account">
+      <h3 id="settings-account">${t.settingsAccount}</h3>
+      <div class="settings-actions">
+        ${button('pair.scan', t.scanPairingCode)}
+        ${button('account.signOut', t.signOut)}
+      </div>
+    </section>` : ''}
+  </div>`;
+  positionSettings();
+  openDialog(compactDialogHTML(t.settings, content),
+    fromRestore ? dialogReturn : undefined);
+  const focus = fromRestore ? '[data-action="backup.restore"]' : '#dialog-title';
+  dialog.querySelector(focus).focus();
   dialog.querySelector('.highlight-picker').onchange = ({ target }) => {
     applyHighlight(target.value);
     const status = dialog.querySelector('.highlight-status');
@@ -816,11 +902,12 @@ function settings() {
 }
 async function signOut() {
   activeInlineEdit?.();
-  closeMenu();
+  const returnTo = dialogReturn;
+  closeDialog();
   const error = await account.signOut();
   if (error) openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.signOutFailed}</h2>
     <p class="dialog-description">${t.signOutRetry}</p>
-    <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`);
+    <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`, returnTo);
 }
 function downloadBackup(backup, suffix = '') {
   const filename = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
@@ -835,28 +922,18 @@ function downloadBackup(backup, suffix = '') {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   announce(t.backupDownloaded);
 }
-function showBackup() {
+function showBackupRestore() {
   activeInlineEdit?.();
   const content = `
-    <section class="backup-section" aria-labelledby="backup-export-title">
-      <h3 id="backup-export-title">${t.backupExportTitle}</h3>
-      <p class="dialog-description">${t.exportDetail}</p>
-      <button type="button" id="export-backup" class="secondary-button">${t.exportBackup}</button>
-    </section>
-    <section class="backup-section" aria-labelledby="backup-restore-title">
-      <h3 id="backup-restore-title">${t.backupRestoreTitle}</h3>
-      <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
-      <div><label class="field-label" for="backup-file">${t.backupFile}</label>
-        <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
-      <div class="danger-text" role="alert"></div>
-    </section>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
+    <div><label class="field-label" for="backup-file">${t.backupFile}</label>
+      <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
+    <div class="danger-text backup-restore-error" role="alert"></div>`;
+  const actions = `${button('settings.back', t.back, null, 'secondary-button')}
     <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
-  openDialog(compactDialogHTML(t.backup, content, actions, { wide: true }));
-  const exportButton = dialog.querySelector('#export-backup');
-  exportButton.onclick = () => downloadBackup(serializeBackup(state));
-  exportButton.focus();
+  openDialog(compactDialogHTML(t.restoreBackup, content, actions, { wide: true }), dialogReturn);
   const input = dialog.querySelector('#backup-file');
+  input.focus();
   const confirm = dialog.querySelector('#confirm-restore');
   const error = dialog.querySelector('[role="alert"]');
   let workspace = null;
@@ -1017,9 +1094,15 @@ function undoCompletion() {
 }
 
 function undo() {
-  const deleted = state.trash.at(-1); if (!deleted) return;
-  toast = { message: p.restored(deleted.entity.name || deleted.entity.title), undoAction: 'undo' };
-  dispatch({ type: 'undo' }, { message: toast.message }); pulse();
+  const deleted = state.trash.at(-1);
+  if (!deleted) return;
+  const previousToast = toast;
+  toast = { message: p.restored(deleted.entity.name ?? deleted.entity.title), undoAction: 'undo' };
+  if (!dispatch({ type: 'undo' }, { message: toast.message })) {
+    toast = previousToast;
+    return;
+  }
+  pulse();
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
   const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'list' ? document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`) : null;
@@ -1065,6 +1148,7 @@ document.addEventListener('pointercancel', releaseCategoryPress, true);
 window.addEventListener('blur', releaseCategoryPress);
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
+  if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) return;
   dragController?.cancel();
@@ -1073,6 +1157,10 @@ document.addEventListener('click', event => {
   const id = target.dataset.id;
   const task = target.closest('[data-task]');
   switch (action) {
+    case 'search':
+      if (!closeTaskSearch()) showTaskSearch(target);
+      break;
+    case 'search.open': openSearchResult(target.dataset); break;
     case 'category.select': selectCategory(id); break;
     case 'category.add': categoryNameDialog(); break;
     case 'category.manage': editCategories(); break;
@@ -1098,7 +1186,12 @@ document.addEventListener('click', event => {
       renderToast();
       document.querySelector('.topbar [data-action="category.menu"]')?.focus();
       break;
-    case 'backup': showBackup(); break;
+    case 'backup.export':
+      activeInlineEdit?.();
+      downloadBackup(serializeBackup(state));
+      break;
+    case 'backup.restore': showBackupRestore(); break;
+    case 'settings.back': settings({ fromRestore: true }); break;
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
@@ -1108,11 +1201,11 @@ document.addEventListener('click', event => {
       break;
     case 'pair.scan':
       activeInlineEdit?.();
-      showPairingScanner({ dialog, open: openDialog, close: closeDialog, approve: account.showPairingApproval });
+      showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
       break;
     case 'settings': settings(); break;
     case 'account.signOut': signOut(); break;
-    case 'dialog.close': closeDialog(); break;
+    case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;
     case 'retry': persist(); announce(storageError || t.saved); break;
@@ -1120,6 +1213,10 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('keydown', event => {
   app.classList.remove('category-pointer-focus');
+  if (event.key === 'Escape' && !event.isComposing && closeTaskSearch()) {
+    event.preventDefault();
+    return;
+  }
   if (dialog.open && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); dialog.querySelector('form')?.requestSubmit(); }
   if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
@@ -1137,9 +1234,9 @@ document.addEventListener('keydown', event => {
     selectCategory(state.categories[next].id);
   }
 });
-dismissOnBackdrop(dialog, () => closeDialog());
+dismissOnBackdrop(dialog, dismissDialog);
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
-dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog(); });
+dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
 categoryManager.addEventListener('close', () => {
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
@@ -1154,6 +1251,7 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   closeMenu(false);
+  if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
 window.addEventListener('storage', event => {
@@ -1195,11 +1293,14 @@ if (sync) {
 window.noticasBack = () => {
   if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
-  else if (dialog.open) closeDialog();
-  else if (categoryManager.open) categoryManager.close();
+  else if (dialog.open) {
+    const back = dialog.querySelector('[data-action="settings.back"]');
+    if (back) back.click();
+    else dismissDialog();
+  } else if (categoryManager.open) categoryManager.close();
   else if (menu) closeMenu();
   else if (activeInlineEdit) activeInlineEdit({ focus: true });
-  else return false;
+  else return closeTaskSearch();
   return true;
 };
 

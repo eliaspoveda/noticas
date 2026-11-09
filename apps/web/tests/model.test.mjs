@@ -1,10 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  initialState, transition as act, validateState, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  initialState, transition as act, validateState, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
+
+test('search finds literal text in active and completed tasks across categories', () => {
+  const state = initialState();
+  const [work, personal] = state.categories;
+  const [active, completed, other] = [
+    { id: 'active', title: 'Cafe\u0301 [A]', body: '', done: false },
+    { id: 'completed', title: 'Finished', body: 'Earlier details. '.repeat(20) + 'Café [a]', done: true },
+    { id: 'other', title: 'Café a', body: '', done: false },
+  ];
+  work.lists[0].tasks = [active, other];
+  personal.lists[0].tasks = [completed];
+  const before = structuredClone(state);
+  const matches = searchTasks(state, '  CAFÉ [a]  ');
+  assert.deepEqual(matches.map(({ category, list, task }) => [category.id, list.id, task.id]), [
+    [work.id, work.lists[0].id, active.id],
+    [personal.id, personal.lists[0].id, completed.id],
+  ]);
+  assert.match(matches[1].excerpt, /^….*Café \[a\]$/);
+  assert.deepEqual(searchTasks(state, '  '), []);
+  assert.deepEqual(state, before);
+});
 
 test('category lifecycle, isolation and selected fallback', () => {
   let s = initialState(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);

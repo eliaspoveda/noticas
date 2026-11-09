@@ -1,6 +1,27 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
+
+export function searchTasks({ categories }, query) {
+  const term = query.trim().normalize();
+  if (!term) return [];
+  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const results = [];
+  for (const category of categories) {
+    for (const list of category.lists) {
+      for (const task of list.tasks) {
+        const body = task.body.normalize();
+        const match = pattern.exec(body);
+        if (!match && !pattern.test(task.title.normalize())) continue;
+        const start = Math.max(0, (match?.index ?? 0) - 40);
+        const end = Math.max(start + 160, (match?.index ?? 0) + term.length);
+        const excerpt = (start ? '…' : '') + body.slice(start, end) + (end < body.length ? '…' : '');
+        results.push({ category, list, task, excerpt });
+      }
+    }
+  }
+  return results;
+}
 const task = (title, body = '', done = false) => ({ id: uid(), title, body, done });
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 const TRASH_LIMIT = 20;

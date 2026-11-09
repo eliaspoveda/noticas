@@ -11,16 +11,18 @@ export function iconButton(action, label, glyph, attrs = '') {
 }
 
 export function highlightPickerHTML(selected) {
-  const options = Object.entries(t.highlightColours).map(([colour, label]) => `<label class="highlight-option">
-    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
-    <span class="highlight-swatch" data-highlight="${colour}" aria-hidden="true"></span>
-    ${label}
+  const options = Object.entries(t.highlightColours).map(([colour, label]) => `<label class="highlight-option" data-highlight="${colour}">
+    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"
+      aria-label="${e(label)}"${colour === selected ? ' checked' : ''}>
+    <span class="highlight-swatch" aria-hidden="true">${icon('check')}</span>
   </label>`).join('');
-  return `<fieldset class="highlight-picker">
-    <legend>${t.highlightColour}</legend>
-    <div class="highlight-options">${options}</div>
+  return `<div class="highlight-picker">
+    <div class="highlight-row" role="radiogroup" aria-labelledby="highlight-colour-label">
+      <span id="highlight-colour-label">${t.highlightColour}</span>
+      <div class="highlight-options">${options}</div>
+    </div>
     <p class="highlight-status danger-text" role="status"></p>
-  </fieldset>`;
+  </div>`;
 }
 
 function categoryNavigationHTML({ categories }, cat, hosted) {
@@ -35,6 +37,16 @@ function categoryNavigationHTML({ categories }, cat, hosted) {
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
     ${hosted ? '<button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button>' : ''}
     <div class="category-actions">
+      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false"')}
+      <form id="task-search" class="task-search" role="search" inert>
+        <div class="search-field">
+          <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
+        </div>
+        <div class="search-panel" hidden>
+          <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
+          <ul class="search-results" role="list" hidden></ul>
+        </div>
+      </form>
       ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
     </div>
   </div>`;
@@ -137,18 +149,29 @@ export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
   </main>`;
 }
 
+export function searchResultsHTML(results) {
+  return results.map(({ category, list, task, excerpt }) => `<li>
+    <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
+      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
+      <span class="search-result-title">${e(task.title)}</span>
+      ${excerpt ? `<span class="search-result-excerpt">${e(excerpt)}</span>` : ''}
+    </button>
+  </li>`).join('');
+}
+
 export function toastHTML(toast, hasDeletions) {
   return `<span${toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction !== 'undo' || hasDeletions ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 
-export function compactDialogHTML(title, body, actions, { wide = false, form = false, titleId = 'dialog-title' } = {}) {
+export function compactDialogHTML(title, body, actions, { wide = false, form = false, titleId = 'dialog-title', headerClose = false } = {}) {
   const tag = form ? 'form' : 'div';
+  const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
-    <h2 id="${titleId}" tabindex="-1">${e(title)}</h2>
+    ${headerClose ? `<div class="compact-dialog-heading">${heading}${iconButton('dialog.close', t.close, 'close')}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>
-    <div class="dialog-actions">${actions}</div>
+    ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}
   </${tag}>`;
 }
 

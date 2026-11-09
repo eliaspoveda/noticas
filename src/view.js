@@ -10,7 +10,7 @@ export function iconButton(action, label, glyph, attrs = '') {
   return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" title="${escapedLabel}" ${attrs}`);
 }
 
-function categoryTabsHTML({ categories, selectedId }) {
+function categoryTabsHTML({ categories, selectedId }, hosted) {
   const tabs = categories.map(({ id, name }) => {
     const selected = id === selectedId;
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
@@ -20,6 +20,7 @@ function categoryTabsHTML({ categories, selectedId }) {
   }).join('');
   return `<div class="category-navigation">
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
+    ${hosted ? '<button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button>' : ''}
     ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
   </div>`;
 }
@@ -79,8 +80,7 @@ export function workspaceHTML(state, cat, expandedCompleted, toast, hosted = fal
       </div>`;
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-    <header class="topbar">${categoryTabsHTML(state)}</header>
-    ${hosted ? '<div class="sync-bar"><button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button></div>' : ''}
+    <header class="topbar">${categoryTabsHTML(state, hosted)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
       <div id="board" class="board ${hasColumns ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} columns" tabindex="0">

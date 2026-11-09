@@ -59,8 +59,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   min-height:68px; flex-shrink:0; padding:0 24px;
   display:flex; align-items:center; gap:32px
 }
-.sync-bar { display:flex; justify-content:flex-end; flex-shrink:0; padding:0 24px 4px }
-.sync-status { display:inline-flex; align-items:center; gap:8px; min-height:32px; padding:4px 10px; border-radius:8px; color:var(--muted); font-size:13px }
+.sync-status { display:inline-flex; flex-shrink:0; align-items:center; gap:8px; min-height:32px; padding:4px 10px; border-radius:8px; color:var(--muted); font-size:13px; white-space:nowrap }
 .sync-status:hover { background:var(--hover); color:var(--ink) }
 .sync-status[data-mode="conflict"],.sync-status[data-mode="error"] { color:#ffdfa6 }
 .sync-status[data-mode="setup"],.sync-status[data-mode="unlock"] { color:var(--accent) }

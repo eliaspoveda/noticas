@@ -30,7 +30,8 @@ export function taskFieldHTML(task, field) {
   const tag = field === 'title' ? 'h3' : 'p';
   const label = p.editField(field, task.title);
   const content = linkify(task[field]);
-  return `<${tag} class="task-field">${content}<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(label)}"></button></${tag}>`;
+  const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
+  return `<${tag} class="task-field">${text}<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(label)}"></button></${tag}>`;
 }
 
 export function taskToggleLabel(task) {
@@ -68,7 +69,7 @@ function columnHTML(col, expanded) {
   </section>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted, toast, hosted = false) {
+export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
   const hasColumns = Boolean(cat?.columns.length);
   const contents = hasColumns
     ? cat.columns.map(col => columnHTML(col, expandedCompleted.has(col.id))).join('') + button('column.add', t.addColumn, 'plus', 'add-column-tile')
@@ -87,12 +88,13 @@ export function workspaceHTML(state, cat, expandedCompleted, toast, hosted = fal
         ${contents}
       </div>
     </div>
-  </main>
-  <div id="toast" class="toast" ${toast ? '' : 'hidden'}>
-    <span>${e(toast)}</span>
-    ${state.trash.length ? button('undo', t.undo, 'undo', 'toast-undo') : ''}
-    ${iconButton('toast.close', t.dismiss, 'close')}
-  </div>`;
+  </main>`;
+}
+
+export function toastHTML(toast, hasDeletions) {
+  return `<span>${e(toast.message)}</span>
+    ${toast.taskId || hasDeletions ? button(toast.undoAction, t.undo, 'undo', 'toast-undo') : ''}
+    ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 
 export function dialogHeading(glyph, warning = false) {

@@ -14,6 +14,7 @@ export const copy = {
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change columns. Press Enter to place or Escape to cancel.',
   columnMoveHelp: 'Press Space or Enter to pick up this column. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
+  taskCompleted: 'Task completed.', taskCompletedWithUndo: 'Task completed. Undo is available.', taskReopened: 'Task reopened.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Preferences', preferencesBody: 'Small details, your way.',
   haptics: 'Haptic feedback', hapticsDetail: 'Brief vibration for completing a task, dropping a task or column, or undoing a deletion. Requires a compatible device; the browser cannot confirm the hardware.',
   hapticsUnavailable: 'This browser does not expose the Vibration API. All actions still have visual feedback.',

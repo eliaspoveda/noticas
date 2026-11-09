@@ -138,7 +138,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transition:background-color 220ms ease,border-color 140ms
 }
 .task:hover,.completed-toggle:hover { background-color:#ffffff04 }
-.completed-section:not(:has(.completed-task-list>[data-task])) { display:none }
+.completed-section:not(:has(.completed-task-list>[data-task]:not([hidden]))),
+.completed-task-list>[hidden] { display:none }
 .completed-section { margin-top:6px }
 .completed-toggle {
   align-items:center; column-gap:6px;
@@ -176,6 +177,57 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { border-color:transparent; color:var(--accent) }
 .task-check input:checked+span svg { opacity:1 }
+.task-completing { overflow:hidden; pointer-events:none }
+.task-completing .task { background-color:transparent; animation:completion-glow 540ms ease-out }
+.task-completing .task-check>span {
+  position:relative; animation:check-pop 380ms var(--ease)
+}
+.task-completing .task-check>span::after {
+  content:""; position:absolute; inset:-2px; border:1px solid currentColor; border-radius:50%;
+  animation:check-ripple 400ms 45ms var(--ease) both
+}
+.task-completing .task-check::after {
+  content:""; position:absolute; top:50%; left:-8px; width:32px; height:32px;
+  translate:0 -50%; pointer-events:none;
+  background:
+    radial-gradient(circle at 17% 29%, var(--accent) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 71% 14%, #c2d7fb 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 88% 68%, var(--accent) 0 .8px, transparent 1.4px);
+  animation:check-sparks 360ms 90ms var(--ease) both
+}
+.task-completing .task-check path {
+  stroke-dasharray:1; animation:check-draw 210ms 25ms ease-out both
+}
+.task-reopening .task-check>span { color:var(--accent); animation:check-return 340ms var(--ease) both }
+.task-reopening .task-check svg { opacity:1 }
+.task-reopening .task-check path {
+  stroke-dasharray:1; animation:check-draw 210ms ease-out reverse both
+}
+@keyframes check-return {
+  0% { border-color:transparent; transform:scale(1.04) }
+  58% { border-color:#c4c7c5; transform:scale(.94) }
+  100% { border-color:#c4c7c5; transform:scale(1) }
+}
+@keyframes completion-glow {
+  0%,100% { background-color:transparent }
+  27% { background-color:#a8c7fa0d }
+}
+@keyframes check-pop {
+  0% { transform:scale(.86); background-color:transparent; border-color:#c4c7c5 }
+  34% { transform:scale(1.13); background-color:var(--accent-soft); border-color:#a8c7fa66 }
+  64% { transform:scale(.98); background-color:var(--accent-soft); border-color:#a8c7fa26 }
+  100% { transform:scale(1); background-color:transparent; border-color:transparent }
+}
+@keyframes check-ripple {
+  from { opacity:.55; transform:scale(.85) }
+  to { opacity:0; transform:scale(1.8) }
+}
+@keyframes check-sparks {
+  0% { opacity:0; transform:scale(.72) }
+  28% { opacity:.85 }
+  100% { opacity:0; transform:scale(1.38) }
+}
+@keyframes check-draw { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
 .task-text { min-width:0 }
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
@@ -191,6 +243,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task h3 { font-size:15px; line-height:var(--task-title-line-height); font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }
 .task p { font-size:13px; color:var(--muted); line-height:1.4; white-space:pre-wrap; margin:2px 0 0 }
 .completed h3 { text-decoration:line-through; text-decoration-color:#9aa0a6; color:var(--muted) }
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .task-completing h3 { text-decoration:none }
+  .task-completing .task-title-text,.task-reopening .task-title-text {
+    -webkit-box-decoration-break:clone; box-decoration-break:clone;
+    background:linear-gradient(#9aa0a6,#9aa0a6) left center / 0% 1px no-repeat
+  }
+  .task-completing .task-title-text { animation:task-strike 340ms 25ms cubic-bezier(.25,.55,.45,1) both }
+  .task-reopening .task-title-text { animation:task-strike 150ms linear reverse both }
+}
+@keyframes task-strike {
+  from { background-size:0% 1px }
+  to { background-size:100% 1px }
+}
 .completed .task-text>p { color:#9aa0a6 }
 .add-column-tile {
   flex:0 0 160px; min-height:54px; justify-content:flex-start; padding:0 18px;
@@ -271,9 +336,13 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:40;
   background:#e3e3e3; color:#303030; border:1px solid transparent; border-radius:8px;
   padding:8px 9px 8px 16px; display:flex; align-items:center; gap:15px; box-shadow:0 6px 24px #0004;
-  max-width:min(560px,calc(100vw - 32px)); animation:toast-in 180ms var(--ease)
+  max-width:min(560px,calc(100vw - 32px));
+  visibility:hidden; opacity:0; translate:0 6px; pointer-events:none;
+  transition:opacity 260ms ease,translate 260ms var(--ease),visibility 0s linear 260ms
 }
-.toast[hidden] { display:none }
+.toast.toast-visible {
+  visibility:visible; opacity:1; translate:0 0; pointer-events:auto; transition-delay:0s
+}
 .toast>span { font-size:13px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .toast .icon-button { color:#444746; width:32px; min-width:32px; height:36px }
 .toast .icon-button:hover { background:#c4c7c5 }
@@ -298,7 +367,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @keyframes pop { from { opacity:0; translate:0 -3px } to { opacity:1; translate:0 0 } }
-@keyframes toast-in { from { opacity:0; translate:0 8px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
   .sync-status { min-height:44px }
   .task { min-height:44px }

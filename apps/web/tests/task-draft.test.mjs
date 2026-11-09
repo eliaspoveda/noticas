@@ -23,7 +23,7 @@ async function fixture() {
   });
   const node = () => ({
     ...eventTarget(), dataset: {}, style: {}, attributes: new Map(),
-    classList: { add() {}, remove() {} }, scrollHeight: 30,
+    classList: { add() {}, remove() {}, toggle() {} }, scrollHeight: 30,
     setAttribute(key, value) { this.attributes.set(key, value); },
     removeAttribute(key) { this.attributes.delete(key); },
     querySelectorAll() { return []; },
@@ -75,7 +75,7 @@ async function fixture() {
   const app = node(), board = node(), tabs = node(), dialog = node();
   Object.defineProperty(app, 'innerHTML', { set() { for (const list of lists.values()) list.cards.length = 0; } });
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['category-manager', 'inline-edit-help', 'task-move-help', 'column-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'inline-edit-help', 'task-move-help', 'column-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
   doc.createElement = () => node();
   doc.querySelector = selector => {
     if (fixed.has(selector)) return fixed.get(selector);

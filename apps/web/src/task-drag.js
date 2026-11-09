@@ -180,7 +180,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   }
   function prepare(element, extra) {
     const source = element.parentElement;
-    drag = { element, source, next: element.nextElementSibling, columnId: element.dataset.columnId, completed: element.classList.contains('completed'), ...extra };
+    const peers = tasks(source);
+    const next = peers[peers.indexOf(element) + 1] ?? null;
+    drag = { element, source, next, columnId: element.dataset.columnId, completed: element.classList.contains('completed'), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

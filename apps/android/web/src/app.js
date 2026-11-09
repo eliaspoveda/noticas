@@ -3,7 +3,7 @@ import {
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, workspaceHTML } from './view.js';
+import { button, iconButton, dialogHeading, taskHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML } from './view.js';
 import { attachCategoryDrag, attachColumnDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -17,23 +17,32 @@ try { storage = window.localStorage; } catch { storage = { getItem() { throw new
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client,
   canApply: () => !activeInlineEdit && !menu && !dialog.open && !categoryManager.open && !dragController?.isDragging(),
-  applyWorkspace(workspace) { state = workspace; toast = ''; renderApp(); },
+  applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
 }) : null;
 const loaded = sync ? null : load(storage);
 let state = sync?.workspace || loaded.state;
 let storageError = sync?.error || loaded?.error || '';
 let menu = null;
-let toast = '';
+let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let settleCompletion;
 let categoryManagerDrag;
 let activeInlineEdit = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
+const notification = document.querySelector('#toast');
+const completionToastDuration = 8000;
+let renderedToast = null;
+let renderedToastHTML = '';
+let completionToastTimer;
+let completionToastDeadline;
+let completionToastRemaining;
+let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
@@ -115,7 +124,7 @@ function selectCategory(id) {
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   const previousUnderline = !reduce.matches && document.querySelector('.category-tabs .category-underline')?.getBoundingClientRect();
-  dragController?.cancel(); toast = '';
+  dragController?.cancel(); toast = null;
   dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) });
   const board = document.querySelector('#board'); board.scrollLeft = 0; board.scrollTop = 0;
   if (!reduce.matches) board.animate([{ opacity: .3, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180 });
@@ -267,7 +276,10 @@ function attachBoardDrags(board, tabs) {
   const options = {
     ...dragFeedback,
     canStart: () => !drags.some(drag => drag.isTracking()),
-    onStart: () => closeMenu(false),
+    onStart: () => {
+      settleCompletion?.();
+      closeMenu(false);
+    },
   };
   drags.push(
     attachColumnDrag({ ...options, board, onDrop: moveColumn }),
@@ -293,7 +305,9 @@ function renderApp(focus = null) {
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
   const cat = current();
-  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, toast, Boolean(sync));
+  settleCompletion?.();
+  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, Boolean(sync));
+  renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   board.scrollLeft = boardScroll; board.scrollTop = boardTop;
@@ -303,6 +317,41 @@ function renderApp(focus = null) {
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
+function renderToast() {
+  if (toast) {
+    const html = toastHTML(toast, state.trash.length > 0);
+    if (html !== renderedToastHTML) {
+      notification.innerHTML = html;
+      renderedToastHTML = html;
+    }
+  }
+  notification.inert = !toast;
+  notification.classList.toggle('toast-visible', Boolean(toast));
+  if (renderedToast === toast) return;
+  pauseCompletionToast();
+  renderedToast = toast;
+  completionToastRemaining = completionToastDuration;
+  if (!toast) notificationHovered = false;
+  resumeCompletionToast();
+}
+
+function pauseCompletionToast() {
+  if (completionToastTimer === undefined) return;
+  clearTimeout(completionToastTimer);
+  completionToastTimer = undefined;
+  completionToastRemaining = Math.max(0, completionToastDeadline - performance.now());
+}
+
+function resumeCompletionToast() {
+  if (!toast?.taskId || completionToastTimer !== undefined
+      || notificationHovered || notification.contains(document.activeElement)) return;
+  completionToastDeadline = performance.now() + completionToastRemaining;
+  completionToastTimer = setTimeout(() => {
+    toast = null;
+    renderToast();
+  }, completionToastRemaining);
+}
+
 function closeMenu(restoreFocus = true) {
   if (!menu) return;
   menu.element.remove(); menu.trigger.setAttribute('aria-expanded', 'false');
@@ -445,9 +494,9 @@ function removeEntity(kind, id, returnTo) {
   if (!entity) return;
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
-    toast = p.deleted(entity.name);
+    toast = { message: p.deleted(entity.name), undoAction: 'undo' };
     const index = state.categories.indexOf(cat);
-    dispatch({ type: `${kind}.delete`, categoryId: cat.id, columnId: col?.id }, { message: toast });
+    dispatch({ type: `${kind}.delete`, categoryId: cat.id, columnId: col?.id }, { message: toast.message });
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -533,23 +582,136 @@ function restoreBackup() {
     }
     storageError = '';
     state = workspace;
-    toast = '';
+    toast = null;
     closeDialog(true);
     renderApp();
     focusCategory();
     announce(t.backupRestored);
   };
 }
+function animateCompletion(task, columnId, nextId, height) {
+  const column = app.querySelector(`[data-column="${columnId}"]`);
+  const list = column.querySelector('.task-list');
+  const destination = column.querySelector(`.completed-task-list [data-task="${task.dataset.task}"]`);
+  const section = destination.closest('.completed-section');
+  const completedCount = destination.parentElement.childElementCount;
+  const label = section.querySelector('.completed-label');
+  destination.hidden = true;
+  label.textContent = p.completed(completedCount - 1);
+
+  const exit = document.createElement('div');
+  exit.className = 'task-completing';
+  exit.inert = true;
+  exit.setAttribute('aria-hidden', 'true');
+  task.removeAttribute('data-task');
+  task.classList.remove('task-reopening');
+  task.classList.add('completed');
+  exit.append(task);
+  list.insertBefore(exit, nextId ? list.querySelector(`[data-task="${nextId}"]`) : null);
+  const holdDuration = 1200;
+  const duration = holdDuration + 260;
+  const animation = exit.animate([
+    { height: `${height}px`, opacity: 1 },
+    { height: `${height}px`, opacity: 1, offset: holdDuration / duration, easing: 'cubic-bezier(.4,0,.2,1)' },
+    { height: '0px', opacity: 0 },
+  ], { duration, fill: 'forwards' });
+  const settle = (fadeIn = false) => {
+    if (settleCompletion !== settle) return;
+    settleCompletion = null;
+    exit.remove();
+    destination.hidden = false;
+    label.textContent = p.completed(completedCount);
+    animation.cancel();
+    if (fadeIn && section.open && !reduce.matches) {
+      destination.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+    }
+  };
+  settleCompletion = settle;
+  animation.finished.then(() => settle(true), () => settle());
+}
+
+function reopenTask(columnId, taskId) {
+  const selector = `[data-task="${taskId}"]`;
+  const focus = `${selector} input`;
+  const previousToast = toast;
+  if (toast?.taskId === taskId) toast = null;
+
+  if (!dispatch({ type: 'task.toggle', columnId, taskId }, { focus, message: t.taskReopened })) {
+    toast = previousToast;
+    const check = app.querySelector(focus);
+    if (check) check.checked = true;
+    return;
+  }
+  if (reduce.matches) return;
+
+  const task = app.querySelector(selector);
+  task.classList.add('task-reopening');
+  const animation = task.animate([
+    { opacity: .78, translate: '0 6px' },
+    { opacity: 1, translate: '0 0' },
+  ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  const settle = () => task.classList.remove('task-reopening');
+  animation.finished.then(settle, settle);
+}
+
+function toggleTask(task, completed, keyboard) {
+  const { task: taskId, columnId } = task.dataset;
+  const column = current()?.columns.find(col => col.id === columnId);
+  if (!column?.tasks.some(item => item.id === taskId)) return;
+  if (!completed) return reopenTask(columnId, taskId);
+
+  const peers = [...task.parentElement.querySelectorAll('[data-task]')];
+  const index = peers.indexOf(task);
+  const nextId = peers[index + 1]?.dataset.task;
+  const adjacent = nextId || peers[index - 1]?.dataset.task;
+  const height = reduce.matches ? 0 : task.offsetHeight;
+  const fallback = height && !column.tasks.some(item => item.done) ? '[data-action="task.add"]' : '.completed-toggle';
+  const focus = keyboard ? '#toast [data-action="task.undo-completion"]'
+    : adjacent ? `[data-task="${adjacent}"] input` : `[data-column="${columnId}"] ${fallback}`;
+
+  const previousToast = toast;
+  toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
+  if (!dispatch({ type: 'task.toggle', columnId, taskId }, { focus, message: t.taskCompletedWithUndo })) {
+    toast = previousToast;
+    task.querySelector('input').checked = false;
+    return;
+  }
+  pulse();
+  if (height) animateCompletion(task, columnId, nextId, height);
+}
+
+function undoCompletion() {
+  const taskId = toast?.taskId;
+  if (!taskId) return;
+  const column = current()?.columns.find(col => col.tasks.some(task => task.id === taskId && task.done));
+  if (column) return reopenTask(column.id, taskId);
+  toast = null;
+  renderApp();
+}
+
 function undo() {
   const deleted = state.trash.at(-1); if (!deleted) return;
-  toast = p.restored(deleted.entity.name || deleted.entity.title);
-  dispatch({ type: 'undo' }, { message: toast }); pulse();
+  toast = { message: p.restored(deleted.entity.name || deleted.entity.title), undoAction: 'undo' };
+  dispatch({ type: 'undo' }, { message: toast.message }); pulse();
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
   const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'column' ? document.querySelector(`[data-column="${deleted.entity.id}"] [data-action="column.menu"]`) : null;
   if (deleted.kind === 'category') focusCategory();
   else focus?.focus();
 }
+notification.addEventListener('pointerenter', event => {
+  if (event.pointerType !== 'mouse') return;
+  notificationHovered = true;
+  pauseCompletionToast();
+});
+notification.addEventListener('pointerleave', event => {
+  if (event.pointerType !== 'mouse') return;
+  notificationHovered = false;
+  resumeCompletionToast();
+});
+notification.addEventListener('focusin', pauseCompletionToast);
+notification.addEventListener('focusout', () => queueMicrotask(resumeCompletionToast));
+
 document.addEventListener('contextmenu', event => {
   const tab = event.target.closest('.category-tab');
   if (!tab || event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
@@ -579,17 +741,14 @@ document.addEventListener('click', event => {
     case 'column.delete': removeEntity('column', id); break;
     case 'task.add': addTask(id); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
-    case 'task.toggle': {
-      const taskId = task.dataset.task; const columnId = task.dataset.columnId;
-      const completed = target.checked;
-      const adjacent = task.nextElementSibling?.dataset.task || task.previousElementSibling?.dataset.task;
-      const focus = !completed || adjacent ? `[data-task="${completed ? adjacent : taskId}"] input` : `[data-column="${columnId}"] .completed-toggle`;
-      dispatch({ type: action, columnId, taskId }, { focus, message: completed ? 'Task completed.' : 'Task reopened.' });
-      if (completed) pulse();
-      break;
-    }
+    case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
+    case 'task.undo-completion': undoCompletion(); break;
     case 'undo': undo(); break;
-    case 'toast.close': toast = ''; document.querySelector('#toast').hidden = true; document.querySelector('.topbar [data-action="category.menu"]')?.focus(); break;
+    case 'toast.close':
+      toast = null;
+      renderToast();
+      document.querySelector('.topbar [data-action="category.menu"]')?.focus();
+      break;
     case 'backup.export': exportBackup(); break;
     case 'backup.restore': restoreBackup(); break;
     case 'sync':

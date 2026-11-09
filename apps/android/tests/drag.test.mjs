@@ -37,10 +37,11 @@ function fixture({ reduced = false } = {}) {
     const el = { dataset: { list: id }, classList: classes(), offsetWidth: 300,
       get offsetLeft() { return board.children.indexOf(this) * 320; },
       get nextElementSibling() { return board.children[board.children.indexOf(this) + 1] ?? null; },
+      querySelector() { return { scrollTop: 0 }; },
       getBoundingClientRect() { return { left: this.offsetLeft - board.scrollLeft, top: 200, width: 300, height: 350 }; },
       animate,
       scrollIntoView() { board.scrollLeft = Math.max(0, this.offsetLeft - 320); },
-      cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
+      cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, querySelectorAll() { return []; }, querySelector() { return { scrollTop: 0 }; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
     };
     el.handle = { isConnected: true, closest(selector) { return selector === '.list' ? el : selector === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
     board.children.push(el);

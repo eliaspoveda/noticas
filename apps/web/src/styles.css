@@ -141,16 +141,26 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .secondary-button:hover { background:color-mix(in srgb,var(--accent) 8%,transparent) }
 .board {
-  display:flex; align-items:flex-start; gap:8px; overflow:auto; padding:0 var(--board-gutter) 18px;
+  display:flex; align-items:flex-start; gap:8px; overflow:auto hidden; padding:0 var(--board-gutter) 18px;
   flex:1; min-height:0; scroll-padding:var(--board-gutter); overscroll-behavior-x:contain;
   scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
 .board-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list {
-  flex:0 0 316px; width:316px; position:relative; background:var(--surface);
-  border-radius:16px; padding:0 calc(var(--list-inset) - 1px) 20px; border:1px solid transparent
+  flex:0 0 316px; width:316px; max-height:100%; position:relative; background:var(--surface);
+  display:flex; flex-direction:column; overflow:clip;
+  border-radius:16px; padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
 }
-.list-head { display:flex; align-items:center; min-height:54px; padding:6px 0; gap:2px; cursor:grab; touch-action:none }
+.list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab; touch-action:none }
+.list-body {
+  min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:#777b80 transparent;
+  padding-bottom:20px; margin-inline:calc(-1 * var(--list-inset))
+}
+@supports selector(::-webkit-scrollbar) {
+  .list-body { scrollbar-color:auto }
+  .list-body::-webkit-scrollbar { width:16px }
+  .list-body::-webkit-scrollbar-thumb { background:#777b80; border:2px solid var(--surface); border-radius:8px }
+}
 .list-title-drag {
   display:flex; width:fit-content; max-width:100%; min-height:40px; padding:4px 0; justify-content:flex-start;
   text-align:left; font:inherit; overflow-wrap:anywhere; cursor:grab; touch-action:none; user-select:none
@@ -168,7 +178,6 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
-.task-list,.completed-section { margin-inline:calc(-1 * var(--list-inset)) }
 .task,.completed-toggle {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
   transition:background-color 220ms ease,border-color 140ms

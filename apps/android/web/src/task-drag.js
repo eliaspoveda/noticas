@@ -13,6 +13,11 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   const tasks = taskGroup => [...taskGroup.querySelectorAll(':scope > [data-task]')];
   const taskGroupFor = (list, completed) => list.querySelector(completed ? '.completed-task-list' : '.task-list');
   const listFor = element => element.closest('.list');
+  const scrollerFor = list => list.querySelector('.list-body');
+  const listAt = x => lists().find(list => {
+    const box = list.getBoundingClientRect();
+    return x >= box.left - 9 && x <= box.right + 9;
+  });
   function updateCompletedCounts() {
     for (const list of lists()) {
       const taskGroup = taskGroupFor(list, true);
@@ -23,7 +28,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const rect = element.getBoundingClientRect();
     const list = listFor(element);
     // offsetTop ignores the temporary FLIP transform of a moving neighbor.
-    return { left: rect.left, top: list.getBoundingClientRect().top + list.clientTop + element.offsetTop };
+    return { left: rect.left, top: list.getBoundingClientRect().top + list.clientTop + element.offsetTop - scrollerFor(list).scrollTop };
   }
   function positions() {
     return new Map(lists().flatMap(list => {
@@ -92,10 +97,8 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
   }
   function preview() {
     const rect = board.getBoundingClientRect();
-    const target = drag.y >= rect.top && drag.y <= rect.bottom && lists().find(list => {
-      const box = list.getBoundingClientRect();
-      return drag.x >= box.left - 9 && drag.x <= box.right + 9 && drag.x >= rect.left && drag.x <= rect.right;
-    });
+    const insideBoard = drag.y >= rect.top && drag.y <= rect.bottom && drag.x >= rect.left && drag.x <= rect.right;
+    const target = insideBoard && listAt(drag.x);
     drag.valid = Boolean(target);
     if (!target) {
       drag.belowCompleted = null;
@@ -128,10 +131,16 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.time = time;
     const speed = (value, start, end, margin) => value < start + margin ? -Math.min(1, (start + margin - value) / margin) : value > end - margin ? Math.min(1, (value - end + margin) / margin) : 0;
     if (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom) {
-      const oldX = board.scrollLeft, oldY = board.scrollTop;
+      const oldX = board.scrollLeft;
       board.scrollLeft += speed(drag.x, rect.left, rect.right, 65) * delta * .75;
-      board.scrollTop += speed(drag.y, rect.top, rect.bottom, 60) * delta * .75;
-      if (oldX !== board.scrollLeft || oldY !== board.scrollTop) preview();
+      const list = listAt(drag.x);
+      const scroller = list && scrollerFor(list);
+      const oldY = scroller?.scrollTop;
+      if (scroller) {
+        const bounds = scroller.getBoundingClientRect();
+        scroller.scrollTop += speed(drag.y, bounds.top, bounds.bottom, 60) * delta * .75;
+      }
+      if (oldX !== board.scrollLeft || oldY !== scroller?.scrollTop) preview();
     }
     drag.raf = requestAnimationFrame(frame);
   }

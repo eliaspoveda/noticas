@@ -44,6 +44,7 @@ function fixture({ reduced = true } = {}) {
       },
     });
     const active = makeList(), completed = makeList();
+    const scroller = { scrollTop: 0, getBoundingClientRect: () => ({ top: 154, bottom: 600 }) };
     const label = { textContent: '' };
     const section = { open: false, classList: classes(),
       querySelector(selector) {
@@ -51,14 +52,14 @@ function fixture({ reduced = true } = {}) {
       },
       getBoundingClientRect() {
         if (!completed.children.length && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
-        const top = list.getBoundingClientRect().top + 65 + active.children.length * 100;
+        const top = list.getBoundingClientRect().top + 65 + active.children.length * 100 - scroller.scrollTop;
         return { top, bottom: top + 40 + (this.open ? completed.children.length * 100 : 0) };
       },
     };
     const list = { dataset: { list: id }, classList: classes(), clientTop: 1, active,
-      completed, section,
-      querySelector(selector) { return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
-      getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100 - board.scrollTop }; },
+      completed, section, scroller,
+      querySelector(selector) { if (selector === '.list-body') return scroller; return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
+      getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100 }; },
     };
     active.list = completed.list = list;
     active.parentElement = list;
@@ -69,14 +70,14 @@ function fixture({ reduced = true } = {}) {
         get offsetTop() {
           const parent = this.parentElement.list;
           const start = this.parentElement === parent.completed
-            ? parent.section.getBoundingClientRect().top - parent.getBoundingClientRect().top + 40 : 70;
+            ? parent.section.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scroller.scrollTop + 40 : 70;
           return this.parentElement.children.indexOf(this) * 100 + start;
         },
         get nextElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) + 1] || null; },
         closest(selector) { return selector === '.list' ? this.parentElement.list : selector === '[data-task]' ? this : null; },
         querySelector() { return null; },
         focus() { doc.activeElement = this; },
-        getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop, width: 280, height: 90 }; },
+        getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop - this.parentElement.list.scroller.scrollTop, width: 280, height: 90 }; },
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
@@ -299,7 +300,12 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
     f.pointer('a1', { target: f.elements.get('a1'), pointerType: 'mouse' });
     f.doc.emit('pointermove', { pointerId: 1, clientX: 638, clientY: 590 });
     f.tick(1); f.tick(33);
-    assert.ok(f.board.scrollLeft > 0); assert.ok(f.board.scrollTop > 0);
+    assert.ok(f.board.scrollLeft > 0);
+    assert.equal(f.board.scrollTop, 0);
+    const [first, second, target] = f.board.lists.map(list => list.scroller);
+    assert.equal(first.scrollTop, 0);
+    assert.equal(second.scrollTop, 0);
+    assert.ok(target.scrollTop > 0);
     f.doc.emit('pointerup', { pointerId: 1 });
     assert.equal(f.commits.length, 1); assert.ok(f.animations() > 0);
     assert.deepEqual(f.arrivals, []);

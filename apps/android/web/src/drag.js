@@ -35,7 +35,7 @@ function animateListFlight(ghost, from, to, opacity) {
 export function animateListReturn(list, tab, onSettle) {
   const board = list.parentElement;
   const rect = list.getBoundingClientRect();
-  const ghost = createDragGhost(list, document.body, rect);
+  const ghost = createDragGhost(list, document.body, rect, '', true);
   const end = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1)`;
   const animation = animateListFlight(ghost, transformAtCategory(ghost, tab), end, [0, 1, 1]);
   list.classList.add('list-returning');
@@ -126,6 +126,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const before = positions();
     if (!sameSlot) board.insertBefore(drag.element, next);
     if (gapClosed) drag.element.classList.remove('list-gap-closed');
+    if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
     const i = items().indexOf(drag.element);
     if (i !== drag.index) { drag.index = i; announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`); }
@@ -160,7 +161,12 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    drag.ghost = createDragGhost(drag.element, ghostHost, rect, vertical ? 'category-drag-ghost' : '', tabs || vertical);
+    drag.ghost = createDragGhost(drag.element, ghostHost, rect, vertical ? 'category-drag-ghost' : '', true);
+    if (type === 'list') {
+      drag.listBody = drag.element.querySelector('.list-body');
+      drag.scrollTop = drag.listBody.scrollTop;
+      drag.ghost.querySelector('.list-body').scrollTop = drag.scrollTop;
+    }
     drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - 5}px, 0) rotate(1deg)`;
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
@@ -197,6 +203,12 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const animation = animateListFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1, 0]);
     return animation.finished.then(remove, remove);
   }
+  function restoreOrder({ element, original, listBody, scrollTop }) {
+    // Preview only moves the dragged item. Leave the other lists mounted.
+    board.insertBefore(element, original[original.indexOf(element) + 1] ?? null);
+    element.classList.remove('list-gap-closed');
+    if (listBody) listBody.scrollTop = scrollTop;
+  }
   function finish(cancelled = false, categoryTarget = null) {
     if (!drag) return;
     const previous = drag;
@@ -211,16 +223,15 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       const arrival = flyIntoCategory(previous.ghost, categoryTarget);
       onCategoryDrop(previous.element.dataset[idKey], categoryTarget.dataset.category, arrival);
       if (previous.element.isConnected) {
-        board.append(...previous.original);
-        previous.element.classList.remove(placeholder, 'list-gap-closed');
+        restoreOrder(previous);
+        previous.element.classList.remove(placeholder);
       }
       pulse(12);
       return;
     }
     if (cancelled) {
       const before = positions(previous.element);
-      board.append(...previous.original);
-      previous.element.classList.remove('list-gap-closed');
+      restoreOrder(previous);
       flip(before);
     }
     const destination = dragRect(previous.element);
@@ -270,6 +281,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const before = positions();
     if (to < from) board.insertBefore(drag.element, list[to]);
     else board.insertBefore(drag.element, list[to].nextElementSibling);
+    if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const rect = dragRect(drag.element);

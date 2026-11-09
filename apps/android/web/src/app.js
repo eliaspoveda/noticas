@@ -406,7 +406,13 @@ function attachBoardDrags(board, tabs) {
   };
 }
 
-function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, scrollTop) {
+function restoreListScroll(board, offsets) {
+  for (const body of board.querySelectorAll('.list-body')) {
+    body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
+  }
+}
+
+function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, listScroll) {
   outgoing.removeAttribute('id');
   outgoing.setAttribute('aria-hidden', 'true');
   outgoing.inert = true;
@@ -416,7 +422,7 @@ function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, scro
   });
   app.after(outgoing);
   outgoing.scrollLeft = scrollLeft;
-  outgoing.scrollTop = scrollTop;
+  restoreListScroll(outgoing, listScroll);
 
   // The outgoing board's opaque background reveals the new board as it fades.
   const fade = outgoing.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -444,7 +450,8 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   }
   const outgoing = document.querySelector('#board');
   const boardScroll = outgoing?.scrollLeft || 0;
-  const boardTop = outgoing?.scrollTop || 0;
+  const listScroll = new Map(Array.from(outgoing?.querySelectorAll('.list-body') ?? [],
+    body => [body.parentElement.dataset.list, body.scrollTop]));
   const tabsScroll = document.querySelector('.category-tabs')?.scrollLeft || 0;
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
   closeMenu(false);
@@ -457,13 +464,13 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   const tabs = document.querySelector('.category-tabs');
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;
-    board.scrollTop = boardTop;
+    restoreListScroll(board, listScroll);
   }
   dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
   if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   refreshStatus();
-  if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, boardTop);
+  if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {

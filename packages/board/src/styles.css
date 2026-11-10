@@ -339,7 +339,7 @@ input.list-title-input[type="text"] {
 .task {
   --task-title-line-height:21px;
   --task-circle-size:20px;
-  --task-circle-gap:6px;
+  --task-circle-gap:10px;
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;

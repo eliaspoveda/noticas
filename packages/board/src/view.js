@@ -30,7 +30,7 @@ function workspaceMenuButtonHTML() {
   const menuAttrs = 'aria-haspopup="menu" aria-expanded="false"';
   if (!account.id) return iconButton('category.menu', 'Options', 'dots', menuAttrs);
   return `<button type="button" class="icon-button" data-action="category.menu" ${menuAttrs}
-    aria-label="${t.accountOptions}" data-tooltip="${t.accountOptions}">
+    aria-label="${t.accountOptions}" data-tooltip="Options">
     <span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>
   </button>`;
 }

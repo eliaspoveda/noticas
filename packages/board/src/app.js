@@ -7,6 +7,7 @@ import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
+import { attachListNavigation } from './list-navigation.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -36,6 +37,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let listNavigation;
 let settleBoardCrossfade;
 let settleListReturn;
 let settleTaskStatus;
@@ -148,40 +150,9 @@ function selectCategory(id, onSelected = () => focusCategory(id)) {
 function listTab(id) {
   return document.querySelector(`.list-tab[data-id="${id}"]`);
 }
-function markCurrentList(tab, reveal = true) {
-  const previous = tab.parentElement.querySelector('[aria-current]');
-  if (previous !== tab) {
-    previous?.removeAttribute('aria-current');
-    tab.setAttribute('aria-current', 'true');
-  }
-  if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-}
-function showList(listId, reveal = true) {
+function showList(listId, options) {
   const tab = listTab(listId);
-  if (!tab?.parentElement.clientWidth) return;
-  const list = document.getElementById(tab.getAttribute('aria-controls'));
-  const board = list.parentElement;
-  board.scrollTo({ left: list.offsetLeft - board.firstElementChild.offsetLeft, behavior: 'instant' });
-  markCurrentList(tab, reveal);
-}
-function syncListTabs(board, strip) {
-  if (!strip?.clientWidth || board.classList.contains('drag-active')) return;
-  const previous = strip.querySelector('[aria-current]');
-  const origin = board.firstElementChild.offsetLeft;
-  const limit = board.scrollWidth - board.clientWidth;
-  const scroll = board.scrollLeft;
-  let nearest, distance = Infinity;
-  for (const tab of strip.children) {
-    const list = document.getElementById(tab.getAttribute('aria-controls'));
-    const offset = Math.min(list.offsetLeft - origin, limit);
-    const delta = Math.abs(scroll - offset);
-    // Several lists can share the last scroll position on a wide Android screen.
-    if (delta < distance || (delta === distance && tab === previous)) {
-      nearest = tab;
-      distance = delta;
-    }
-  }
-  if (nearest !== previous) markCurrentList(nearest);
+  if (tab) listNavigation.show(tab, options);
 }
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
@@ -340,7 +311,7 @@ function moveList(listId, index) {
   const strip = tab.parentElement;
   const peers = [...strip.children].filter(peer => peer !== tab);
   strip.insertBefore(tab, peers[index] ?? null);
-  syncListTabs(app.querySelector('#board'), strip);
+  listNavigation.sync();
 }
 
 function moveListToCategory(listId, toCategoryId, arrival) {
@@ -441,6 +412,7 @@ function attachBoardDrags(board, tabs) {
     ...dragFeedback,
     canStart: () => !drags.some(drag => drag.isTracking()),
     onStart: () => {
+      listNavigation?.interrupt();
       settleListReturn?.();
       settleTaskStatus?.();
       closeMenu(false);
@@ -493,6 +465,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
+  listNavigation?.cancel();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -524,13 +497,13 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   tabs.scrollLeft = tabsScroll;
   if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const listTabs = document.querySelector('.list-tabs');
+  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches) : null;
   if (listTabs) {
     if (state.selectedId === previousCategory) {
       listTabs.scrollLeft = listTabsScroll;
-      if (previousList) showList(previousList, false);
+      if (previousList) showList(previousList, { reveal: false });
     }
-    syncListTabs(board, listTabs);
-    board.addEventListener('scroll', () => syncListTabs(board, listTabs), { passive: true });
+    listNavigation.sync();
   }
   refreshStatus();
   if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
@@ -1264,7 +1237,7 @@ document.addEventListener('click', event => {
     case 'category.manage': editCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
-    case 'list.select': showList(id); break;
+    case 'list.select': showList(id, { animate: true }); break;
     case 'list.add': addList({ hideOutline: event.detail > 0 }); break;
     case 'list.rename': editListTitle(id, { hideOutline: event.detail > 0 }); break;
     case 'list.undo-move': undoListMove(); break;
@@ -1358,10 +1331,11 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', () => {
   settleBoardCrossfade?.();
+  listNavigation?.cancel();
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   closeMenu(false);
-  syncListTabs(app.querySelector('#board'), app.querySelector('.list-tabs'));
+  listNavigation?.sync();
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);

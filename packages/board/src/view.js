@@ -54,7 +54,7 @@ function categoryNavigationHTML({ categories }, cat) {
 function listNavigationHTML(lists) {
   return `<nav class="list-tabs" aria-label="Lists">${lists.map(({ id, name }) =>
     `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
-      aria-controls="board-list-${id}"><span>${e(name)}</span></button>`
+      aria-controls="board-list-${id}"><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
   ).join('')}</nav>`;
 }
 

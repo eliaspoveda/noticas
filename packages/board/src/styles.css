@@ -188,12 +188,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
   padding:0 12px; color:var(--muted); font-size:14px
 }
-.list-tab>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .list-tab:hover,.list-tab[aria-current] { color:var(--ink) }
-.list-tab[aria-current]::after {
-  content:''; position:absolute; inset:auto 12px 0; height:3px;
-  border-radius:3px 3px 0 0; background:currentColor
+.list-tab-indicator {
+  display:none; position:absolute; inset:auto 12px 0; height:3px;
+  border-radius:3px 3px 0 0; background:currentColor; transform-origin:left center; pointer-events:none
 }
+.list-tab[aria-current] .list-tab-indicator { display:block }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
 .primary-button {
   min-height:40px; border-radius:20px; background:var(--accent); color:var(--accent-ink);
@@ -211,7 +212,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   flex:1; min-height:0; scroll-padding:var(--board-gutter); overscroll-behavior-x:contain;
   scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
-.board:not(.drag-active) { scroll-snap-type:var(--board-snap,none) }
+.board:not(.drag-active,.list-switching) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
@@ -735,7 +736,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
-  .list-tab[aria-current]::after { forced-color-adjust:none; background:Highlight }
+  .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }

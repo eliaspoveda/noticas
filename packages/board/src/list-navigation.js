@@ -23,13 +23,13 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     sync();
   }
 
-  function move(button) {
+  function move(direction) {
     const first = board.firstElementChild;
     const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
     const start = board.scrollLeft;
-    // Count repeated clicks from the pending destination, even while the board is moving.
+    // Count repeated steps from the pending destination, even while the board is moving.
     const from = motion?.destination ?? start;
-    const destination = Math.max(0, Math.min(scrollLimit(), from + step * Number(button.dataset.direction)));
+    const destination = Math.max(0, Math.min(scrollLimit(), from + step * direction));
     if (destination === from) return;
     cancel();
     if (reducedMotion() || destination === start) {
@@ -57,6 +57,14 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
+  board.addEventListener('keydown', event => {
+    if (event.target !== board || event.defaultPrevented || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!direction || !controls.clientWidth || board.classList.contains('drag-active')) return;
+    event.preventDefault();
+    move(direction);
+  });
   return { cancel, move, sync };
 }
 

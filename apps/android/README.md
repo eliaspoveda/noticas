@@ -27,7 +27,7 @@ npm test
 
 The personal build reads `../web/dist-hosted/src/auth-config.js` by default. To choose a different copy, set `NOTICAS_CONFIG` to the path of the generated `auth-config.js`. It contains the Supabase URL, publishable key, and owner ID. The personal build uses the existing Noticas server schema and the pairing link domain `noticas.grupico.com`. The demo APK can build independently with `./gradlew :app:assembleDemoLocal`.
 
-`app-personal-local.apk` uses the existing sign-in and sync service. `app-demo-local.apk` installs separately as **Noticas Demo** and starts with fictional tasks. It has a separate, offline workspace. Find them under `app/build/outputs/apk/`.
+`app-personal-local.apk` uses the existing sign-in and sync service. `app-demo-local.apk` installs separately as **Noticas Demo** with its own offline workspace. It starts with the **Notes** category, the **To-Do** list, and **My first task**. Find them under `app/build/outputs/apk/`.
 
 The `local` APKs use the machine’s Android debug signing key for sideloading and run with debugging disabled. Keep the same signing key for in-place upgrades. `assemblePersonalDebug` enables WebView inspection for development. Use a dedicated release signing key for distribution.
 

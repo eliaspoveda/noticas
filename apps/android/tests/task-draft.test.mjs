@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exampleWorkspace } from '../../../packages/core/tests/fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 import { STORAGE_KEY } from '../web/src/core.js';
 
@@ -121,7 +122,7 @@ async function fixture() {
     }
     return null;
   };
-  const data = new Map(); let writes = 0;
+  const data = new Map([[STORAGE_KEY, JSON.stringify(exampleWorkspace())]]); let writes = 0;
   const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
   const win = { ...eventTarget(), localStorage: storage };
   Object.assign(globalThis, { document: doc, window: win, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0 });

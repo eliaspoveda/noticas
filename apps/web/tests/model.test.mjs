@@ -1,13 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exampleWorkspace } from '../../../packages/core/tests/fixtures.mjs';
 import {
-  initialState, transition as act, validateState, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
+function checkStarterWorkspace(workspace) {
+  assert.equal(workspace.categories.length, 1);
+  const [category] = workspace.categories;
+  assert.equal(category.name, 'Notes');
+  assert.equal(workspace.selectedId, category.id);
+  assert.equal(category.lists.length, 1);
+  const [list] = category.lists;
+  assert.equal(list.name, 'To-Do');
+  assert.equal(list.tasks.length, 1);
+  const [{ title, body, done }] = list.tasks;
+  assert.deepEqual({ title, body, done }, { title: 'My first task', body: '', done: false });
+  assert.ok(validateState(workspace));
+}
+
+test('a fresh offline workspace starts with Notes, To-Do and one active task', () => {
+  const result = load(memory());
+  assert.equal(result.fresh, true);
+  checkStarterWorkspace(result.state);
+});
+
+test('signed-in workspaces seed only when both local and cloud copies are absent', async t => {
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
+  for (const [name, revision, saved] of [
+    ['new workspace', null, null],
+    ['another device has a workspace', crypto.randomUUID(), null],
+    ['a saved workspace with no categories', null, emptyState()],
+  ]) await t.test(name, { timeout: 1000 }, async () => {
+    const owner = 'test-owner';
+    const storage = memory();
+    const key = `noticas.account.${owner}.sync.v1`;
+    if (saved) storage.setItem(key, JSON.stringify({ workspace: saved, revision: null, pending: null, sent: null }));
+    const before = storage.getItem(key);
+    const client = { from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: revision ? { revision } : null }) }) }),
+    }) };
+    let changed;
+    const statusChanged = new Promise(resolve => { changed = resolve; });
+    const applied = [];
+    const sync = createSync({ storage, owner, client, canApply: () => true, applyWorkspace: workspace => applied.push(workspace), changed });
+    try {
+      sync.wake();
+      await statusChanged;
+      assert.equal(sync.status.mode, revision ? 'unlock' : 'setup');
+      if (revision || saved) {
+        assert.deepEqual(sync.workspace, emptyState());
+        assert.deepEqual(applied, []);
+        assert.equal(storage.getItem(key), before);
+      } else {
+        checkStarterWorkspace(sync.workspace);
+        assert.deepEqual(applied, [sync.workspace]);
+        assert.deepEqual(JSON.parse(storage.getItem(key)), { workspace: sync.workspace, revision: null, pending: null, sent: null });
+      }
+    } finally { sync.stop(); }
+  });
+});
+
 test('search finds literal text in active and completed tasks across categories', () => {
-  const state = initialState();
+  const state = exampleWorkspace();
   const [work, personal] = state.categories;
   const [active, completed, other] = [
     { id: 'active', title: 'Cafe\u0301 [A]', body: '', done: false },
@@ -28,19 +90,19 @@ test('search finds literal text in active and completed tasks across categories'
 });
 
 test('category lifecycle, isolation and selected fallback', () => {
-  let s = initialState(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
+  let s = exampleWorkspace(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
   s = act(s, { type: 'category.add', name: '  Garden  ', id: 'garden' });
   assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].name, 'Garden');
   s = act(s, { type: 'category.rename', name: 'Weekend' });
-  s = act(s, { type: 'list.add', name: 'Ideas', id: 'ideas' });
-  s = act(s, { type: 'task.add', listId: 'ideas', title: 'A seed', body: 'Try this', id: 'seed' });
+  s = act(s, { type: 'list.add', name: 'Ideas', id: 'garden-ideas' });
+  s = act(s, { type: 'task.add', listId: 'garden-ideas', title: 'A seed', body: 'Try this', id: 'seed' });
   assert.deepEqual(s.categories[0], work); assert.deepEqual(s.categories[1], personal);
   s = act(s, { type: 'category.delete' }); assert.equal(s.selectedId, personal.id);
   s = act(s, { type: 'undo' }); assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].lists[0].tasks[0].title, 'A seed');
   assert.ok(validateState(s));
 });
 test('list CRUD, clamped order, independent category and restored position', () => {
-  let s = initialState(); const original = structuredClone(s.categories[1]);
+  let s = exampleWorkspace(); const original = structuredClone(s.categories[1]);
   const first = s.categories[0].lists[0];
   for (const index of [undefined, NaN, 1.5]) {
     assert.deepEqual(act(s, { type: 'list.move', listId: first.id, index }), s);
@@ -50,11 +112,11 @@ test('list CRUD, clamped order, independent category and restored position', () 
   assert.deepEqual(s.categories[1], original);
   s = act(s, { type: 'list.rename', listId: first.id, name: 'Now' });
   s = act(s, { type: 'list.delete', listId: first.id });
-  s = act(s, { type: 'list.add', name: 'Later', id: 'later' });
+  s = act(s, { type: 'list.add', name: 'Later', id: 'next-week' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].lists[2].name, 'Now'); assert.equal(s.categories[0].lists[3].name, 'Later');
 });
 test('list transfers move the whole list and keep older deleted tasks recoverable', () => {
-  const original = initialState();
+  const original = exampleWorkspace();
   const [work, personal] = original.categories;
   const list = work.lists[1];
   const deletedTask = list.tasks.shift();
@@ -92,7 +154,7 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
 test('task moves preserve content and completion within a list, across lists, and after reload', () => {
-  let s = initialState();
+  let s = exampleWorkspace();
   const original = structuredClone(s);
   const [source, destination] = s.categories[0].lists;
   const moved = structuredClone(source.tasks.at(-1));
@@ -110,7 +172,7 @@ test('task moves preserve content and completion within a list, across lists, an
 });
 const taskIds = s => s.categories.flatMap(c => c.lists.flatMap(list => list.tasks.map(t => t.id)));
 test('task moves handle empty lists, clamped positions and invalid destinations without losing notes', () => {
-  let s = initialState();
+  let s = exampleWorkspace();
   const source = s.categories[0].lists[0];
   s = act(s, { type: 'list.add', name: 'Empty', id: 'empty' });
   const move = { type: 'task.move', listId: source.id, taskId: source.tasks[0].id, toListId: 'empty', index: 99 };
@@ -124,7 +186,7 @@ test('task moves handle empty lists, clamped positions and invalid destinations 
   assert.equal(s.categories[0].lists.at(-1).tasks.length, 0);
 });
 test('task moves can set completion and order in one transition', () => {
-  const state = initialState();
+  const state = exampleWorkspace();
   const [source, destination] = state.categories[0].lists;
   const task = source.tasks[0];
   const move = { type: 'task.move', listId: source.id, taskId: task.id, toListId: destination.id, index: 1, done: true };
@@ -179,7 +241,7 @@ test('legacy saves, backups, and sync records preserve lists and undo history', 
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), restored);
 });
 test('content, selection, haptic preference and order persist', () => {
-  let s = initialState(); const list = s.categories[0].lists[0];
+  let s = exampleWorkspace(); const list = s.categories[0].lists[0];
   s = act(s, { type: 'list.move', listId: list.id, index: 2 });
   s = act(s, { type: 'haptics', enabled: true });
   s = act(s, { type: 'category.select', categoryId: s.categories[1].id });
@@ -198,7 +260,7 @@ test('older workspaces keep their content when the obsolete sidebar preference i
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), state);
 });
 test('a backup round trip preserves workspace order, content, settings and undo history', () => {
-  let workspace = initialState();
+  let workspace = exampleWorkspace();
   const [work, personal] = workspace.categories;
   workspace = act(workspace, { type: 'list.delete', listId: work.lists[0].id });
   workspace = act(workspace, { type: 'category.move', categoryId: personal.id, index: 0 });

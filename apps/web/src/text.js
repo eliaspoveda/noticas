@@ -8,7 +8,6 @@ export const copy = {
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
   saved: 'Saved in this browser',
-  emptyCategories: 'Make room for something.', emptyCategoriesBody: 'Create your first category, then give your tasks and ideas a home.',
   create: 'Create', save: 'Save changes', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
   name: 'Name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',

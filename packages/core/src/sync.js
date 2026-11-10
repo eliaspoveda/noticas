@@ -190,6 +190,11 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
         setStatus(attention, 'error', 'The synced workspace is missing from the cloud. Export this device’s copy to keep it safe.');
         return;
       }
+      // Wait for the cloud check so a new device does not seed an existing account.
+      if (!cloud && raw === null && legacy.fresh) {
+        if (!canApply() || !commit({ ...record, workspace: legacy.state })) return;
+        applyWorkspace(record.workspace);
+      }
       if (!key) {
         setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup',
           cloud ? '' : 'Your workspace is saved on this device.');

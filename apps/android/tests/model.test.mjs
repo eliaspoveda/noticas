@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exampleWorkspace } from '../../../packages/core/tests/fixtures.mjs';
 import {
   initialState, transition as act, validateState, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../web/src/core.js';
@@ -7,19 +8,19 @@ import { linkify } from '../web/src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 test('category lifecycle, isolation and selected fallback', () => {
-  let s = initialState(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
+  let s = exampleWorkspace(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
   s = act(s, { type: 'category.add', name: '  Garden  ', id: 'garden' });
   assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].name, 'Garden');
   s = act(s, { type: 'category.rename', name: 'Weekend' });
-  s = act(s, { type: 'list.add', name: 'Ideas', id: 'ideas' });
-  s = act(s, { type: 'task.add', listId: 'ideas', title: 'A seed', body: 'Try this', id: 'seed' });
+  s = act(s, { type: 'list.add', name: 'Ideas', id: 'garden-ideas' });
+  s = act(s, { type: 'task.add', listId: 'garden-ideas', title: 'A seed', body: 'Try this', id: 'seed' });
   assert.deepEqual(s.categories[0], work); assert.deepEqual(s.categories[1], personal);
   s = act(s, { type: 'category.delete' }); assert.equal(s.selectedId, personal.id);
   s = act(s, { type: 'undo' }); assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].lists[0].tasks[0].title, 'A seed');
   assert.ok(validateState(s));
 });
 test('list CRUD, clamped order, independent category and restored position', () => {
-  let s = initialState(); const original = structuredClone(s.categories[1]);
+  let s = exampleWorkspace(); const original = structuredClone(s.categories[1]);
   const first = s.categories[0].lists[0];
   for (const index of [undefined, NaN, 1.5]) {
     assert.deepEqual(act(s, { type: 'list.move', listId: first.id, index }), s);
@@ -29,7 +30,7 @@ test('list CRUD, clamped order, independent category and restored position', () 
   assert.deepEqual(s.categories[1], original);
   s = act(s, { type: 'list.rename', listId: first.id, name: 'Now' });
   s = act(s, { type: 'list.delete', listId: first.id });
-  s = act(s, { type: 'list.add', name: 'Later', id: 'later' });
+  s = act(s, { type: 'list.add', name: 'Later', id: 'next-week' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].lists[2].name, 'Now'); assert.equal(s.categories[0].lists[3].name, 'Later');
 });
 test('tasks are added at the top, and can be edited, completed, and reopened', () => {
@@ -44,7 +45,7 @@ test('tasks are added at the top, and can be edited, completed, and reopened', (
   assert.equal(s.categories[0].lists[0].tasks[0].title, 'Updated');
 });
 test('task moves preserve content and completion within a list, across lists, and after reload', () => {
-  let s = initialState();
+  let s = exampleWorkspace();
   const original = structuredClone(s);
   const [source, destination] = s.categories[0].lists;
   const moved = structuredClone(source.tasks.at(-1));
@@ -62,7 +63,7 @@ test('task moves preserve content and completion within a list, across lists, an
 });
 const taskIds = s => s.categories.flatMap(c => c.lists.flatMap(list => list.tasks.map(t => t.id)));
 test('task moves handle empty lists, clamped positions and invalid destinations without losing notes', () => {
-  let s = initialState();
+  let s = exampleWorkspace();
   const source = s.categories[0].lists[0];
   s = act(s, { type: 'list.add', name: 'Empty', id: 'empty' });
   const move = { type: 'task.move', listId: source.id, taskId: source.tasks[0].id, toListId: 'empty', index: 99 };
@@ -89,7 +90,7 @@ test('undo restores a previously deleted task from an older save after restoring
   assert.ok(validateState(s));
 });
 test('content, selection, haptic preference and order persist', () => {
-  let s = initialState(); const list = s.categories[0].lists[0];
+  let s = exampleWorkspace(); const list = s.categories[0].lists[0];
   s = act(s, { type: 'list.move', listId: list.id, index: 2 });
   s = act(s, { type: 'haptics', enabled: true });
   s = act(s, { type: 'category.select', categoryId: s.categories[1].id });
@@ -108,7 +109,7 @@ test('older workspaces keep their content when the obsolete sidebar preference i
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), state);
 });
 test('a backup round trip preserves workspace order, content, settings and undo history', () => {
-  let workspace = initialState();
+  let workspace = exampleWorkspace();
   const [work, personal] = workspace.categories;
   workspace = act(workspace, { type: 'list.delete', listId: work.lists[0].id });
   workspace = act(workspace, { type: 'category.move', categoryId: personal.id, index: 0 });

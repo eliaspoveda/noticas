@@ -128,14 +128,9 @@ export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
   if (hasLists) {
     contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('');
   } else if (cat) {
-    contents = button('list.add', t.addList, 'plus', 'primary-button empty-list-button');
+    contents = button('list.add', t.addList, 'plus', 'primary-button empty-board-button');
   } else {
-    contents = `<div class="empty-board">
-      <span class="empty-symbol">${icon('sprout')}</span>
-      <h2>${t.emptyCategories}</h2>
-      <p>${t.emptyCategoriesBody}</p>
-      ${button('category.add', t.newCategory, 'plus', 'primary-button')}
-    </div>`;
+    contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">

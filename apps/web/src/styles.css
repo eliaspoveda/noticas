@@ -368,15 +368,9 @@ input.list-title-input[type="text"] {
   to { background-size:100% 1px }
 }
 .completed .task-text>p { color:#9aa0a6 }
-.board-empty { align-items:center; justify-content:center; padding-bottom:50px }
-.board-empty:has(>.empty-list-button) { padding-block:0 }
-.empty-list-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
-.empty-list-button svg { width:22px; height:22px }
-.empty-board { max-width:380px; text-align:center; padding:25px 10px }
-.empty-symbol { width:72px; height:72px; background:#28292a; display:grid; place-items:center; border-radius:24px; margin:0 auto 20px; color:var(--accent) }
-.empty-symbol svg { width:35px; height:35px }
-.empty-board h2 { font-weight:400; font-size:26px; letter-spacing:-.5px }
-.empty-board p { color:var(--muted); line-height:1.6; font-size:14px; margin-bottom:23px }
+.board-empty { align-items:center; justify-content:center; padding-block:0 }
+.empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
+.empty-board-button svg { width:22px; height:22px }
 .popover-menu {
   position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 0; background:#36373a;
   box-shadow:0 6px 16px #0005; border:1px solid transparent; border-radius:8px; animation:pop 120ms var(--ease)
@@ -621,10 +615,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   dialog h2 { font-size:24px }
   input:not([type="checkbox"],[type="radio"]),textarea { font-size:16px }
   .dialog-actions { margin-top:20px }
-  .board-empty { padding:0 20px 20px }
-  .empty-board h2 { font-size:24px }
-  .empty-board { padding:10px }
-  .empty-symbol { width:60px; height:60px }
+  .board-empty { padding:0 20px }
   #storage-warning { padding:10px 18px }
 }
 @media(prefers-reduced-motion:reduce) {

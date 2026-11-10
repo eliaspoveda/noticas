@@ -22,7 +22,6 @@ export function searchTasks({ categories }, query) {
   }
   return results;
 }
-const task = (title, body = '', done = false) => ({ id: uid(), title, body, done });
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 const TRASH_LIMIT = 20;
 
@@ -31,19 +30,9 @@ export function emptyState() {
 }
 
 export function initialState() {
-  const categories = [
-    { id: uid(), name: 'Work', lists: [
-      createList('To do at work', [task('Make space for the next big idea', 'Sketch a few directions for the fictional Fieldwork project. Start with the simplest one.'), task('Review the first sketches', 'A fresh pair of eyes and a cup of coffee.'), task('Collect a little inspiration', 'A starting point: https://example.com'), task('Clear the desk, clear the mind', '', true)]),
-      createList('Project ideas', [task('A small guide to getting started', 'What if the first five minutes felt effortless?'), task('Friday show & tell', 'A place to share unfinished ideas. No slide decks required.')]),
-      createList('Things to improve', [task('Leave more room between meetings', 'A little breathing space goes a long way.'), task('Simplify the weekly update', 'Less reporting. More useful conversations.')])
-    ] },
-    { id: uid(), name: 'Personal', lists: [
-      createList('Personal ideas', [task('Learn something just for fun', 'Try a sketchbook and a pencil.'), task('A weekend without a plan')]),
-      createList('Home', [task('Find a sunny spot for a new plant'), task('Make a cozy reading corner', '', true)]),
-      createList('With my partner', [task('Cook something we have never tried', 'Pick a recipe together.'), task('Explore a new walking route')])
-    ] }
-  ];
-  return { ...emptyState(), categories, selectedId: categories[0].id };
+  const task = { id: uid(), title: 'My first task', body: '', done: false };
+  const category = { id: uid(), name: 'Notes', lists: [createList('To-Do', [task])] };
+  return { ...emptyState(), categories: [category], selectedId: category.id };
 }
 const nameValue = value => {
   const name = String(value ?? '').trim();

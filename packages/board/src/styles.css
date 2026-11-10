@@ -301,7 +301,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   border-radius:var(--board-surface-radius); padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
-.board-add-list { display:none; flex:none; margin-inline-start:4px; min-height:44px; white-space:nowrap }
+.board-add-list {
+  display:none; flex:none; justify-content:flex-start; margin-block-start:6px; margin-inline-start:4px;
+  min-height:44px; padding:0 12px; border-radius:8px; color:var(--muted); white-space:nowrap
+}
+.board-add-list svg { width:16px; height:16px; color:var(--accent) }
+.board-add-list:is(:hover,:focus-visible) { background:var(--hover); color:var(--ink) }
 .list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {

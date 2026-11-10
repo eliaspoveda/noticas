@@ -170,7 +170,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
   let contents;
   if (hasLists) {
     contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('')
-      + button('list.add', t.addList, 'plus', 'secondary-button board-add-list');
+      + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
     contents = button('list.add', t.addList, 'plus', 'primary-button empty-board-button');
   } else {

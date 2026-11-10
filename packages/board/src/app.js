@@ -44,7 +44,8 @@ let settleTaskStatus;
 let categoryManagerDrag;
 let activeInlineEdit = null;
 let activeTaskScreen = null;
-let taskScreenBackPending = false;
+let historyBackPending = false;
+let overlayHistoryTimer;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
@@ -565,6 +566,7 @@ function closeMenu(restoreFocus = true) {
   menu.element.remove(); menu.trigger.setAttribute('aria-expanded', 'false');
   if (restoreFocus && menu.trigger.isConnected) menu.trigger.focus();
   menu = null;
+  releaseOverlayHistory();
 }
 function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
@@ -616,6 +618,7 @@ function showMenu(kind, id, trigger, point) {
   el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top))}px`;
   trigger.setAttribute('aria-expanded', 'true');
   el.querySelector('button:not(:disabled)')?.focus();
+  trackOverlayHistory();
 }
 function renderCategoryManager(focusId, action) {
   categoryManagerDrag?.cancel();
@@ -656,6 +659,7 @@ function editCategories() {
   refreshStatus();
   categoryManager.showModal();
   categoryManager.querySelector('#category-manager-title').focus();
+  trackOverlayHistory();
 }
 function openDialog(content, returnTo) {
   closeTaskSearch();
@@ -665,6 +669,7 @@ function openDialog(content, returnTo) {
   dialog.innerHTML = content;
   dialogDirty = () => false;
   dialog.showModal();
+  trackOverlayHistory();
 }
 function closeDialog(force = false) {
   if (!force && dialogDirty()) {
@@ -703,6 +708,7 @@ function showTaskSearch(trigger) {
   form.inert = false;
   trigger.setAttribute('aria-expanded', 'true');
   input.focus({ preventScroll: true });
+  trackOverlayHistory();
 }
 function closeTaskSearch(restoreFocus = true) {
   const form = activeSearch();
@@ -713,6 +719,7 @@ function closeTaskSearch(restoreFocus = true) {
   const trigger = document.querySelector('[data-action="search"]');
   trigger.setAttribute('aria-expanded', 'false');
   if (restoreFocus) trigger.focus({ preventScroll: true });
+  releaseOverlayHistory();
   sync?.wake();
   return true;
 }
@@ -1152,8 +1159,35 @@ function toggleTask(task, completed, keyboard) {
   if (height) animateCompletion(task, listId, nextId, height);
 }
 
+function trackOverlayHistory() {
+  if (android || historyBackPending || activeTaskScreen || !window.history
+      || window.navigator?.userActivation?.hasBeenActive === false) return;
+  if (!window.history.state?.noticasOverlay) {
+    window.history.pushState({ ...window.history.state, noticasOverlay: true }, '');
+  }
+}
+
+function hasBoardOverlay() {
+  return dialog.open || categoryManager.open || menu || activeSearch();
+}
+
+function backFromScreen() {
+  if (historyBackPending) return;
+  historyBackPending = true;
+  window.history.back();
+}
+
+function releaseOverlayHistory() {
+  if (android || !window.history?.state?.noticasOverlay) return;
+  // A menu action can close one overlay and open another in the same click.
+  clearTimeout(overlayHistoryTimer);
+  overlayHistoryTimer = setTimeout(() => {
+    if (window.history.state?.noticasOverlay && !hasBoardOverlay()) backFromScreen();
+  }, 0);
+}
+
 function openTaskScreen(card, { fromHistory = false } = {}) {
-  if (!card || taskScreen.open || taskScreenBackPending) return;
+  if (!card || taskScreen.open || historyBackPending) return;
   activeInlineEdit?.();
   closeMenu(false);
   const { task: taskId, listId } = card.dataset;
@@ -1178,8 +1212,7 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
       closeMenu(false);
       // An in-app dismissal must leave the task's history entry too.
       if (!android && window.history.state?.noticasTask === taskId) {
-        taskScreenBackPending = true;
-        window.history.back();
+        backFromScreen();
       }
       if (edited) renderApp();
       const restored = app.querySelector(`[data-task="${taskId}"]`);
@@ -1192,13 +1225,14 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
   });
   activeTaskScreen = { ...screen, taskId };
   if (!android && !fromHistory) {
-    window.history.pushState({ ...window.history.state, noticasTask: taskId }, '');
+    const { noticasOverlay, ...entry } = window.history.state || {};
+    const method = noticasOverlay ? 'replaceState' : 'pushState';
+    window.history[method]({ ...entry, noticasTask: taskId }, '');
   }
   refreshStatus();
 }
 
 function restoreTaskScreen() {
-  taskScreenBackPending = false;
   const taskId = window.history?.state?.noticasTask;
   if (taskId === activeTaskScreen?.taskId) return;
   activeTaskScreen?.close();
@@ -1212,6 +1246,20 @@ function restoreTaskScreen() {
     revealTask(card);
     openTaskScreen(card, { fromHistory: true });
   });
+}
+
+function restoreScreenFromHistory() {
+  const closedInApp = historyBackPending;
+  historyBackPending = false;
+  clearTimeout(overlayHistoryTimer);
+  if (!closedInApp && !window.history.state?.noticasOverlay && hasBoardOverlay()) {
+    closeMenu(false);
+    closeTaskSearch();
+    if (dialog.open) closeDialog();
+    if (!dialog.open && categoryManager.open) categoryManager.close();
+  }
+  restoreTaskScreen();
+  if (hasBoardOverlay()) trackOverlayHistory();
 }
 
 function deleteTask(card) {
@@ -1290,6 +1338,7 @@ document.addEventListener('pointercancel', releaseCategoryPress, true);
 window.addEventListener('blur', releaseCategoryPress);
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
+  if (dialog.open) trackOverlayHistory();
   if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
@@ -1374,6 +1423,7 @@ document.addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
+  if (dialog.open) trackOverlayHistory();
   app.classList.remove('category-pointer-focus');
   if (event.key === 'Escape' && !event.isComposing && closeTaskSearch()) {
     event.preventDefault();
@@ -1407,6 +1457,7 @@ categoryManager.addEventListener('close', () => {
   categoryManagerDrag = null;
   document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
 });
+for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
 function saveOpenEdits() {
   activeInlineEdit?.();
   activeTaskScreen?.save();
@@ -1445,7 +1496,7 @@ restoreHighlight();
 renderApp();
 if (loaded?.fresh) persist();
 if (!android) {
-  window.addEventListener('popstate', restoreTaskScreen);
+  window.addEventListener('popstate', restoreScreenFromHistory);
   restoreTaskScreen();
 }
 if (sync) {

@@ -37,7 +37,7 @@ if (hosted) {
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
   const version = hash.digest('hex').slice(0, 24);
   const release = `releases/${version}`;
-  const hostedHtml = html.replaceAll('="./src/', `="./${release}/src/`);
+  const hostedHtml = html.replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
   await mkdir(`${output}/${release}`, { recursive: true });
   await rename(`${output}/src`, `${output}/${release}/src`);
   await writeFile(`${output}/index.html`, hostedHtml);

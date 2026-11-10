@@ -3,6 +3,7 @@ const prefix = 'noticas-shell-';
 const cacheName = prefix + VERSION;
 const scope = new URL(self.registration.scope);
 const releasePath = new URL('releases/', scope).pathname;
+const releasePage = /^releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/;
 const legacyPath = new URL('src/', scope).pathname;
 const assets = SHELL.map(path => new URL(path, scope).href);
 const shell = new URL(`releases/${VERSION}/`, scope).href;
@@ -76,7 +77,8 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== scope.origin) return;
-  if (request.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === scope.pathname + 'index.html')) {
+  const page = url.pathname.slice(scope.pathname.length);
+  if (request.mode === 'navigate' && (page === '' || page === 'index.html' || releasePage.test(page))) {
     event.respondWith(navigate(request));
     event.waitUntil(cleanOldCaches().catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));

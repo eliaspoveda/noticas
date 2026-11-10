@@ -4,6 +4,11 @@ import { copy as t } from './text.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
 
+// A hosted release shell can also be reached directly from browser history.
+if (!isAndroid && /^\/releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
+  history.replaceState(history.state, '', '/' + location.search + location.hash);
+}
+
 let pairingRequest = takePairingRequest();
 window.addEventListener('hashchange', () => {
   const request = takePairingRequest();
@@ -27,6 +32,7 @@ const client = window.supabase.createClient(supabaseUrl, publishableKey, {
 const { auth } = client;
 const app = document.querySelector('#app');
 const verifiedKey = `noticas.account.${ownerId}.verified`;
+const checkingSession = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
 
 // Local auth development serves source files directly, without an offline cache.
 if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
@@ -42,7 +48,7 @@ function leaveWorkspace() {
   try { localStorage.removeItem(verifiedKey); } catch { /* Storage can be disabled. */ }
   account.closeWorkspace?.();
   account.id = null;
-  app.replaceChildren();
+  app.innerHTML = checkingSession;
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.close();
     dialog.replaceChildren();
@@ -76,7 +82,13 @@ async function openWorkspace() {
       return account.id ? error : null;
     } catch (error) { return error; }
   };
-  await import('./app.js');
+  try {
+    await import('./app.js');
+  } catch (error) {
+    account.id = null;
+    app.innerHTML = '<main id="main" class="signin-page" tabindex="-1"><p role="alert">Noticas couldn’t open your workspace. <a href="">Reload Noticas</a></p></main>';
+    console.error(error);
+  }
 }
 
 function showSignIn(message = '') {
@@ -138,7 +150,7 @@ function showSignIn(message = '') {
   };
 }
 
-app.innerHTML = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
+app.innerHTML = checkingSession;
 const networkError = { name: 'AuthRetryableFetchError' };
 const { data, error } = navigator.onLine
   ? await auth.getUser().catch(() => ({ data: {}, error: networkError }))

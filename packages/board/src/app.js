@@ -9,6 +9,7 @@ import {
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
 import { attachListNavigation } from './list-navigation.js';
+import { attachListTooltips } from './list-tooltips.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -64,6 +65,7 @@ const compactCategories = () => isAndroid || narrow.matches;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
+const hideListTooltip = attachListTooltips(app);
 const notification = document.querySelector('#toast');
 const completionToastDuration = 8000;
 let renderedToast = null;
@@ -549,6 +551,7 @@ function labelCategoryPanel() {
 }
 
 function renderApp(focus = null, { switchingCategory = false } = {}) {
+  hideListTooltip();
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
@@ -977,7 +980,6 @@ function editListTitle(listId, { hideOutline = false } = {}) {
       title.setAttribute('aria-label', p.drag(name));
       listTab(listId).firstElementChild.textContent = name;
       menuButton.setAttribute('aria-label', p.menu(name));
-      menuButton.title = p.menu(name);
     }
     activeInlineEdit = null;
     events.abort();

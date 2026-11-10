@@ -295,6 +295,13 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none; color:var(--accent) }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+.list-tooltip { position:fixed; z-index:3; padding-top:4px }
+.list-tooltip.above { padding:0 0 4px }
+.list-tooltip>span {
+  display:block; padding:6px 10px; border:1px solid color-mix(in srgb,var(--line) 50%,var(--hover));
+  border-radius:8px; background:var(--hover); color:var(--ink); box-shadow:0 3px 8px #0005;
+  font-size:13px; line-height:1.2; white-space:nowrap
+}
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 .task,.completed-toggle {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;

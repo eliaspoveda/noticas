@@ -7,9 +7,10 @@ export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
 
-export function iconButton(action, label, glyph, attrs = '') {
+export function iconButton(action, label, glyph, attrs = '', tooltip = '') {
   const escapedLabel = e(label);
-  return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" title="${escapedLabel}" ${attrs}`);
+  const hint = tooltip ? `data-tooltip="${e(tooltip)}"` : `title="${escapedLabel}"`;
+  return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" ${hint} ${attrs}`);
 }
 
 export function colourPickerHTML(name, label, selected) {
@@ -158,8 +159,8 @@ function listHTML(list, expanded) {
     <header class="list-head">
       <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${iconButton('task.add', t.addTask, 'plus', attrs)}
-      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`)}
+      ${iconButton('task.add', t.addTask, 'plus', attrs, t.addTask)}
+      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, 'Options')}
     </header>
     <div class="list-body">
       <div class="list-content">

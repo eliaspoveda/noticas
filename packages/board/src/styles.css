@@ -300,15 +300,20 @@ input.list-title-input[type="text"] {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
   transition:background-color 220ms ease,border-color 140ms
 }
-.task:hover,.completed-toggle:hover { background-color:#ffffff04 }
+.task:hover { background-color:#ffffff04 }
+@media(hover:hover) {
+  .completed-toggle:hover { background-color:#ffffff04 }
+}
 .completed-section:not(.completed-drag-source):not(:has(.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }
 .completed-section { margin-top:6px }
+.task-list:has(>[data-task]:not([hidden])) + .completed-section { margin-top:16px }
 .completed-toggle {
   align-items:center; column-gap:6px;
   min-height:40px; padding:6px var(--list-inset); list-style:none;
-  color:#c4c7c5; font-size:15px; cursor:pointer
+  color:#c4c7c5; font-size:15px; cursor:pointer; -webkit-tap-highlight-color:transparent
 }
+.completed-toggle:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;

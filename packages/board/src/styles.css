@@ -150,6 +150,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-field input[type="search"] {
   display:block; min-width:0; min-height:44px; padding:8px 10px; border:0; border-radius:8px; background:var(--surface)
 }
+.search-field input:focus { box-shadow:none }
 .search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;

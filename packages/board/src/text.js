@@ -14,7 +14,7 @@ export const copy = {
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details', detailsPlaceholder: 'Add details, or paste a website link…',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Press Enter to place or Escape to cancel.',
-  listMoveHelp: 'Press Space to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
+  listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskCompletedWithUndo: 'Task completed. Undo is available.', taskReopened: 'Task reopened.',
   markCompleted: 'Mark completed', reopenTask: 'Reopen task',

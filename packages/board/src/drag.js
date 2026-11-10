@@ -293,7 +293,6 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   }
   board.addEventListener('keydown', event => {
     const handle = event.target.closest(handleSelector);
-    if (type === 'list' && event.key === 'Enter' && handle?.dataset?.action) return;
     const lift = tabs ? event.shiftKey && event.key === ' ' : event.key === ' ' || event.key === 'Enter';
     if (!lift || event.repeat || !handle || handle.disabled || drag || !canStart()) return;
     event.preventDefault();
@@ -306,10 +305,10 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   });
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
+    if (type === 'list' && event.target.closest('[data-action]')) return;
     const handle = event.target.closest(handleSelector)
       || (type === 'list' ? event.target.closest('.list-head')?.querySelector('[data-drag]') : null);
-    const action = type === 'list' && event.target.closest('[data-action]');
-    if (!handle || handle.disabled || (action && action !== handle)) return;
+    if (!handle || handle.disabled) return;
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
     const original = items();

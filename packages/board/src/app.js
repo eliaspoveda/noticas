@@ -739,7 +739,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   activeInlineEdit?.();
   const categoryId = state.selectedId;
   const list = document.querySelector(`[data-list="${listId}"]`);
-  const title = list?.querySelector('[data-action="list.title"]');
+  const title = list?.querySelector('.list-title-drag');
   if (!title) return;
   closeMenu(false);
   const original = title.textContent;
@@ -762,7 +762,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
     if (!cancel && name && name !== original) {
       if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
       title.textContent = name;
-      title.setAttribute('aria-label', p.editField('title', name));
+      title.setAttribute('aria-label', p.drag(name));
       menuButton.setAttribute('aria-label', p.menu(name));
       menuButton.title = p.menu(name);
     }
@@ -1198,8 +1198,7 @@ document.addEventListener('click', event => {
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'list.add': addList({ hideOutline: event.detail > 0 }); break;
-    case 'list.title':
-    case 'list.rename': editListTitle(id ?? target.dataset.drag, { hideOutline: event.detail > 0 }); break;
+    case 'list.rename': editListTitle(id, { hideOutline: event.detail > 0 }); break;
     case 'list.undo-move': undoListMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'list.menu': showMenu('list', id, target); break;

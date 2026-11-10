@@ -1,6 +1,5 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
-import { isAndroid } from './platform.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -54,7 +53,6 @@ function categoryNavigationHTML({ categories }, cat) {
 
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
-    if (isAndroid) return '';
     return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
@@ -62,8 +60,7 @@ export function taskFieldHTML(task, field) {
   const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
   const open = field === 'title'
     ? `<button type="button" class="task-field-edit" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '';
-  const edit = isAndroid ? ''
-    : `<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
+  const edit = `<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
   return `<${tag} class="task-field">${text}${open}${edit}</${tag}>`;
 }
 
@@ -165,7 +162,7 @@ export function searchResultsHTML(results) {
 
 export function toastHTML(toast, hasDeletions) {
   return `<span${toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
-    ${toast.undoAction !== 'undo' || hasDeletions ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
+    ${toast.undoAction && (toast.undoAction !== 'undo' || hasDeletions) ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 

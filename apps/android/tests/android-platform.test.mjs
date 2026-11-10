@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sharedTask } from '../web/src/android-platform.js';
+import { sharedTask } from '../../../packages/board/src/share-dialog.js';
 import { newPairingRequest, pairingLink, readPairingLink } from '../../../packages/board/src/pairing.js';
 
 test('shared text fits the workspace model without treating it as markup', () => {

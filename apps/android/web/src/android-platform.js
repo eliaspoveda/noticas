@@ -32,12 +32,3 @@ export function exportToFiles(backup, filename) {
 export function androidHaptic() {
   return send({ type: 'haptic' });
 }
-
-export function sharedTask(text) {
-  const [first, ...lines] = text.trim().split(/\r?\n/);
-  if (/^https?:\/\/\S+$/i.test(first)) {
-    return { title: 'Review shared link', details: text.trim().slice(0, 10000) };
-  }
-  const details = first.length > 300 ? text.trim() : lines.join('\n').trim();
-  return { title: first.slice(0, 300), details: details.slice(0, 10000) };
-}

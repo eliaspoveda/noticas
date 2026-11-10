@@ -3,6 +3,8 @@ import { isAndroid } from './platform.js';
 
 const pairingOrigin = 'https://noticas.grupico.com';
 const fragmentPattern = /^#pair=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([\w-]{43})$/;
+const pairingPage = () => isAndroid || !globalThis.location
+  ? new URL(pairingOrigin) : new URL(location.pathname, location.origin);
 
 export const pairingLifetime = 5 * 60 * 1000;
 
@@ -10,7 +12,7 @@ export function newPairingRequest() {
   return { id: crypto.randomUUID(), secret: randomSecret() };
 }
 
-export function pairingLink({ id, secret }, page = isAndroid ? pairingOrigin : new URL(location.pathname, location.origin)) {
+export function pairingLink({ id, secret }, page = pairingPage()) {
   const url = new URL(page);
   url.hash = `pair=${id}.${secret}`;
   return url.href;
@@ -24,7 +26,8 @@ function parseFragment(fragment) {
 export function readPairingLink(link) {
   try {
     const url = new URL(link.trim());
-    if (url.origin === pairingOrigin && url.pathname === '/' && !url.username && !url.password && !url.search) {
+    const page = pairingPage();
+    if (url.origin === page.origin && url.pathname === page.pathname && !url.username && !url.password && !url.search) {
       return parseFragment(url.hash);
     }
   } catch { /* A non-Noticas QR code can be ignored. */ }

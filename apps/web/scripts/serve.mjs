@@ -17,15 +17,16 @@ if (!preview) {
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['sw.js'] : [])];
+const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'] : [])];
 const port = Number(process.env.PORT || 4173);
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 http.createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    const file = resolve(root, `.${path === '/' ? '/index.html' : path}`);
+    const file = resolve(root, `.${path.endsWith('/') ? `${path}index.html` : path}`);
     const relative = file.slice(root.length + 1);
-    if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep))) {
+    const releaseAsset = hosted && /^releases\/[a-f0-9]{24}\/(?:index\.html|src\/[\w.-]+)$/.test(relative);
+    if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset)) {
       res.writeHead(404); res.end('Not found'); return;
     }
     let body = authPreview && relative === join('src', 'auth-config.js')

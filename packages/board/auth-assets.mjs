@@ -6,6 +6,8 @@ export const authLibraries = {
   'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
   'src/supabase.LICENSE.txt': 'node_modules/@supabase/supabase-js/LICENSE',
   'src/qrcode.js': 'node_modules/qrcode-generator/dist/qrcode.mjs',
+  'src/jsQR.js': 'node_modules/jsqr/dist/jsQR.js',
+  'src/jsQR.LICENSE.txt': 'node_modules/jsqr/LICENSE',
 };
 
 export function authenticatedIndex(html, supabaseUrl) {

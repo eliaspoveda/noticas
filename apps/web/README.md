@@ -19,6 +19,7 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 - **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
 - **Search.** Click the magnifying glass to find tasks by title or details across all categories, including completed tasks. Select a result to open its list and jump to the task. Search works offline.
 - **Undo.** Use **Undo** in the deletion notification to restore what you just deleted.
+- **Share into Noticas.** Install the hosted app from Chrome on Android. When another app shares text or a link, choose Noticas, review the task, and pick its list.
 
 ### Keyboard shortcuts
 
@@ -36,7 +37,7 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 ## Encrypted sync
 
 1. Sign in on the device with your notes. Open **⋯ → Set up sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
-2. On another device, sign in with the same account and choose **⋯ → Unlock sync → Show pairing code**. Scan the code with a phone that has access to your notes and approve in Noticas. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
+2. On another device, sign in with the same account and choose **⋯ → Unlock sync → Show pairing code**. On a device that already has access, open **⋯ → Settings → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
 If both devices edit from the same revision, **Sync needs attention** lets you export both versions and choose which to sync. The other version stays under **Recovery copies** on the device where you made the choice. Download it there and use **⋯ → Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.

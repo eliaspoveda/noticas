@@ -1,27 +1,6 @@
-:root {
-  --board-gap:var(--board-gutter); --board-snap:x mandatory;
-  --list-width:100%; --list-header-touch:pan-x
-}
+:root { --list-header-touch:pan-x }
 
 .signin-page { min-height:100dvh; display:grid; place-items:center; padding:24px; overflow:auto }
 .signin-card { width:min(100%,380px); padding:24px; border:1px solid var(--line); border-radius:24px; background:var(--surface) }
 .signin-card h1 { margin:0 0 24px; font-size:26px; font-weight:400 }
 .signin-error:not(:empty) { margin-top:14px; line-height:1.5 }
-.compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
-  min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
-}
-.share-error:empty { position:absolute }
-.settings-actions [data-action="pair.scan"]::after {
-  content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
-  border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
-}
-.qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
-.qr-preview[hidden] { display:none }
-#share-destination {
-  width:100%; font:inherit; font-size:16px; color:var(--ink); border:1px solid #8e918f
-}
-@media(hover:none) {
-  :root { --list-action-width:48px }
-  .icon-button { min-width:48px; width:48px; min-height:48px }
-  .task-check { --task-check-height:48px; min-width:48px }
-}

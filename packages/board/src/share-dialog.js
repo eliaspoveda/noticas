@@ -1,7 +1,16 @@
 import { transition, uid } from './core.js';
-import { sharedTask } from './android-platform.js';
 import { button, compactDialogHTML } from './view.js';
 import { copy as t, escapeHTML as e } from './text.js';
+
+export function sharedTask(text) {
+  const trimmed = text.trim();
+  const [first, ...lines] = trimmed.split(/\r?\n/);
+  if (/^https?:\/\/\S+$/i.test(first)) {
+    return { title: 'Review shared link', details: trimmed.slice(0, 10000) };
+  }
+  const details = first.length > 300 ? trimmed : lines.join('\n').trim();
+  return { title: first.slice(0, 300), details: details.slice(0, 10000) };
+}
 
 export function showSharedTaskDialog({ text, finishShare, state, category, dialog, openDialog, trackChanges, saveTask }) {
   const { title, details } = sharedTask(text);

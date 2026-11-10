@@ -24,7 +24,7 @@ export function showPairingScanner({ dialog, open, close, approve }) {
     <video class="qr-preview" playsinline muted aria-hidden="true" hidden></video>
     <p class="dialog-description" role="status"></p>
     <div><label class="field-label" for="pairing-link">Pairing link</label>
-      <input id="pairing-link" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <input id="pairing-link" type="text" inputmode="url" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <p class="danger-text" role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">Check link</button>`;

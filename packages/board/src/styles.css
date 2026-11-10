@@ -352,7 +352,6 @@ input.list-title-input[type="text"] {
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
 [data-action="task.open"] { display:none }
-[data-platform="android"] [data-action="task.open"] { display:block }
 .task-field a { position:relative; z-index:1 }
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
   display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
@@ -441,6 +440,15 @@ input::placeholder,textarea::placeholder { color:#9aa0a6 }
 textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .dialog-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:27px }
 .dialog-description { font-size:14px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere }
+.compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
+  min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
+}
+.share-error:empty { position:absolute }
+#share-destination {
+  width:100%; font:inherit; font-size:16px; color:var(--ink); border:1px solid #8e918f
+}
+.qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
+.qr-preview[hidden] { display:none }
 #task-screen {
   position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
   margin:0; padding:0; border:0; border-radius:0; background:var(--paper); box-shadow:none; overflow:hidden
@@ -647,11 +655,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @keyframes pop { from { opacity:0; translate:0 -3px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
-  :root { --list-action-width:40px }
+  :root { --list-action-width:48px }
+  .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
   .compact-dialog>.dialog-actions>button,.workspace-menu button,.settings-actions button { min-height:44px }
-  .task { min-height:44px }
-  .list-head>.icon-button { height:44px }
-  .task-check { --task-check-height:40px; min-width:32px }
+  .task { min-height:48px; grid-template-columns:40px minmax(0,1fr) }
+  .task-check { --task-check-height:48px; width:48px; margin-top:-7px }
+  .task-check>span { align-self:start; margin-top:10px }
   .completed-toggle { min-height:44px }
 }
 @media(any-pointer:coarse) { .highlight-option { flex-basis:44px; height:44px } }

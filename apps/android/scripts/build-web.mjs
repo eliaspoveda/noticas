@@ -42,8 +42,6 @@ if (personal) {
   html = authenticatedIndex(html, config.supabaseUrl);
   const libraries = {
     ...authLibraries,
-    'src/jsQR.js': 'node_modules/jsqr/dist/jsQR.js',
-    'src/jsQR.LICENSE.txt': 'node_modules/jsqr/LICENSE',
     'src/qrcode.LICENSE.txt': qrcodeLicense,
   };
   for (const [file, source] of Object.entries(libraries)) await cp(source, `${output}/${file}`);

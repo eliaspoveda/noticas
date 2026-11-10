@@ -12,9 +12,12 @@ import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
+import { showPairingScanner } from './qr-camera.js';
+import { showSharedTaskDialog } from './share-dialog.js';
+import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
 
-const android = isAndroid ? await import('./android-features.js') : null;
+const android = isAndroid ? await import('./android-platform.js') : null;
 
 const highlightKey = 'noticas.highlight.v1';
 let storage;
@@ -42,7 +45,7 @@ let activeTaskScreen = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
-const usesTaskScreen = () => isAndroid || narrow.matches;
+const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
 const notification = document.querySelector('#toast');
@@ -802,7 +805,7 @@ function addTask(listId) {
     events.abort();
     if (saveDraft) {
       card.outerHTML = taskHTML({ id, title, details, done: false }, listId);
-      if (focus) activeTasks.querySelector(`[data-task="${id}"] [data-field="title"]`)?.focus({ preventScroll: true });
+      if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       card.remove();
       if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
@@ -879,7 +882,7 @@ function settings({ fromRestore = false } = {}) {
       ${button('backup.restore', t.restoreBackup)}
     </div>
     ${account.signOut ? `<div class="settings-actions">
-      ${android ? button('pair.scan', 'Scan pairing code') : ''}
+      ${button('pair.scan', 'Scan pairing code')}
       ${button('account.signOut', t.signOut)}
     </div>` : ''}
   </div>`;
@@ -1097,8 +1100,7 @@ function openTaskScreen(card) {
       const restored = app.querySelector(`[data-task="${taskId}"]`);
       if (toggle && restored) toggleTask(restored, !task.done, false);
       else {
-        const selector = usesTaskScreen() ? '[data-action="task.open"]' : '[data-field="title"]';
-        restored?.querySelector(selector)?.focus({ preventScroll: true });
+        restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       }
       sync?.wake();
     },
@@ -1185,7 +1187,7 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
-    if (usesTaskScreen() && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
+    if (narrow.matches && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
     return;
   }
   dragController?.cancel();
@@ -1240,7 +1242,7 @@ document.addEventListener('click', event => {
     }
     case 'pair.scan':
       activeInlineEdit?.();
-      android?.showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
+      showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
       break;
     case 'settings': settings(); break;
     case 'account.signOut': signOut(); break;
@@ -1291,7 +1293,7 @@ function saveOpenEdits() {
 window.addEventListener('pagehide', saveOpenEdits);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
-  if (android) saveOpenEdits();
+  if (android || narrow.matches) saveOpenEdits();
   else activeTaskScreen?.save();
 });
 window.addEventListener('resize', () => {
@@ -1356,6 +1358,16 @@ if (android) window.noticasBack = () => {
 };
 
 android?.readyForShares(showSharedTask);
+if (!android && account.id && 'caches' in window && 'locks' in navigator) {
+  const receiveShare = () => receiveWebShare(showSharedTask, () => {
+    const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
+    toast = { message };
+    renderToast();
+    announce(message);
+  });
+  window.addEventListener('hashchange', receiveShare);
+  receiveShare();
+}
 
 function showSharedTask(text, finishShare) {
   const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface?.open);
@@ -1364,7 +1376,7 @@ function showSharedTask(text, finishShare) {
     return;
   }
   activeInlineEdit?.();
-  android.showSharedTaskDialog({
+  showSharedTaskDialog({
     text, finishShare, state, category: current(), dialog, openDialog,
     trackChanges: isDirty => { dialogDirty = isDirty; },
     saveTask(next, id) {

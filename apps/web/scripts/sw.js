@@ -6,7 +6,9 @@ const releasePath = new URL('releases/', scope).pathname;
 const legacyPath = new URL('src/', scope).pathname;
 const assets = SHELL.map(path => new URL(path, scope).href);
 const shell = new URL(`releases/${VERSION}/`, scope).href;
-const favicon = new URL('favicon.svg', scope).href;
+const staticAssets = new Set(assets.filter(url => !new URL(url).pathname.startsWith(releasePath)));
+const shareTarget = new URL('share-target', scope);
+const shareCacheName = 'noticas-shares';
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
@@ -36,17 +38,51 @@ async function navigate(request) {
   return await caches.match(shell, { cacheName }) || response || Response.error();
 }
 
+async function cleanExpiredShares() {
+  if (!await caches.has(shareCacheName)) return;
+  const cache = await caches.open(shareCacheName);
+  await Promise.all((await cache.keys()).map(async key => {
+    const response = await cache.match(key);
+    if (response && Date.parse(response.headers.get('Expires')) <= Date.now()) await cache.delete(key);
+  }));
+}
+
+async function acceptShare(request) {
+  try {
+    const fields = await request.formData();
+    const parts = ['title', 'text', 'url'].map(name => fields.get(name))
+      .filter(value => typeof value === 'string').map(value => value.trim().slice(0, 10301)).filter(Boolean);
+    const text = [...new Set(parts)].join('\n').slice(0, 10301);
+    if (!text) return new Response('Share some text or a link to add a task to Noticas.', { status: 400 });
+
+    const id = crypto.randomUUID();
+    const cache = await caches.open(shareCacheName);
+    await cache.put(`${shareTarget.href}/${id}`, new Response(text, {
+      headers: { Expires: new Date(Date.now() + 60 * 60 * 1000).toUTCString() },
+    }));
+    return Response.redirect(new URL(`#share=${id}`, scope).href, 303);
+  } catch {
+    return new Response('Noticas couldn’t open this share. Try sharing the text or link again.', { status: 400 });
+  }
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
+  if (request.mode === 'navigate' && request.method === 'POST' && request.url === shareTarget.href) {
+    event.respondWith(acceptShare(request));
+    event.waitUntil(cleanExpiredShares().catch(() => {}));
+    return;
+  }
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== scope.origin) return;
   if (request.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === scope.pathname + 'index.html')) {
     event.respondWith(navigate(request));
     event.waitUntil(cleanOldCaches().catch(() => {}));
+    event.waitUntil(cleanExpiredShares().catch(() => {}));
   } else if (url.pathname.startsWith(releasePath) || url.pathname.startsWith(legacyPath)) {
     event.respondWith(caches.match(request).then(response => response || fetch(request)));
-  } else if (url.href === favicon) {
+  } else if (staticAssets.has(url.href)) {
     event.respondWith(caches.match(request, { cacheName }).then(response => response || fetch(request)));
   }
 });

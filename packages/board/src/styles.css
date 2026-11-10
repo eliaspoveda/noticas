@@ -172,6 +172,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .category-tabs {
+  --tab-track-inset:4px;
   position:relative; isolation:isolate; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
@@ -185,8 +186,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transform:translateY(-50%); background:var(--surface);
   pointer-events:none
 }
-.category-tabs>.category-tab:first-child { padding-inline-start:4px }
-.category-tabs>.category-tab:last-child { padding-inline-end:4px }
+.category-tabs>.category-tab:first-child { padding-inline-start:var(--tab-track-inset) }
+.category-tabs>.category-tab:last-child { padding-inline-end:var(--tab-track-inset) }
 .category-tabs>.category-tab:first-child::before {
   border-start-start-radius:var(--board-surface-radius); border-end-start-radius:var(--board-surface-radius)
 }
@@ -200,6 +201,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr);
   align-items:center; min-width:0; min-height:36px; padding:8px 14px; border-radius:inherit
 }
+.category-tabs>.category-tab:first-child .category-tab-pill { padding-inline-start:calc(var(--list-inset) - var(--tab-track-inset)) }
 /* Size every label at the selected weight so switching tabs cannot shift the track. */
 .category-tab-pill::before,.category-tab-pill>.category-name { grid-area:1/1 }
 .category-tab-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }

@@ -1,6 +1,6 @@
 import { readPairingLink } from './pairing.js';
 import { copy as t } from './text.js';
-import { button, compactDialogHTML } from './view.js';
+import { compactDialogHTML } from './view.js';
 
 let decoder;
 function loadDecoder() {
@@ -26,9 +26,8 @@ export function showPairingScanner({ dialog, open, close, back, approve }) {
     <div><label class="field-label" for="pairing-link">Pairing link</label>
       <input id="pairing-link" type="text" inputmode="url" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <p class="danger-text" role="alert" hidden></p>`;
-  const actions = `${button('dialog.back', t.back, null, 'secondary-button')}
-    <button class="primary-button" type="submit">Check link</button>`;
-  open(compactDialogHTML(t.scanPairingCode, content, actions, { wide: true, form: true }));
+  const actions = '<button class="primary-button" type="submit">Check link</button>';
+  open(compactDialogHTML(t.scanPairingCode, content, actions, { wide: true, form: true, headerBack: true }));
   dialog.querySelector('#dialog-title').focus();
   const video = dialog.querySelector('video');
   const status = dialog.querySelector('[role="status"]');

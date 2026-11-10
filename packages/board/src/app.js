@@ -47,6 +47,7 @@ let menu = null;
 let menuExit = null;
 let toast = null;
 let dialogReturn = null;
+let dialogMotion = [];
 let dialogDirty = () => false;
 let dragController;
 let boardNavigation;
@@ -816,14 +817,43 @@ function openListReorder(tab) {
   pulse();
   return true;
 }
-function openDialog(content, returnTo) {
+function cancelDialogMotion() {
+  for (const animation of dialogMotion) animation.cancel();
+  dialogMotion = [];
+}
+function openDialog(content, returnTo, direction) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
   dialog.classList.remove('dialog-closing');
-  dialog.innerHTML = content;
+  const navigating = Boolean(direction && dialog.open);
+  // Start from the visible bounds if the user reverses direction mid-transition.
+  const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
+  cancelDialogMotion();
+  dialog.classList.toggle('dialog-navigating', navigating);
+  if (typeof content === 'string') dialog.innerHTML = content;
+  else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
+  if (from) {
+    const to = dialog.getBoundingClientRect();
+    const x = from.left - to.left;
+    const y = from.top - to.top;
+    const scaleX = from.width / to.width;
+    const scaleY = from.height / to.height;
+    const slide = direction === 'back' ? -16 : 16;
+    const timing = { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' };
+    dialogMotion = [
+      dialog.animate([
+        { transform: `translate(${x}px,${y}px) scale(${scaleX},${scaleY})`, transformOrigin: 'top left' },
+        { transform: 'none', transformOrigin: 'top left' },
+      ], timing),
+      dialog.firstElementChild.animate([
+        { opacity: 0, translate: `${slide}px 0` },
+        { opacity: 1, translate: '0px 0' },
+      ], timing),
+    ];
+  }
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
@@ -841,7 +871,8 @@ function closeDialog(force = false) {
   if (taskConfirmation?.open) taskConfirmation.close();
   listReorderDrag?.cancel();
   listReorderDrag = null;
-  dialog.close(); dialog.classList.remove('dialog-closing'); dialogDirty = () => false;
+  cancelDialogMotion();
+  dialog.close(); dialog.classList.remove('dialog-closing', 'dialog-navigating'); dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -924,6 +955,7 @@ function dismissDialog() {
     listReorderDrag.cancel();
     dialog.style.setProperty('--list-reorder-exit-start', getComputedStyle(dialog).translate);
   }
+  cancelDialogMotion();
   dialog.classList.add('dialog-closing');
   dialog.firstElementChild.inert = true;
   const [animation] = dialog.getAnimations();
@@ -1147,9 +1179,6 @@ function restoreColour({ name, key }) {
   try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
   applyColour(name, colour);
 }
-function colourPicker({ name, label }) {
-  return colourPickerHTML(name, label, document.documentElement.dataset[name]);
-}
 function bindColourPicker({ name, key, saveFailed }) {
   const picker = dialog.querySelector(`#${name}-picker`);
   picker.onchange = ({ target }) => {
@@ -1184,7 +1213,7 @@ function settings(returnAction) {
       </button>
     </div>` : ''}
     <div class="settings-actions">
-      ${colourPicker(highlightPreference)}
+      ${button('settings.highlight', t.highlightColour, null, '', 'aria-haspopup="dialog"')}
       ${avatarPreference ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
       ${android ? `<label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
@@ -1203,24 +1232,27 @@ function settings(returnAction) {
     </div>` : ''}
   </div>`;
   positionSettings();
-  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), settingsTrigger());
+  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), settingsTrigger(), returnAction ? 'back' : undefined);
   refreshSyncStatus();
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
-  bindColourPicker(highlightPreference);
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
   };
 }
-function showAvatarSettings() {
-  if (!avatarPreference) return;
-  const content = `<div class="settings-content">${colourPicker(avatarPreference)}</div>`;
-  const back = button('settings.back', t.back, null, 'secondary-button', 'data-return-action="settings.avatar"');
-  openDialog(compactDialogHTML(t.avatarColour, content, back), dialogReturn);
+function openSettingsPanel(action, content) {
+  openDialog(content, dialogReturn, 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
+}
+function showColourSettings(preference, action) {
+  if (!preference) return;
+  const { name, label } = preference;
+  const content = `<div class="settings-content">${colourPickerHTML(name, document.documentElement.dataset[name])}</div>`;
+  openSettingsPanel(action, compactDialogHTML(label, content, null, { headerBack: true }));
   dialog.querySelector('#dialog-title').focus();
-  bindColourPicker(avatarPreference);
+  bindColourPicker(preference);
 }
 async function signOut() {
   activeInlineEdit?.();
@@ -1253,9 +1285,8 @@ function showBackupRestore() {
     <div><label class="field-label" for="backup-file">${t.backupFile}</label>
       <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
     <div class="danger-text backup-restore-error" role="alert"></div>`;
-  const actions = `${button('settings.back', t.back, null, 'secondary-button', 'data-return-action="backup.restore"')}
-    <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
-  openDialog(compactDialogHTML(t.restoreBackup, content, actions, { wide: true }), dialogReturn);
+  const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
+  openSettingsPanel('backup.restore', compactDialogHTML(t.restoreBackup, content, actions, { wide: true, headerBack: true }));
   const input = dialog.querySelector('#backup-file');
   input.focus();
   const confirm = dialog.querySelector('#confirm-restore');
@@ -1623,25 +1654,32 @@ document.addEventListener('click', event => {
       downloadBackup(serializeBackup(state));
       break;
     case 'backup.restore': showBackupRestore(); break;
-    case 'settings.avatar': showAvatarSettings(); break;
-    case 'settings.back': settings(target.dataset.returnAction); break;
+    case 'settings.highlight': showColourSettings(highlightPreference, action); break;
+    case 'settings.avatar': showColourSettings(avatarPreference, action); break;
     case 'sync': {
       const fromSettings = dialog.contains(target);
       const returnTo = fromSettings ? dialogReturn : target;
+      const openPairing = content => openDialog(content, returnTo, 'forward');
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo, dismissOnBackdrop,
+        sync, workspace: state, dialog, close: closeDialog, download: downloadBackup, dismissOnBackdrop,
+        open: content => openDialog(content, returnTo, fromSettings && target.isConnected ? 'forward' : undefined),
         back: fromSettings ? () => settings('sync') : null,
-        pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, returnTo), close: closeDialog, announce }),
+        restore: content => openDialog(content, returnTo, 'back'),
+        pair: back => showPairingCode({ client: account.client, sync, dialog, open: openPairing, close: closeDialog, back, announce }),
         scan: back => showPairingScanner({
-          dialog, open: html => openDialog(html, returnTo), close: closeDialog, back, approve: account.showPairingApproval,
+          dialog, open: openPairing, close: closeDialog, back, approve: account.showPairingApproval,
         }),
       });
       break;
     }
     case 'settings': settings(); break;
     case 'account.switch':
-      account.showSwitcher({ dialog, open: content => openDialog(content, dialogReturn) });
+      account.showSwitcher({
+        dialog,
+        open: (content, direction) => openDialog(content, dialogReturn, direction),
+        back: () => settings('account.switch'),
+      });
       break;
     case 'account.signOut': signOut(); break;
     case 'dialog.close': dismissDialog(); break;
@@ -1712,6 +1750,7 @@ document.addEventListener('visibilitychange', () => {
   else activeTaskScreen?.save();
 });
 window.addEventListener('resize', () => {
+  cancelDialogMotion();
   settleBoardCrossfade?.();
   boardNavigation?.cancel();
   listNavigation?.cancel();
@@ -1723,6 +1762,7 @@ window.addEventListener('resize', () => {
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
+reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
@@ -1776,7 +1816,7 @@ if (android) window.noticasBack = () => {
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (recoveryConfirmation) recoveryConfirmation.close();
   else if (dialog.open) {
-    const back = dialog.querySelector('[data-action="settings.back"], [data-action="dialog.back"]');
+    const back = dialog.querySelector('[data-action="dialog.back"]');
     if (back) back.click();
     else dismissDialog();
   } else if (categoryManager.open) categoryManager.close();

@@ -6,18 +6,23 @@ const unavailable = 'This pairing code has expired or been replaced. Open a new 
 
 function whileOpen(dialog) {
   const controller = new AbortController();
-  dialog.addEventListener('close', () => controller.abort(), { once: true });
-  return controller.signal;
+  dialog.addEventListener('close', () => controller.abort(), { once: true, signal: controller.signal });
+  return controller;
 }
 
-export async function showPairingCode({ client, sync, dialog, open, close, announce }) {
+export async function showPairingCode({ client, sync, dialog, open, close, back, announce }) {
   const content = `
     <p class="dialog-description">Scan this code on a device that already has your workspace and approve the request in Noticas. The code expires in five minutes.</p>
     <div class="pairing-code" hidden></div>
     <p id="pairing-status" class="dialog-description" role="status">Creating a pairing code…</p>`;
-  open(compactDialogHTML('Add this device', content, button('dialog.close', t.cancel, null, 'secondary-button')));
+  open(compactDialogHTML('Add this device', content, null, { headerBack: true }));
   dialog.querySelector('#dialog-title').focus();
-  const signal = whileOpen(dialog);
+  const controller = whileOpen(dialog);
+  const { signal } = controller;
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => {
+    controller.abort();
+    back();
+  };
   const status = dialog.querySelector('#pairing-status');
   const container = dialog.querySelector('.pairing-code');
   const request = newPairingRequest();
@@ -79,7 +84,7 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
     <button id="pairing-approve" type="submit" class="primary-button" hidden>Approve device</button>`;
   open(compactDialogHTML('Approve a device', content, actions, { form: true }));
   dialog.querySelector('#dialog-title').focus();
-  const signal = whileOpen(dialog);
+  const { signal } = whileOpen(dialog);
   const status = dialog.querySelector('#pairing-status');
   const approval = dialog.querySelector('#pairing-approval');
   const approve = dialog.querySelector('#pairing-approve');

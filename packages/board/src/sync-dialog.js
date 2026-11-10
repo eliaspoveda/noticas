@@ -70,7 +70,7 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBack
 }
 
 export function showSyncDialog(options) {
-  const { sync, workspace, dialog, open, close, download, returnTo, back, pair, scan, dismissOnBackdrop } = options;
+  const { sync, workspace, dialog, open, close, download, back, restore, pair, scan, dismissOnBackdrop } = options;
   const { label, mode, detail } = sync.status;
   const conflict = sync.conflict;
   const recoveries = sync.recoveries();
@@ -130,11 +130,12 @@ export function showSyncDialog(options) {
         <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
       </div>`).join('')}
     </section>` : ''}`;
-  const dismiss = back ? button('dialog.back', t.back, null, 'secondary-button')
-    : button('dialog.close', t.cancel, null, 'secondary-button');
+  const dismiss = back ? '' : button('dialog.close', t.cancel, null, 'secondary-button');
   const actions = dismiss + primary;
   const title = review ? 'Review sync changes' : conflict ? 'Choose a workspace' : label;
-  open(compactDialogHTML(title, content, actions, { wide: true, form: usesRecoveryKey || Boolean(review) }), returnTo);
+  open(compactDialogHTML(title, content, actions, {
+    wide: true, form: usesRecoveryKey || Boolean(review), headerBack: Boolean(back),
+  }));
   dialog.querySelector('#dialog-title').focus();
 
   function showError(message) {
@@ -144,16 +145,17 @@ export function showSyncDialog(options) {
   }
   const form = dialog.querySelector('form');
   if (back) dialog.querySelector('[data-action="dialog.back"]').onclick = back;
-  const pairButton = dialog.querySelector('#sync-pair');
-  if (pairButton) pairButton.onclick = pair;
-  const scanButton = dialog.querySelector('#sync-scan');
-  scanButton.onclick = () => {
-    const panel = dialog.firstElementChild;
-    scan(() => {
-      dialog.replaceChildren(panel);
-      scanButton.focus({ preventScroll: true });
-    });
-  };
+  for (const [id, show] of [['sync-pair', pair], ['sync-scan', scan]]) {
+    const control = dialog.querySelector(`#${id}`);
+    if (!control) continue;
+    control.onclick = () => {
+      const panel = dialog.firstElementChild;
+      show(() => {
+        restore(panel);
+        control.focus({ preventScroll: true });
+      });
+    };
+  }
   if (form) dialog.addEventListener('close', () => form.remove(), { once: true });
   const copyKey = dialog.querySelector('#sync-copy-key');
   if (copyKey) copyKey.onclick = async () => {

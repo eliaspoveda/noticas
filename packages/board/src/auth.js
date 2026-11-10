@@ -1,7 +1,7 @@
 import { account } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey } from './auth-config.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { button, compactDialogHTML } from './view.js';
+import { compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
 import './focus.js';
@@ -183,23 +183,22 @@ async function openWorkspace({ id, email, initial }, client) {
       return account.id ? error : null;
     } catch (error) { return error; }
   };
-  account.showSwitcher = ({ dialog, open }) => {
-    function showChoices() {
+  account.showSwitcher = ({ dialog, open, back }) => {
+    function showChoices(direction = 'forward') {
       const choices = accountChoices(id);
       const content = `
         <p class="account-current"><strong>${e(email || t.account)}</strong><small>${t.currentAccount}</small></p>
         ${choices}
         ${switchError}`;
       open(compactDialogHTML(t.switchAccount, content,
-        button('dialog.close', t.cancel, null, 'secondary-button') +
-        `<button type="button" class="primary-button" data-account-add>${t.addAccount}</button>`));
-      dialog.querySelector('#dialog-title').focus();
+        `<button type="button" class="primary-button" data-account-add>${t.addAccount}</button>`, { headerBack: true }), direction);
+      const add = dialog.querySelector('[data-account-add]');
+      (direction === 'back' ? add : dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
+      dialog.querySelector('[data-action="dialog.back"]').onclick = back;
       bindChoices(dialog);
-      dialog.querySelector('[data-account-add]').onclick = () => {
-        open(compactDialogHTML(t.addAccount, signInFields,
-          `<button type="button" class="secondary-button" data-account-back>${t.back}</button>` + signInSubmit,
-          { form: true }));
-        dialog.querySelector('[data-account-back]').onclick = showChoices;
+      add.onclick = () => {
+        open(compactDialogHTML(t.addAccount, signInFields, signInSubmit, { form: true, headerBack: true }), 'forward');
+        dialog.querySelector('[data-action="dialog.back"]').onclick = () => showChoices('back');
         bindSignIn(dialog.querySelector('form'), { isOpen: () => dialog.open });
         dialog.querySelector('#dialog-title').focus();
       };

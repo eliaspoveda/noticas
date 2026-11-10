@@ -551,7 +551,7 @@ dialog {
   border:1px solid #444746; border-radius:24px; padding:24px; width:min(480px,calc(100vw - 32px));
   max-height:calc(100dvh - 32px); overflow:auto; background:#282a2c; color:var(--ink); box-shadow:0 20px 100px #0006
 }
-dialog[open] { animation:dialog-in 180ms var(--ease) }
+dialog[open]:not(.dialog-navigating) { animation:dialog-in 180ms var(--ease) }
 dialog[open].dialog-closing:has(.settings-content) {
   animation:none; opacity:0; transition:opacity 140ms var(--ease)
 }
@@ -691,12 +691,16 @@ dialog:has(>.compact-dialog) {
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
 dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
 dialog:has(.settings-content) {
+  --compact-dialog-width:280px;
   --compact-dialog-height:calc(100dvh - var(--settings-top,12px) - 12px);
   position:fixed; inset:var(--settings-top,12px) var(--settings-right,12px) auto auto; margin:0;
   width:min(var(--compact-dialog-width),calc(100vw - var(--settings-right,12px) - 12px))
 }
 dialog:has(.settings-content)::backdrop { background:transparent }
-dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in 150ms var(--ease) }
+@media(prefers-reduced-motion:no-preference) {
+  #editor::backdrop { transition:background-color 210ms var(--ease) }
+}
+dialog[open]:has(.settings-content):not(.dialog-closing,.dialog-navigating) { animation:settings-in 150ms var(--ease) }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
@@ -704,7 +708,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .compact-dialog-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px 6px 16px
 }
-.compact-dialog:has(.settings-content)>h2 { font-weight:500; outline:none }
+.compact-dialog-heading:has(>[data-action="dialog.back"]) { justify-content:flex-start; padding-inline-start:8px }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
 .compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:8px }
@@ -767,9 +771,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 #category-manager-warning { border-radius:8px; margin:12px 0 }
 .danger-button { min-height:40px; padding:10px 20px; background:var(--danger); color:#601410; border-radius:20px; font-size:14px }
 .danger-button:hover { background:#f8d5d3 }
-.colour-row { display:grid; grid-template-columns:minmax(0,1fr) min(57%,188px); align-items:center; gap:8px }
-.colour-row>span { font-weight:500 }
-.colour-options { display:flex; justify-content:flex-end; gap:4px }
+.colour-options { display:flex; gap:8px }
 .colour-option {
   position:relative; display:grid; place-items:center; flex:0 1 36px; min-width:24px; height:36px;
   border:1px solid transparent; border-radius:50%; cursor:pointer

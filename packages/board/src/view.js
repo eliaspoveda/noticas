@@ -33,8 +33,13 @@ function categoryNavigationHTML({ categories }, cat) {
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content"><span class="category-tab-pill"><span class="category-name">${e(name)}</span></span></span></button>`;
   }).join('');
+  const categoryPicker = !cat ? '' : categories.length > 1
+    ? `<button type="button" id="active-category" class="category-picker-control" data-action="category.picker"
+        aria-haspopup="menu" aria-expanded="false"><span class="category-name">${e(cat.name)}</span>${icon('chevron-down')}</button>`
+    : `<span id="active-category" class="category-picker-control"><span class="category-name">${e(cat.name)}</span></span>`;
   return `<div class="category-navigation">
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
+    <div class="category-picker">${categoryPicker}</div>
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false"')}
       <form id="task-search" class="task-search" role="search" inert>
@@ -145,7 +150,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
   } else {
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }
-  const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
+  const panelAttrs = cat ? '' : 'role="group" aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
     <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>

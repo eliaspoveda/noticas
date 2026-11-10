@@ -48,6 +48,7 @@ let taskScreenBackPending = false;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
+const compactCategories = () => isAndroid || narrow.matches;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
@@ -132,11 +133,13 @@ function refreshSyncStatus() {
   if (status.textContent !== label) status.textContent = label;
 }
 function focusCategory(id = state.selectedId) {
-  const tab = document.querySelector(`#category-tab-${id}`);
+  const compact = compactCategories();
+  const tab = !compact && document.querySelector(`#category-tab-${id}`);
+  const picker = compact && document.querySelector('[data-action="category.picker"]');
   if (tab) {
     tab.focus({ preventScroll: true });
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  } else document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
+  } else (picker || document.querySelector('[data-action="category.menu"]'))?.focus({ preventScroll: true });
 }
 function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
@@ -367,7 +370,7 @@ function undoListMove() {
   showList(list.id);
   restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
   const handle = restored.querySelector('[data-drag]');
-  const tab = app.querySelector(`#category-tab-${source.id}`);
+  const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}`);
   if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
   settleListReturn = animateListReturn(restored, tab, () => {
     settleListReturn = null;
@@ -462,6 +465,16 @@ function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, list
   fade.finished.then(settle, settle);
 }
 
+function labelCategoryPanel() {
+  const panel = document.querySelector('#category-panel');
+  if (!panel || !state.selectedId) return;
+  const compact = compactCategories();
+  const revealTab = !compact && panel.getAttribute('role') === 'group';
+  panel.setAttribute('role', compact ? 'group' : 'tabpanel');
+  panel.setAttribute('aria-labelledby', compact ? 'active-category' : `category-tab-${state.selectedId}`);
+  if (revealTab) document.getElementById(`category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 function renderApp(focus = null, { switchingCategory = false } = {}) {
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
@@ -487,6 +500,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   settleTaskStatus?.();
   const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
   app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
+  labelCategoryPanel();
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
@@ -496,7 +510,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   }
   dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
-  if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!compactCategories() && state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const listTabs = document.querySelector('.list-tabs');
   listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches) : null;
   if (listTabs) {
@@ -554,13 +568,21 @@ function closeMenu(restoreFocus = true) {
 }
 function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
-  if (!fromTab && menu?.trigger === trigger) return closeMenu();
+  const choosingCategory = kind === 'category-picker';
+  if (!fromTab && menu?.trigger === trigger && menu.kind === kind) return closeMenu();
   closeMenu(false);
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
-  const label = fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
+  const label = choosingCategory ? (id ? t.moveToCategory : t.categories)
+    : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
     : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'category' ? 'Options' : 'List options';
   el.setAttribute('aria-label', label);
-  if (kind === 'category' && !fromTab) {
+  if (choosingCategory) {
+    el.classList.add('category-picker-menu');
+    el.innerHTML = state.categories.filter(cat => cat.id !== state.selectedId).map(cat =>
+      button(id ? 'list.move-to-category' : 'category.select', cat.name, null, '',
+        `role="menuitem" data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`)
+    ).join('');
+  } else if (kind === 'category' && !fromTab) {
     el.classList.add('workspace-menu');
     const divider = '<div class="menu-divider" role="separator"></div>';
     el.innerHTML = (current() ? button('list.add', t.addList, null, '', 'role="menuitem"') + divider : '')
@@ -573,14 +595,23 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
+      + (kind === 'list' && compactCategories() && state.categories.length > 1
+        ? button('list.move-picker', t.moveToCategory, null, '', `role="menuitem" data-id="${id}"`) : '')
       + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
   }
-  menu = { element: el, trigger };
+  menu = { element: el, trigger, kind };
   refreshSyncStatus();
   (trigger.closest('dialog') || document.body).append(el);
   const rect = trigger.getBoundingClientRect();
-  const left = point?.x ?? (fromTab ? rect.left : rect.right - el.offsetWidth);
-  const top = point?.y ?? rect.bottom + 6;
+  const left = point?.x ?? (fromTab || (choosingCategory && !id) ? rect.left : rect.right - el.offsetWidth);
+  let top = point?.y ?? rect.bottom + 6;
+  if (choosingCategory) {
+    const spaceBelow = innerHeight - top - 8;
+    const spaceAbove = rect.top - 14;
+    const openAbove = el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
+    el.style.maxHeight = `${openAbove ? spaceAbove : spaceBelow}px`;
+    if (openAbove) top = rect.top - el.offsetHeight - 6;
+  }
   el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left))}px`;
   el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top))}px`;
   trigger.setAttribute('aria-expanded', 'true');
@@ -1271,6 +1302,7 @@ document.addEventListener('click', event => {
       if (!closeTaskSearch()) showTaskSearch(target);
       break;
     case 'search.open': openSearchResult(target.dataset); break;
+    case 'category.picker': showMenu('category-picker', null, target); break;
     case 'category.select': selectCategory(id); break;
     case 'category.add': categoryNameDialog(); break;
     case 'category.manage': editCategories(); break;
@@ -1282,6 +1314,8 @@ document.addEventListener('click', event => {
     case 'list.undo-move': undoListMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'list.menu': showMenu('list', id, target); break;
+    case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
+    case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'task.add': addTask(id); break;
@@ -1380,10 +1414,13 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   closeMenu(false);
+  labelCategoryPanel();
   listNavigation?.sync();
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
-document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
+document.addEventListener('scroll', event => {
+  if (menu && !menu.element.contains(event.target)) closeMenu(false);
+}, true);
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
   if (event.key === highlightKey || event.key === null) restoreHighlight();

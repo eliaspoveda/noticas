@@ -177,6 +177,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:6px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
+.category-picker { display:none; flex:1; min-width:0 }
+.category-picker-control {
+  display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; min-height:44px;
+  padding:0 12px; border-radius:8px; background:var(--hover); font-size:14px; font-weight:600; white-space:nowrap
+}
+button.category-picker-control:hover,button.category-picker-control[aria-expanded="true"] { background:#3c4043 }
+.category-picker-control:focus-visible { outline-offset:-2px }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
 .list-tabs {
   display:none; flex-shrink:0; padding-inline:var(--board-gutter); margin-bottom:8px;
@@ -425,6 +432,8 @@ input.list-title-input[type="text"] {
   font-size:14px; gap:16px; text-align:start; overflow-wrap:anywhere
 }
 .popover-menu button:hover:not(:disabled),.popover-menu button:focus-visible { background:#48494c; outline-offset:-3px }
+.category-picker-menu { min-width:min(160px,calc(100vw - 16px)); overflow:auto; overscroll-behavior:contain }
+.category-picker-menu button { min-height:44px }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
 .workspace-menu {
   width:min(176px,calc(100vw - 16px)); padding:5px; border-radius:10px; background:var(--hover);
@@ -726,7 +735,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-actions { position:relative }
   .task-search { --search-width:min(34vw,140px); position:static }
   .search-panel:not([hidden]) { inset-inline:0; width:auto }
-  .category-tab { max-width:210px }
+  .category-tabs { display:none }
+  .category-picker { display:flex }
   .board { padding-bottom:20px }
   .list-head h2 { font-size:18px }
   .task h3 { font-size:15px }

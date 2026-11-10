@@ -17,7 +17,7 @@ The sync service receives encrypted workspaces. App-private copies and exported 
 
 ## Build
 
-Install Node.js 22+, JDK 17+, and Android SDK Platform 36. Set `ANDROID_HOME` and `JAVA_HOME` as needed. For the personal APK, first follow the [hosted web build instructions](../web/README.md#hosted-release) to generate the public config. Then run these commands from `apps/android`.
+Install Node.js 22+, JDK 17, and Android SDK Platform 36. Set `ANDROID_HOME` and `JAVA_HOME` as needed. For the personal APK, first follow the [hosted web build instructions](../web/README.md#hosted-release) to generate the public config. Then run these commands from `apps/android`.
 
 ```sh
 npm ci
@@ -33,4 +33,4 @@ The `local` APKs use the machine’s Android debug signing key for sideloading a
 
 ## Web source
 
-`web/` contains the Android board and pairing screens, based on Noticas web commit `e4fa060b47934d5b5314abf21296bd5a8afc498c`. The build takes the workspace model, storage, backups, encryption, and sync directly from [`packages/core/`](../../packages/core/). The Android entry points are `MainActivity.java`, `android-platform.js`, and `qr-camera.js`.
+`web/` contains the Android entry page and platform integrations for sharing, backups, and the QR scanner. The build bundles the UI from [`packages/board/`](../../packages/board/) and the workspace model, storage, backups, encryption, and sync from [`packages/core/`](../../packages/core/).

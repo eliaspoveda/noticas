@@ -8,7 +8,11 @@ function loadDecoder() {
     const script = document.createElement('script');
     script.src = new URL('./jsQR.js', import.meta.url);
     script.onload = resolve;
-    script.onerror = reject;
+    script.onerror = () => {
+      script.remove();
+      decoder = null;
+      reject(new Error('Could not load the QR decoder.'));
+    };
     document.head.append(script);
   });
   return decoder;

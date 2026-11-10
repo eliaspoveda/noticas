@@ -2,7 +2,7 @@ import { pairingLifetime, newPairingRequest, pairingLink, pairingRpc } from './p
 import { copy as t } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 
-const unavailable = 'This pairing code has expired or been replaced. Open a new code on the browser you want to add.';
+const unavailable = 'This pairing code has expired or been replaced. Open a new code on the device you want to add.';
 
 function whileOpen(dialog) {
   const controller = new AbortController();
@@ -12,10 +12,10 @@ function whileOpen(dialog) {
 
 export async function showPairingCode({ client, sync, dialog, open, close, announce }) {
   const content = `
-    <p class="dialog-description">Scan this code with your phone’s camera. Open the link in a browser where you use Noticas and approve this browser. The code expires in five minutes.</p>
+    <p class="dialog-description">Scan this code on a device that already has your workspace and approve the request in Noticas. The code expires in five minutes.</p>
     <div class="pairing-code" hidden></div>
     <p id="pairing-status" class="dialog-description" role="status">Creating a pairing code…</p>`;
-  open(compactDialogHTML('Add this browser', content, button('dialog.close', t.cancel, null, 'secondary-button')));
+  open(compactDialogHTML('Add this device', content, button('dialog.close', t.cancel, null, 'secondary-button')));
   dialog.querySelector('#dialog-title').focus();
   const signal = whileOpen(dialog);
   const status = dialog.querySelector('#pairing-status');
@@ -36,7 +36,7 @@ export async function showPairingCode({ client, sync, dialog, open, close, annou
     qr.make();
     const image = document.createElement('img');
     image.src = qr.createDataURL(5, 20);
-    image.alt = 'QR code to add this browser';
+    image.alt = 'QR code to add this device';
     container.append(image);
     container.hidden = false;
     status.textContent = 'Waiting for approval…';
@@ -48,7 +48,7 @@ export async function showPairingCode({ client, sync, dialog, open, close, annou
       if (pending.envelope && await sync.acceptPairing(request, pending.envelope, signal)) {
         if (!signal.aborted && dialog.open) {
           close();
-          announce('This browser is connected to sync.');
+          announce('This device is connected to sync.');
         }
         return;
       }
@@ -56,7 +56,7 @@ export async function showPairingCode({ client, sync, dialog, open, close, annou
     }
     status.textContent = unavailable;
   } catch (error) {
-    if (!signal.aborted) status.textContent = error.message || 'Couldn’t pair this browser. Try a new code or use your recovery key.';
+    if (!signal.aborted) status.textContent = error.message || 'Couldn’t pair this device. Try a new code or use your recovery key.';
   } finally {
     container.replaceChildren();
     container.hidden = true;
@@ -68,16 +68,16 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
   const content = `
     <p id="pairing-status" class="dialog-description" role="status">Checking the pairing code…</p>
     <div id="pairing-approval" hidden>
-      <p class="dialog-description">Approve only if you just scanned the code on the browser you want to add.</p>
+      <p class="dialog-description">Approve only if you just scanned the code on the device you want to add.</p>
       <div id="pairing-recovery" hidden>
-        <p class="dialog-description">Enter your recovery key once to enable pairing from this browser.</p>
+        <p class="dialog-description">Enter your recovery key once to enable pairing from this device.</p>
         <label class="field-label" for="pairing-recovery-key">Recovery key</label>
         <input id="pairing-recovery-key" name="recoveryKey" type="password" spellcheck="false" autocapitalize="off" autocomplete="off">
       </div>
     </div>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-    <button id="pairing-approve" type="submit" class="primary-button" hidden>Approve browser</button>`;
-  open(compactDialogHTML('Approve a browser', content, actions, { form: true }));
+    <button id="pairing-approve" type="submit" class="primary-button" hidden>Approve device</button>`;
+  open(compactDialogHTML('Approve a device', content, actions, { form: true }));
   dialog.querySelector('#dialog-title').focus();
   const signal = whileOpen(dialog);
   const status = dialog.querySelector('#pairing-status');
@@ -92,7 +92,7 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
     event.preventDefault();
     if (approve.hidden || approve.disabled) return;
     approve.disabled = true;
-    status.textContent = 'Approving browser…';
+    status.textContent = 'Approving device…';
     try {
       const response = await sync.pairingAnswer(request, field.value, signal);
       signal.throwIfAborted();
@@ -100,7 +100,7 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
       if (signal.aborted || !dialog.open) return;
       approval.hidden = true;
       approve.hidden = true;
-      status.textContent = approved ? 'Browser approved. Return to that browser to finish.' : unavailable;
+      status.textContent = approved ? 'Device approved. Return to that device to finish.' : unavailable;
       if (approved) dismiss.textContent = t.done;
       dismiss.focus();
     } catch (error) {

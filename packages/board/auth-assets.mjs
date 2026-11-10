@@ -1,5 +1,10 @@
+import { fileURLToPath } from 'node:url';
+
+export const qrcodeLicense = fileURLToPath(new URL('./qrcode-generator.txt', import.meta.url));
+
 export const authLibraries = {
   'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
+  'src/supabase.LICENSE.txt': 'node_modules/@supabase/supabase-js/LICENSE',
   'src/qrcode.js': 'node_modules/qrcode-generator/dist/qrcode.mjs',
 };
 

@@ -1,13 +1,15 @@
+import { isAndroid } from './platform.js';
+
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
-  deleteTask: 'Delete task', addDeadline: 'Add a deadline',
+  deleteTask: 'Delete task',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
   editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder the tabs. Changes save as you go.',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
-  saved: 'Saved in this browser',
+  saved: isAndroid ? 'Saved on this device' : 'Saved in this browser',
   create: 'Create', save: 'Save changes', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
@@ -25,7 +27,7 @@ export const copy = {
   exportBackup: 'Export backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
   restoreDetail: 'Restoring replaces your current workspace and its undo history. Export a backup first if you want to keep a copy of this workspace.',
   backupUnreadable: 'The backup file could not be read. Choose it again or try another backup.',
-  restoreFailed: 'The backup could not be saved in this browser. Your current workspace is still open.',
+  restoreFailed: `The backup could not be saved ${isAndroid ? 'on this device' : 'in this browser'}. Your current workspace is still open.`,
   backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
   signOut: 'Sign out', signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
   signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…', checkingSession: 'Checking your Noticas session…',
@@ -61,7 +63,7 @@ export function linkify(value) {
     try {
       const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
       if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
-      output += `<a href="${escapeHTML(parsed.href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(url)} (opens in a new tab)">${escapeHTML(url)}</a>`;
+      output += `<a href="${escapeHTML(parsed.href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(url)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${escapeHTML(url)}</a>`;
     } catch { output += escapeHTML(url); }
     cursor = match.index + url.length;
   }

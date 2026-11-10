@@ -1,16 +1,19 @@
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve, extname, join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { authConfig, authenticatedIndex, authLibraries } from './auth-assets.mjs';
+import { boardSource, coreSource, favicon } from '../../../packages/board/assets.mjs';
+import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
 const preview = hosted || process.argv.includes('--dist');
 const authPreview = process.argv.includes('--auth') ? await (await import('./dev-auth.mjs')).localAuth() : null;
 const root = resolve(hosted ? 'dist-hosted' : preview ? 'dist' : '.');
-const coreSource = fileURLToPath(new URL('../../../packages/core/src/', import.meta.url));
-const sharedFiles = new Map(preview ? [] : (await readdir(coreSource, { withFileTypes: true }))
-  .filter(entry => entry.isFile() && entry.name.endsWith('.js'))
-  .map(({ name }) => [join('src', name), join(coreSource, name)]));
+const sharedFiles = new Map();
+if (!preview) {
+  sharedFiles.set('favicon.svg', favicon);
+  for (const source of [boardSource, coreSource]) {
+    for (const file of await readdir(source)) sharedFiles.set(join('src', file), join(source, file));
+  }
+}
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
@@ -22,7 +25,7 @@ http.createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(root, `.${path === '/' ? '/index.html' : path}`);
     const relative = file.slice(root.length + 1);
-    if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || !rootFiles.includes(relative) && !relative.startsWith('src' + sep)) {
+    if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep))) {
       res.writeHead(404); res.end('Not found'); return;
     }
     let body = authPreview && relative === join('src', 'auth-config.js')

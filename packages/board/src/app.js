@@ -11,8 +11,9 @@ import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
-import { showPairingScanner } from './qr-camera.js';
-import { androidHaptic, exportToFiles, readyForShares, sharedTask } from './android-platform.js';
+import { isAndroid } from './platform.js';
+
+const android = isAndroid ? await import('./android-features.js') : null;
 
 const highlightKey = 'noticas.highlight.v1';
 let storage;
@@ -64,7 +65,7 @@ function announce(text) {
 }
 function pulse(ms = 10) {
   if (state.haptics && document.visibilityState === 'visible') {
-    try { if (!androidHaptic()) navigator.vibrate?.(ms); } catch { /* Haptics are never required for an interaction. */ }
+    try { if (!android?.androidHaptic()) navigator.vibrate?.(ms); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
 function writeWorkspace(workspace, preferenceOnly) {
@@ -533,9 +534,7 @@ function showMenu(kind, id, trigger, point) {
       + divider
       + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
-    el.innerHTML = button('task.deadline', t.addDeadline, null, '', 'role="menuitem" disabled')
-      + '<div class="menu-divider" role="separator"></div>'
-      + button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
+    el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
       + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
@@ -859,15 +858,16 @@ function positionSettings() {
 }
 
 function settings({ fromRestore = false } = {}) {
+  const canVibrate = android || typeof navigator.vibrate === 'function';
   const content = `<div class="settings-content">
     <div class="settings-section">
       ${highlightPickerHTML(document.documentElement.dataset.highlight)}
-      <label class="settings-haptics">
+      ${canVibrate ? `<label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
           aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
         <span class="settings-switch" aria-hidden="true"></span>
-      </label>
+      </label>` : ''}
     </div>
     <div class="settings-actions">
       ${button('backup.export', t.exportBackup)}
@@ -876,7 +876,7 @@ function settings({ fromRestore = false } = {}) {
     ${account.signOut ? `<section class="settings-section" aria-labelledby="settings-account">
       <h3 id="settings-account">${t.settingsAccount}</h3>
       <div class="settings-actions">
-        ${button('pair.scan', t.scanPairingCode)}
+        ${android ? button('pair.scan', 'Scan pairing code') : ''}
         ${button('account.signOut', t.signOut)}
       </div>
     </section>` : ''}
@@ -896,6 +896,7 @@ function settings({ fromRestore = false } = {}) {
       status.textContent = t.highlightSaveFailed;
     }
   };
+  if (!canVibrate) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
@@ -914,7 +915,7 @@ async function signOut() {
 }
 function downloadBackup(backup, suffix = '') {
   const filename = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
-  if (exportToFiles(backup, filename)) return;
+  if (android?.exportToFiles(backup, filename)) return;
   const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
@@ -1204,7 +1205,7 @@ document.addEventListener('click', event => {
       break;
     case 'pair.scan':
       activeInlineEdit?.();
-      showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
+      android?.showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
       break;
     case 'settings': settings(); break;
     case 'account.signOut': signOut(); break;
@@ -1249,7 +1250,7 @@ categoryManager.addEventListener('close', () => {
   document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
 });
 window.addEventListener('pagehide', () => activeInlineEdit?.());
-document.addEventListener('visibilitychange', () => {
+if (android) document.addEventListener('visibilitychange', () => {
   if (document.hidden) activeInlineEdit?.();
 });
 window.addEventListener('resize', () => {
@@ -1296,7 +1297,7 @@ if (sync) {
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
 }
 
-window.noticasBack = () => {
+if (android) window.noticasBack = () => {
   const recoveryConfirmation = document.querySelector('#recovery-confirmation[open]');
   if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
@@ -1312,7 +1313,7 @@ window.noticasBack = () => {
   return true;
 };
 
-readyForShares(showSharedTask);
+android?.readyForShares(showSharedTask);
 
 function showSharedTask(text, finishShare) {
   const activeDialog = dialog.open ? dialog : categoryManager.open ? categoryManager : null;
@@ -1321,54 +1322,12 @@ function showSharedTask(text, finishShare) {
     return;
   }
   activeInlineEdit?.();
-  const { title, body } = sharedTask(text);
-  const groups = state.categories.filter(category => category.lists.length);
-  const firstDestination = (current()?.lists.length ? current() : groups[0])?.lists[0]?.id;
-  const destinations = groups.flatMap(category => category.lists.map(list => ({ categoryId: category.id, listId: list.id })));
-  const destinationPicker = destinations.length
-    ? `<div><label class="field-label" for="share-destination">Save to</label>
-      <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
-        `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`
-    : `${state.categories.length ? '' : '<div><label class="field-label" for="share-category">New category</label><input id="share-category" name="categoryName" maxlength="100" value="Inbox" required></div>'}
-      <div><label class="field-label" for="share-list">New list${current() ? ` in ${e(current().name)}` : ''}</label>
-        <input id="share-list" name="listName" maxlength="100" value="To do" required></div>`;
-  const content = `
-    <div><label class="field-label" for="share-title">Title</label>
-      <input id="share-title" name="title" value="${e(title)}" maxlength="300" required></div>
-    <div><label class="field-label" for="share-body">Description</label>
-      <textarea id="share-body" name="body" maxlength="10000" rows="3">${e(body)}</textarea></div>
-    ${destinationPicker}
-    <p class="danger-text share-error" role="alert"></p>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-    <button type="submit" class="primary-button">Add task</button>`;
-  openDialog(compactDialogHTML('Add shared task', content, actions, { wide: true, form: true }));
-  const form = dialog.querySelector('form');
-  const alert = form.querySelector('[role="alert"]');
-  dialog.querySelector('[data-action="dialog.close"]').focus();
-  const initial = new FormData(form);
-  dialogDirty = () => [...new FormData(form)].some(([name, value]) => value !== initial.get(name));
-  dialog.addEventListener('close', finishShare, { once: true });
-  form.onsubmit = event => {
-    event.preventDefault();
-    try {
-      const fields = new FormData(form);
-      const target = destinations.find(item => item.listId === fields.get('destination'));
-      let next = state;
-      let categoryId = target?.categoryId ?? current()?.id;
-      const listId = target?.listId ?? uid();
-      if (!categoryId) {
-        categoryId = uid();
-        next = transition(next, { type: 'category.add', id: categoryId, name: fields.get('categoryName') });
-      }
-      if (!target) next = transition(next, { type: 'list.add', categoryId, id: listId, name: fields.get('listName') });
-      const id = uid();
-      next = transition(next, { type: 'task.add', id, categoryId, listId, title: fields.get('title'), body: fields.get('body') });
-      next = transition(next, { type: 'category.select', categoryId });
+  android.showSharedTaskDialog({
+    text, finishShare, state, category: current(), dialog, openDialog,
+    trackChanges: isDirty => { dialogDirty = isDirty; },
+    saveTask(next, id) {
       const result = writeWorkspace(next);
-      if (!result.ok) {
-        alert.textContent = result.error || 'The task could not be saved. Try again.';
-        return;
-      }
+      if (!result.ok) return result;
       state = next;
       storageError = '';
       closeDialog(true);
@@ -1377,8 +1336,7 @@ function showSharedTask(text, finishShare) {
       card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       card?.focus({ preventScroll: true });
       announce('Task added.');
-    } catch (error) {
-      alert.textContent = error.message;
-    }
-  };
+      return result;
+    },
+  });
 }

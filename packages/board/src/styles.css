@@ -442,7 +442,7 @@ dialog[open]:has(.settings-content):not(.settings-closing) { animation:settings-
 }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
-.compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key,#pairing-link) {
+.compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .compact-dialog-body #category-title:focus { outline:none }

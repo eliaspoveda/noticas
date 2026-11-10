@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sharedTask } from '../web/src/android-platform.js';
-import { newPairingRequest, pairingLink, readPairingLink } from '../web/src/pairing.js';
+import { newPairingRequest, pairingLink, readPairingLink } from '../../../packages/board/src/pairing.js';
 
 test('shared text fits the workspace model without treating it as markup', () => {
   assert.deepEqual(sharedTask('  <b>Read later</b>\r\nSecond line  '), {
@@ -16,7 +16,7 @@ test('shared text fits the workspace model without treating it as markup', () =>
 
 test('Android pairing codes use the web format and accept only Noticas links', () => {
   const request = newPairingRequest();
-  const link = pairingLink(request);
+  const link = pairingLink(request, 'https://noticas.grupico.com');
   assert.deepEqual(readPairingLink(link), request);
   for (const invalid of [
     link.replace('noticas.grupico.com', 'noticas.grupico.com.example.org'),

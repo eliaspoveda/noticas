@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from '../../../packages/core/tests/fixtures.mjs';
+import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
   emptyState, initialState, transition as act, validateState, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';

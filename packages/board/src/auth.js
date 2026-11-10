@@ -2,6 +2,7 @@ import { account } from './account.js';
 import { ownerId, supabaseUrl, publishableKey } from './auth-config.js';
 import { copy as t } from './text.js';
 import { takePairingRequest } from './pairing.js';
+import { isAndroid } from './platform.js';
 
 let pairingRequest = takePairingRequest();
 window.addEventListener('hashchange', () => {
@@ -28,7 +29,7 @@ const app = document.querySelector('#app');
 const verifiedKey = `noticas.account.${ownerId}.verified`;
 
 // Local auth development serves source files directly, without an offline cache.
-if ('serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
+if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 

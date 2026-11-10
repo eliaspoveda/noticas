@@ -1,4 +1,5 @@
 import { randomSecret } from './core.js';
+import { isAndroid } from './platform.js';
 
 const pairingOrigin = 'https://noticas.grupico.com';
 const fragmentPattern = /^#pair=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([\w-]{43})$/;
@@ -9,8 +10,8 @@ export function newPairingRequest() {
   return { id: crypto.randomUUID(), secret: randomSecret() };
 }
 
-export function pairingLink({ id, secret }) {
-  const url = new URL(pairingOrigin);
+export function pairingLink({ id, secret }, page = isAndroid ? pairingOrigin : new URL(location.pathname, location.origin)) {
+  const url = new URL(page);
   url.hash = `pair=${id}.${secret}`;
   return url.href;
 }

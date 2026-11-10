@@ -83,8 +83,11 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         mode.set(flavor)
         node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))
         webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
-        webInputs.from(root.dir('../../packages/core/src'))
+        webInputs.from(root.dir('../../packages/core/src'), root.dir('../../packages/board/src'),
+            root.file('../../packages/board/assets.mjs'), root.file('../../packages/board/auth-assets.mjs'),
+            root.file('../../packages/board/favicon.svg'))
         if (flavor == 'personal') {
+            webInputs.from(root.file('../../packages/board/qrcode-generator.txt'))
             configPath.set(configFile)
             webInputs.from(configFile.map { root.file(it) })
             webInputs.from(root.file('node_modules/@supabase/supabase-js/dist/umd/supabase.js'),

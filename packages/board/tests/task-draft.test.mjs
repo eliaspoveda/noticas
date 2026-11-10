@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from '../../../packages/core/tests/fixtures.mjs';
+import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import { readFile } from 'node:fs/promises';
-import { STORAGE_KEY } from '../web/src/core.js';
+import { STORAGE_KEY } from '../src/core.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.
@@ -126,7 +126,7 @@ async function fixture() {
   const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
   const win = { ...eventTarget(), localStorage: storage };
   Object.assign(globalThis, { document: doc, window: win, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0 });
-  const appUrl = new URL('../web/src/app.js', import.meta.url);
+  const appUrl = new URL('../src/app.js', import.meta.url);
   const source = (await readFile(appUrl, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(path, appUrl).href}'`);
   await import(`data:text/javascript;base64,${Buffer.from(`${source}\n// fixture ${++fixtureId}`).toString('base64')}`);
   const saved = () => JSON.parse(data.get(STORAGE_KEY));

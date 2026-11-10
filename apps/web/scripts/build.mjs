@@ -1,10 +1,10 @@
 import { mkdir, cp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { authConfig, authenticatedIndex, authLibraries } from './auth-assets.mjs';
+import { copyBoard } from '../../../packages/board/assets.mjs';
+import { authConfig, authenticatedIndex, authLibraries, qrcodeLicense } from '../../../packages/board/auth-assets.mjs';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
-const coreSource = new URL('../../../packages/core/src/', import.meta.url);
 const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, NOTICAS_OWNER_ID } = process.env;
 
 if (hosted) {
@@ -15,15 +15,15 @@ if (hosted) {
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-for (const file of ['index.html', 'favicon.svg', 'src']) await cp(file, `${output}/${file}`, { recursive: true });
-await cp(coreSource, `${output}/src`, { recursive: true });
+await cp('index.html', `${output}/index.html`);
+await copyBoard(output);
 
 if (hosted) {
   const html = await readFile('index.html', 'utf8');
   await writeFile(`${output}/index.html`, authenticatedIndex(html
     .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.'), SUPABASE_URL));
   for (const [file, source] of Object.entries(authLibraries)) await cp(source, `${output}/${file}`);
-  await cp('node_modules/@supabase/supabase-js/LICENSE', `${output}/src/supabase.LICENSE.txt`);
+  await cp(qrcodeLicense, `${output}/src/qrcode.LICENSE.txt`);
   await writeFile(`${output}/src/auth-config.js`, authConfig({
     supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, ownerId: NOTICAS_OWNER_ID,
   }));

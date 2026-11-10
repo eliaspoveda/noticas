@@ -1,6 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
+import { taskParents } from './core.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -95,10 +96,10 @@ export function taskToggleLabel(task) {
   return task.done ? p.reopen(task.title) : p.complete(task.title);
 }
 
-export function taskHTML(task, listId) {
+export function taskHTML(task, listId, parentId) {
   const toggleLabel = e(taskToggleLabel(task));
-  return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"
-    tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help">
+  return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
+    tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
     <label class="task-check" title="${toggleLabel}">
       <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${toggleLabel}">
       <span>${icon('check')}</span>
@@ -130,6 +131,7 @@ export function taskDraftHTML() {
 }
 
 function listHTML(list, expanded) {
+  const parents = taskParents(list.tasks);
   const active = list.tasks.filter(task => !task.done);
   const completed = list.tasks.filter(task => task.done);
   const attrs = `data-id="${list.id}"`;
@@ -141,10 +143,10 @@ function listHTML(list, expanded) {
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`)}
     </header>
     <div class="list-body">
-      <div class="task-list">${active.map(task => taskHTML(task, list.id)).join('')}</div>
+      <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
       <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
         <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-        <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id)).join('')}</div>
+        <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
       </details>
     </div>
   </section>`;

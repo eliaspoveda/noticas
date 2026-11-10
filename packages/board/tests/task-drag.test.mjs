@@ -111,7 +111,7 @@ test('keyboard moves reorder and cross into an empty list, committing only on dr
     assert.deepEqual(f.order(), [['a1', 'a3'], ['b1'], ['a2']]);
     assert.equal(f.commits.length, 0);
     f.key('Enter');
-    assert.deepEqual(f.commits, [['a2', 'a', 'c', 0, false]]);
+    assert.deepEqual(f.commits, [['a2', 'a', 'c', 0, false, null]]);
     assert.equal(f.elements.get('a2').dataset.listId, 'c');
     assert.equal(f.doc.activeElement, f.elements.get('a2'));
     assert.equal(f.floating.length, 0); assert.equal(f.animations(), 0); assert.equal(f.pulses(), 1);
@@ -144,7 +144,7 @@ test('pointer threshold protects clicks; pointer drop inserts at the target posi
     assert.deepEqual(f.order(), [['a2', 'a3'], ['a1', 'b1'], []]);
     assert.match(f.floating[0].style.transform, /340px, 165px/);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 185 });
-    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false]]);
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false, null]]);
     assert.equal(f.board.emit('click').stopped, true);
     assert.equal(f.doc.handlers.get('pointermove').size, 0);
   } finally { f.cleanup(); }
@@ -177,7 +177,7 @@ test('dropping where an empty Completed summary would be keeps the task active',
     assert.deepEqual(list.completed.children, []);
     assert.equal(f.commits.length, 0);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 280 });
-    assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, false]]);
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, false, null]]);
   } finally { f.cleanup(); }
 });
 
@@ -198,7 +198,7 @@ test('the original Completed section stays available while its last task is drag
 
     f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 185 });
     f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 185 });
-    assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false]]);
+    assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false, null]]);
     assert.equal(list.section.open, false);
     assert.equal(list.section.getBoundingClientRect().bottom, 0);
   } finally { f.cleanup(); }
@@ -235,7 +235,7 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     const completedY = after(first);
     move(360, completedY);
     drop(360, completedY);
-    assert.deepEqual(f.commits.at(-1), ['a1', 'a', 'b', 1, true]);
+    assert.deepEqual(f.commits.at(-1), ['a1', 'a', 'b', 1, true, null]);
     assert.deepEqual(completedOrder(), ['b1', 'a1', 'a3']);
 
     f.pointer('a1');
@@ -243,7 +243,7 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     move(360, summaryY);
     assert.deepEqual(completedOrder(), ['a1', 'b1', 'a3']);
     drop(360, summaryY);
-    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'b', 0, true]);
+    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'b', 0, true, null]);
 
     f.pointer('a1');
     const active = f.elements.get('a2');
@@ -253,7 +253,7 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     move(40, activeY);
     assert.deepEqual(f.order()[0], ['a2', 'a1']);
     drop(40, activeY);
-    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'a', 1, false]);
+    assert.deepEqual(f.commits.at(-1), ['a1', 'b', 'a', 1, false, null]);
     assert.deepEqual(f.order()[0], ['a2', 'a1']);
     assert.equal(gap.classList.contains('task-drop-placeholder'), false);
   } finally { f.cleanup(); }
@@ -271,7 +271,7 @@ test('an active gap opened from below a list does not immediately switch to Comp
     f.doc.emit('pointermove', { pointerId: 1, clientX: 361, clientY: 381 });
     assert.deepEqual(f.order()[1], ['b1', 'a1']);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 361, clientY: 381 });
-    assert.deepEqual(f.commits.at(-1), ['a1', 'a', 'b', 1, false]);
+    assert.deepEqual(f.commits.at(-1), ['a1', 'a', 'b', 1, false, null]);
   } finally { f.cleanup(); }
 });
 
@@ -312,5 +312,38 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
     await Promise.resolve();
     assert.equal(f.floating.length, 0);
     assert.deepEqual(f.arrivals, ['a1']);
+  } finally { f.cleanup(); }
+});
+
+test('rightward drag indents in place and insertion before a child inherits its parent', () => {
+  const f = fixture();
+  try {
+    const child = f.elements.get('a2');
+    const box = child.getBoundingClientRect();
+    const y = box.top + 20;
+    f.pointer('a2');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
+    assert.equal(child.dataset.parentTask, 'a1');
+    f.key('Escape');
+    assert.equal(child.dataset.parentTask, undefined);
+
+    f.pointer('a2');
+    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 45, clientY: y });
+    assert.equal(f.commits.length, 0);
+    f.pointer('a2');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
+    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 45, clientY: y });
+    assert.deepEqual(f.commits, [['a2', 'a', 'a', 1, false, 'a1']]);
+
+    f.pointer('a3');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 20, clientY: y });
+    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 20, clientY: y });
+    assert.deepEqual(f.order()[0], ['a1', 'a3', 'a2']);
+    assert.deepEqual(f.commits.at(-1), ['a3', 'a', 'a', 1, false, 'a1']);
+
+    f.lift('a2');
+    f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
+    f.key('Enter');
+    assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
   } finally { f.cleanup(); }
 });

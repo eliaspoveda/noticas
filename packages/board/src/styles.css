@@ -328,6 +328,11 @@ input.list-title-input[type="text"] {
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
+.task[data-parent-task] { margin-inline-start:24px }
+.task-drop-placeholder[data-parent-task]::before {
+  content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
+  border-inline-start:2px solid var(--accent); border-radius:2px
+}
 .task a,.task-field-edit,.task-check input { cursor:inherit }
 .task.task-drop-placeholder { outline:none; background:transparent; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }

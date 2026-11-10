@@ -45,6 +45,19 @@ export function searchTasks({ categories }, query) {
   }
   return results.sort((a, b) => a.rank - b.rank).map(({ category, list, task, excerpt }) => ({ category, list, task, excerpt }));
 }
+// A child belongs to the preceding root in its visible group. Keep the saved
+// link when a parent is temporarily absent so completion and deletion Undo can restore it.
+export function taskParents(tasks) {
+  const roots = new Map();
+  const parents = new Map();
+  for (const task of tasks) {
+    const root = roots.get(task.done);
+    if (root && task.parentId === root) parents.set(task.id, root);
+    else roots.set(task.done, task.id);
+  }
+  return parents;
+}
+
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const TRASH_LIMIT = 20;
 
@@ -132,6 +145,9 @@ export function transition(current, action) {
       if (!item || !destination || !Number.isInteger(action.index)) break;
       move(list.tasks, item, action.index, destination.tasks);
       if (typeof action.done === 'boolean') item.done = action.done;
+      if (action.parentId) item.parentId = action.parentId;
+      else delete item.parentId;
+      if (item.parentId && !taskParents(destination.tasks).has(item.id)) delete item.parentId;
       break;
     }
     case 'undo': {
@@ -156,7 +172,7 @@ export function validateState(s) {
   const seen = new Set();
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100;
-  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean';
+  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean' && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
   const listOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.lists) && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || !s.categories.every(catOk)) return false;

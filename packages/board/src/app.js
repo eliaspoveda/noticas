@@ -1,5 +1,5 @@
 import {
-  transition, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
@@ -88,9 +88,9 @@ function announce(text) {
   clearTimeout(announceTimer);
   announceTimer = setTimeout(() => { live.textContent = text; }, 35);
 }
-function pulse(ms = 10) {
-  if (state.haptics && document.visibilityState === 'visible') {
-    try { if (!android?.androidHaptic()) navigator.vibrate?.(ms); } catch { /* Haptics are never required for an interaction. */ }
+function pulse() {
+  if (android && state.haptics && document.visibilityState === 'visible') {
+    try { android.androidHaptic(); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
 function writeWorkspace(workspace, preferenceOnly) {
@@ -409,14 +409,14 @@ function undoListMove() {
   });
 }
 
-function moveTask(taskId, listId, toListId, index, done) {
+function moveTask(taskId, listId, toListId, index, done, parentId) {
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
   if (!destination || !task) return;
   const changesStatus = task.done !== done;
-  if (!changesStatus && source === destination && source.tasks.filter(peer => peer.done === done).indexOf(task) === index) return;
+  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && source.tasks.filter(peer => peer.done === done).indexOf(task) === index) return;
 
   // The drag index is relative to the visible group. The saved array interleaves both groups.
   const rest = destination.tasks.filter(task => task.id !== taskId);
@@ -424,13 +424,25 @@ function moveTask(taskId, listId, toListId, index, done) {
   const before = peers[index];
   const after = peers[index - 1];
   const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
+  const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
-    : p.taskPosition(destination.name, index, peers.length + 1);
-  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done }, {
+    : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
+  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId }, {
     render: false,
     message,
-  }) || !changesStatus) return;
+  })) return;
 
+  for (const list of current().lists) {
+    if (list.id !== listId && list.id !== toListId) continue;
+    const parents = taskParents(list.tasks);
+    for (const card of app.querySelectorAll(`[data-list="${list.id}"] [data-task]`)) {
+      const parent = parents.get(card.dataset.task);
+      if (parent) card.dataset.parentTask = parent;
+      else delete card.dataset.parentTask;
+      card.setAttribute('aria-describedby', parent ? 'task-move-help task-child-help' : 'task-move-help');
+    }
+  }
+  if (!changesStatus) return;
   const card = app.querySelector(`[data-task="${taskId}"]`);
   card.classList.toggle('completed', done);
   card.querySelector('[data-action="task.toggle"]').checked = done;
@@ -1061,11 +1073,10 @@ function positionSettings() {
 }
 
 function settings(returnAction) {
-  const canVibrate = android || typeof navigator.vibrate === 'function';
   const content = `<div class="settings-content">
     <div class="settings-section">
       ${colourPicker(highlightPreference)}
-      ${canVibrate ? `<label class="settings-haptics">
+      ${android ? `<label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
           aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
@@ -1087,7 +1098,7 @@ function settings(returnAction) {
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
   bindColourPicker(highlightPreference);
-  if (!canVibrate) return;
+  if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();

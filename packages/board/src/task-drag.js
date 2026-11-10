@@ -1,6 +1,8 @@
 import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
 import { phrases as p } from './text.js';
 
+const INDENT_DISTANCE = 20;
+
 // Task moves stay in the DOM until drop; cancellation never changes saved state.
 export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {} }) {
   let drag = null;
@@ -75,12 +77,20 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
-  function place(list, completed, index) {
+  function place(list, completed, index, indent = 0) {
     const taskGroup = taskGroupFor(list, completed);
     const previous = location();
     const others = tasks(taskGroup).filter(element => element !== drag.element);
     index = Math.max(0, Math.min(others.length, index));
-    if (previous.taskGroup === taskGroup && previous.index === index) return;
+    const above = others[index - 1];
+    const below = others[index];
+    const root = above?.dataset.parentTask ?? above?.dataset.task;
+    const parentId = root && root !== drag.element.dataset.task &&
+      (below?.dataset.parentTask === root || indent > 0 || (indent === 0 && drag.parentId === root)) ? root : null;
+    if (previous.taskGroup === taskGroup && previous.index === index &&
+        (drag.element.dataset.parentTask ?? null) === parentId) return;
+    if (parentId) drag.element.dataset.parentTask = parentId;
+    else delete drag.element.dataset.parentTask;
     const before = positions();
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
@@ -119,7 +129,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const onSummary = completed && drag.y < section.querySelector('summary').getBoundingClientRect().bottom;
     const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
-    place(target, completed, next < 0 ? others.length : next);
+    const dx = drag.x - drag.startX;
+    const indent = target !== drag.list || Math.abs(dx) < INDENT_DISTANCE ? 0 : Math.sign(dx);
+    place(target, completed, next < 0 ? others.length : next, indent);
   }
   function follow() {
     drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0) rotate(1deg)`;
@@ -159,7 +171,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
-    announce('Task picked up. Move up or down to reorder, or left or right to another list. Enter to place; Escape cancels.');
+    announce('Task picked up. Use arrows to move, or Shift and Left or Right to change indentation. Enter to place. Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function move() {
@@ -174,6 +186,8 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     input.release();
     if (!previous.active) return;
     if (cancelled) {
+      if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
+      else delete previous.element.dataset.parentTask;
       movePlaceholder(previous.element, previous.source, previous.next);
       if (previous.revealed) previous.revealed.open = false;
       announce('Task move cancelled. Position unchanged.');
@@ -187,7 +201,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     board.classList.remove('drag-active');
     // Save immediately, then let the caller play feedback once the card is visible.
     const onArrival = cancelled ? null
-      : onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed);
+      : onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
     const rect = previous.element.getBoundingClientRect();
     const settle = (playFeedback = true) => {
       if (settlePrevious !== settle) return;
@@ -209,9 +223,10 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     }
     finish(Boolean(drag.active && !drag.valid));
   }
-  function moveKeyboard(key) {
+  function moveKeyboard(key, { shiftKey }) {
     const { list, completed, index } = location();
     if (key === 'ArrowUp' || key === 'ArrowDown') place(list, completed, index + (key === 'ArrowDown' ? 1 : -1));
+    else if (shiftKey) place(list, completed, index, key === 'ArrowRight' ? 1 : -1);
     else {
       const all = lists();
       const next = all[all.indexOf(list) + (key === 'ArrowRight' ? 1 : -1)];
@@ -229,7 +244,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const source = element.parentElement;
     const peers = tasks(source);
     const next = peers[peers.indexOf(element) + 1] ?? null;
-    drag = { element, source, next, listId: element.dataset.listId, completed: source === taskGroupFor(listFor(element), true), ...extra };
+    const list = listFor(element);
+    drag = { element, source, next, list, listId: element.dataset.listId, parentId: element.dataset.parentTask,
+      completed: source === taskGroupFor(list, true), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

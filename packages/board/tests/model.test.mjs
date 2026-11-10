@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, taskParents, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -351,4 +351,21 @@ test('invalid blank names/titles cannot corrupt state', () => {
   const s=initialState(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));
   assert.throws(()=>act(s,{type:'task.add',listId:s.categories[0].lists[0].id,title:'  '}));
   assert.ok(validateState(s));
+});
+
+test('child links survive backups and return when a completed parent reopens', () => {
+  let workspace = initialState();
+  const list = workspace.categories[0].lists[0];
+  const parentId = list.tasks[0].id;
+  const location = { listId: list.id, taskId: 'child' };
+  workspace = act(workspace, { type: 'task.add', listId: list.id, id: 'child', title: 'Child' });
+  workspace = act(workspace, { ...location, type: 'task.move', toListId: list.id, index: 1, parentId });
+  workspace = parseBackup(serializeBackup(workspace));
+  const parents = () => taskParents(workspace.categories[0].lists[0].tasks);
+  assert.equal(parents().get('child'), parentId);
+  const toggle = { type: 'task.toggle', listId: list.id, taskId: parentId };
+  workspace = act(workspace, toggle);
+  assert.equal(parents().has('child'), false);
+  workspace = act(workspace, toggle);
+  assert.equal(parents().get('child'), parentId);
 });

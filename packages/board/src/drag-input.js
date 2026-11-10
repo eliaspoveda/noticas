@@ -38,7 +38,7 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
     if (key === 'Escape' || key === 'Tab') finish(true);
     else if (event.repeat && (key === ' ' || key === 'Enter')) return;
     else if (key === ' ' || key === 'Enter') finish();
-    else moveKeyboard(key);
+    else moveKeyboard(key, event);
   }
 
   if (touch) {

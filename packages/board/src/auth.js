@@ -30,7 +30,12 @@ const verifiedKey = `noticas.account.${ownerId}.verified`;
 
 // Local auth development serves source files directly, without an offline cache.
 if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(async registration => {
+    if (!navigator.onLine || !registration.active || registration.installing) return;
+    // The page can load a newer release before its worker has cached the shell.
+    const shell = new URL('../', import.meta.url).href;
+    if (!await caches.match(shell)) await registration.update();
+  }).catch(() => {});
 }
 
 function leaveWorkspace() {

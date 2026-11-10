@@ -1,5 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
+import { isAndroid } from './platform.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -53,14 +54,17 @@ function categoryNavigationHTML({ categories }, cat, hosted) {
 }
 
 export function taskFieldHTML(task, field) {
-  if (field === 'body' && !task.body) {
-    return `<div class="task-description-prompt" inert><div>${taskPromptFieldHTML('body', 'Description')}</div></div>`;
+  if (field === 'details' && !task.details) {
+    if (isAndroid) return '';
+    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
-  const label = p.editField(field, task.title);
   const content = linkify(task[field]);
   const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
-  return `<${tag} class="task-field">${text}<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(label)}"></button></${tag}>`;
+  const control = isAndroid
+    ? (field === 'title' ? `<button type="button" class="task-field-edit" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '')
+    : `<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
+  return `<${tag} class="task-field">${text}${control}</${tag}>`;
 }
 
 export function taskToggleLabel(task) {
@@ -80,7 +84,7 @@ export function taskHTML(task, listId) {
         ${taskFieldHTML(task, 'title')}
         ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
       </div>
-      ${taskFieldHTML(task, 'body')}
+      ${taskFieldHTML(task, 'details')}
     </div>
   </article>`;
 }
@@ -97,7 +101,7 @@ function taskPromptFieldHTML(field, hint) {
 export function taskDraftHTML() {
   return `<article class="task task-draft" aria-label="New task">
     <span class="task-check" aria-hidden="true"><span></span></span>
-    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('body', 'Description')}</div>
+    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}</div>
   </article>`;
 }
 

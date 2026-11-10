@@ -20,7 +20,7 @@ let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client,
-  canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !dragController?.isDragging(),
+  canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
 }) : null;
@@ -37,6 +37,7 @@ let settleListReturn;
 let settleTaskStatus;
 let categoryManagerDrag;
 let activeInlineEdit = null;
+let activeTaskScreen = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
@@ -51,6 +52,7 @@ let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
+const taskScreen = isAndroid ? document.querySelector('#task-screen') : null;
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
@@ -105,7 +107,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
 }
 function refreshStatus() {
   const message = storageError || sync?.error;
-  for (const selector of ['#storage-warning', '#category-manager-warning']) {
+  for (const selector of ['#storage-warning', '#category-manager-warning', '#task-screen-warning']) {
     const warning = document.querySelector(selector);
     if (warning) { warning.hidden = !message; warning.innerHTML = `<span>${e(message || '')}</span>${(sync?.readOnly ?? loaded?.readOnly) ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
   }
@@ -204,8 +206,8 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   if (!task) return;
   closeMenu(false);
   const element = trigger.closest('.task-field');
-  const prompt = field === 'title' && !task.body ? card.querySelector('.task-description-prompt') : null;
-  const description = prompt?.querySelector('textarea');
+  const prompt = field === 'title' && !task.details ? card.querySelector('.task-details-prompt') : null;
+  const detailsInput = prompt?.querySelector('textarea');
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
   if (hideOutline) input.classList.add('no-outline');
@@ -213,7 +215,7 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   input.maxLength = field === 'title' ? 300 : 10000;
   input.required = field === 'title';
   input.value = task[field];
-  input.placeholder = field === 'body' ? t.bodyPlaceholder : t.titlePlaceholder;
+  input.placeholder = field === 'details' ? t.detailsPlaceholder : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
   input.setAttribute('aria-keyshortcuts', 'Enter Escape');
@@ -246,9 +248,9 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
     }
     clearError();
     const title = field === 'title' && value ? value : latest.title;
-    const body = description ? description.value.trim() : field === 'body' ? value : latest.body;
-    if (!cancel && (title !== latest.title || body !== latest.body)) {
-      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, body }, { render: false, message: 'Task updated.' })) return;
+    const details = detailsInput ? detailsInput.value.trim() : field === 'details' ? value : latest.details;
+    if (!cancel && (title !== latest.title || details !== latest.details)) {
+      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details }, { render: false, message: 'Task updated.' })) return;
     }
     activeInlineEdit = null;
     events.abort();
@@ -256,12 +258,12 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
     const updated = findTask();
     element.outerHTML = taskFieldHTML(updated, field);
     if (prompt) {
-      if (updated.body) prompt.outerHTML = taskFieldHTML(updated, 'body');
+      if (updated.details) prompt.outerHTML = taskFieldHTML(updated, 'details');
       else {
         prompt.inert = true;
-        description.classList.remove('no-outline');
-        description.value = '';
-        resizeTaskInput(description);
+        detailsInput.classList.remove('no-outline');
+        detailsInput.value = '';
+        resizeTaskInput(detailsInput);
       }
     }
     updateTaskLabels(card, updated);
@@ -273,12 +275,12 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   element.classList.add('is-editing');
   element.replaceChildren(input);
   resizeTaskInput(input);
-  const events = watchInlineEdit(description ? [input, description] : [input], finish);
+  const events = watchInlineEdit(detailsInput ? [input, detailsInput] : [input], finish);
   if (prompt) {
-    resizeTaskInput(description);
-    description.addEventListener('mousedown', () => description.classList.add('no-outline'), { signal: events.signal });
-    description.addEventListener('blur', () => description.classList.remove('no-outline'), { signal: events.signal });
-    description.addEventListener('input', () => resizeTaskInput(description), { signal: events.signal });
+    resizeTaskInput(detailsInput);
+    detailsInput.addEventListener('mousedown', () => detailsInput.classList.add('no-outline'), { signal: events.signal });
+    detailsInput.addEventListener('blur', () => detailsInput.classList.remove('no-outline'), { signal: events.signal });
+    detailsInput.addEventListener('input', () => resizeTaskInput(detailsInput), { signal: events.signal });
     prompt.inert = false;
   }
   input.focus({ preventScroll: true });
@@ -787,16 +789,16 @@ function addTask(listId) {
   activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
   const card = activeTasks.firstElementChild;
   const titleInput = card.querySelector('[name="title"]');
-  const bodyInput = card.querySelector('[name="body"]');
+  const detailsInput = card.querySelector('[name="details"]');
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
-    const title = titleInput.value.trim(), body = bodyInput.value.trim();
+    const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, body }, { render: false, message: 'Task added.' })) return;
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: 'Task added.' })) return;
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
-      card.outerHTML = taskHTML({ id, title, body, done: false }, listId);
+      card.outerHTML = taskHTML({ id, title, details, done: false }, listId);
       if (focus) activeTasks.querySelector(`[data-task="${id}"] [data-field="title"]`)?.focus({ preventScroll: true });
     } else {
       card.remove();
@@ -805,8 +807,8 @@ function addTask(listId) {
     }
   }
   activeInlineEdit = finish;
-  const events = watchInlineEdit([titleInput, bodyInput], finish);
-  for (const input of [titleInput, bodyInput]) {
+  const events = watchInlineEdit([titleInput, detailsInput], finish);
+  for (const input of [titleInput, detailsInput]) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input));
   }
@@ -1073,6 +1075,31 @@ function toggleTask(task, completed, keyboard) {
   if (height) animateCompletion(task, listId, nextId, height);
 }
 
+function openTaskScreen(card) {
+  if (!card || taskScreen.open) return;
+  activeInlineEdit?.();
+  closeMenu(false);
+  const { task: taskId, listId } = card.dataset;
+  const categoryId = state.selectedId;
+  const list = current()?.lists.find(list => list.id === listId);
+  const task = list?.tasks.find(item => item.id === taskId);
+  if (!task) return;
+  activeTaskScreen = android.showTaskScreen({
+    dialog: taskScreen, list, task,
+    save: fields => dispatch({ type: 'task.edit', categoryId, listId, taskId, ...fields },
+      { render: false, message: 'Task updated.' }),
+    onClose({ edited, toggle }) {
+      activeTaskScreen = null;
+      if (edited) renderApp();
+      const restored = app.querySelector(`[data-task="${taskId}"]`);
+      if (toggle && restored) toggleTask(restored, !task.done, false);
+      else restored?.querySelector('[data-action="task.open"]').focus({ preventScroll: true });
+      sync?.wake();
+    },
+  });
+  refreshStatus();
+}
+
 function deleteTask(card) {
   if (!card) return;
   const { task: taskId, listId } = card.dataset;
@@ -1151,7 +1178,10 @@ document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
-  if (!target) return;
+  if (!target) {
+    if (isAndroid && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
+    return;
+  }
   dragController?.cancel();
   if (categoryManager.open) categoryManagerDrag?.cancel();
   const action = target.dataset.action;
@@ -1178,6 +1208,7 @@ document.addEventListener('click', event => {
     case 'task.add': addTask(id); break;
     case 'task.menu': showMenu('task', task.dataset.task, target); break;
     case 'task.delete': deleteTask(menu?.trigger.closest('[data-task]')); break;
+    case 'task.open': openTaskScreen(task); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
     case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
     case 'task.undo-completion': undoCompletion(); break;
@@ -1246,9 +1277,13 @@ categoryManager.addEventListener('close', () => {
   categoryManagerDrag = null;
   document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
 });
-window.addEventListener('pagehide', () => activeInlineEdit?.());
+function saveOpenEdits() {
+  activeInlineEdit?.();
+  activeTaskScreen?.save();
+}
+window.addEventListener('pagehide', saveOpenEdits);
 if (android) document.addEventListener('visibilitychange', () => {
-  if (document.hidden) activeInlineEdit?.();
+  if (document.hidden) saveOpenEdits();
 });
 window.addEventListener('resize', () => {
   settleBoardCrossfade?.();
@@ -1273,10 +1308,10 @@ restoreHighlight();
 renderApp();
 if (loaded?.fresh) persist();
 if (sync) {
-  account.closeWorkspace = () => { activeInlineEdit?.(); sync.stop(); };
+  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
   account.showPairingApproval = request => {
-    const activeDialog = dialog.open ? dialog : categoryManager.open ? categoryManager : null;
+    const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface?.open);
     if (activeDialog) {
       activeDialog.addEventListener('close', () => account.showPairingApproval(request), { once: true });
     } else if (account.id) {
@@ -1305,6 +1340,7 @@ if (android) window.noticasBack = () => {
     else dismissDialog();
   } else if (categoryManager.open) categoryManager.close();
   else if (menu) closeMenu();
+  else if (activeTaskScreen) activeTaskScreen.close();
   else if (activeInlineEdit) activeInlineEdit({ focus: true });
   else return closeTaskSearch();
   return true;
@@ -1313,7 +1349,7 @@ if (android) window.noticasBack = () => {
 android?.readyForShares(showSharedTask);
 
 function showSharedTask(text, finishShare) {
-  const activeDialog = dialog.open ? dialog : categoryManager.open ? categoryManager : null;
+  const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface?.open);
   if (activeDialog) {
     activeDialog.addEventListener('close', () => showSharedTask(text, finishShare), { once: true });
     return;

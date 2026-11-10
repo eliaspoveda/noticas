@@ -6,11 +6,23 @@ export const STORAGE_CONFLICT = 'Saved data changed in another tab. Reload to op
 const BACKUP_FORMAT = 'noticas-backup';
 const BACKUP_VERSION = 1;
 
+function normalizeTask(task) {
+  // Carry existing task text into the renamed field when opening a workspace.
+  if (!task || !Object.hasOwn(task, 'body')) return;
+  if (!Object.hasOwn(task, 'details')) task.details = task.body;
+  delete task.body;
+}
+
+function normalizeList(list) {
+  if (Array.isArray(list?.tasks)) list.tasks.forEach(normalizeTask);
+}
+
 function normalizeCategory(category) {
   if (category && Object.hasOwn(category, 'columns')) {
     if (!Object.hasOwn(category, 'lists')) category.lists = category.columns;
     delete category.columns;
   }
+  if (Array.isArray(category?.lists)) category.lists.forEach(normalizeList);
 }
 
 export function normalizeWorkspace(state) {
@@ -18,10 +30,15 @@ export function normalizeWorkspace(state) {
   if (Array.isArray(state?.trash)) {
     for (const entry of state.trash) {
       if (entry?.kind === 'category') normalizeCategory(entry.entity);
-      else if (entry?.kind === 'column') entry.kind = 'list';
-      else if (entry?.kind === 'task' && Object.hasOwn(entry, 'columnId')) {
-        if (!Object.hasOwn(entry, 'listId')) entry.listId = entry.columnId;
-        delete entry.columnId;
+      else if (entry?.kind === 'list' || entry?.kind === 'column') {
+        entry.kind = 'list';
+        normalizeList(entry.entity);
+      } else if (entry?.kind === 'task') {
+        normalizeTask(entry.entity);
+        if (Object.hasOwn(entry, 'columnId')) {
+          if (!Object.hasOwn(entry, 'listId')) entry.listId = entry.columnId;
+          delete entry.columnId;
+        }
       }
     }
   }
@@ -33,7 +50,7 @@ export function normalizeWorkspace(state) {
 }
 
 export function serializeBackup(workspace) {
-  // Keep v1 backups and encrypted snapshots readable by older Noticas clients.
+  // Keep the existing v1 list keys in backups and encrypted snapshots.
   const encodeCategory = ({ lists, ...category }) => ({ ...category, columns: lists });
   const categories = workspace.categories.map(encodeCategory);
   const trash = workspace.trash.map(entry => {

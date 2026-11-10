@@ -10,12 +10,12 @@ export function searchTasks({ categories }, query) {
   for (const category of categories) {
     for (const list of category.lists) {
       for (const task of list.tasks) {
-        const body = task.body.normalize();
-        const match = pattern.exec(body);
+        const details = task.details.normalize();
+        const match = pattern.exec(details);
         if (!match && !pattern.test(task.title.normalize())) continue;
         const start = Math.max(0, (match?.index ?? 0) - 40);
         const end = Math.max(start + 160, (match?.index ?? 0) + term.length);
-        const excerpt = (start ? '…' : '') + body.slice(start, end) + (end < body.length ? '…' : '');
+        const excerpt = (start ? '…' : '') + details.slice(start, end) + (end < details.length ? '…' : '');
         results.push({ category, list, task, excerpt });
       }
     }
@@ -30,7 +30,7 @@ export function emptyState() {
 }
 
 export function initialState() {
-  const task = { id: uid(), title: 'My first task', body: '', done: false };
+  const task = { id: uid(), title: 'My first task', details: '', done: false };
   const category = { id: uid(), name: 'Notes', lists: [createList('To-Do', [task])] };
   return { ...emptyState(), categories: [category], selectedId: category.id };
 }
@@ -39,11 +39,11 @@ const nameValue = value => {
   if (!name || name.length > 100) throw new Error('Use a name between 1 and 100 characters.');
   return name;
 };
-const taskValue = ({ title, body = '' }) => {
+const taskValue = ({ title, details = '' }) => {
   title = String(title ?? '').trim();
-  body = String(body).trim();
-  if (!title || title.length > 300 || body.length > 10000) throw new Error('Add a title (up to 300 characters) and notes (up to 10,000 characters).');
-  return { title, body };
+  details = String(details).trim();
+  if (!title || title.length > 300 || details.length > 10000) throw new Error('Add a title (up to 300 characters) and details (up to 10,000 characters).');
+  return { title, details };
 };
 
 // The index describes the position in the destination after removal.
@@ -133,7 +133,7 @@ export function validateState(s) {
   const seen = new Set();
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100;
-  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.body === 'string' && t.body.length <= 10000 && typeof t.done === 'boolean';
+  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean';
   const listOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.lists) && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || !s.categories.every(catOk)) return false;

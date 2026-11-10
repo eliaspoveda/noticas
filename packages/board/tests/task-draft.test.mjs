@@ -53,7 +53,7 @@ async function fixture() {
           assert.equal(position, 'afterbegin');
           const list = this, card = node();
           card.dataset = { listId: id };
-          const fields = Object.fromEntries(['title', 'body'].map(field => {
+          const fields = Object.fromEntries(['title', 'details'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
             trigger.closest = selector => selector === '[data-action]' ? trigger : selector === '[data-task]' ? card : selector === '.task-field' ? container : null;
@@ -62,24 +62,24 @@ async function fixture() {
             Object.defineProperty(container, 'outerHTML', { set(html) {
               container.html = html;
               container.input = null;
-              if (field === 'body') renderDescription(html);
+              if (field === 'details') renderDetails(html);
             } });
             return [field, { container, trigger }];
           }));
           card.fields = fields;
-          const inputs = Object.fromEntries(['title', 'body'].map(name => {
+          const inputs = Object.fromEntries(['title', 'details'].map(name => {
             const placeholder = html.match(new RegExp(`name="${name}"[^>]+placeholder="([^"]+)"`))[1];
             return [name, Object.assign(node(), { value: '', placeholder })];
           }));
-          function renderDescription(markup) {
-            const prompt = markup.includes('class="task-description-prompt"');
-            const input = Object.assign(node(), { value: '', placeholder: 'Description' });
-            card.description = prompt ? Object.assign(node(), { inert: true, querySelector: () => input }) : null;
+          function renderDetails(markup) {
+            const prompt = markup.includes('class="task-details-prompt"');
+            const input = Object.assign(node(), { value: '', placeholder: 'Details' });
+            card.details = prompt ? Object.assign(node(), { inert: true, querySelector: () => input }) : null;
             if (prompt) {
-              Object.defineProperty(card.description, 'outerHTML', { set(body) {
+              Object.defineProperty(card.details, 'outerHTML', { set(body) {
                 if (doc.activeElement === input) doc.activeElement = doc.body;
-                card.description = null;
-                fields.body.container.html = body;
+                card.details = null;
+                fields.details.container.html = body;
               } });
             }
           }
@@ -87,17 +87,17 @@ async function fixture() {
             if (Object.values(inputs).includes(doc.activeElement)) doc.activeElement = doc.body;
             card.dataset.task = markup.match(/data-task="([^"]+)"/)[1];
             card.html = markup;
-            renderDescription(markup);
+            renderDetails(markup);
           } });
           const check = node(), toggle = node();
           card.querySelector = selector => {
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) return inputs[name];
-            if (selector === '.task-description-prompt') return card.description;
+            if (selector === '.task-details-prompt') return card.details;
             if (selector === '.inline-edit-error') return card.error;
             if (selector === '.task-check') return check;
             if (selector === '[data-action="task.toggle"]') return toggle;
-            return fields[selector.includes('title') ? 'title' : 'body'].trigger;
+            return fields[selector.includes('title') ? 'title' : 'details'].trigger;
           };
           card.querySelectorAll = () => Object.values(fields).map(field => field.trigger);
           card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
@@ -177,27 +177,27 @@ test('abandoned new tasks leave saved data and undo history untouched', async t 
   });
 });
 
-test('title and description can be filled in either order before saving', async t => {
-  for (const firstField of ['title', 'description']) await t.test(firstField, async () => {
+test('title and details can be filled in either order before saving', async t => {
+  for (const firstField of ['title', 'details']) await t.test(firstField, async () => {
     const f = await fixture();
     try {
       const title = f.add();
-      const description = f.list.firstElementChild.querySelector('[name="body"]');
-      assert.equal(description.value, '');
-      assert.equal(description.placeholder, 'Description');
+      const details = f.list.firstElementChild.querySelector('[name="details"]');
+      assert.equal(details.value, '');
+      assert.equal(details.placeholder, 'Details');
       if (firstField === 'title') title.value = 'Untitled task';
-      f.blur(title, description);
-      description.value = 'Add some detail';
+      f.blur(title, details);
+      details.value = 'Add some detail';
       assert.equal(f.writes(), 0);
-      if (firstField === 'description') {
-        f.blur(description, title);
+      if (firstField === 'details') {
+        f.blur(details, title);
         title.value = 'Title';
       }
       f.key(f.doc.activeElement, 'Enter');
       assert.equal(f.doc.activeElement, f.doc.body);
       const [saved] = f.saved().categories[0].lists[0].tasks;
       assert.equal(saved.title, title.value);
-      assert.equal(saved.body, description.value);
+      assert.equal(saved.details, details.value);
       assert.equal(f.writes(), 1);
     } finally { f.cleanup(); }
   });
@@ -214,7 +214,7 @@ test('named drafts save once at the top on blur, keyboard save, or page exit', a
       f.blur(input);
       const state = f.saved(), tasks = state.categories[0].lists[0].tasks;
       assert.equal(tasks[0].title, 'A real task');
-      assert.equal(tasks[0].body, '');
+      assert.equal(tasks[0].details, '');
       assert.deepEqual(tasks.slice(1), f.original.categories[0].lists[0].tasks);
       assert.deepEqual(state.trash, f.original.trash);
       assert.equal(f.writes(), 1);
@@ -263,39 +263,39 @@ test('clearing an existing task title keeps the saved task instead of discarding
   } finally { f.cleanup(); }
 });
 
-test('editing a title reveals an empty description and saves both fields together', async () => {
+test('editing a title reveals an empty details and saves both fields together', async () => {
   const f = await fixture();
   try {
     const draft = f.add();
     draft.value = 'Saved task';
     f.blur(draft);
     const card = f.list.firstElementChild;
-    assert.equal(card.description.inert, true);
+    assert.equal(card.details.inert, true);
     const title = f.editTitle(card);
-    assert.equal(card.description.inert, false);
-    const description = card.description.querySelector('textarea');
+    assert.equal(card.details.inert, false);
+    const details = card.details.querySelector('textarea');
     title.value = 'New title';
-    f.blur(title, description);
-    description.value = 'Cancelled description';
-    f.key(description, 'Escape');
+    f.blur(title, details);
+    details.value = 'Cancelled details';
+    f.key(details, 'Escape');
     assert.equal(f.doc.activeElement, card.fields.title.trigger);
-    assert.equal(card.description.inert, true);
-    assert.equal(description.value, '');
+    assert.equal(card.details.inert, true);
+    assert.equal(details.value, '');
     assert.equal(f.writes(), 1);
 
     const edit = f.editTitle(card);
     edit.value = 'Updated title';
-    f.blur(edit, description);
-    description.value = 'Added description';
+    f.blur(edit, details);
+    details.value = 'Added details';
     assert.equal(f.writes(), 1);
     let prevented = false;
-    f.key(description, 'Enter', { preventDefault: () => { prevented = true; } });
+    f.key(details, 'Enter', { preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(f.doc.activeElement, f.doc.body);
     const [saved] = f.saved().categories[0].lists[0].tasks;
     assert.equal(saved.title, 'Updated title');
-    assert.equal(saved.body, 'Added description');
-    assert.equal(card.description, null);
+    assert.equal(saved.details, 'Added details');
+    assert.equal(card.details, null);
     assert.equal(f.writes(), 2);
   } finally { f.cleanup(); }
 });

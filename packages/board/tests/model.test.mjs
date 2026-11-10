@@ -16,8 +16,8 @@ function checkStarterWorkspace(workspace) {
   const [list] = category.lists;
   assert.equal(list.name, 'To-Do');
   assert.equal(list.tasks.length, 1);
-  const [{ title, body, done }] = list.tasks;
-  assert.deepEqual({ title, body, done }, { title: 'My first task', body: '', done: false });
+  const [{ title, details, done }] = list.tasks;
+  assert.deepEqual({ title, details, done }, { title: 'My first task', details: '', done: false });
   assert.ok(validateState(workspace));
 }
 
@@ -72,9 +72,9 @@ test('search finds literal text in active and completed tasks across categories'
   const state = exampleWorkspace();
   const [work, personal] = state.categories;
   const [active, completed, other] = [
-    { id: 'active', title: 'Cafe\u0301 [A]', body: '', done: false },
-    { id: 'completed', title: 'Finished', body: 'Earlier details. '.repeat(20) + 'Café [a]', done: true },
-    { id: 'other', title: 'Café a', body: '', done: false },
+    { id: 'active', title: 'Cafe\u0301 [A]', details: '', done: false },
+    { id: 'completed', title: 'Finished', details: 'Earlier details. '.repeat(20) + 'Café [a]', done: true },
+    { id: 'other', title: 'Café a', details: '', done: false },
   ];
   work.lists[0].tasks = [active, other];
   personal.lists[0].tasks = [completed];
@@ -95,7 +95,7 @@ test('category lifecycle, isolation and selected fallback', () => {
   assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].name, 'Garden');
   s = act(s, { type: 'category.rename', name: 'Weekend' });
   s = act(s, { type: 'list.add', name: 'Ideas', id: 'garden-ideas' });
-  s = act(s, { type: 'task.add', listId: 'garden-ideas', title: 'A seed', body: 'Try this', id: 'seed' });
+  s = act(s, { type: 'task.add', listId: 'garden-ideas', title: 'A seed', details: 'Try this', id: 'seed' });
   assert.deepEqual(s.categories[0], work); assert.deepEqual(s.categories[1], personal);
   s = act(s, { type: 'category.delete' }); assert.equal(s.selectedId, personal.id);
   s = act(s, { type: 'undo' }); assert.equal(s.selectedId, 'garden'); assert.equal(s.categories[2].lists[0].tasks[0].title, 'A seed');
@@ -138,10 +138,10 @@ test('list transfers move the whole list and keep older deleted tasks recoverabl
 test('tasks can be added, edited, completed, reopened, deleted, and restored', () => {
   let s = initialState(); const listId = s.categories[0].lists[0].id;
   const previousTasks = structuredClone(s.categories[0].lists[0].tasks);
-  s = act(s, { type: 'task.add', listId, id: 'new', title: 'Draft', body: 'https://example.org' });
+  s = act(s, { type: 'task.add', listId, id: 'new', title: 'Draft', details: 'https://example.org' });
   assert.equal(s.categories[0].lists[0].tasks[0].id, 'new');
   assert.deepEqual(s.categories[0].lists[0].tasks.slice(1), previousTasks);
-  s = act(s, { type: 'task.edit', listId, taskId: 'new', title: 'Updated', body: '<b>Text only</b>' });
+  s = act(s, { type: 'task.edit', listId, taskId: 'new', title: 'Updated', details: '<b>Text only</b>' });
   s = act(s, { type: 'task.toggle', listId, taskId: 'new' }); assert.equal(s.categories[0].lists[0].tasks[0].done, true);
   s = act(s, { type: 'task.toggle', listId, taskId: 'new' }); assert.equal(s.categories[0].lists[0].tasks[0].done, false);
   assert.equal(s.categories[0].lists[0].tasks[0].title, 'Updated');
@@ -197,16 +197,19 @@ test('task moves can set completion and order in one transition', () => {
   assert.deepEqual(reopened.categories[0].lists[1].tasks[0], task);
   assert.deepEqual(act(state, { ...move, index: NaN }), state);
 });
-test('legacy saves, backups, and sync records preserve lists and undo history', () => {
+test('legacy saves, backups, and sync records preserve task details and undo history', () => {
   const task = { id: 'task', title: 'Keep this', body: 'With notes', done: true };
-  const list = { id: 'ideas', name: 'Ideas', tasks: [] };
+  const list = { id: 'ideas', name: 'Ideas', tasks: [{ ...task, id: 'second' }] };
+  const next = { id: 'next', name: 'Next', tasks: [{ ...task, id: 'active' }] };
   const legacy = {
     version: 1, selectedId: 'work', haptics: false,
-    categories: [{ id: 'work', name: 'Work', columns: [{ id: 'next', name: 'Next', tasks: [] }] }],
+    categories: [{ id: 'work', name: 'Work', columns: [next] }],
     trash: [
       { kind: 'task', entity: task, index: 0, categoryId: 'personal', columnId: 'ideas' },
       { kind: 'column', entity: list, index: 0, categoryId: 'personal' },
-      { kind: 'category', entity: { id: 'personal', name: 'Personal', columns: [] }, index: 1 },
+      { kind: 'category', entity: { id: 'personal', name: 'Personal', columns: [
+        { ...list, id: 'later', tasks: [{ ...task, id: 'third' }] },
+      ] }, index: 1 },
     ],
   };
   const raw = JSON.stringify(legacy);
@@ -215,11 +218,15 @@ test('legacy saves, backups, and sync records preserve lists and undo history', 
   const loaded = load(storage);
   assert.equal(loaded.raw, raw);
   assert.equal(loaded.state.categories[0].lists[0].id, 'next');
+  assert.deepEqual(loaded.state.categories[0].lists[0].tasks[0], {
+    id: 'active', title: task.title, details: task.body, done: true,
+  });
   assert.equal(storage.getItem(STORAGE_KEY), raw);
 
   const backup = { format: 'noticas-backup', version: 1, workspace: legacy };
   assert.deepEqual(parseBackup(JSON.stringify(backup)), loaded.state);
-  assert.deepEqual(JSON.parse(serializeBackup(loaded.state)), backup);
+  assert.deepEqual(JSON.parse(serializeBackup(loaded.state)).workspace.categories[0].columns[0].tasks,
+    loaded.state.categories[0].lists[0].tasks);
 
   const owner = 'test-owner';
   const pending = crypto.randomUUID();
@@ -235,7 +242,9 @@ test('legacy saves, backups, and sync records preserve lists and undo history', 
 
   let restored = loaded.state;
   for (let i = 0; i < 3; i++) restored = act(restored, { type: 'undo' });
-  assert.deepEqual(restored.categories[1].lists[0].tasks, [task]);
+  const restoredTasks = restored.categories[1].lists.flatMap(list => list.tasks);
+  assert.deepEqual(restoredTasks.map(item => item.id), ['task', 'second', 'third']);
+  assert.ok(restoredTasks.every(item => item.details === task.body && !Object.hasOwn(item, 'body')));
   assert.ok(validateState(restored));
   assert.ok(save(storage, restored, loaded.raw).ok);
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), restored);
@@ -276,7 +285,7 @@ test('restore rejects malformed, unrelated, unsupported and invalid backups', ()
   assert.throws(() => parseBackup('{broken'), /valid JSON/);
   assert.throws(() => parseBackup(JSON.stringify(workspace)), /exported from Noticas/);
   assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 2 })), /backup version/);
-  workspace.categories[0].lists[0].tasks[0].body = null;
+  workspace.categories[0].lists[0].tasks[0].details = null;
   assert.throws(() => parseBackup(serializeBackup(workspace)), /workspace data is invalid/);
 });
 test('a stale workspace cannot overwrite a newer save or recreate a cleared one', () => {

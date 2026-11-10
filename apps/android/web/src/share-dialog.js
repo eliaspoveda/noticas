@@ -4,7 +4,7 @@ import { button, compactDialogHTML } from './view.js';
 import { copy as t, escapeHTML as e } from './text.js';
 
 export function showSharedTaskDialog({ text, finishShare, state, category, dialog, openDialog, trackChanges, saveTask }) {
-  const { title, body } = sharedTask(text);
+  const { title, details } = sharedTask(text);
   const groups = state.categories.filter(category => category.lists.length);
   const firstDestination = (category?.lists[0] ?? groups[0]?.lists[0])?.id;
   const destinations = groups.flatMap(category => category.lists.map(list => ({ categoryId: category.id, listId: list.id })));
@@ -18,8 +18,8 @@ export function showSharedTaskDialog({ text, finishShare, state, category, dialo
   const content = `
     <div><label class="field-label" for="share-title">Title</label>
       <input id="share-title" name="title" value="${e(title)}" maxlength="300" required></div>
-    <div><label class="field-label" for="share-body">Description</label>
-      <textarea id="share-body" name="body" maxlength="10000" rows="3">${e(body)}</textarea></div>
+    <div><label class="field-label" for="share-details">Details</label>
+      <textarea id="share-details" name="details" maxlength="10000" rows="3">${e(details)}</textarea></div>
     ${destinationPicker}
     <p class="danger-text share-error" role="alert"></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
@@ -45,7 +45,7 @@ export function showSharedTaskDialog({ text, finishShare, state, category, dialo
       }
       if (!target) next = transition(next, { type: 'list.add', categoryId, id: listId, name: fields.get('listName') });
       const id = uid();
-      next = transition(next, { type: 'task.add', id, categoryId, listId, title: fields.get('title'), body: fields.get('body') });
+      next = transition(next, { type: 'task.add', id, categoryId, listId, title: fields.get('title'), details: fields.get('details') });
       next = transition(next, { type: 'category.select', categoryId });
       const result = saveTask(next, id);
       if (!result.ok) {

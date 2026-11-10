@@ -342,7 +342,7 @@ input.list-title-input[type="text"] {
 .task-field .task-inline-input:focus:not(.no-outline) {
   outline:2px solid var(--focus); outline-offset:3px
 }
-.task-description-prompt .task-prompt-input:focus-visible:not(.no-outline) {
+.task-details-prompt .task-prompt-input:focus-visible:not(.no-outline) {
   outline:2px solid var(--focus); outline-offset:-2px
 }
 .task-prompt-input::placeholder { opacity:0 }
@@ -351,12 +351,12 @@ input.list-title-input[type="text"] {
   opacity:0; transition:opacity 120ms ease-out
 }
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
-.task-description-prompt {
+.task-details-prompt {
   display:grid; grid-template-rows:0fr; opacity:0;
   transition:grid-template-rows 200ms var(--ease),opacity 160ms ease
 }
-.task-description-prompt:not([inert]) { grid-template-rows:1fr; opacity:1 }
-.task-description-prompt>div { min-height:0; overflow:hidden }
+.task-details-prompt:not([inert]) { grid-template-rows:1fr; opacity:1 }
+.task-details-prompt>div { min-height:0; overflow:hidden }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
 .task h3 { font-size:15px; line-height:var(--task-title-line-height); font-weight:400; color:#c4c7c5; margin:0; white-space:pre-wrap }

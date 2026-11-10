@@ -2,7 +2,7 @@
 .signin-card { width:min(100%,380px); padding:24px; border:1px solid var(--line); border-radius:24px; background:var(--surface) }
 .signin-card h1 { margin:0 0 24px; font-size:26px; font-weight:400 }
 .signin-error:not(:empty) { margin-top:14px; line-height:1.5 }
-.compact-dialog-body :is(#pairing-link,#share-title,#share-body,#share-destination,#share-category,#share-list) {
+.compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .share-error:empty { position:absolute }
@@ -15,6 +15,36 @@
 #share-destination {
   width:100%; font:inherit; font-size:16px; color:var(--ink); border:1px solid #8e918f
 }
+#task-screen {
+  position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none;
+  margin:0; padding:0; border:0; border-radius:0; background:var(--paper); box-shadow:none; overflow:hidden
+}
+#task-screen[open] { display:flex; flex-direction:column }
+.task-screen-panel {
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding:8px 20px 20px; border-radius:20px; background:var(--surface)
+}
+.task-screen-panel header { margin-inline-start:-12px }
+.task-screen-panel .icon-button { width:48px; height:48px }
+.task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
+.task-screen-list { margin:16px 0 24px; font-size:14px; font-weight:600; overflow-wrap:anywhere }
+#task-screen textarea {
+  display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
+  resize:none; padding:0; border:0; border-radius:4px; overflow-wrap:anywhere
+}
+#task-screen textarea[name="title"] { min-height:44px; font-size:24px; line-height:1.3 }
+.task-screen-details {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:16px;
+  margin-top:8px; color:var(--muted)
+}
+.task-screen-details svg { margin-top:13px }
+#task-screen textarea[name="details"] {
+  min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
+}
+#task-screen textarea::placeholder { color:var(--muted) }
+#task-screen footer { display:flex; justify-content:flex-end; padding:16px 20px 12px }
+#task-screen footer button { min-height:44px; border-radius:24px }
+#task-screen-warning { padding:10px 20px; color:var(--danger); overflow-wrap:anywhere }
 @media(hover:none) {
   :root { --list-action-width:48px }
   .icon-button { min-width:48px; width:48px; min-height:48px }

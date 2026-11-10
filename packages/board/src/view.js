@@ -154,6 +154,10 @@ export function workspaceHTML(state, cat, expandedCompleted) {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
     <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
+      <div id="sync-attention" hidden>
+        <span>Sync needs attention</span>
+        ${button('sync', 'Review sync', null, '', 'aria-haspopup="dialog"')}
+      </div>
       <div id="storage-warning" role="alert" hidden></div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">

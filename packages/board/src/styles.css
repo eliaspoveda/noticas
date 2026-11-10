@@ -90,6 +90,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-copy>div { flex:1; min-width:0 }
 .sync-copy small { display:block; margin-top:4px; color:var(--muted) }
 .sync-copy .text-button { text-decoration:underline }
+.sync-change { min-width:0; margin:0; padding:8px 0 12px; border:0; border-bottom:1px solid var(--line) }
+.sync-change legend { max-width:100%; padding:0; overflow-wrap:anywhere; font-weight:600 }
+.sync-change-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.sync-change-options label { display:grid; align-content:start; gap:6px; padding:8px; border:1px solid var(--line); border-radius:8px; cursor:pointer }
+.sync-change-options label:has(:checked) { border-color:currentColor }
+.sync-change :is([type="radio"],textarea) { margin:0 }
+.sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
+.sync-combine { display:flex; gap:6px; align-items:center; min-height:44px; cursor:pointer }
 .sync-recoveries { display:grid; gap:8px }
 .sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
 .sync-recoveries h3 { font-size:16px }
@@ -696,6 +704,12 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .toast-undo:hover { background:color-mix(in srgb,currentColor 8%,transparent) }
 #storage-warning,#category-manager-warning { background:#493b23; color:#ffdfa6; font-size:13px; line-height:1.6; padding:12px 24px; flex-shrink:0 }
 #storage-warning .text-button,#category-manager-warning .text-button { font-weight:600; text-decoration:underline; margin-left:10px }
+#sync-attention:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; flex-shrink:0; gap:12px;
+  margin:0 var(--board-gutter) 8px; padding-inline:12px 4px; border-radius:8px;
+  background:#493b23; color:#ffdfa6; font-size:13px; line-height:1.4
+}
+#sync-attention button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 .list::before,.task-drop-placeholder::before {
   content:""; position:absolute; inset:-1px; pointer-events:none; background:color-mix(in srgb,var(--accent) 7%,transparent)
 }

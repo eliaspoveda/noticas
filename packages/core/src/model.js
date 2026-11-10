@@ -46,7 +46,7 @@ export function searchTasks({ categories }, query) {
   return results.sort((a, b) => a.rank - b.rank).map(({ category, list, task, excerpt }) => ({ category, list, task, excerpt }));
 }
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
-const TRASH_LIMIT = 20;
+export const TRASH_LIMIT = 20;
 
 export function emptyState() {
   return { version: 1, categories: [], selectedId: null, haptics: false, trash: [] };

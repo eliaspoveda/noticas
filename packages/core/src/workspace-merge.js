@@ -1,0 +1,264 @@
+import { TRASH_LIMIT, validateState } from './model.js';
+
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const name = item => item.title ?? item.name;
+const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location' };
+
+function indexWorkspace(workspace) {
+  const records = new Map();
+  const orders = new Map();
+  function visit(items, parent, kind, childKey) {
+    orders.set(parent, items.map(item => item.id));
+    for (const item of items) {
+      const { id } = item;
+      const fields = { ...item };
+      delete fields.id;
+      if (childKey) delete fields[childKey];
+      records.set(id, { id, item, fields, parent, kind });
+      if (kind === 'category') visit(item.lists, id, 'list', 'tasks');
+      if (kind === 'list') visit(item.tasks, id, 'task');
+    }
+  }
+  visit(workspace.categories, null, 'category', 'lists');
+  return { records, orders };
+}
+
+function inside(index, id, root) {
+  for (let parent = index.records.get(id)?.parent; parent; parent = index.records.get(parent)?.parent) {
+    if (parent === root) return true;
+  }
+  return false;
+}
+
+function unchanged(before, after, id) {
+  const original = before.records.get(id);
+  const edited = after.records.get(id);
+  if (original.parent !== edited.parent || !same(original.item, edited.item)) return false;
+  const previous = before.orders.get(original.parent);
+  const current = after.orders.get(edited.parent);
+  const positions = new Map(current.map((item, i) => [item, i]));
+  const position = positions.get(id);
+  const previousPosition = previous.indexOf(id);
+  return previous.every((item, i) => !positions.has(item) || (i < previousPosition) === (positions.get(item) < position));
+}
+
+function placeMissing(order, other) {
+  const present = new Set(order);
+  const result = [...order];
+  let anchor;
+  for (const id of other) {
+    if (!present.has(id)) {
+      const index = anchor === undefined ? 0 : result.indexOf(anchor) + 1;
+      result.splice(index, 0, id);
+      present.add(id);
+    }
+    anchor = id;
+  }
+  return result;
+}
+
+// Merge relative order, so inserting a task doesn't look like moving all the others.
+function mergeOrder(base, device, cloud, ids, choose) {
+  if (device.length === ids.length && (same(device, cloud) || same(base, cloud))) return device;
+  if (cloud.length === ids.length && same(base, device)) return cloud;
+
+  const [basePositions, devicePositions, cloudPositions] =
+    [base, device, cloud].map(order => new Map(order.map((id, i) => [id, i])));
+  const before = (map, a, b) => map.has(a) && map.has(b) ? map.get(a) < map.get(b) : undefined;
+  function preference(a, b) {
+    const previous = before(basePositions, a, b);
+    const local = before(devicePositions, a, b);
+    const remote = before(cloudPositions, a, b);
+    if (local === remote || remote === undefined) return local;
+    if (local === undefined || local === previous) return remote;
+    if (remote === previous) return local;
+    return null;
+  }
+  const chosenOrder = () => choose() === 'cloud' ? placeMissing(cloud, device) : placeMissing(device, cloud);
+  // Bound work on very large lists with simultaneous order changes.
+  if (ids.length > 1000) return chosenOrder();
+
+  const incoming = ids.map(() => 0);
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const direction = preference(ids[i], ids[j]);
+      if (direction === null) return chosenOrder();
+      if (direction !== undefined) incoming[direction ? j : i]++;
+    }
+  }
+  const result = [];
+  while (result.length < ids.length) {
+    const next = incoming.indexOf(0);
+    if (next === -1) return chosenOrder();
+    incoming[next] = -1;
+    result.push(ids[next]);
+    for (let i = 0; i < ids.length; i++) {
+      if (incoming[i] > 0 && preference(ids[next], ids[i])) incoming[i]--;
+    }
+  }
+  return result;
+}
+
+function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash) {
+  const editedParents = new Map();
+  for (const { entity } of entries) {
+    const record = original.records.get(entity.id);
+    if (!record || !orders.has(record.parent)) continue;
+    const side = Number(deviceTrash.has(entity.id)) + 2 * Number(cloudTrash.has(entity.id));
+    if (side === 1 || side === 2) editedParents.set(record.parent, (editedParents.get(record.parent) ?? 0) | side);
+  }
+  // Simulate Undo in reverse order when both sides deleted siblings from the same collection.
+  return [...entries].reverse().map(entry => {
+    const parent = entry.kind === 'task' ? entry.listId : entry.kind === 'list' ? entry.categoryId : null;
+    if (editedParents.get(parent) !== 3) return entry;
+    const current = orders.get(parent);
+    const previous = original.orders.get(parent);
+    const position = previous.indexOf(entry.entity.id);
+    const next = position === -1 ? undefined : previous.slice(position + 1).find(id => current.includes(id));
+    const before = position === -1 ? undefined : previous.slice(0, position).findLast(id => current.includes(id));
+    const index = next !== undefined ? current.indexOf(next) : before !== undefined ? current.indexOf(before) + 1 : entry.index;
+    current.splice(index, 0, entry.entity.id);
+    return { ...entry, index };
+  }).reverse();
+}
+
+export function mergeWorkspace(base, device, cloud, choices = new Map()) {
+  const indexes = [base, device, cloud].map(indexWorkspace);
+  const [original, local, remote] = indexes;
+  const ids = [...new Set([...original.records.keys(), ...local.records.keys(), ...remote.records.keys()])];
+  const issues = [];
+  function choose(issue) {
+    const choice = choices.get(issue.id);
+    if (choice) return choice;
+    issues.push(issue);
+    return 'device';
+  }
+  function value(id, title, field, previous, current, latest, display = String) {
+    if (same(current, latest) || same(latest, previous)) return current;
+    if (same(current, previous)) return latest;
+    const choice = choose({ id, title, field, device: display(current), cloud: display(latest) });
+    if (typeof choice === 'object' && field === 'Details') return choice.text;
+    return choice === 'cloud' ? latest : current;
+  }
+
+  // Resolve a deleted container as a unit before merging its surviving children.
+  const overrides = new Map();
+  for (const id of ids) {
+    const before = original.records.get(id);
+    const fromDevice = local.records.get(id);
+    const fromCloud = remote.records.get(id);
+    if (!before || Boolean(fromDevice) === Boolean(fromCloud) || overrides.has(id)) continue;
+    const surviving = fromDevice ? local : remote;
+    const deleted = fromDevice ? remote : local;
+    if (unchanged(original, surviving, id)) continue;
+    const survivor = fromDevice || fromCloud;
+    const changed = ids.filter(affected => {
+      if (!inside(surviving, affected, id)) return false;
+      const before = original.records.get(affected);
+      const after = surviving.records.get(affected);
+      return before?.parent !== after.parent || !same(before?.fields, after.fields);
+    }).map(affected => name(surviving.records.get(affected).item));
+    const details = survivor.kind === 'task' ? survivor.item.details : changed.join('\n');
+    const kept = `Keep ${survivor.kind} and its changes${details ? '\n\n' + details : ''}`;
+    const removed = `Delete ${survivor.kind}`;
+    const side = choose({ id: `delete:${id}`, title: name(survivor.item), field: 'Deletion',
+      device: fromDevice ? kept : removed, cloud: fromCloud ? kept : removed });
+    const source = side === 'cloud' ? remote : local;
+    for (const affected of ids) {
+      if (affected !== id && !inside(original, affected, id) && !inside(surviving, affected, id)) continue;
+      if (affected !== id && source === surviving && deleted.records.has(affected)) continue;
+      if (affected !== id && deleted.records.has(affected) && !inside(surviving, affected, id)) continue;
+      if (overrides.has(affected) && overrides.get(affected) !== source) return {};
+      overrides.set(affected, source);
+    }
+  }
+  if (issues.length) return { issues };
+
+  const records = new Map();
+  for (const id of ids) {
+    const before = original.records.get(id);
+    const fromDevice = local.records.get(id);
+    const fromCloud = remote.records.get(id);
+    let item;
+    if (overrides.has(id)) item = overrides.get(id).records.get(id);
+    else if (fromDevice && fromCloud) {
+      if (fromDevice.kind !== fromCloud.kind || (before && before.kind !== fromDevice.kind)) return {};
+      const title = name(fromDevice.item);
+      const parent = value(`parent:${id}`, title, fieldNames.parent, before?.parent, fromDevice.parent, fromCloud.parent,
+        parentId => name(local.records.get(parentId)?.item ?? remote.records.get(parentId)?.item ?? { name: 'Workspace' }));
+      const keys = new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]);
+      const fields = Object.fromEntries([...keys].map(field => [field, value(`field:${id}:${field}`, title,
+        Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
+        before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])]));
+      item = { ...fromDevice, parent, fields };
+    } else if (!before) item = fromDevice || fromCloud;
+    if (item) records.set(id, item);
+  }
+  if (issues.length) return { issues };
+
+  const groups = new Map([[null, []]]);
+  for (const { id, parent, kind } of records.values()) {
+    if (kind === 'category' ? parent !== null : records.get(parent)?.kind !== (kind === 'list' ? 'category' : 'list')) return {};
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(id);
+  }
+  const mergedOrders = new Map();
+  function children(parent) {
+    const group = groups.get(parent) ?? [];
+    const included = new Set(group);
+    const orders = indexes.map(index => (index.orders.get(parent) ?? []).filter(id => included.has(id)));
+    const label = parent === null ? 'Categories' : name(records.get(parent).fields);
+    const describe = order => order.map(id => name(records.get(id).fields)).join('\n');
+    const order = mergeOrder(...orders, group, () => choose({
+      id: `order:${parent}`, title: label, field: 'Order', device: describe(orders[1]), cloud: describe(orders[2]),
+    }));
+    mergedOrders.set(parent, [...order]);
+    return order.map(id => {
+      const { fields, kind } = records.get(id);
+      const item = { id, ...fields };
+      if (kind === 'category') item.lists = children(id);
+      if (kind === 'list') item.tasks = children(id);
+      return item;
+    });
+  }
+  const categories = children(null);
+
+  const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash.map(entry => [entry.entity.id, entry])));
+  const trash = new Map();
+  for (const id of new Set(trashMaps.flatMap(map => [...map.keys()]))) {
+    if (records.has(id)) continue;
+    const [previous, current, latest] = trashMaps.map(map => map.get(id));
+    const title = name((current ?? latest ?? previous).entity);
+    const source = overrides.get(id);
+    const sameDeletion = current && latest && current.kind === latest.kind
+      && current.listId === latest.listId && (current.kind !== 'list' || current.categoryId === latest.categoryId)
+      && same(current.entity, latest.entity);
+    const entry = source ? (source === local ? current : latest) : sameDeletion ? (same(current, previous) ? latest : current)
+      : value(`trash:${id}`, title, 'Undo history', previous, current, latest,
+        item => item ? `Keep deleted ${item.kind} in undo history\n${item.entity.details ?? name(item.entity)}` : 'Remove from undo history');
+    if (entry) trash.set(id, entry);
+  }
+  const trashOrders = trashMaps.map(map => [...map.keys()].filter(id => trash.has(id)));
+  const trashOrder = mergeOrder(...trashOrders, [...trash.keys()], () => choose({
+    id: 'trash:order', title: 'Undo history', field: 'Order',
+    device: trashOrders[1].map(id => name(trash.get(id).entity)).join('\n'),
+    cloud: trashOrders[2].map(id => name(trash.get(id).entity)).join('\n'),
+  }));
+  const haptics = value('haptics', 'Settings', 'Haptic feedback', base.haptics, device.haptics, cloud.haptics);
+  if (issues.length) return { issues };
+
+  const undoEntries = trashOrder.slice(-TRASH_LIMIT).map(id => {
+    const entry = trash.get(id);
+    if (entry.kind !== 'task') return entry;
+    const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
+    return categoryId ? { ...entry, categoryId } : entry;
+  });
+  const workspace = {
+    ...device,
+    categories,
+    selectedId: records.has(device.selectedId) ? device.selectedId : categories[0]?.id ?? null,
+    trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),
+    haptics,
+  };
+  return validateState(workspace) ? { workspace } : {};
+}

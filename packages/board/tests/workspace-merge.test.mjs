@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { transition } from '../../core/src/model.js';
+import { mergeWorkspace } from '../../core/src/workspace-merge.js';
+import { createSync } from '../../core/src/sync.js';
+import { encryptWorkspace, decryptWorkspace, importRecoveryKey, newRecoveryKey } from '../../core/src/workspace-crypto.js';
+
+const act = (workspace, type, fields) => transition(workspace, { type, ...fields });
+const task = workspace => workspace.categories[0].lists[0].tasks.find(({ id }) => id === 'draft');
+const edit = (workspace, details) => act(workspace, 'task.edit', { listId: 'today', taskId: 'draft', title: task(workspace).title, details });
+const add = (workspace, id, listId = 'today') => act(workspace, 'task.add', { listId, id, title: id });
+
+test('merges independent fields and new tasks from both sides', () => {
+  const base = exampleWorkspace();
+  const device = add(edit(base, 'Updated on phone'), 'phone');
+  const cloud = add(act(base, 'task.toggle', { listId: 'today', taskId: 'draft' }), 'laptop');
+  const { workspace } = mergeWorkspace(base, device, cloud);
+  assert.equal(task(workspace).details, 'Updated on phone');
+  assert.equal(task(workspace).done, true);
+  assert.deepEqual(workspace.categories[0].lists[0].tasks.map(item => item.id), ['phone', 'laptop', 'draft', 'review']);
+  assert.equal(task(base).done, false);
+});
+
+test('combines a move with a task edit and preserves an independent deletion across a list move', () => {
+  const base = exampleWorkspace();
+  const moved = act(base, 'list.move', { listId: 'today', toCategoryId: 'personal', index: 1 });
+  const device = act(edit(base, 'New details'), 'task.delete', { listId: 'today', taskId: 'review' });
+  const { workspace } = mergeWorkspace(base, device, moved);
+  assert.deepEqual(workspace.categories[1].lists[1].tasks.map(item => [item.id, item.details]), [['draft', 'New details']]);
+  const restored = act(workspace, 'undo');
+  assert.deepEqual(restored.categories[1].lists[1].tasks.map(item => item.id), ['draft', 'review']);
+});
+
+test('undo restores the original order after both sides delete tasks in one list', () => {
+  const base = add(exampleWorkspace(), 'first');
+  const device = act(base, 'task.delete', { listId: 'today', taskId: 'first' });
+  const cloud = act(base, 'task.delete', { listId: 'today', taskId: 'draft' });
+  const { workspace } = mergeWorkspace(base, device, cloud);
+  const restored = act(act(workspace, 'undo'), 'undo');
+  assert.deepEqual(restored.categories[0].lists[0].tasks, base.categories[0].lists[0].tasks);
+});
+
+test('reviews competing detail edits without discarding unrelated changes', () => {
+  const base = exampleWorkspace();
+  const device = add(edit(base, 'Phone version'), 'phone');
+  const cloud = edit(act(base, 'list.rename', { listId: 'ideas', name: 'Inspiration' }), 'Laptop version');
+  const { issues } = mergeWorkspace(base, device, cloud);
+  assert.deepEqual(issues.map(({ field, device, cloud }) => [field, device, cloud]), [['Details', 'Phone version', 'Laptop version']]);
+  const { workspace } = mergeWorkspace(base, device, cloud, new Map([[issues[0].id, { text: 'Combined' }]]));
+  assert.equal(task(workspace).details, 'Combined');
+  assert.equal(workspace.categories[0].lists[0].tasks[0].id, 'phone');
+  assert.equal(workspace.categories[0].lists[1].name, 'Inspiration');
+});
+
+test('asks about a deleted list with new tasks and keeps unrelated edits in either outcome', () => {
+  const base = exampleWorkspace();
+  const device = act(base, 'list.delete', { listId: 'today' });
+  const cloud = add(act(base, 'category.rename', { categoryId: 'personal', name: 'Home' }), 'laptop');
+  const { issues } = mergeWorkspace(base, device, cloud);
+  assert.deepEqual(issues.map(({ title, field }) => [title, field]), [['Today', 'Deletion']]);
+  const keep = mergeWorkspace(base, device, cloud, new Map([[issues[0].id, 'cloud']])).workspace;
+  assert.equal(keep.categories[0].lists[0].tasks[0].id, 'laptop');
+  assert.equal(keep.categories[1].name, 'Home');
+  assert.equal(keep.trash.length, 0);
+  const remove = mergeWorkspace(base, device, cloud, new Map([[issues[0].id, 'device']])).workspace;
+  assert.deepEqual(remove.categories[0].lists.map(list => list.id), ['ideas', 'later']);
+  assert.equal(remove.categories[1].name, 'Home');
+  assert.equal(remove.trash[0].entity.id, 'today');
+});
+
+test('asks about contradictory reordering and keeps independent additions', () => {
+  const base = exampleWorkspace();
+  const device = act(base, 'list.move', { listId: 'ideas', index: 0 });
+  const cloud = act(act(base, 'list.move', { listId: 'later', index: 1 }), 'list.add', { id: 'new', name: 'New' });
+  const { issues } = mergeWorkspace(base, device, cloud);
+  assert.deepEqual(issues.map(({ title, field }) => [title, field]), [['Work', 'Order']]);
+  const { workspace } = mergeWorkspace(base, device, cloud, new Map([[issues[0].id, 'device']]));
+  assert.deepEqual(workspace.categories[0].lists.map(list => list.id), ['ideas', 'new', 'today', 'later']);
+});
+
+test('encrypted sync merges from a persisted base and reviews a later overlapping edit', async t => {
+  const owner = 'sync-test-owner';
+  const base = exampleWorkspace();
+  const key = await importRecoveryKey(newRecoveryKey(), false);
+  let row;
+  let beforeWrite;
+  let dropResponse = false;
+  async function setCloud(workspace) {
+    const revision = crypto.randomUUID();
+    row = { revision, ciphertext: await encryptWorkspace(key, owner, revision, workspace) };
+  }
+  await setCloud(base);
+  const client = { from: () => {
+    const query = (type, values) => {
+      const filters = new Map();
+      return {
+        eq(field, value) { filters.set(field, value); return this; },
+        select() { return this; },
+        async maybeSingle() {
+          if (type === 'write' && beforeWrite) {
+            const concurrent = beforeWrite;
+            beforeWrite = null;
+            await concurrent();
+          }
+          if (filters.has('revision') && filters.get('revision') !== row.revision) return { data: null };
+          if (type === 'write') {
+            row = values;
+            if (dropResponse) {
+              dropResponse = false;
+              return { error: new Error('Connection lost after upload') };
+            }
+          }
+          return { data: row };
+        },
+      };
+    };
+    return { select: () => query('read'), update: values => query('write', values) };
+  } };
+
+  const globals = new Map(['navigator', 'indexedDB'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: { open() {
+    const result = {
+      close() {},
+      transaction() {
+        const transaction = { objectStore: () => ({ get: () => ({ result: key }) }) };
+        queueMicrotask(() => transaction.oncomplete());
+        return transaction;
+      },
+    };
+    const request = { result };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } } });
+  t.after(() => {
+    for (const [name, descriptor] of globals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+
+  const storage = Object.create({
+    getItem(name) { return this[name] ?? null; },
+    setItem(name, value) { this[name] = value; },
+  });
+  const storageKey = `noticas.account.${owner}.sync.v1`;
+  storage.setItem(storageKey, JSON.stringify({ workspace: base, revision: row.revision, pending: null, sent: null }));
+  function open() {
+    const sync = createSync({ owner, storage, client, applyWorkspace() {}, canApply: () => true, changed() {} });
+    t.after(() => sync.stop());
+    return sync;
+  }
+  async function waitFor(sync, mode) {
+    sync.wake();
+    for (let i = 0; i < 100 && sync.status.mode !== mode; i++) await delay(10);
+    assert.equal(sync.status.mode, mode, sync.status.detail);
+  }
+  const first = open();
+  await first.start();
+  await waitFor(first, 'synced');
+  assert.ok(first.saveWorkspace(add(base, 'phone')));
+  first.stop();
+
+  const second = open();
+  await setCloud(add(base, 'laptop'));
+  beforeWrite = () => setCloud(add(add(base, 'laptop'), 'tablet'));
+  await second.start();
+  await waitFor(second, 'synced');
+  assert.deepEqual(new Set(second.workspace.categories[0].lists[0].tasks.map(item => item.id)), new Set(['draft', 'review', 'phone', 'laptop', 'tablet']));
+  assert.deepEqual(await decryptWorkspace(key, owner, row), second.workspace);
+
+  const common = second.workspace;
+  assert.ok(second.saveWorkspace(edit(common, 'Phone')));
+  await setCloud(add(edit(common, 'Laptop'), 'another'));
+  await waitFor(second, 'conflict');
+  const { conflict } = second;
+  assert.equal(conflict.issues.length, 1);
+  assert.ok(second.resolveMerge(new Map([[conflict.issues[0].id, 'cloud']]), conflict));
+  await waitFor(second, 'synced');
+  assert.equal(task(second.workspace).details, 'Laptop');
+  assert.equal(second.workspace.categories[0].lists[0].tasks[0].id, 'another');
+  assert.equal(second.recoveries().length, 2);
+
+  const synced = second.workspace;
+  const sent = add(synced, 'sent');
+  dropResponse = true;
+  beforeWrite = () => assert.ok(second.saveWorkspace(add(sent, 'unsent')));
+  assert.ok(second.saveWorkspace(sent));
+  second.wake();
+  for (let i = 0; i < 100 && dropResponse; i++) await delay(10);
+  assert.equal(dropResponse, false);
+  second.stop();
+  assert.deepEqual(await decryptWorkspace(key, owner, row), sent);
+
+  const third = open();
+  await third.start();
+  const sentRevision = row.revision;
+  for (let i = 0; i < 100 && JSON.parse(storage.getItem(storageKey)).revision !== sentRevision; i++) await delay(10);
+  assert.deepEqual(JSON.parse(storage.getItem(storageKey)).base.workspace, sent);
+  await setCloud(add(sent, 'remote'));
+  await waitFor(third, 'synced');
+  assert.equal(third.workspace.categories[0].lists[0].tasks.filter(item => item.id === 'sent').length, 1);
+  assert.deepEqual(third.workspace.categories[0].lists[0].tasks.slice(0, 2).map(item => item.id), ['unsent', 'remote']);
+
+  third.stop();
+  storage.setItem(storageKey, JSON.stringify({
+    workspace: add(third.workspace, 'legacy-device'), revision: row.revision, pending: crypto.randomUUID(), sent: null,
+  }));
+  await setCloud(add(third.workspace, 'legacy-cloud'));
+  const legacy = open();
+  await legacy.start();
+  await waitFor(legacy, 'conflict');
+  assert.equal(legacy.conflict.issues, undefined);
+  assert.equal(legacy.conflict.first, false);
+});

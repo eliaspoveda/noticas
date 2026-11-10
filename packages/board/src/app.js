@@ -70,6 +70,7 @@ document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
 const activeSearch = () => document.querySelector('#task-search:not([inert])');
 let announceTimer;
+let syncAttentionVisible = false;
 function announce(text) {
   const live = document.querySelector('#category-manager[open] [role="status"]') || document.querySelector('#announcer');
   live.textContent = '';
@@ -126,9 +127,15 @@ function refreshStatus() {
 }
 function refreshSyncStatus() {
   if (!sync) return;
+  const { label, mode } = sync.status;
+  const attention = app.querySelector('#sync-attention');
+  const needsReview = mode === 'conflict';
+  if (attention) attention.hidden = !needsReview;
+  if (needsReview && !syncAttentionVisible) announce('Sync needs attention. Review sync is available on the board.');
+  syncAttentionVisible = needsReview;
+
   const control = menu?.element.querySelector('[data-action="sync"]');
   if (!control) return;
-  const { label, mode } = sync.status;
   control.dataset.mode = mode;
   const status = control.querySelector('[role="status"]');
   if (status.textContent !== label) status.textContent = label;
@@ -681,7 +688,7 @@ function closeDialog(force = false) {
     content.append(warning); warning.querySelector('button').focus(); return;
   }
   dialog.close(); dialog.classList.remove('settings-closing'); dialogDirty = () => false;
-  if (dialogReturn?.isConnected && !dialogReturn.closest('[inert]')) dialogReturn.focus({ preventScroll: true });
+  if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
 function showTaskSearch(trigger) {
@@ -1402,7 +1409,7 @@ document.addEventListener('click', event => {
     case 'backup.restore': showBackupRestore(); break;
     case 'settings.back': settings({ fromRestore: true }); break;
     case 'sync': {
-      const returnTo = menu.trigger;
+      const returnTo = menu?.trigger ?? target;
       activeInlineEdit?.();
       showSyncDialog({
         sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo, dismissOnBackdrop,

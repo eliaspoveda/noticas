@@ -8,6 +8,22 @@ function count(workspace) {
   return `${categories} ${categories === 1 ? 'category' : 'categories'}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}`;
 }
 
+function reviewChanges(issues) {
+  return issues.map(({ title, field, device, cloud }, i) => {
+    const group = `sync-change-${i}`;
+    const combine = field === 'Details';
+    return `<fieldset class="sync-change">
+      <legend>${e(title)} · ${e(field)}</legend>
+      <div class="sync-change-options">${[['device', 'This device', device], ['cloud', 'Cloud', cloud]].map(([side, label, value]) => `
+        <label><span><input type="radio" name="${group}" value="${side}" required> ${label}</span>
+          <span class="sync-change-value">${e(value || 'Empty')}</span>
+        </label>`).join('')}</div>
+      ${combine ? `<label class="sync-combine"><input type="radio" name="${group}" value="combine"> Write a combined version</label>
+        <textarea name="${group}-text" aria-label="Combined details for ${e(title)}" maxlength="10000" disabled hidden></textarea>` : ''}
+    </fieldset>`;
+  }).join('');
+}
+
 function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBackdrop }) {
   const confirmation = document.createElement('dialog');
   const titleId = 'recovery-confirmation-title';
@@ -53,12 +69,14 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBack
   cancel.focus();
 }
 
-export function showSyncDialog({ sync, workspace, dialog, open, close, download, returnTo, pair, dismissOnBackdrop }) {
+export function showSyncDialog(options) {
+  const { sync, workspace, dialog, open, close, download, returnTo, pair, dismissOnBackdrop } = options;
   const { label, mode, detail } = sync.status;
   const conflict = sync.conflict;
   const recoveries = sync.recoveries();
   const recoveryKey = mode === 'setup' ? newRecoveryKey() : '';
   const usesRecoveryKey = Boolean(recoveryKey) || mode === 'unlock';
+  const review = conflict?.issues;
   let controls = '';
   let primary = '<button type="button" class="primary-button" id="sync-retry">Check sync</button>';
 
@@ -79,15 +97,21 @@ export function showSyncDialog({ sync, workspace, dialog, open, close, download,
         <input id="sync-key" type="password" required spellcheck="false" autocapitalize="off" autocomplete="off"></div>`;
     primary = '<button type="submit" class="primary-button">Unlock workspace</button>';
   } else if (conflict) {
-    controls = `<p class="dialog-description">${conflict.first
-      ? 'This device and the cloud already have workspaces. Choose which version to sync.'
-      : 'This device and another device both changed the workspace. Choose which version to sync.'}
-      Noticas will keep the other version as a recovery copy on this device.</p>
+    const description = review
+      ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.'
+      : `${conflict.first
+        ? 'This device and the cloud already have workspaces.'
+        : conflict.complex ? 'Some changes depend on each other and need to be kept together.'
+          : 'This device and the cloud changed before Noticas could establish a shared version.'}
+        Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device.`;
+    controls = `<p class="dialog-description">${description}</p>
+      ${review ? reviewChanges(review) : ''}
       <div class="sync-copy"><div><strong>This device</strong><small>${count(workspace)}</small></div>
         <button type="button" id="sync-export-device" class="text-button">Export device copy</button></div>
       <div class="sync-copy"><div><strong>Cloud</strong><small>${count(conflict.workspace)}</small></div>
         <button type="button" id="sync-export-cloud" class="text-button">Export cloud copy</button></div>`;
-    primary = `<button type="button" id="sync-use-device" class="secondary-button">Use this device</button>
+    primary = review ? '<button type="submit" class="primary-button">Apply changes</button>'
+      : `<button type="button" id="sync-use-device" class="secondary-button">Use this device</button>
       <button type="button" id="sync-use-cloud" class="secondary-button">Use cloud workspace</button>`;
   }
 
@@ -106,7 +130,8 @@ export function showSyncDialog({ sync, workspace, dialog, open, close, download,
       </div>`).join('')}
     </section>` : ''}`;
   const actions = button('dialog.close', t.cancel, null, 'secondary-button') + primary;
-  open(compactDialogHTML(conflict ? 'Choose a workspace' : label, content, actions, { wide: true, form: usesRecoveryKey }), returnTo);
+  const title = review ? 'Review sync changes' : conflict ? 'Choose a workspace' : label;
+  open(compactDialogHTML(title, content, actions, { wide: true, form: usesRecoveryKey || Boolean(review) }), returnTo);
   dialog.querySelector('#dialog-title').focus();
 
   function showError(message) {
@@ -123,7 +148,7 @@ export function showSyncDialog({ sync, workspace, dialog, open, close, download,
     try { await navigator.clipboard.writeText(recoveryKey); copyKey.textContent = 'Key copied'; }
     catch { form.querySelector('#sync-key').select(); }
   };
-  if (form) form.onsubmit = async event => {
+  if (usesRecoveryKey) form.onsubmit = async event => {
     event.preventDefault();
     const submit = form.querySelector('button[type=submit]');
     if (submit.disabled) return;
@@ -143,7 +168,30 @@ export function showSyncDialog({ sync, workspace, dialog, open, close, download,
   if (conflict) {
     dialog.querySelector('#sync-export-device').onclick = () => download(serializeBackup(workspace), 'device');
     dialog.querySelector('#sync-export-cloud').onclick = () => download(serializeBackup(conflict.workspace), 'cloud');
-    for (const choice of ['device', 'cloud']) {
+    if (review) {
+      form.onchange = ({ target }) => {
+        if (target.type !== 'radio') return;
+        const textarea = form.elements.namedItem(`${target.name}-text`);
+        if (!textarea) return;
+        textarea.hidden = textarea.disabled = target.value !== 'combine';
+        if (!textarea.disabled) textarea.focus();
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const choices = new Map(review.map(({ id }, i) => {
+          const group = `sync-change-${i}`;
+          const choice = fields.get(group);
+          return [id, choice === 'combine' ? { text: fields.get(`${group}-text`).trim() } : choice];
+        }));
+        try {
+          const result = sync.resolveMerge(choices, conflict);
+          if (result === 'review') showSyncDialog(options);
+          else if (result) close();
+          else showError(sync.error || 'The workspace changed. Close this dialog and review sync again.');
+        } catch (error) { showError(error.message); }
+      };
+    } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
           if (sync.resolve(choice, conflict)) close();

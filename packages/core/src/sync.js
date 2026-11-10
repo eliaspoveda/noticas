@@ -1,5 +1,6 @@
 import { emptyState } from './model.js';
 import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT } from './storage.js';
+import { mergeWorkspace } from './workspace-merge.js';
 import {
   deviceKey, encryptWorkspace, decryptWorkspace, importRecoveryKey,
   openPairingKey, prepareDeviceKey, sealPairingKey, unwrapDeviceKey,
@@ -29,6 +30,10 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
         if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
       }
       record.workspace = normalizeWorkspace(record.workspace);
+      if (record.base?.revision && record.base.revision === record.revision) {
+        try { record.base.workspace = normalizeWorkspace(record.base.workspace); }
+        catch { delete record.base; }
+      } else delete record.base;
     }
   } catch {
     error = 'Saved data could not be read. Your workspace has been left in browser storage.';
@@ -89,9 +94,13 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
 
   function saveWorkspace(workspace, preferenceOnly = false) {
     const pending = preferenceOnly ? record.pending : crypto.randomUUID();
-    if (!commit({ ...record, workspace, pending })) return false;
+    const base = !preferenceOnly && record.revision && !record.pending
+      ? { revision: record.revision, workspace: record.workspace } : record.base;
+    if (!commit({ ...record, workspace, pending, base })) return false;
     if (!preferenceOnly) {
-      if (!conflict && key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+      if (conflict && !reviewCloud(conflict.workspace, conflict.revision)) return true;
+      conflict = null;
+      if (key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
       wake(700);
     }
     return true;
@@ -146,24 +155,33 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
     if (blocked || !current()) return;
     if (data?.revision === pending) {
       keyVerified = true;
-      acknowledge(pending);
+      acknowledge(pending, workspace);
     }
-    else wake();
+    else if (commit({ ...record, sent: null })) wake();
   }
 
-  function acknowledge(revision) {
-    if (!commit({ ...record, revision, sent: null, pending: record.pending === revision ? null : record.pending })) return;
+  function acknowledge(revision, workspace) {
+    const pending = record.pending === revision ? null : record.pending;
+    const base = pending ? { revision, workspace } : undefined;
+    if (!commit({ ...record, revision, sent: null, pending, base })) return;
     cloud = revision;
     if (record.pending) wake(700);
     else setStatus('Synced', 'synced');
   }
 
-  function apply(workspace, revision) {
+  function apply(workspace, revision, merged) {
     const selectedId = record.workspace.selectedId;
+    const base = merged ? { revision, workspace } : undefined;
+    const pending = merged ? crypto.randomUUID() : null;
+    workspace = merged ?? workspace;
     if (workspace.categories.some(category => category.id === selectedId)) workspace = { ...workspace, selectedId };
-    if (!commit({ workspace, revision, pending: null, sent: null })) return false;
+    if (!commit({ workspace, revision, pending, sent: null, base })) return false;
+    conflict = null;
     applyWorkspace(workspace);
-    setStatus('Synced', 'synced');
+    if (pending) {
+      setStatus(unavailable, 'waiting');
+      wake();
+    } else setStatus('Synced', 'synced');
     return true;
   }
 
@@ -173,6 +191,19 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
     } else {
       setStatus(attention, 'error', 'Noticas could not access cloud sync. Try again or sign in again if your session has expired.');
     }
+  }
+
+  function reviewCloud(workspace, revision) {
+    // An interrupted write may have reached the cloud before a later revision replaced it.
+    const canMerge = record.base && !record.sent;
+    const merge = canMerge ? mergeWorkspace(record.base.workspace, record.workspace, workspace) : {};
+    if (merge.workspace) return merge.workspace;
+    conflict = {
+      workspace, revision, pending: record.pending, first: record.revision === null,
+      issues: merge.issues, choices: new Map(), complex: Boolean(canMerge && !merge.issues),
+    };
+    setStatus(attention, 'conflict');
+    return null;
   }
 
   async function run() {
@@ -199,12 +230,16 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
         setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup');
         return;
       }
-      // A remembered key must open the current snapshot before it can update that snapshot.
-      if (cloud && !keyVerified && (cloud === record.revision || cloud === record.sent)) {
-        if (!await openCloud(cloud) || blocked || !current()) return;
-      }
-      if (cloud && cloud === record.sent) acknowledge(cloud);
-      else if (cloud === record.revision) {
+      if (cloud && cloud === record.sent) {
+        const workspace = await openCloud(cloud);
+        if (workspace && !blocked && current()) acknowledge(cloud, workspace);
+      } else if (cloud === record.revision) {
+        // Open the current snapshot to verify a remembered key or seed a legacy pending edit's base.
+        if (cloud && (!keyVerified || (record.pending && !record.base))) {
+          const workspace = await openCloud(cloud);
+          if (!workspace || blocked || !current()) return;
+          if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace } })) return;
+        }
         if (record.pending) await upload();
         else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
@@ -213,8 +248,8 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
         const workspace = await openCloud(cloud);
         if (!workspace || blocked || !current()) return;
         if (record.pending) {
-          conflict = { workspace, revision: cloud, first: record.revision === null };
-          setStatus(attention, 'conflict');
+          const merged = reviewCloud(workspace, cloud);
+          if (merged && canApply()) apply(workspace, cloud, merged);
         } else if (canApply()) apply(workspace, cloud);
       }
     } catch (error) {
@@ -274,7 +309,7 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
   }
 
   function resolve(choice, expected) {
-    if (conflict !== expected || blocked || !current()) return false;
+    if (!conflict || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     try {
       if (choice === 'cloud') archive('device', record.pending, record.workspace);
       else archive('cloud', conflict.revision, conflict.workspace);
@@ -284,12 +319,30 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
     if (choice === 'cloud') {
       if (!apply(conflict.workspace, conflict.revision)) return false;
     } else {
-      if (!commit({ ...record, revision: conflict.revision, sent: null })) return false;
+      const { revision, workspace } = conflict;
+      if (!commit({ ...record, revision, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } })) return false;
       setStatus(unavailable, 'waiting');
     }
     conflict = null;
     wake();
     return true;
+  }
+
+  function resolveMerge(choices, expected) {
+    if (!conflict?.issues || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
+    const selections = new Map([...conflict.choices, ...choices]);
+    const merge = mergeWorkspace(record.base.workspace, record.workspace, conflict.workspace, selections);
+    if (!merge.workspace) {
+      conflict = { ...conflict, issues: merge.issues, choices: selections, complex: !merge.issues };
+      return 'review';
+    }
+    try {
+      archive('device', record.pending, record.workspace);
+      archive('cloud', conflict.revision, conflict.workspace);
+    } catch {
+      throw new Error('There is no space for the recovery copies. Download both versions and free some site storage before continuing.');
+    }
+    return apply(conflict.workspace, conflict.revision, merge.workspace);
   }
 
   function recoveries() {
@@ -308,7 +361,7 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
     get error() { return error; },
     get readOnly() { return readOnly; },
     get conflict() { return conflict; },
-    storageKey, legacyKey, saveWorkspace, resolve, recoveries, wake, stale,
+    storageKey, legacyKey, saveWorkspace, resolve, resolveMerge, recoveries, wake, stale,
     unlock(recoveryKey, creating) {
       return unlockKey(() => importRecoveryKey(recoveryKey, true), { creating });
     },

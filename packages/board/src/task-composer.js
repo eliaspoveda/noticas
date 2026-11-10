@@ -1,6 +1,5 @@
 import { copy as t } from './text.js';
-import { childTaskFieldsHTML, compactDialogHTML, resizeTaskInput, watchChildTaskFields } from './view.js';
-import { isAndroid } from './platform.js';
+import { compactDialogHTML, resizeTaskInput } from './view.js';
 
 export function showTaskComposer({ dialog, open, trackChanges, save, discard }) {
   const confirmationTitle = 'task-discard-title';
@@ -8,8 +7,7 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   open(`<form class="task-composer">
     <h2 id="dialog-title" class="sr-only">${t.newTask}</h2>
     <textarea name="title" rows="1" maxlength="300" placeholder="${t.newTask}" aria-label="${t.newTask}" enterkeyhint="done" required autofocus></textarea>
-    <textarea id="task-composer-details" name="details" rows="1" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}"></textarea>
-    ${childTaskFieldsHTML()}
+    <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}"></textarea>
     <div class="task-composer-actions">
       <button type="submit" disabled>${t.saveTask}</button>
     </div>
@@ -25,11 +23,9 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   const { title, details } = form.elements;
   const confirmation = dialog.querySelector('#task-discard-confirmation');
   let lastField = title;
-  const childFields = form.querySelector('.child-task-fields');
-  const readChildTitles = watchChildTaskFields(childFields);
-  trackChanges(() => Boolean(title.value.trim() || details.value.trim() || readChildTitles().length));
+  trackChanges(() => Boolean(title.value.trim() || details.value.trim()));
   form.addEventListener('focusin', ({ target }) => {
-    if (target === title || target === details || childFields.contains(target)) lastField = target;
+    if (target === title || target === details) lastField = target;
   });
   confirmation.querySelector('[data-keep-task]').addEventListener('click', () => {
     confirmation.close();
@@ -44,30 +40,18 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   const events = new AbortController();
   const { signal } = events;
   const resize = !CSS.supports('field-sizing: content');
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let previousHeight = viewport?.height;
-  let keyboardSlide;
 
   function position() {
     if (!dialog.open || !form.isConnected) return;
     if (viewport) {
       // Mobile browsers can resize the visible area while leaving fixed elements in place.
-      const bottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
-      dialog.style.setProperty('--composer-bottom', `${Math.max(0, bottom)}px`);
+      const { clientWidth, clientHeight } = document.documentElement;
+      dialog.style.setProperty('--composer-viewport-top', `${viewport.offsetTop}px`);
+      dialog.style.setProperty('--composer-viewport-right', `${clientWidth - viewport.width - viewport.offsetLeft}px`);
+      dialog.style.setProperty('--composer-viewport-bottom', `${clientHeight - viewport.height - viewport.offsetTop}px`);
+      dialog.style.setProperty('--composer-viewport-left', `${viewport.offsetLeft}px`);
       dialog.style.setProperty('--composer-height', `${viewport.height}px`);
       dialog.style.setProperty('--composer-center', `${viewport.offsetTop + viewport.height / 2}px`);
-      const shrink = previousHeight - viewport.height;
-      previousHeight = viewport.height;
-      // Some browsers deliver the keyboard inset as one large resize during its animation.
-      if (!isAndroid && shrink > 64 && viewport.scale === 1 && !reduceMotion.matches
-          && document.activeElement === title) {
-        keyboardSlide?.cancel();
-        // Keep the focused title above the keyboard throughout the short adjustment.
-        const distance = Math.min(shrink, dialog.offsetHeight - title.offsetTop - title.offsetHeight - 16);
-        keyboardSlide = dialog.animate([
-          { transform: `translateY(${Math.max(0, distance)}px)` }, { transform: 'none' },
-        ], { duration: 130, easing: 'cubic-bezier(.2,.8,.2,1)' });
-      }
     }
     if (resize) {
       resizeTaskInput(title);
@@ -81,7 +65,7 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (title.value.trim()) save({ title: title.value.trim(), details: details.value.trim(), childTitles: readChildTitles() });
+    if (title.value.trim()) save({ title: title.value.trim(), details: details.value.trim() });
   });
   title.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -96,9 +80,6 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   window.addEventListener('resize', position, { signal });
   viewport?.addEventListener('resize', position, { signal });
   viewport?.addEventListener('scroll', position, { signal });
-  dialog.addEventListener('close', () => {
-    events.abort();
-    keyboardSlide?.cancel();
-  }, { once: true });
+  dialog.addEventListener('close', () => events.abort(), { once: true });
   position();
 }

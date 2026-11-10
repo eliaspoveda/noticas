@@ -124,29 +124,10 @@ function taskPromptFieldHTML(field, hint) {
     class="task-input-hint" aria-hidden="true">${hint}</span></${tag}>`;
 }
 
-export function childTaskFieldsHTML() {
-  return `<div class="child-task-fields"><input type="text" name="child" maxlength="300"
-    placeholder="${t.childTask}" aria-label="${t.childTask}" autocomplete="off"></div>`;
-}
-
-export function watchChildTaskFields(container, watch = () => {}, signal) {
-  const fields = [container.firstElementChild];
-  watch(fields[0]);
-  container.addEventListener('focusin', ({ target }) => {
-    if (target !== fields.at(-1)) return;
-    const next = target.cloneNode();
-    next.value = '';
-    fields.push(next);
-    watch(next);
-    container.append(next);
-  }, { signal });
-  return () => fields.map(field => field.value.trim()).filter(Boolean);
-}
-
 export function taskDraftHTML() {
   return `<article class="task task-draft" aria-label="New task">
     <span class="task-check" aria-hidden="true"><span></span></span>
-    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}${childTaskFieldsHTML()}</div>
+    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}</div>
   </article>`;
 }
 

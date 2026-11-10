@@ -140,10 +140,7 @@ export function transition(current, action) {
     case 'task.add': {
       if (!list) break;
       const task = { id: action.id || uid(), ...taskValue(action), done: false };
-      const children = (action.childTitles ?? []).map(title => ({
-        id: uid(), ...taskValue({ title }), done: false, parentId: task.id,
-      }));
-      list.tasks.unshift(task, ...children);
+      list.tasks.unshift(task);
       break;
     }
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;

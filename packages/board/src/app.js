@@ -1514,22 +1514,6 @@ document.addEventListener('contextmenu', event => {
   event.preventDefault();
   showMenu('category', tab.dataset.id, tab, { x: event.clientX, y: event.clientY });
 });
-let categoryPress;
-function releaseCategoryPress(event) {
-  if (!categoryPress || (event.type !== 'blur' && event.pointerId !== categoryPress.pointerId)) return;
-  categoryPress.tab.classList.remove('category-pressed');
-  categoryPress = null;
-}
-app.addEventListener('pointerdown', event => {
-  const tab = event.target.closest('.category-tab');
-  if (!tab || event.button !== 0 || !event.isPrimary) return;
-  if (categoryPress) categoryPress.tab.classList.remove('category-pressed');
-  categoryPress = { tab, pointerId: event.pointerId };
-  tab.classList.add('category-pressed');
-}, true);
-document.addEventListener('pointerup', releaseCategoryPress, true);
-document.addEventListener('pointercancel', releaseCategoryPress, true);
-window.addEventListener('blur', releaseCategoryPress);
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (dialog.open) trackOverlayHistory();

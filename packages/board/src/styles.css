@@ -110,8 +110,9 @@ a:hover { text-decoration:underline }
 #app { height:100dvh }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
+  --topbar-end-gutter:24px;
   min-height:68px; flex-shrink:0;
-  padding-inline:var(--board-gutter) 24px;
+  padding-inline:var(--board-gutter) var(--topbar-end-gutter);
   display:flex; align-items:center; gap:32px
 }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
@@ -896,10 +897,16 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .completed-toggle { min-height:44px }
 }
 @media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }
-@media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
+@media(max-width:1100px) { .topbar { --topbar-end-gutter:18px; gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
-  :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
+  :root:not([data-platform="android"]) .topbar:has(.board-navigation:not([hidden])) {
+    padding-inline-end:var(--board-gutter);
+
+    & .category-navigation { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); column-gap:16px }
+    & .board-navigation { display:flex }
+    & .category-actions { justify-self:end; padding-inline-end:calc(var(--topbar-end-gutter) - var(--board-gutter)) }
+  }
   :root:not([data-platform="android"]) .task-fab { display:none }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] { display:inline-flex }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }

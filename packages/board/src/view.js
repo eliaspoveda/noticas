@@ -56,6 +56,10 @@ function categoryNavigationHTML({ categories }, cat) {
     <div class="category-picker">
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}</button>
     </div>
+    ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
+      ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" data-direction="-1"')}
+      ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" data-direction="1"')}
+    </div>` : ''}
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}
       <form id="task-search" class="task-search" role="search" inert>
@@ -67,10 +71,6 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
-      ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
-        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" data-direction="-1"')}
-        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" data-direction="1"')}
-      </div>` : ''}
       ${workspaceMenuButtonHTML()}
     </div>
   </div>`;

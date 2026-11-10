@@ -43,7 +43,7 @@ export const copy = {
   restoreFailed: `The backup could not be saved ${isAndroid ? 'on this device' : 'in this browser'}. Your current workspace is still open.`,
   backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
   signOut: 'Sign out', signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
-  signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…', checkingSession: 'Checking your Noticas session…',
+  signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
   signInUnavailable: 'Couldn’t reach Noticas sign-in. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard changes', keepEditing: 'Keep editing',

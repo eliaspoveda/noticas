@@ -30,7 +30,7 @@ const rememberedKey = id => rememberedPrefix + id;
 const legacyVerifiedKey = `noticas.account.${legacyOwnerId}.verified`;
 const legacyInitialKey = `noticas.account.${legacyOwnerId}.initial`;
 const app = document.querySelector('#app');
-const checkingSession = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
+const startupScreen = app.querySelector('.startup-screen');
 const switchError = '<p class="signin-error account-switch-error danger-text" role="alert"></p>';
 
 function createClient(id, autoRefreshToken = false) {
@@ -140,7 +140,7 @@ function leaveWorkspace() {
   account.closeWorkspace?.();
   account.id = null;
   account.showPairingApproval = null;
-  app.innerHTML = checkingSession;
+  app.replaceChildren(startupScreen);
   if (!isAndroid) {
     const { noticasOverlay, noticasTask, ...entry } = history.state || {};
     history.replaceState(entry, '');
@@ -340,7 +340,6 @@ function showSignIn(message = '') {
   bindChoices(app);
 }
 
-app.innerHTML = checkingSession;
 const selectedId = selectedAccount();
 if (selectedId) {
   const client = createClient(selectedId, true);

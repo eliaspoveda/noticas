@@ -12,11 +12,16 @@
   <link rel="stylesheet" href="./src/styles.css">
   <link rel="stylesheet" href="./src/android.css">
   <script type="module" src="./src/android-platform.js"></script>
-  <script type="module" src="./src/app.js"></script>
+  <script type="module" src="./src/startup.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to board</a>
-  <div id="app"></div>
+  <div id="app">
+    <main id="main" class="startup-screen" tabindex="-1">
+      <div class="startup-pulse" role="progressbar" aria-label="Opening Noticas"></div>
+      <noscript><p role="alert">Noticas needs JavaScript to keep your tasks on this device.</p></noscript>
+    </main>
+  </div>
   <div id="toast" class="toast" inert></div>
   <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <span id="inline-edit-help" class="sr-only"></span>
@@ -26,6 +31,5 @@
   <dialog id="category-manager" aria-labelledby="category-manager-title"></dialog>
   <dialog id="editor" aria-labelledby="dialog-title"></dialog>
   <dialog id="task-screen"></dialog>
-  <noscript>Noticas needs JavaScript to keep your tasks on this device.</noscript>
 </body>
 </html>

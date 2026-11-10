@@ -332,6 +332,7 @@ input.list-title-input[type="text"] {
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] { margin-inline-start:32px }
+.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
 .task-drop-placeholder[data-parent-task]::before {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
   border-inline-start:2px solid var(--accent); border-radius:2px
@@ -840,6 +841,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     padding-inline-start:var(--task-check-extension)
   }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-circle-size)) / 2) }
+  /* Keep the full completion hit area without letting it set the group spacing. */
+  .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
   .completed-toggle { min-height:44px }
 }
 @media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }

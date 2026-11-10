@@ -1,3 +1,4 @@
+const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
@@ -72,6 +73,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
   const tabs = strip.querySelectorAll('.list-tab');
   let motion;
+  let transformedIndicator;
   let press;
   let reorderedTab;
   const currentTab = () => strip.querySelector('[aria-current]');
@@ -85,6 +87,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       tab.setAttribute('aria-current', 'true');
       if (remember) onSelect(tab.dataset.id);
     }
+  }
+
+  function transformIndicator(indicator, shift, scale) {
+    if (transformedIndicator && transformedIndicator !== indicator) transformedIndicator.style.transform = '';
+    transformedIndicator = indicator;
+    if (indicator) indicator.style.transform = `translateX(${shift}px) scaleX(${scale})`;
   }
 
   function revealPosition(left, right) {
@@ -115,20 +123,33 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const between = before && after && start < scroll && scroll < end;
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
-    markCurrent(nearest);
 
     if (between && !reducedMotion()) {
+      const first = indicatorFor(before);
+      const second = indicatorFor(after);
       const from = before.getBoundingClientRect();
       const to = after.getBoundingClientRect();
+      const firstLeft = from.left + first.offsetLeft;
+      const secondLeft = to.left + second.offsetLeft;
+      const firstWidth = first.offsetWidth;
+      const secondWidth = second.offsetWidth;
+      const left = mix(firstLeft, secondLeft, progress);
+      const width = mix(firstWidth, secondWidth, progress);
       const reveal = revealPosition(mix(from.left, to.left, progress), mix(from.right, to.right, progress));
+      markCurrent(nearest);
+      if (nearest === before) transformIndicator(first, left - firstLeft, width / firstWidth);
+      else transformIndicator(second, left - secondLeft, width / secondWidth);
       if (strip.scrollLeft !== reveal) strip.scrollLeft = reveal;
-    } else if (nearest !== previous) {
-      nearest.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    } else {
+      transformIndicator();
+      markCurrent(nearest);
+      if (nearest !== previous) nearest.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
   }
 
   function cancel() {
     cancelPress();
+    transformIndicator();
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
     motion = null;
@@ -146,8 +167,9 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
     if (animateSelection && previous === tab && motion) return;
+    const from = animateSelection && previous !== tab ? indicatorFor(previous).getBoundingClientRect() : null;
     cancel();
-    if (!animateSelection || previous === tab) {
+    if (!from) {
       board.scrollTo({ left: offset(tab), behavior: 'instant' });
       markCurrent(tab, remember);
       if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -163,6 +185,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const tabBounds = tab.getBoundingClientRect();
     const stripEnd = revealPosition(tabBounds.left, tabBounds.right);
     markCurrent(tab, remember);
+    const indicator = indicatorFor(tab);
+    const to = indicator.getBoundingClientRect();
     const duration = Math.min(310, 190 + 45 * Math.abs(boardEnd - boardStart) / board.clientWidth);
     const started = performance.now();
     motion = {};
@@ -172,6 +196,9 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const progress = 1 - (1 - time) ** 3;
       board.scrollLeft = mix(boardStart, boardEnd, progress);
       if (reveal) strip.scrollLeft = mix(stripStart, stripEnd, progress);
+      const shift = mix(from.left - to.left, 0, progress);
+      const scale = mix(from.width / to.width, 1, progress);
+      transformIndicator(indicator, shift, scale);
       if (time === 1) cancel();
       else motion.frame = requestAnimationFrame(move);
     }

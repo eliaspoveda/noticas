@@ -1278,8 +1278,11 @@ function toggleTask(task, completed, keyboard) {
   const nextId = peers[index + 1]?.dataset.task;
   const adjacent = nextId || peers[index - 1]?.dataset.task;
   const height = reduce.matches ? 0 : task.offsetHeight;
-  const fallback = height && !list.tasks.some(item => item.done)
-    ? taskAddSelector(listId) : `[data-list="${listId}"] .completed-toggle`;
+  const listSelector = `[data-list="${listId}"]`;
+  let fallback = `${listSelector} .completed-toggle`;
+  if (height && !list.tasks.some(item => item.done)) {
+    fallback = isAndroid || narrow.matches ? '.task-fab' : `${listSelector} [data-action="task.add"]`;
+  }
   const focus = keyboard ? '#toast [data-action="task.undo-completion"]'
     : adjacent ? `[data-task="${adjacent}"] input` : fallback;
 

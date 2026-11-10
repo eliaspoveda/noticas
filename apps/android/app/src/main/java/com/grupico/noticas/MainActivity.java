@@ -13,8 +13,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -41,6 +43,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -118,12 +121,9 @@ public final class MainActivity extends Activity {
         }
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(getColor(R.color.surface));
-        frame.setOnApplyWindowInsetsListener((view, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-            return WindowInsets.CONSUMED;
-        });
+        WorkspaceInsets insets = new WorkspaceInsets(frame);
+        frame.setOnApplyWindowInsetsListener(insets);
+        frame.setWindowInsetsAnimationCallback(insets);
 
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
@@ -141,6 +141,54 @@ public final class MainActivity extends Activity {
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         web.loadUrl(ENTRY);
+    }
+
+    private static final class WorkspaceInsets extends WindowInsetsAnimation.Callback
+            implements View.OnApplyWindowInsetsListener {
+        private final View frame;
+        private WindowInsets target;
+        private WindowInsetsAnimation keyboard;
+        private int keyboardBottom;
+
+        WorkspaceInsets(View frame) {
+            super(DISPATCH_MODE_STOP);
+            this.frame = frame;
+        }
+
+        @Override
+        public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+            target = insets;
+            // Android dispatches the final insets before it draws the first animation frame.
+            if (keyboard == null) keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            apply(insets);
+            return WindowInsets.CONSUMED;
+        }
+
+        @Override
+        public void onPrepare(WindowInsetsAnimation animation) {
+            if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboard = animation;
+        }
+
+        @Override
+        public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+            if (keyboard != null && running.contains(keyboard)) {
+                keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                apply(insets);
+            }
+            return insets;
+        }
+
+        @Override
+        public void onEnd(WindowInsetsAnimation animation) {
+            if (keyboard != animation) return;
+            keyboard = null;
+            if (target != null) onApplyWindowInsets(frame, target);
+        }
+
+        private void apply(WindowInsets insets) {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            frame.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboardBottom));
+        }
     }
 
     private static boolean localOrigin(Uri uri) {

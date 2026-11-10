@@ -495,7 +495,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   padding:14px env(safe-area-inset-right) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-bottom,0px))) env(safe-area-inset-left);
   background:var(--hover); box-shadow:none; overscroll-behavior:contain
 }
-#editor[open]:has(>.task-composer) { animation:category-manager-in 140ms var(--ease) }
+#editor[open]:has(>.task-composer) { animation:task-composer-in 180ms var(--ease) }
+@keyframes task-composer-in { from { translate:0 100% } to { translate:0 0 } }
 .task-composer { padding-inline:16px }
 .task-composer textarea {
   display:block; field-sizing:content; resize:none; min-height:44px; max-height:min(25dvh,160px);

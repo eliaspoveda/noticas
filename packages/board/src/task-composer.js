@@ -1,5 +1,6 @@
 import { copy as t } from './text.js';
 import { iconButton, resizeTaskInput } from './view.js';
+import { isAndroid } from './platform.js';
 
 export function showTaskComposer({ dialog, open, save }) {
   open(`<form class="task-composer">
@@ -19,6 +20,9 @@ export function showTaskComposer({ dialog, open, save }) {
   const events = new AbortController();
   const { signal } = events;
   const resize = !CSS.supports('field-sizing: content');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let previousHeight = viewport?.height;
+  let keyboardSlide;
 
   function position() {
     if (!dialog.open || !form.isConnected) return;
@@ -27,6 +31,18 @@ export function showTaskComposer({ dialog, open, save }) {
       const bottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
       dialog.style.setProperty('--composer-bottom', `${Math.max(0, bottom)}px`);
       dialog.style.setProperty('--composer-height', `${viewport.height}px`);
+      const shrink = previousHeight - viewport.height;
+      previousHeight = viewport.height;
+      // Some browsers deliver the keyboard inset as one large resize during its animation.
+      if (!isAndroid && shrink > 64 && viewport.scale === 1 && !reduceMotion.matches
+          && document.activeElement === title) {
+        keyboardSlide?.cancel();
+        // Keep the focused title above the keyboard throughout the short adjustment.
+        const distance = Math.min(shrink, dialog.offsetHeight - title.offsetTop - title.offsetHeight - 16);
+        keyboardSlide = dialog.animate([
+          { transform: `translateY(${Math.max(0, distance)}px)` }, { transform: 'none' },
+        ], { duration: 130, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
     }
     if (resize) {
       resizeTaskInput(title);
@@ -61,6 +77,9 @@ export function showTaskComposer({ dialog, open, save }) {
   window.addEventListener('resize', position, { signal });
   viewport?.addEventListener('resize', position, { signal });
   viewport?.addEventListener('scroll', position, { signal });
-  dialog.addEventListener('close', () => events.abort(), { once: true });
+  dialog.addEventListener('close', () => {
+    events.abort();
+    keyboardSlide?.cancel();
+  }, { once: true });
   position();
 }

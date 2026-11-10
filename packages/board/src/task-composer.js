@@ -1,8 +1,10 @@
 import { copy as t } from './text.js';
-import { iconButton, resizeTaskInput } from './view.js';
+import { compactDialogHTML, iconButton, resizeTaskInput } from './view.js';
 import { isAndroid } from './platform.js';
 
-export function showTaskComposer({ dialog, open, save }) {
+export function showTaskComposer({ dialog, open, trackChanges, save, discard }) {
+  const confirmationTitle = 'task-discard-title';
+  const confirmationDescription = 'task-discard-description';
   open(`<form class="task-composer">
     <h2 id="dialog-title" class="sr-only">${t.newTask}</h2>
     <textarea name="title" rows="1" maxlength="300" placeholder="${t.newTask}" aria-label="${t.newTask}" enterkeyhint="done" required autofocus></textarea>
@@ -11,9 +13,30 @@ export function showTaskComposer({ dialog, open, save }) {
       ${iconButton('task.compose-details', t.addDetails, 'details', 'aria-controls="task-composer-details" aria-expanded="false"')}
       <button type="submit" disabled>${t.saveTask}</button>
     </div>
-  </form>`);
+  </form>
+  <dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="${confirmationTitle}" aria-describedby="${confirmationDescription}">
+    ${compactDialogHTML(t.discardTaskTitle,
+      `<p id="${confirmationDescription}" class="dialog-description">${t.discardTaskBody}</p>`, `
+        <button type="button" data-keep-task autofocus>${t.cancel}</button>
+        <button type="button" class="danger-text" data-discard-task>${t.discardTask}</button>`,
+      { titleId: confirmationTitle })}
+  </dialog>`);
   const form = dialog.querySelector('.task-composer');
   const { title, details } = form.elements;
+  const confirmation = dialog.querySelector('#task-discard-confirmation');
+  let lastField = title;
+  trackChanges(() => Boolean(title.value.trim() || details.value.trim()));
+  form.addEventListener('focusin', ({ target }) => {
+    if (target === title || target === details) lastField = target;
+  });
+  confirmation.querySelector('[data-keep-task]').addEventListener('click', () => {
+    confirmation.close();
+    lastField.focus({ preventScroll: true });
+  });
+  confirmation.querySelector('[data-discard-task]').addEventListener('click', discard);
+  confirmation.addEventListener('close', () => {
+    if (dialog.open && !confirmation.open) lastField.focus({ preventScroll: true });
+  });
   const submit = form.querySelector('[type="submit"]');
   const addDetails = form.querySelector('[aria-controls="task-composer-details"]');
   const viewport = window.visualViewport;
@@ -31,6 +54,7 @@ export function showTaskComposer({ dialog, open, save }) {
       const bottom = document.documentElement.clientHeight - viewport.height - viewport.offsetTop;
       dialog.style.setProperty('--composer-bottom', `${Math.max(0, bottom)}px`);
       dialog.style.setProperty('--composer-height', `${viewport.height}px`);
+      dialog.style.setProperty('--composer-center', `${viewport.offsetTop + viewport.height / 2}px`);
       const shrink = previousHeight - viewport.height;
       previousHeight = viewport.height;
       // Some browsers deliver the keyboard inset as one large resize during its animation.

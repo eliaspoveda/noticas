@@ -721,7 +721,10 @@ function openDialog(content, returnTo) {
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
+  const taskConfirmation = dialog.querySelector('#task-discard-confirmation');
+  if (!force && taskConfirmation?.open) return taskConfirmation.close();
   if (!force && dialogDirty()) {
+    if (taskConfirmation) return taskConfirmation.showModal();
     const existing = dialog.querySelector('.discard-prompt');
     if (existing) return;
     const warning = document.createElement('div'); warning.className = 'discard-prompt'; warning.setAttribute('role', 'group'); warning.setAttribute('aria-label', t.discardTitle);
@@ -729,6 +732,7 @@ function closeDialog(force = false) {
     const content = dialog.querySelector('.compact-dialog-body') || dialog;
     content.append(warning); warning.querySelector('button').focus(); return;
   }
+  if (taskConfirmation?.open) taskConfirmation.close();
   listReorderDrag?.cancel();
   listReorderDrag = null;
   dialog.close(); dialog.classList.remove('dialog-closing'); dialogDirty = () => false;
@@ -921,11 +925,13 @@ function composeTask(listId, trigger) {
   showList(listId);
   showTaskComposer({
     dialog, open: content => openDialog(content, trigger),
+    trackChanges: isDirty => { dialogDirty = isDirty; },
+    discard: () => closeDialog(true),
     save(fields) {
       const id = uid();
       if (!dispatch({ type: 'task.add', categoryId: category.id, listId, id, ...fields },
         { render: false, message: 'Task added.' })) return;
-      closeDialog();
+      closeDialog(true);
       renderApp();
       revealTask(app.querySelector(`[data-task="${id}"]`));
       app.querySelector('.task-fab')?.focus({ preventScroll: true });
@@ -1539,7 +1545,8 @@ document.addEventListener('keydown', event => {
     selectCategory(state.categories[next].id);
   }
 });
-dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
+dismissOnBackdrop(dialog, dismissDialog, () => !dialog.querySelector('#task-discard-confirmation[open]')
+  && dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
 categoryManager.addEventListener('close', () => {

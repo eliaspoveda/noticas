@@ -46,6 +46,7 @@ export const copy = {
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
   signInUnavailable: 'Couldn’t reach Noticas sign-in. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard changes', keepEditing: 'Keep editing',
+  discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {
   taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,

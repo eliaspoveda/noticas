@@ -3,7 +3,7 @@ import { isAndroid } from './platform.js';
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
-  deleteTask: 'Delete task',
+  taskOptions: 'Task options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
   editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder the tabs. Changes save as you go.',
@@ -49,6 +49,7 @@ export const phrases = {
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
   dragTask: title => `Move task: ${title}`,
+  taskMoved: list => `Task moved to ${list}.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`,
 };

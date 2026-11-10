@@ -476,13 +476,22 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 .task-screen-panel {
-  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
-  padding:8px 20px 20px; border-radius:20px; background:var(--surface)
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:56px;
+  padding:0 20px 20px; border-radius:20px; background:var(--surface)
 }
-.task-screen-panel header { margin-inline-start:-12px }
+.task-screen-panel header {
+  position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
+  margin-inline:-20px; padding:8px 8px 0; background:var(--surface)
+}
 .task-screen-panel .icon-button { width:48px; height:48px }
 .task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
-.task-screen-list { margin:16px 0 24px; font-size:14px; font-weight:600; overflow-wrap:anywhere }
+[data-action="task.screen-menu"] svg { transform:rotate(90deg) }
+[data-action="task.screen-menu"][aria-expanded="true"] { background:var(--hover); color:var(--ink) }
+.task-screen-list {
+  flex-direction:row-reverse; min-height:44px; max-width:100%; margin:6px 0 12px;
+  padding:0; font-weight:600; text-align:start; overflow-wrap:anywhere
+}
+.task-screen-list svg { width:16px; height:16px }
 #task-screen textarea {
   display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
   resize:none; padding:0; border:0; border-radius:4px; overflow-wrap:anywhere
@@ -500,6 +509,23 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen footer { display:flex; justify-content:flex-end; padding:16px 20px 12px }
 #task-screen footer button { min-height:44px; border-radius:24px }
 #task-screen-warning { padding:10px 20px; color:var(--danger); overflow-wrap:anywhere }
+#task-list-picker {
+  position:fixed; inset:auto 0 0; width:100%; max-width:none;
+  max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
+  margin:0; padding:0 env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  border:0; border-radius:26px 26px 0 0; background:var(--hover); overflow:hidden; box-shadow:none
+}
+#task-list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in 180ms var(--ease) }
+#task-list-picker::backdrop { background:#0006 }
+#task-list-picker h2 { margin:0; padding:28px 22px 12px; font-size:14px; letter-spacing:normal; color:var(--muted) }
+.task-list-choices { min-height:0; overflow:auto; overscroll-behavior:contain }
+.task-list-choices button {
+  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:10px 22px;
+  gap:16px; font-size:16px; text-align:start; overflow-wrap:anywhere
+}
+.task-list-choices button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-3px }
+.task-list-choices button:not([aria-current]) svg { visibility:hidden }
+@keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
   --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);
   width:min(var(--compact-dialog-width),calc(100vw - 24px)); max-width:none; max-height:var(--compact-dialog-height);
@@ -684,6 +710,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(any-pointer:coarse) { .highlight-option { flex-basis:44px; height:44px } }
 @media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
 @media(max-width:720px) {
+  .task-title { padding-inline-end:0 }
+  .task-title>[data-action="task.menu"] { display:none }
   [data-action="task.open"] { display:block }
   [data-action="task.inline"] { display:none }
   :root {

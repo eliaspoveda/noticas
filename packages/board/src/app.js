@@ -576,7 +576,7 @@ function showMenu(kind, id, trigger, point) {
   }
   menu = { element: el, trigger };
   refreshSyncStatus();
-  document.body.append(el);
+  (trigger.closest('dialog') || document.body).append(el);
   const rect = trigger.getBoundingClientRect();
   const left = point?.x ?? (fromTab ? rect.left : rect.right - el.offsetWidth);
   const top = point?.y ?? rect.bottom + 6;
@@ -713,7 +713,7 @@ function dismissDialog() {
   if (fade) fade.finished.then(finish, finish);
   else finish();
 }
-function dismissOnBackdrop(surface, dismiss) {
+function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
   let backdropPointer = null;
   let releasedOutside = false;
   function isOutside(event) {
@@ -724,7 +724,7 @@ function dismissOnBackdrop(surface, dismiss) {
   surface.addEventListener('pointerdown', event => {
     if (!event.isPrimary) return;
     releasedOutside = false;
-    const onBackdrop = event.button === 0 && surface.querySelector(':scope > .compact-dialog') && isOutside(event);
+    const onBackdrop = event.button === 0 && canDismiss() && isOutside(event);
     backdropPointer = onBackdrop ? event.pointerId : null;
     if (onBackdrop) event.stopPropagation();
   }, true);
@@ -1118,22 +1118,35 @@ function openTaskScreen(card) {
   activeInlineEdit?.();
   closeMenu(false);
   const { task: taskId, listId } = card.dataset;
-  const categoryId = state.selectedId;
-  const list = current()?.lists.find(list => list.id === listId);
+  const category = current();
+  const list = category?.lists.find(list => list.id === listId);
   const task = list?.tasks.find(item => item.id === taskId);
   if (!task) return;
+  const categoryId = category.id;
+  let activeListId = listId;
   activeTaskScreen = showTaskScreen({
-    dialog: taskScreen, list, task,
-    save: fields => dispatch({ type: 'task.edit', categoryId, listId, taskId, ...fields },
+    dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
+    save: fields => dispatch({ type: 'task.edit', categoryId, listId: activeListId, taskId, ...fields },
       { render: false, message: 'Task updated.' }),
-    onClose({ edited, toggle }) {
+    move(destination) {
+      if (!dispatch({ type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0 },
+        { render: false, message: p.taskMoved(destination.name) })) return false;
+      activeListId = destination.id;
+      return true;
+    },
+    onClose({ edited, action }) {
       activeTaskScreen = null;
       if (edited) renderApp();
       const restored = app.querySelector(`[data-task="${taskId}"]`);
-      if (toggle && restored) toggleTask(restored, !task.done, false);
-      else {
-        restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
+      if (restored && activeListId !== listId) {
+        showList(activeListId);
+        const completed = restored.closest('.completed-section');
+        if (completed) completed.open = true;
+        restored.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
+      if (action === 'delete') deleteTask(restored);
+      else if (action === 'toggle' && restored) toggleTask(restored, !task.done, false);
+      else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       sync?.wake();
     },
   });
@@ -1246,8 +1259,14 @@ document.addEventListener('click', event => {
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'task.add': addTask(id); break;
-    case 'task.menu': showMenu('task', task.dataset.task, target); break;
-    case 'task.delete': deleteTask(menu?.trigger.closest('[data-task]')); break;
+    case 'task.menu':
+    case 'task.screen-menu': showMenu('task', null, target); break;
+    case 'task.delete':
+      if (menu?.trigger.closest('#task-screen')) {
+        closeMenu();
+        activeTaskScreen?.close('delete');
+      } else deleteTask(menu?.trigger.closest('[data-task]'));
+      break;
     case 'task.open': openTaskScreen(task); break;
     case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
     case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;

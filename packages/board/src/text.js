@@ -21,7 +21,7 @@ export const copy = {
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskCompletedWithUndo: 'Task completed. Undo is available.', taskReopened: 'Task reopened.',
-  markCompleted: 'Mark completed', reopenTask: 'Reopen task',
+  markCompleted: 'Mark completed', completeTask: 'Complete task', reopenTask: 'Reopen task',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
   accountOptions: 'Account and workspace options',
   account: 'Noticas account', switchAccount: 'Switch account', addAccount: 'Add account',

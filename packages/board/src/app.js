@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabels, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -199,9 +199,9 @@ function moveCategory(categoryId, index, { render = true } = {}) {
   dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
 }
 function updateTaskLabels(card, task) {
-  const toggleLabel = taskToggleLabel(task);
-  card.querySelector('.task-check').dataset.tooltip = toggleLabel;
-  card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', toggleLabel);
+  const { ariaLabel, tooltip } = taskToggleLabels(task);
+  card.querySelector('.task-check').dataset.tooltip = tooltip;
+  card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', ariaLabel);
   const menuButton = card.querySelector('[data-action="task.menu"]');
   menuButton.setAttribute('aria-label', p.menu(task.title));
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {

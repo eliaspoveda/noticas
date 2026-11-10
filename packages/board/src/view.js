@@ -95,16 +95,18 @@ export function resizeTaskInput(input) {
   input.style.height = `${input.scrollHeight}px`;
 }
 
-export function taskToggleLabel(task) {
-  return task.done ? p.reopen(task.title) : p.complete(task.title);
+export function taskToggleLabels(task) {
+  return task.done
+    ? { ariaLabel: p.reopen(task.title), tooltip: t.reopenTask }
+    : { ariaLabel: p.complete(task.title), tooltip: t.completeTask };
 }
 
 export function taskHTML(task, listId, parentId) {
-  const toggleLabel = e(taskToggleLabel(task));
+  const { ariaLabel, tooltip } = taskToggleLabels(task);
   return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
-    <label class="task-check" data-tooltip="${toggleLabel}">
-      <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${toggleLabel}">
+    <label class="task-check" data-tooltip="${e(tooltip)}">
+      <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${e(ariaLabel)}">
       <span>${icon('check')}</span>
     </label>
     <div class="task-text">

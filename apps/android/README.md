@@ -9,7 +9,7 @@ Noticas runs on Android 11 and later with a current Android System WebView. The 
 3. If your workspace is already synced, open **⋯ → Unlock sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **⋯ → Settings → Scan pairing code**. Review the request before approving it.
 4. If your notes still live only in the web browser, enable encrypted sync there first, or export a JSON backup from the web app and restore it on Android.
 
-Tap the active category to switch categories. Open **⋯ → Edit categories** to reorder, rename, or delete categories, or use **Move to category** in a list’s menu to move the list. Hold tasks and list titles to drag them.
+Tap the active category to switch categories or choose **New category** or **Edit categories**. Tap **+** after the last list tab to add a list. Use **Move to category** in a list’s menu to move the list. Hold tasks and list titles to drag them.
 
 Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. On narrow screens, swipe between lists and tap a task to edit it full-screen. On wider screens, lists sit side by side and you can edit a task in place. Open **⋯ → Settings** to enable haptics. **Export backup** and **Restore backup** in Settings use Android Files and the same JSON format as the web app. Use **Undo** in the deletion notification to restore what you just deleted.
 

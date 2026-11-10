@@ -47,13 +47,15 @@ function categoryNavigationHTML({ categories }, cat) {
         <span class="category-tab-pill" data-label="${label}"><span class="category-name">${label}</span></span>
       </span></button>`;
   }).join('');
-  const categoryPicker = !cat ? '' : categories.length > 1
-    ? `<button type="button" id="active-category" class="category-picker-control" data-action="category.picker"
-        aria-haspopup="menu" aria-expanded="false"><span class="category-name">${e(cat.name)}</span>${icon('chevron-down')}</button>`
-    : `<span id="active-category" class="category-picker-control"><span class="category-name">${e(cat.name)}</span></span>`;
+  const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   return `<div class="category-navigation">
-    <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
-    <div class="category-picker">${categoryPicker}</div>
+    <div class="desktop-category-navigation">
+      <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
+      <button type="button" id="desktop-category-picker" ${pickerAttrs}>${t.categories}${icon('chevron-down')}</button>
+    </div>
+    <div class="category-picker">
+      <button type="button" id="active-category" ${pickerAttrs}><span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}</button>
+    </div>
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}
       <form id="task-search" class="task-search" role="search" inert>
@@ -78,7 +80,7 @@ function listNavigationHTML(lists) {
   return `<nav class="list-tabs" aria-label="Lists">${lists.map(({ id, name }) =>
     `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
       aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
-  ).join('')}</nav>`;
+  ).join('')}${iconButton('list.add', t.addList, 'plus')}</nav>`;
 }
 
 export function taskFieldHTML(task, field) {
@@ -167,7 +169,8 @@ export function workspaceHTML(state, cat, expandedCompleted) {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (hasLists) {
-    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('');
+    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('')
+      + button('list.add', t.addList, 'plus', 'secondary-button board-add-list');
   } else if (cat) {
     contents = button('list.add', t.addList, 'plus', 'primary-button empty-board-button');
   } else {

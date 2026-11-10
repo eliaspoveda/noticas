@@ -28,7 +28,7 @@ function fixture({ reduced = false } = {}) {
   globalThis.requestAnimationFrame = fn => { ticks.set(++frameId, fn); return frameId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, offsetLeft: 0, children: [],
-    querySelectorAll() { return this.children.slice(); },
+    querySelectorAll() { return this.children.filter(el => el.dataset.list); },
     getBoundingClientRect() { return { left: 0, right: 640, width: 640 }; },
     insertBefore(el, next) { this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
     append(...elements) { elements.forEach(el => this.insertBefore(el, null)); },
@@ -49,7 +49,7 @@ function fixture({ reduced = false } = {}) {
   const commits = [], announcements = [];
   const controller = attachListDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }) });
   return { board, doc, win, commits, controller, floating, announcements,
-    order: () => board.children.map(el => el.dataset.list),
+    order: () => board.children.filter(el => el.dataset.list).map(el => el.dataset.list),
     handle: id => board.children.find(el => el.dataset?.list === id).handle,
     animations: () => animations,
     tick(time) { const scheduled = [...ticks.values()]; ticks.clear(); scheduled.forEach(fn => fn(time)); },
@@ -104,6 +104,28 @@ test('pointer drop animates neighbors, follows pointer, edge-scrolls, and commit
     assert.equal(f.commits.length, 1); assert.ok(f.animations() > 1);
     await Promise.resolve(); assert.equal(f.floating.length, 0);
     assert.equal(f.controller.isDragging(), false);
+  } finally { f.cleanup(); }
+});
+
+test('list drags keep a trailing action after all lists when dropping or cancelling', () => {
+  const f = fixture({ reduced: true });
+  const addList = { dataset: { action: 'list.add' } };
+  f.board.children.push(addList);
+  try {
+    f.board.emit('pointerdown', { target: f.handle('a'), button: 0, pointerId: 1, clientX: 20, clientY: 220 });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 1400, clientY: 230 });
+    assert.deepEqual(f.order(), ['b', 'c', 'd', 'a']);
+    assert.equal(f.board.children.at(-1), addList);
+    f.doc.emit('pointerup', { pointerId: 1 });
+    assert.deepEqual(f.commits, [{ id: 'a', index: 3 }]);
+    assert.equal(f.board.children.at(-1), addList);
+
+    f.board.emit('keydown', { target: f.handle('a'), key: ' ' });
+    f.doc.emit('keydown', { key: 'ArrowLeft' });
+    f.doc.emit('keydown', { key: 'Escape' });
+    assert.deepEqual(f.order(), ['b', 'c', 'd', 'a']);
+    assert.equal(f.board.children.at(-1), addList);
+    assert.equal(f.commits.length, 1);
   } finally { f.cleanup(); }
 });
 

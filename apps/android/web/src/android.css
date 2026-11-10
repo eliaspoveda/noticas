@@ -1,6 +1,6 @@
 :root { --list-header-touch:pan-x }
 
-.category-tabs { display:none }
+.desktop-category-navigation { display:none }
 .category-picker { display:flex }
 
 .signin-page { min-height:100dvh; display:grid; place-items:center; padding:24px; overflow:auto }

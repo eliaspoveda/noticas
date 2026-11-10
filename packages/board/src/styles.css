@@ -173,11 +173,15 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-title { font-weight:500; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.desktop-category-navigation {
+  display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0
+}
 .category-tabs {
   --tab-track-inset:4px;
-  position:relative; isolation:isolate; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
+  position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
+.category-tabs:empty { display:none }
 .category-tab {
   position:relative; flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
   padding:0 1px; color:var(--muted); font-size:14px; white-space:nowrap; cursor:pointer
@@ -231,12 +235,16 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control>svg { transform:rotate(0deg); transition:transform 180ms ease }
 .category-picker-control[aria-expanded="true"]>svg { transform:rotate(180deg) }
 .category-picker-control:focus-visible { outline-offset:-2px }
+#desktop-category-picker { flex:none; font-weight:400; color:var(--muted); background:none }
+#desktop-category-picker:is(:hover,[aria-expanded="true"]) { color:var(--ink); background:var(--hover) }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
 .list-tabs {
   display:none; flex-shrink:0; padding-inline:var(--board-gutter); margin-bottom:8px;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none
 }
 :root[data-platform="android"] .list-tabs { display:flex }
+.list-tabs>.icon-button { flex:none; min-width:44px; height:44px }
+.list-tabs>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
   position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
   padding:0 12px; color:var(--muted); font-size:14px; user-select:none; -webkit-touch-callout:none
@@ -293,6 +301,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   border-radius:var(--board-surface-radius); padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
+.board-add-list { display:none; flex:none; margin-inline-start:4px; min-height:44px; white-space:nowrap }
 .list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {
@@ -519,6 +528,7 @@ input.list-title-input[type="text"] {
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)); overflow:auto; overscroll-behavior:contain }
 .category-picker-menu button { min-height:44px }
+.category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
 .workspace-menu {
   width:min(176px,calc(100vw - 16px)); padding:5px; border-radius:10px; background:var(--hover);
@@ -886,6 +896,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
   :root:not([data-platform="android"]) .task-fab { display:none }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] { display:inline-flex }
+  :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
 @media(max-width:720px) {
   .task-title { padding-inline-end:0 }
@@ -904,7 +915,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-actions { position:relative }
   .task-search { --search-width:min(34vw,140px); position:static }
   .search-panel:not([hidden]) { inset-inline:0; width:auto }
-  .category-tabs { display:none }
+  .desktop-category-navigation { display:none }
   .category-picker { display:flex }
   .board { padding-bottom:20px }
   .list-head h2 { font-size:18px }

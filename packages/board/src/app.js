@@ -155,14 +155,16 @@ function refreshSyncStatus() {
   const status = control.querySelector('[role="status"]');
   if (status.textContent !== label) status.textContent = label;
 }
+function categoryPickerTrigger() {
+  return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
+}
 function focusCategory(id = state.selectedId) {
   const compact = compactCategories();
   const tab = !compact && document.querySelector(`#category-tab-${id}`);
-  const picker = compact && document.querySelector('[data-action="category.picker"]');
   if (tab) {
     tab.focus({ preventScroll: true });
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  } else (picker || document.querySelector('[data-action="category.menu"]'))?.focus({ preventScroll: true });
+  } else categoryPickerTrigger()?.focus({ preventScroll: true });
 }
 function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
@@ -666,20 +668,22 @@ function showMenu(kind, id, trigger, point) {
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
     : kind === 'task' || kind === 'category' ? trigger.getAttribute('aria-label') : 'List options';
   el.setAttribute('aria-label', label);
+  const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
-    el.innerHTML = state.categories.filter(cat => cat.id !== state.selectedId).map(cat =>
+    const destinations = id || compactCategories() ? state.categories.filter(cat => cat.id !== state.selectedId) : [];
+    el.innerHTML = destinations.map(cat =>
       button(id ? 'list.move-to-category' : 'category.select', cat.name, null, '',
         `role="menuitem" data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`)
     ).join('');
+    if (!id) {
+      el.innerHTML += (destinations.length ? divider : '')
+        + button('category.add', t.newCategory, 'plus', '', 'role="menuitem" aria-haspopup="dialog"')
+        + button('category.manage', t.editCategories, 'edit', '', 'role="menuitem" aria-haspopup="dialog"');
+    }
   } else if (kind === 'category' && !fromTab) {
     el.classList.add('workspace-menu');
-    const divider = '<div class="menu-divider" role="separator"></div>';
-    el.innerHTML = (current() ? button('list.add', t.addList, null, '', 'role="menuitem"') + divider : '')
-      + button('category.add', t.newCategory, null, '', 'role="menuitem"')
-      + button('category.manage', t.editCategories, null, '', 'role="menuitem"')
-      + divider
-      + (sync ? '<button type="button" data-action="sync" role="menuitem" aria-haspopup="dialog"><span role="status"></span></button>' : '')
+    el.innerHTML = (sync ? '<button type="button" data-action="sync" role="menuitem" aria-haspopup="dialog"><span role="status"></span></button>' : '')
       + (account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'role="menuitem" aria-haspopup="dialog"') : '')
       + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
@@ -690,7 +694,7 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', attrs)
       + (kind === 'list' && compactCategories() && state.categories.length > 1
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
-      + '<div class="menu-divider" role="separator"></div>'
+      + divider
       + (list ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
       + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs);
@@ -1657,7 +1661,7 @@ dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDial
 categoryManager.addEventListener('close', () => {
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
-  document.querySelector('[data-action="category.menu"]')?.focus({ preventScroll: true });
+  categoryPickerTrigger()?.focus({ preventScroll: true });
 });
 for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
 function saveOpenEdits() {

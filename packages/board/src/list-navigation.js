@@ -69,6 +69,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
+  const tabs = strip.querySelectorAll('.list-tab');
   let motion;
   let transformedIndicator;
   let press;
@@ -105,7 +106,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const scroll = board.scrollLeft;
     let before, after;
     let start = -Infinity, end = Infinity;
-    for (const tab of strip.children) {
+    for (const tab of tabs) {
       const position = Math.min(offset(tab), limit);
       // Wide Android boards can share the same final offset across several tabs.
       if (position <= scroll && (position > start || (position === start && tab === previous))) {

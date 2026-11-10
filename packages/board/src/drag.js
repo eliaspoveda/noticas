@@ -127,7 +127,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const next = others.find(el => {
       const middle = vertical ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
       return center < origin + middle;
-    }) || null;
+    }) || drag.afterLast;
     const sameSlot = drag.element.nextElementSibling === next;
     if (sameSlot && !gapClosed) return;
     const before = positions();
@@ -164,6 +164,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     settlePrevious?.();
     onStart();
     const rect = dragRect(drag.element);
+    drag.afterLast = drag.original.at(-1).nextElementSibling;
     drag.active = true;
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
@@ -210,9 +211,9 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const animation = animateListFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1, 0]);
     return animation.finished.then(remove, remove);
   }
-  function restoreOrder({ element, original, listBody, scrollTop }) {
+  function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {
     // Preview only moves the dragged item. Leave the other lists mounted.
-    board.insertBefore(element, original[original.indexOf(element) + 1] ?? null);
+    board.insertBefore(element, original[original.indexOf(element) + 1] ?? afterLast);
     element.classList.remove('list-gap-closed');
     if (listBody) listBody.scrollTop = scrollTop;
   }

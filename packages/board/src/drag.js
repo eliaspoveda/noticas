@@ -1,4 +1,5 @@
 import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
+import { isAndroid } from './platform.js';
 
 export function attachListDrag(options) {
   return attachReorderDrag(options, 'list');
@@ -64,6 +65,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   let settlePrevious = null;
   const shifts = new WeakMap();
   const tabs = type === 'tab';
+  const holdOnTouch = tabs || (type === 'list' && isAndroid);
   const vertical = type === 'category';
   const itemSelector = vertical ? '[data-managed-category]' : tabs ? '.category-tab' : '.list';
   const idKey = vertical ? 'managedCategory' : tabs ? 'category' : 'list';
@@ -72,7 +74,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs ? itemSelector : '[data-drag]';
-  const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs });
+  const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: holdOnTouch });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const positions = (excluded = drag?.element) => new Map(
     items().filter(el => el !== excluded).map(el => [el, el.getBoundingClientRect()]),
@@ -311,7 +313,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
     const original = items();
-    const touch = tabs && event.pointerType === 'touch';
+    const touch = holdOnTouch && event.pointerType === 'touch';
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);
   });

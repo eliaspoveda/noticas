@@ -237,27 +237,31 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #desktop-category-picker:is(:hover,[aria-expanded="true"]) { color:var(--ink); background:var(--hover) }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
 .list-tabs {
-  display:none; flex-shrink:0; padding-inline:var(--board-gutter); margin-bottom:8px;
+  display:none; flex-shrink:0; gap:8px; padding-inline:var(--board-gutter); margin-bottom:8px;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none
 }
 :root[data-platform="android"] .list-tabs { display:flex }
 .list-tabs>.icon-button { flex:none; min-width:44px; height:44px }
 .list-tabs>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
-  position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
-  padding:0 12px; color:var(--muted); font-size:14px; user-select:none; -webkit-touch-callout:none
+  flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
+  padding:0; border-radius:999px; color:var(--muted); font-size:14px; font-weight:600;
+  user-select:none; -webkit-touch-callout:none
 }
-.list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.list-tab[aria-current] { color:var(--ink) }
+.list-tab-name {
+  flex:1 1 auto; min-width:0; padding-inline:12px; border-radius:inherit;
+  border:1px solid color-mix(in srgb,var(--line) 45%,transparent); line-height:30px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  transition:background-color 140ms,border-color 140ms
+}
 @media(hover:hover) {
   .list-tab:hover { color:var(--ink) }
 }
-.list-tab-indicator {
-  visibility:hidden; position:absolute; inset:auto 12px 3px; height:3px;
-  border-radius:3px; background:var(--accent); transform-origin:left center; pointer-events:none
+.list-tab[aria-current] { color:var(--accent) }
+.list-tab[aria-current] .list-tab-name {
+  border-color:color-mix(in srgb,var(--accent) 16%,var(--accent-soft)); background:var(--accent-soft)
 }
-.list-tab[aria-current] .list-tab-indicator { visibility:visible }
-.list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
+.list-tab:focus-visible { outline-offset:-2px }
 .primary-button {
   min-height:40px; border-radius:20px; background:var(--accent); color:var(--accent-ink);
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
@@ -976,7 +980,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
-  .list-tab-indicator { forced-color-adjust:none; background:Highlight }
+  .list-tab { border:0 }
+  .list-tab-name { border-color:ButtonText }
+  .list-tab[aria-current] .list-tab-name {
+    forced-color-adjust:none; border-color:Highlight; color:HighlightText; background:Highlight
+  }
   .list::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }

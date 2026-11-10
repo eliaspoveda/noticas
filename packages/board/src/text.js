@@ -3,7 +3,7 @@ import { isAndroid } from './platform.js';
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
-  taskOptions: 'Task options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
+  taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',

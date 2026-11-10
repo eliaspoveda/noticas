@@ -110,7 +110,7 @@ export function taskHTML(task, listId, parentId) {
     <div class="task-text">
       <div class="task-title">
         ${taskFieldHTML(task, 'title')}
-        ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+        ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', t.taskOptions)}
       </div>
       ${taskFieldHTML(task, 'details')}
     </div>

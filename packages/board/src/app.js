@@ -203,9 +203,7 @@ function updateTaskLabels(card, task) {
   card.querySelector('.task-check').dataset.tooltip = toggleLabel;
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', toggleLabel);
   const menuButton = card.querySelector('[data-action="task.menu"]');
-  const menuLabel = p.menu(task.title);
-  menuButton.dataset.tooltip = menuLabel;
-  menuButton.setAttribute('aria-label', menuLabel);
+  menuButton.setAttribute('aria-label', p.menu(task.title));
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }

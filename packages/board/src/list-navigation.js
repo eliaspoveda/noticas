@@ -2,20 +2,21 @@ const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
-export function attachListNavigation(board, strip, reducedMotion, onReorder) {
+export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
   let motion;
   let transformedIndicator;
   let press;
-  let touchTab;
+  let reorderedTab;
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
 
-  function markCurrent(tab) {
+  function markCurrent(tab, remember = true) {
     const previous = currentTab();
     if (previous !== tab) {
       previous?.removeAttribute('aria-current');
       tab.setAttribute('aria-current', 'true');
+      if (remember) onSelect(tab.dataset.id);
     }
   }
 
@@ -92,7 +93,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder) {
     sync();
   }
 
-  function show(tab, { animate = false, reveal = true } = {}) {
+  function show(tab, { animate = false, reveal = true, remember = true } = {}) {
     if (!strip.clientWidth) return;
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
@@ -101,7 +102,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder) {
     cancel();
     if (!from) {
       board.scrollTo({ left: offset(tab), behavior: 'instant' });
-      markCurrent(tab);
+      markCurrent(tab, remember);
       if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
       return;
     }
@@ -114,7 +115,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder) {
     const stripStart = strip.scrollLeft;
     const tabBounds = tab.getBoundingClientRect();
     const stripEnd = revealPosition(tabBounds.left, tabBounds.right);
-    markCurrent(tab);
+    markCurrent(tab, remember);
     const indicator = indicatorFor(tab);
     const to = indicator.getBoundingClientRect();
     const duration = Math.min(310, 190 + 45 * Math.abs(boardEnd - boardStart) / board.clientWidth);
@@ -148,13 +149,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder) {
 
   strip.addEventListener('pointerdown', event => {
     cancelPress();
+    reorderedTab = null;
     const tab = event.target.closest('.list-tab');
-    touchTab = event.pointerType === 'touch' ? tab : null;
-    if (!touchTab || !event.isPrimary || event.button !== 0) return;
+    if (!tab || event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0) return;
     const { pointerId: id, clientX: x, clientY: y } = event;
     press = { id, x, y, timer: setTimeout(() => {
       press = null;
-      if (tab.isConnected && !document.hidden) onReorder(tab);
+      if (tab.isConnected && !document.hidden && onReorder(tab)) reorderedTab = tab;
     }, 400) };
   });
   strip.addEventListener('pointermove', event => {
@@ -164,13 +165,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder) {
     strip.addEventListener(type, cancelPress);
   }
   strip.addEventListener('contextmenu', event => {
-    if (touchTab || event.pointerType === 'touch') event.preventDefault();
+    if (press || reorderedTab || event.pointerType === 'touch') event.preventDefault();
   });
   strip.addEventListener('click', event => {
-    if (!touchTab || !event.detail || touchTab !== event.target.closest('.list-tab')) return;
+    if (!reorderedTab || !event.detail || reorderedTab !== event.target.closest('.list-tab')) return;
     event.preventDefault();
     event.stopPropagation();
-    touchTab = null;
+    reorderedTab = null;
   }, true);
   strip.addEventListener('keydown', event => {
     const tab = event.target.closest('.list-tab');

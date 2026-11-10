@@ -51,7 +51,7 @@ function categoryNavigationHTML({ categories }, cat) {
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
     <div class="category-picker">${categoryPicker}</div>
     <div class="category-actions">
-      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false"')}
+      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">

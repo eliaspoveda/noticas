@@ -30,6 +30,8 @@ const avatarPreference = account.id ? {
 const colourPreferences = [highlightPreference, avatarPreference].filter(Boolean);
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
+const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
+const activeLists = new Map();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client,
   canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
@@ -169,11 +171,23 @@ function selectCategory(id, onSelected = () => focusCategory(id)) {
   onSelected();
 }
 function listTab(id) {
-  return document.querySelector(`.list-tab[data-id="${id}"]`);
+  return id ? document.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
 }
 function showList(listId, options) {
   const tab = listTab(listId);
   if (tab) listNavigation.show(tab, options);
+}
+function rememberList(categoryId, listId) {
+  activeLists.set(categoryId, listId);
+  try { storage.setItem(listPreferencePrefix + categoryId, listId); } catch { /* Keep the current tab's preference. */ }
+}
+function restoreActiveList(categoryId, previousList) {
+  let remembered = activeLists.get(categoryId);
+  if (!remembered) {
+    try { remembered = storage.getItem(listPreferencePrefix + categoryId); } catch { /* Use the first list. */ }
+  }
+  const tab = listTab(previousList) || listTab(remembered) || app.querySelector('.list-tab');
+  if (tab) listNavigation.show(tab, { reveal: tab.dataset.id !== previousList, remember: false });
 }
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
@@ -529,13 +543,12 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   tabs.scrollLeft = tabsScroll;
   if (!compactCategories() && state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const listTabs = document.querySelector('.list-tabs');
-  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder) : null;
+  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
+    id => rememberList(cat.id, id)) : null;
   if (listTabs) {
-    if (state.selectedId === previousCategory) {
-      listTabs.scrollLeft = listTabsScroll;
-      if (previousList) showList(previousList, { reveal: false });
-    }
-    listNavigation.sync();
+    const sameCategory = cat.id === previousCategory;
+    if (sameCategory) listTabs.scrollLeft = listTabsScroll;
+    restoreActiveList(cat.id, sameCategory ? previousList : null);
   }
   refreshStatus();
   if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
@@ -741,6 +754,7 @@ function closeDialog(force = false) {
 }
 function showTaskSearch(trigger) {
   activeInlineEdit?.();
+  closeMenu(false);
   const form = document.querySelector('#task-search');
   const input = form.querySelector('input');
   const panel = form.querySelector('.search-panel');
@@ -758,6 +772,18 @@ function showTaskSearch(trigger) {
   form.onsubmit = event => {
     event.preventDefault();
     results.querySelector('button')?.click();
+  };
+  form.onkeydown = event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const matches = [...results.querySelectorAll('button')];
+    if (!matches.length) return;
+    event.preventDefault();
+    const index = matches.indexOf(document.activeElement);
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    const next = matches[index + direction] ?? (direction > 0 || index < 0 ? matches.at(-1) : input);
+    next.focus({ preventScroll: true });
+    if (next !== input) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
   form.reset();
   form.inert = false;
@@ -1521,6 +1547,17 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (dialog.open) trackOverlayHistory();
   app.classList.remove('category-pointer-focus');
+  if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
+      && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !dragController?.isDragging()) {
+    const trigger = app.querySelector('[data-action="search"]');
+    if (!trigger) return;
+    event.preventDefault();
+    const search = activeSearch();
+    if (search) search.querySelector('input').focus({ preventScroll: true });
+    else showTaskSearch(trigger);
+    return;
+  }
   if (event.key === 'Escape' && !event.isComposing && closeTaskSearch()) {
     event.preventDefault();
     return;
@@ -1573,7 +1610,7 @@ window.addEventListener('resize', () => {
   listReorderDrag?.cancel();
   closeMenu(false);
   labelCategoryPanel();
-  listNavigation?.sync();
+  if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
 document.addEventListener('scroll', event => {

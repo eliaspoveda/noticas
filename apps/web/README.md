@@ -27,6 +27,7 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 - Switch tabs with **Left**, **Right**, **Home**, or **End**. Open the focused tab’s menu with **Shift+F10** or the **Menu** key.
 - To reorder, press **Shift+Space** on a top-bar tab or **Space** or **Enter** on a category handle, list title, or task card. Move with the arrow keys, then press **Enter** to drop or **Escape** to cancel.
 - Press **Enter** to save and finish editing a task. Press **Escape** to cancel an inline edit.
+- Open search with **Ctrl+K** or **⌘K**. Use **Up** and **Down** to move through results, **Enter** to open one, and **Escape** to close search.
 
 ## Storage
 

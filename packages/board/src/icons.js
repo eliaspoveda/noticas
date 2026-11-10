@@ -3,6 +3,8 @@ const paths = {
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   back: '<path d="m12 5-7 7 7 7M5 12h14"/>',
   'chevron-down': '<path d="m7 10 5 5 5-5"/>',
+  'chevron-left': '<path d="m14 7-5 5 5 5"/>',
+  'chevron-right': '<path d="m10 7 5 5-5 5"/>',
   details: '<path d="M3 6h18M3 12h18M3 18h11"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',

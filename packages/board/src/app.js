@@ -8,7 +8,7 @@ import {
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
-import { attachListNavigation } from './list-navigation.js';
+import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachTooltips } from './tooltips.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -47,6 +47,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
+let boardNavigation;
 let listNavigation;
 let listPaddingObserver;
 let settleBoardCrossfade;
@@ -480,7 +481,7 @@ function restoreListScroll(board, offsets) {
   }
 }
 
-function observeListPadding(board) {
+function observeListPadding(board, onResize) {
   const addButton = document.querySelector('.task-fab');
   if (!addButton) return;
   const contents = [...board.querySelectorAll('.list-content')];
@@ -497,6 +498,7 @@ function observeListPadding(board) {
     contents.forEach((content, index) => {
       content.parentElement.style.setProperty('--list-fab-clearance', `${clearances[index]}px`);
     });
+    onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
   for (const element of [board, addButton, ...contents, ...board.querySelectorAll('.list-head')]) {
@@ -575,7 +577,9 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
-  listPaddingObserver = observeListPadding(board);
+  const boardControls = document.querySelector('.board-navigation');
+  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls) : null;
+  listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll);
@@ -1539,6 +1543,7 @@ document.addEventListener('click', event => {
     case 'category.manage': editCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
+    case 'board.scroll': boardNavigation?.move(target); break;
     case 'list.select': showList(id, { animate: true }); break;
     case 'list.add': addList(); break;
     case 'list.rename': editListTitle(id); break;

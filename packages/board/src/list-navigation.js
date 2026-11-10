@@ -2,6 +2,30 @@ const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
+export function attachBoardNavigation(board, controls) {
+  const [previous, next] = controls.children;
+
+  function sync() {
+    if (board.classList.contains('drag-active')) return;
+    const limit = board.scrollWidth - board.clientWidth;
+    controls.hidden = limit <= 0;
+    previous.setAttribute('aria-disabled', board.scrollLeft <= .5);
+    next.setAttribute('aria-disabled', board.scrollLeft >= limit - .5);
+  }
+
+  board.addEventListener('scroll', sync, { passive: true });
+  return {
+    sync,
+    move(button) {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      const first = board.firstElementChild;
+      const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
+      board.scrollBy({ left: step * Number(button.dataset.direction), behavior: 'instant' });
+      sync();
+    },
+  };
+}
+
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
   let motion;
   let transformedIndicator;

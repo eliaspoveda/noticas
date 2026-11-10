@@ -65,6 +65,10 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
+      ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
+        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" data-direction="-1"')}
+        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" data-direction="1"')}
+      </div>` : ''}
       ${workspaceMenuButtonHTML()}
     </div>
   </div>`;

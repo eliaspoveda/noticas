@@ -134,6 +134,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-actions { --action-gap:8px; display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap) }
 .category-actions>button { flex-shrink:0 }
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
+.board-navigation { display:none; flex:none; border-radius:24px; background:var(--surface) }
+.board-navigation button[aria-disabled="true"] { opacity:.4; cursor:default; background:none; color:var(--muted) }
 .account-avatar {
   display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%;
   font-size:16px; font-weight:600; line-height:1; text-transform:uppercase;
@@ -873,6 +875,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
+  :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
   :root:not([data-platform="android"]) .task-fab { display:none }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] { display:inline-flex }
 }

@@ -1210,13 +1210,15 @@ function positionSettings(trigger = settingsTrigger()) {
 
 function settings(returnAction) {
   const content = `<div class="settings-content">
-    ${sync ? `<div class="settings-actions">
-      <button type="button" data-action="sync" aria-haspopup="dialog"
+    <div class="settings-actions">
+      ${sync ? `<button type="button" data-action="sync" aria-haspopup="dialog"
         aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
         <span id="settings-sync-label">${t.sync}</span>
         <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status"></span></span>
-      </button>
-    </div>` : ''}
+      </button>` : ''}
+      ${button('backup.export', t.exportBackup)}
+      ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
+    </div>
     <div class="settings-actions">
       ${button('settings.highlight', t.highlightColour, null, '', 'aria-haspopup="dialog"')}
       ${avatarPreference ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
@@ -1226,10 +1228,6 @@ function settings(returnAction) {
           aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
         <span class="settings-switch" aria-hidden="true"></span>
       </label>` : ''}
-    </div>
-    <div class="settings-actions">
-      ${button('backup.export', t.exportBackup)}
-      ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
     </div>
     ${account.showSwitcher || account.signOut ? `<div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}

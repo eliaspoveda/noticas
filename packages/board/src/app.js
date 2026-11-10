@@ -458,6 +458,7 @@ function attachBoardDrags(board, tabs) {
     ...dragFeedback,
     canStart: () => !drags.some(drag => drag.isTracking()),
     onStart: () => {
+      boardNavigation?.cancel();
       listNavigation?.interrupt();
       settleListReturn?.();
       settleTaskStatus?.();
@@ -549,6 +550,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
+  boardNavigation?.cancel();
   listNavigation?.cancel();
   listPaddingObserver?.disconnect();
   dragController?.cancel();
@@ -578,7 +580,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   const boardControls = document.querySelector('.board-navigation');
-  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls) : null;
+  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls, () => reduce.matches) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;
@@ -1670,6 +1672,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', () => {
   settleBoardCrossfade?.();
+  boardNavigation?.cancel();
   listNavigation?.cancel();
   dragController?.cancel();
   categoryManagerDrag?.cancel();

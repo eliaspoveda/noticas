@@ -2,28 +2,62 @@ const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
-export function attachBoardNavigation(board, controls) {
+export function attachBoardNavigation(board, controls, reducedMotion) {
   const [previous, next] = controls.children;
+  const scrollLimit = () => board.scrollWidth - board.clientWidth;
+  let motion;
 
   function sync() {
     if (board.classList.contains('drag-active')) return;
-    const limit = board.scrollWidth - board.clientWidth;
+    const limit = scrollLimit();
+    const position = motion?.destination ?? board.scrollLeft;
     controls.hidden = limit <= 0;
-    previous.setAttribute('aria-disabled', board.scrollLeft <= .5);
-    next.setAttribute('aria-disabled', board.scrollLeft >= limit - .5);
+    previous.setAttribute('aria-disabled', position <= .5);
+    next.setAttribute('aria-disabled', position >= limit - .5);
   }
 
-  board.addEventListener('scroll', sync, { passive: true });
-  return {
-    sync,
-    move(button) {
-      if (button.getAttribute('aria-disabled') === 'true') return;
-      const first = board.firstElementChild;
-      const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
-      board.scrollBy({ left: step * Number(button.dataset.direction), behavior: 'instant' });
+  function cancel() {
+    if (!motion) return;
+    cancelAnimationFrame(motion.frame);
+    motion = null;
+    sync();
+  }
+
+  function move(button) {
+    const first = board.firstElementChild;
+    const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
+    const start = board.scrollLeft;
+    // Count repeated clicks from the pending destination, even while the board is moving.
+    const from = motion?.destination ?? start;
+    const destination = Math.max(0, Math.min(scrollLimit(), from + step * Number(button.dataset.direction)));
+    if (destination === from) return;
+    cancel();
+    if (reducedMotion() || destination === start) {
+      board.scrollLeft = destination;
       sync();
-    },
-  };
+      return;
+    }
+
+    const started = performance.now();
+    let position = start;
+    function animate(now) {
+      if (board.scrollLeft !== position) return cancel();
+      const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / 240));
+      board.scrollLeft = mix(start, destination, 1 - (1 - time) ** 3);
+      position = board.scrollLeft;
+      if (time === 1) cancel();
+      else motion.frame = requestAnimationFrame(animate);
+    }
+    motion = { destination, frame: requestAnimationFrame(animate) };
+    sync();
+  }
+
+  board.addEventListener('scroll', () => { if (!motion) sync(); }, { passive: true });
+  board.addEventListener('pointerdown', cancel, { capture: true, passive: true });
+  board.addEventListener('wheel', event => {
+    if (event.deltaX || event.shiftKey) cancel();
+  }, { passive: true });
+  return { cancel, move, sync };
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {

@@ -518,9 +518,6 @@ dialog[open]:has(.settings-content):not(.settings-closing) { animation:settings-
 .settings-content { display:grid; gap:12px }
 .settings-content>*+* { padding-top:12px; border-top:1px solid #444746 }
 .settings-section { display:grid; gap:8px }
-.settings-section>h3 {
-  margin:0; color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.045em; text-transform:uppercase
-}
 .settings-actions { display:grid; gap:2px }
 .settings-actions button {
   justify-content:space-between; gap:12px; min-height:40px;

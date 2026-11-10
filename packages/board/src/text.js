@@ -18,7 +18,6 @@ export const copy = {
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskCompletedWithUndo: 'Task completed. Undo is available.', taskReopened: 'Task reopened.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
-  settingsAccount: 'Account',
   highlightColour: 'Highlight colour',
   highlightColours: { yellow: 'Yellow', blue: 'Blue', green: 'Green', purple: 'Purple' },
   highlightSaveFailed: 'The highlight colour could not be saved. It applies until you close or reload Noticas.',

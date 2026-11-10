@@ -873,13 +873,10 @@ function settings({ fromRestore = false } = {}) {
       ${button('backup.export', t.exportBackup)}
       ${button('backup.restore', t.restoreBackup)}
     </div>
-    ${account.signOut ? `<section class="settings-section" aria-labelledby="settings-account">
-      <h3 id="settings-account">${t.settingsAccount}</h3>
-      <div class="settings-actions">
-        ${android ? button('pair.scan', 'Scan pairing code') : ''}
-        ${button('account.signOut', t.signOut)}
-      </div>
-    </section>` : ''}
+    ${account.signOut ? `<div class="settings-actions">
+      ${android ? button('pair.scan', 'Scan pairing code') : ''}
+      ${button('account.signOut', t.signOut)}
+    </div>` : ''}
   </div>`;
   positionSettings();
   openDialog(compactDialogHTML(t.settings, content),

@@ -14,7 +14,7 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 
 ## Use Noticas
 
-- **Accounts.** Open your avatar menu and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
+- **Accounts.** Open **Settings** from your avatar and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
 - **Categories.** On a narrow screen, tap the active category to switch categories or choose **New category** or **Edit categories**. On a wider screen, those actions are in the **Categories** dropdown beside the tabs. You can also drag a category tab to reorder it or right-click it to rename or delete it.
 - **Lists.** Select **+** after the last list tab on a narrow screen, or **Add list** after the last column on a wider screen. Drag a list by its title to reorder it, or onto another category tab to move it there. On a narrow screen, use **Move to category** in the list menu. The list menu also lets you rename or delete a list.
 - **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
@@ -33,16 +33,16 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 
 Noticas saves a plain-text copy of your workspace in this browser. Clearing site data removes the device’s copy, including unsynced edits and local recovery copies.
 
-- **Export backup.** Choose **⋯ → Settings → Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
-- **Restore backup.** Open **⋯ → Settings → Restore backup**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
+- **Export backup.** Choose **Settings → Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
+- **Restore backup.** Open **Settings → Restore backup**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
 
 ## Encrypted sync
 
-1. Sign in on the device with your notes. Open **⋯ → Set up sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
-2. On another device, sign in with the same account and choose **⋯ → Unlock sync → Show pairing code**. On a device that already has access, open **⋯ → Settings → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
+1. Sign in on the device with your notes. Open **Settings → Set up sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
+2. On another device, sign in with the same account and choose **Settings → Unlock sync → Show pairing code**. On a device that already has access, open **Settings → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
-Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **⋯ → Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
+Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
 
 The recovery key is separate from your sign-in password. If you lose a device, sign in on another and enter the recovery key to get the latest synced workspace. If you lose the key but still have a device with your notes, export a JSON backup from it. If you lose both the key and every local copy or backup, the cloud workspace cannot be recovered. An account password reset leaves the encryption key unchanged.
 

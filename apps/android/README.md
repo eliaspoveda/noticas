@@ -6,16 +6,16 @@ Noticas runs on Android 11 and later with a current Android System WebView. The 
 
 1. Copy the personal APK to your phone and open it. Android may ask you to allow installation from the app opening the file. With USB debugging enabled you can also use `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`.
 2. Sign in with your existing Noticas account.
-3. If your workspace is already synced, open **⋯ → Unlock sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **⋯ → Settings → Scan pairing code**. Review the request before approving it.
+3. If your workspace is already synced, open **Settings → Unlock sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **Settings → Scan pairing code**. Review the request before approving it.
 4. If your notes still live only in the web browser, enable encrypted sync there first, or export a JSON backup from the web app and restore it on Android.
 
 Tap the active category to switch categories or choose **New category** or **Edit categories**. Tap **+** after the last list tab to add a list. Use **Move to category** in a list’s menu to move the list. Hold tasks and list titles to drag them.
 
-Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. On narrow screens, swipe between lists and tap a task to edit it full-screen. On wider screens, lists sit side by side and you can edit a task in place. Open **⋯ → Settings** to enable haptics. **Export backup** and **Restore backup** in Settings use Android Files and the same JSON format as the web app. Use **Undo** in the deletion notification to restore what you just deleted.
+Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. On narrow screens, swipe between lists and tap a task to edit it full-screen. On wider screens, lists sit side by side and you can edit a task in place. Open **Settings** to enable haptics. **Export backup** and **Restore backup** in Settings use Android Files and the same JSON format as the web app. Use **Undo** in the deletion notification to restore what you just deleted.
 
 Tap the magnifying glass to search task titles and details across all categories, including completed tasks. Search works offline. Tap a result to jump to the task.
 
-To use another Noticas account, open the avatar menu and choose **Switch account → Add account**. After signing in once, choose either account by email.
+To use another Noticas account, open **Settings** from your avatar and choose **Switch account → Add account**. After signing in once, choose either account by email.
 
 The sync service receives encrypted workspaces. App-private copies and exported JSON are plain text. Save your recovery key somewhere you can reach if you lose this device. Clearing app storage or uninstalling removes local copies and unsynced edits.
 

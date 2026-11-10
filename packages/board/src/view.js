@@ -26,11 +26,11 @@ export function colourPickerHTML(name, label, selected) {
   </div>`;
 }
 
-function workspaceMenuButtonHTML() {
-  const menuAttrs = 'aria-haspopup="menu" aria-expanded="false"';
-  if (!account.id) return iconButton('category.menu', 'Options', 'dots', menuAttrs);
-  return `<button type="button" class="icon-button" data-action="category.menu" ${menuAttrs}
-    aria-label="${t.accountOptions}" data-tooltip="Options">
+function settingsButtonHTML() {
+  const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
+  if (!account.id) return iconButton('settings', t.settings, 'dots', dialogAttrs);
+  return `<button type="button" class="icon-button" data-action="settings" ${dialogAttrs}
+    aria-label="${t.settings}" data-tooltip="${t.settings}">
     <span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>
   </button>`;
 }
@@ -67,7 +67,7 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
-      ${workspaceMenuButtonHTML()}
+      ${settingsButtonHTML()}
     </div>
   </div>`;
 }

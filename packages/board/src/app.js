@@ -141,7 +141,7 @@ function refreshStatus() {
   }
   refreshSyncStatus();
 }
-function refreshSyncStatus(menuElement = menu?.element) {
+function refreshSyncStatus() {
   if (!sync) return;
   const { label, mode } = sync.status;
   const attention = app.querySelector('#sync-attention');
@@ -150,7 +150,7 @@ function refreshSyncStatus(menuElement = menu?.element) {
   if (needsReview && !syncAttentionVisible) announce('Sync needs attention. Review sync is available on the board.');
   syncAttentionVisible = needsReview;
 
-  const control = menuElement?.querySelector('[data-action="sync"]');
+  const control = dialog.open && dialog.querySelector('.settings-content [data-action="sync"]');
   if (!control) return;
   control.dataset.mode = mode;
   const status = control.querySelector('[role="status"]');
@@ -685,7 +685,7 @@ function showMenu(kind, id, trigger, point) {
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'task' || kind === 'category' ? trigger.getAttribute('aria-label') : 'List options';
+    : kind === 'task' ? trigger.getAttribute('aria-label') : 'List options';
   el.setAttribute('aria-label', label);
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
@@ -700,11 +700,6 @@ function showMenu(kind, id, trigger, point) {
         + button('category.add', t.newCategory, 'plus', '', 'role="menuitem" aria-haspopup="dialog"')
         + button('category.manage', t.editCategories, 'edit', '', 'role="menuitem" aria-haspopup="dialog"');
     }
-  } else if (kind === 'category' && !fromTab) {
-    el.classList.add('workspace-menu');
-    el.innerHTML = (sync ? '<button type="button" data-action="sync" role="menuitem" aria-haspopup="dialog"><span role="status"></span></button>' : '')
-      + (account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'role="menuitem" aria-haspopup="dialog"') : '')
-      + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
@@ -718,7 +713,6 @@ function showMenu(kind, id, trigger, point) {
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
       + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs);
   }
-  refreshSyncStatus(el);
   (trigger.closest('dialog') || document.body).append(el);
   const rect = trigger.getBoundingClientRect();
   const margin = 8, gap = 6;
@@ -1111,7 +1105,7 @@ function removeEntity(kind, id, returnTo) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
     } else if (kind === 'category') focusCategory();
-    else document.querySelector('.topbar [data-action="category.menu"]')?.focus({ preventScroll: true });
+    else settingsTrigger()?.focus({ preventScroll: true });
   };
   if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
   const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p>`;
@@ -1168,8 +1162,11 @@ function bindColourPicker({ name, key, saveFailed }) {
     }
   };
 }
+function settingsTrigger() {
+  return app.querySelector('.topbar [data-action="settings"]');
+}
 function positionSettings() {
-  const trigger = app.querySelector('.topbar [data-action="category.menu"]');
+  const trigger = settingsTrigger();
   if (!trigger) return;
   const { bottom, right } = trigger.getBoundingClientRect();
   dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
@@ -1178,6 +1175,10 @@ function positionSettings() {
 
 function settings(returnAction) {
   const content = `<div class="settings-content">
+    ${sync || account.showSwitcher ? `<div class="settings-actions">
+      ${sync ? '<button type="button" data-action="sync" aria-haspopup="dialog" aria-labelledby="settings-sync-label"><span id="settings-sync-label" role="status"></span></button>' : ''}
+      ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
+    </div>` : ''}
     <div class="settings-section">
       ${colourPicker(highlightPreference)}
       ${android ? `<label class="settings-haptics">
@@ -1198,7 +1199,8 @@ function settings(returnAction) {
     </div>` : ''}
   </div>`;
   positionSettings();
-  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), returnAction ? dialogReturn : undefined);
+  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), settingsTrigger());
+  refreshSyncStatus();
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
   bindColourPicker(highlightPreference);
@@ -1583,7 +1585,6 @@ document.addEventListener('click', event => {
     case 'list.add': addList(); break;
     case 'list.rename': editListTitle(id); break;
     case 'list.undo-move': undoListMove(); break;
-    case 'category.menu': showMenu('category', id, target); break;
     case 'list.menu': showMenu('list', id, target); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
@@ -1611,7 +1612,7 @@ document.addEventListener('click', event => {
     case 'toast.close':
       toast = null;
       renderToast();
-      document.querySelector('.topbar [data-action="category.menu"]')?.focus();
+      settingsTrigger()?.focus();
       break;
     case 'backup.export':
       activeInlineEdit?.();
@@ -1621,7 +1622,7 @@ document.addEventListener('click', event => {
     case 'settings.avatar': showAvatarSettings(); break;
     case 'settings.back': settings(target.dataset.returnAction); break;
     case 'sync': {
-      const returnTo = menu?.trigger ?? target;
+      const returnTo = dialog.contains(target) ? dialogReturn : target;
       activeInlineEdit?.();
       showSyncDialog({
         sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo, dismissOnBackdrop,
@@ -1634,11 +1635,9 @@ document.addEventListener('click', event => {
       showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
       break;
     case 'settings': settings(); break;
-    case 'account.switch': {
-      const returnTo = menu?.trigger ?? target;
-      account.showSwitcher({ dialog, open: content => openDialog(content, returnTo) });
+    case 'account.switch':
+      account.showSwitcher({ dialog, open: content => openDialog(content, dialogReturn) });
       break;
-    }
     case 'account.signOut': signOut(); break;
     case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;

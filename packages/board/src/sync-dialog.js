@@ -121,7 +121,7 @@ export function showSyncDialog(options) {
     <p class="danger-text" id="sync-error" role="alert" hidden></p>
     ${recoveries.length ? `<section class="sync-recoveries" aria-label="Recovery copies">
       <h3>Recovery copies</h3>
-      <p class="dialog-description">Download a JSON copy, then open Backup from the options menu to restore it. Backup files are plain text.</p>
+      <p class="dialog-description">Download a JSON copy, then choose Restore backup in Settings. Backup files are plain text.</p>
       ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
         <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
         <small>${e(new Date(savedAt).toLocaleString())}</small></div>

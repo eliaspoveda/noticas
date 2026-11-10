@@ -553,19 +553,8 @@ input.list-title-input[type="text"] {
 .category-picker-menu button { min-height:44px }
 .category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
-.workspace-menu {
-  width:min(176px,calc(100vw - 16px)); padding:5px; border-radius:10px; background:var(--hover);
-  border-color:color-mix(in srgb,var(--line) 42%,transparent)
-}
-.workspace-menu button { padding:8px 10px; border-radius:6px }
-.workspace-menu [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) { color:#ffdfa6 }
-.workspace-menu [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) { color:var(--accent) }
-.workspace-menu button:is(:hover:not(:disabled),:where(:root:not(.pointer-focus)) :focus-visible) {
-  background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-2px
-}
-.workspace-menu .menu-divider { margin:4px 6px; background:color-mix(in srgb,var(--line) 42%,transparent) }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar))),
-body:has(#editor[open] .settings-content) .category-actions>[data-action="category.menu"]:where(:not(:has(>.account-avatar))) {
+body:has(#editor[open] .settings-content) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
   background:var(--hover); color:var(--ink)
 }
 .danger-text { color:var(--danger) }
@@ -821,6 +810,8 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
 .settings-actions button:hover { background:var(--paper) }
+.settings-actions [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) { color:#ffdfa6 }
+.settings-actions [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) { color:var(--accent) }
 .settings-actions :is([data-action="backup.restore"],[data-action="settings.avatar"])::after {
   content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
@@ -897,7 +888,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(hover:none) {
   :root { --list-action-width:48px }
   .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
-  .compact-dialog>.dialog-actions>button,.workspace-menu button,.settings-actions button { min-height:44px }
+  .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:44px }
   .task { min-height:48px }
   .task-check {
     --task-check-height:48px;

@@ -25,7 +25,6 @@ export const copy = {
   taskCompleted: 'Task completed.', taskCompletedWithUndo: 'Task completed. Undo is available.', taskReopened: 'Task reopened.',
   markCompleted: 'Mark completed', completeTask: 'Complete task', reopenTask: 'Reopen task',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
-  accountOptions: 'Account options',
   account: 'Noticas account', switchAccount: 'Switch account', addAccount: 'Add account',
   currentAccount: 'Current account', savedAccounts: 'Saved accounts',
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',

@@ -369,3 +369,15 @@ test('child links survive backups and return when a completed parent reopens', (
   workspace = act(workspace, toggle);
   assert.equal(parents().get('child'), parentId);
 });
+
+test('adding a parent with children saves all tasks together in entry order', () => {
+  const state = exampleWorkspace();
+  const next = act(state, {
+    type: 'task.add', listId: 'today', id: 'parent', title: 'Parent', details: 'Details',
+    childTitles: [' First ', 'Second'],
+  });
+  const { tasks } = next.categories[0].lists[0];
+  assert.deepEqual(tasks.map(task => task.title), ['Parent', 'First', 'Second', 'Draft the brief', 'Review the brief']);
+  assert.deepEqual([...taskParents(tasks)], [[tasks[1].id, 'parent'], [tasks[2].id, 'parent']]);
+  assert.ok(validateState(next));
+});

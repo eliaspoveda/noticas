@@ -1,5 +1,5 @@
 import { copy as t } from './text.js';
-import { compactDialogHTML, iconButton, resizeTaskInput } from './view.js';
+import { childTaskFieldsHTML, compactDialogHTML, resizeTaskInput, watchChildTaskFields } from './view.js';
 import { isAndroid } from './platform.js';
 
 export function showTaskComposer({ dialog, open, trackChanges, save, discard }) {
@@ -8,9 +8,9 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   open(`<form class="task-composer">
     <h2 id="dialog-title" class="sr-only">${t.newTask}</h2>
     <textarea name="title" rows="1" maxlength="300" placeholder="${t.newTask}" aria-label="${t.newTask}" enterkeyhint="done" required autofocus></textarea>
-    <textarea id="task-composer-details" name="details" rows="2" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}" hidden></textarea>
+    <textarea id="task-composer-details" name="details" rows="1" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}"></textarea>
+    ${childTaskFieldsHTML()}
     <div class="task-composer-actions">
-      ${iconButton('task.compose-details', t.addDetails, 'details', 'aria-controls="task-composer-details" aria-expanded="false"')}
       <button type="submit" disabled>${t.saveTask}</button>
     </div>
   </form>
@@ -25,9 +25,11 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   const { title, details } = form.elements;
   const confirmation = dialog.querySelector('#task-discard-confirmation');
   let lastField = title;
-  trackChanges(() => Boolean(title.value.trim() || details.value.trim()));
+  const childFields = form.querySelector('.child-task-fields');
+  const readChildTitles = watchChildTaskFields(childFields);
+  trackChanges(() => Boolean(title.value.trim() || details.value.trim() || readChildTitles().length));
   form.addEventListener('focusin', ({ target }) => {
-    if (target === title || target === details) lastField = target;
+    if (target === title || target === details || childFields.contains(target)) lastField = target;
   });
   confirmation.querySelector('[data-keep-task]').addEventListener('click', () => {
     confirmation.close();
@@ -38,7 +40,6 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
     if (dialog.open && !confirmation.open) lastField.focus({ preventScroll: true });
   });
   const submit = form.querySelector('[type="submit"]');
-  const addDetails = form.querySelector('[aria-controls="task-composer-details"]');
   const viewport = window.visualViewport;
   const events = new AbortController();
   const { signal } = events;
@@ -70,17 +71,17 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
     }
     if (resize) {
       resizeTaskInput(title);
-      if (!details.hidden) resizeTaskInput(details);
+      resizeTaskInput(details);
     }
   }
 
   form.addEventListener('input', ({ target }) => {
     submit.disabled = !title.value.trim();
-    if (resize) resizeTaskInput(target);
+    if (resize && (target === title || target === details)) resizeTaskInput(target);
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (title.value.trim()) save({ title: title.value.trim(), details: details.value.trim() });
+    if (title.value.trim()) save({ title: title.value.trim(), details: details.value.trim(), childTitles: readChildTitles() });
   });
   title.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -91,12 +92,6 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   form.querySelector('.task-composer-actions').addEventListener('pointerdown', event => {
     // Keep the keyboard in place until the button's click runs.
     if (event.button === 0 && event.target.closest('button')) event.preventDefault();
-  });
-  addDetails.addEventListener('click', () => {
-    details.hidden = false;
-    addDetails.setAttribute('aria-expanded', 'true');
-    if (resize) resizeTaskInput(details);
-    details.focus({ preventScroll: true });
   });
   window.addEventListener('resize', position, { signal });
   viewport?.addEventListener('resize', position, { signal });

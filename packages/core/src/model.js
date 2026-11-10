@@ -136,7 +136,15 @@ export function transition(current, action) {
       }
       break;
     }
-    case 'task.add': if (list) list.tasks.unshift({ id: action.id || uid(), ...taskValue(action), done: false }); break;
+    case 'task.add': {
+      if (!list) break;
+      const task = { id: action.id || uid(), ...taskValue(action), done: false };
+      const children = (action.childTitles ?? []).map(title => ({
+        id: uid(), ...taskValue({ title }), done: false, parentId: task.id,
+      }));
+      list.tasks.unshift(task, ...children);
+      break;
+    }
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': if (item) item.done = !item.done; break;
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;

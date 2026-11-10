@@ -90,10 +90,12 @@ async function fixture() {
             renderDetails(markup);
           } });
           const check = node(), toggle = node();
+          const childFields = { ...node(), firstElementChild: { ...node(), value: '' } };
           card.querySelector = selector => {
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) return inputs[name];
             if (selector === '.task-details-prompt') return card.details;
+            if (selector === '.child-task-fields') return childFields;
             if (selector === '.inline-edit-error') return card.error;
             if (selector === '.task-check') return check;
             if (selector === '[data-action="task.toggle"]') return toggle;

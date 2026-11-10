@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, watchChildTaskFields, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -216,7 +216,8 @@ function handleInlineEditKey(event, finish) {
     finish(event.key === 'Escape' ? { cancel: true, focus: true } : { submit: true });
   }
 }
-function watchInlineEdit(inputs, finish) {
+function watchInlineEdit(initialInputs, finish) {
+  const inputs = [];
   const events = new AbortController();
   const { signal } = events;
   let outsidePointer = null;
@@ -236,13 +237,15 @@ function watchInlineEdit(inputs, finish) {
   document.addEventListener('pointerup', releasePointer, capture);
   document.addEventListener('pointercancel', releasePointer, capture);
   document.addEventListener('click', finishIfBlurred, capture);
-  for (const input of inputs) {
+  function watch(input) {
+    inputs.push(input);
     input.addEventListener('blur', event => {
       if (outsidePointer === null && !inputs.includes(event.relatedTarget)) finish();
     }, { signal });
     input.addEventListener('keydown', event => handleInlineEditKey(event, finish), { signal });
   }
-  return events;
+  initialInputs.forEach(watch);
+  return { signal, watch, abort: () => events.abort() };
 }
 function editTaskField(trigger, { hideOutline = false } = {}) {
   activeInlineEdit?.();
@@ -991,11 +994,14 @@ function addTask(listId) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: 'Task added.' })) return;
+    const childTitles = saveDraft ? readChildTitles() : [];
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, childTitles }, { render: false, message: 'Task added.' })) return;
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
-      card.outerHTML = taskHTML({ id, title, details, done: false }, listId);
+      const tasks = current().lists.find(list => list.id === listId).tasks;
+      card.outerHTML = tasks.slice(0, childTitles.length + 1)
+        .map(task => taskHTML(task, listId, task.parentId)).join('');
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       card.remove();
@@ -1005,6 +1011,7 @@ function addTask(listId) {
   }
   activeInlineEdit = finish;
   const events = watchInlineEdit([titleInput, detailsInput], finish);
+  const readChildTitles = watchChildTaskFields(card.querySelector('.child-task-fields'), events.watch, events.signal);
   for (const input of [titleInput, detailsInput]) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input));

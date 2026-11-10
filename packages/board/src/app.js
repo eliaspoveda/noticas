@@ -1198,7 +1198,7 @@ function settings(returnAction) {
     </div>` : ''}
   </div>`;
   positionSettings();
-  openDialog(compactDialogHTML(t.settings, content), returnAction ? dialogReturn : undefined);
+  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), returnAction ? dialogReturn : undefined);
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
   bindColourPicker(highlightPreference);

@@ -703,7 +703,7 @@ dialog:has(.settings-content) {
 dialog:has(.settings-content)::backdrop { background:transparent }
 dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in 150ms var(--ease) }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
-.compact-dialog>h2,.compact-dialog-heading>h2 {
+.compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
 }
 .compact-dialog-heading {
@@ -717,6 +717,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .compact-dialog-body {
   display:grid; gap:12px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 16px 16px
 }
+.compact-dialog>h2.sr-only+.compact-dialog-body { padding-top:16px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
 .compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {

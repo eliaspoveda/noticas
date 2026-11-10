@@ -210,9 +210,9 @@ export function toastHTML(toast, hasDeletions) {
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
 }
 
-export function compactDialogHTML(title, body, actions, { wide = false, form = false, titleId = 'dialog-title', headerClose = false } = {}) {
+export function compactDialogHTML(title, body, actions, { wide = false, form = false, titleId = 'dialog-title', headerClose = false, hideTitle = false } = {}) {
   const tag = form ? 'form' : 'div';
-  const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
+  const heading = `<h2 id="${titleId}" tabindex="-1"${hideTitle ? ' class="sr-only"' : ''}>${e(title)}</h2>`;
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
     ${headerClose ? `<div class="compact-dialog-heading">${heading}${iconButton('dialog.close', t.close, 'close')}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>

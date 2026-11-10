@@ -115,7 +115,7 @@ function refreshStatus() {
 }
 function refreshSyncStatus() {
   if (!sync) return;
-  const control = app.querySelector('[data-action="sync"]');
+  const control = menu?.element.querySelector('[data-action="sync"]');
   if (!control) return;
   const { label, mode } = sync.status;
   control.dataset.mode = mode;
@@ -462,7 +462,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   const cat = current();
   settleTaskStatus?.();
   const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
-  app.innerHTML = workspaceHTML(state, cat, expandedCompleted, Boolean(sync));
+  app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
@@ -534,6 +534,7 @@ function showMenu(kind, id, trigger, point) {
       + button('category.add', t.newCategory, null, '', 'role="menuitem"')
       + button('category.manage', t.editCategories, null, '', 'role="menuitem"')
       + divider
+      + (sync ? '<button type="button" data-action="sync" role="menuitem" aria-haspopup="dialog"><span role="status"></span></button>' : '')
       + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
@@ -541,13 +542,14 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
       + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
   }
+  menu = { element: el, trigger };
+  refreshSyncStatus();
   document.body.append(el);
   const rect = trigger.getBoundingClientRect();
   const left = point?.x ?? (fromTab ? rect.left : rect.right - el.offsetWidth);
   const top = point?.y ?? rect.bottom + 6;
   el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left))}px`;
   el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top))}px`;
-  menu = { element: el, trigger };
   trigger.setAttribute('aria-expanded', 'true');
   el.querySelector('button:not(:disabled)')?.focus();
 }
@@ -1223,13 +1225,15 @@ document.addEventListener('click', event => {
       break;
     case 'backup.restore': showBackupRestore(); break;
     case 'settings.back': settings({ fromRestore: true }); break;
-    case 'sync':
+    case 'sync': {
+      const returnTo = menu.trigger;
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target, dismissOnBackdrop,
-        pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, target), close: closeDialog, announce }),
+        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo, dismissOnBackdrop,
+        pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, returnTo), close: closeDialog, announce }),
       });
       break;
+    }
     case 'pair.scan':
       activeInlineEdit?.();
       android?.showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });

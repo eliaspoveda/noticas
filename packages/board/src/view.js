@@ -26,7 +26,7 @@ export function highlightPickerHTML(selected) {
   </div>`;
 }
 
-function categoryNavigationHTML({ categories }, cat, hosted) {
+function categoryNavigationHTML({ categories }, cat) {
   const tabs = categories.map(({ id, name }) => {
     const selected = id === cat?.id;
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
@@ -36,7 +36,6 @@ function categoryNavigationHTML({ categories }, cat, hosted) {
   }).join('');
   return `<div class="category-navigation">
     <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
-    ${hosted ? '<button type="button" class="sync-status" data-action="sync" aria-haspopup="dialog"><span role="status"></span><span aria-hidden="true">›</span></button>' : ''}
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false"')}
       <form id="task-search" class="task-search" role="search" inert>
@@ -126,7 +125,7 @@ function listHTML(list, expanded) {
   </section>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
+export function workspaceHTML(state, cat, expandedCompleted) {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (hasLists) {
@@ -138,7 +137,7 @@ export function workspaceHTML(state, cat, expandedCompleted, hosted = false) {
   }
   const panelAttrs = cat ? `role="tabpanel" aria-labelledby="category-tab-${cat.id}"` : 'aria-label="Your space"';
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-    <header class="topbar">${categoryNavigationHTML(state, cat, hosted)}</header>
+    <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">

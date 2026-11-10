@@ -83,10 +83,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   padding-inline:calc(var(--board-gutter) - var(--tab-inline-padding)) 24px;
   display:flex; align-items:center; gap:32px
 }
-.sync-status { display:inline-flex; flex-shrink:0; align-items:center; gap:8px; min-height:32px; padding:4px 10px; border-radius:8px; color:var(--muted); font-size:13px; white-space:nowrap }
-.sync-status:hover { background:var(--hover); color:var(--ink) }
-.sync-status[data-mode="conflict"],.sync-status[data-mode="error"] { color:#ffdfa6 }
-.sync-status[data-mode="setup"],.sync-status[data-mode="unlock"] { color:var(--accent) }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
 .sync-copy>div { flex:1; min-width:0 }
 .sync-copy small { display:block; margin-top:4px; color:var(--muted) }
@@ -394,6 +390,8 @@ input.list-title-input[type="text"] {
   border-color:color-mix(in srgb,var(--line) 42%,transparent)
 }
 .workspace-menu button { padding:8px 10px; border-radius:6px }
+.workspace-menu [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) { color:#ffdfa6 }
+.workspace-menu [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) { color:var(--accent) }
 .workspace-menu button:hover:not(:disabled),.workspace-menu button:focus-visible {
   background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-2px
 }
@@ -593,7 +591,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @keyframes pop { from { opacity:0; translate:0 -3px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
   :root { --list-action-width:40px }
-  .sync-status { min-height:44px }
   .compact-dialog>.dialog-actions>button,.workspace-menu button,.settings-actions button { min-height:44px }
   .task { min-height:44px }
   .list-head>.icon-button { height:44px }

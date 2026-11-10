@@ -51,6 +51,13 @@ function categoryNavigationHTML({ categories }, cat) {
   </div>`;
 }
 
+function listNavigationHTML(lists) {
+  return `<nav class="list-tabs" aria-label="Lists">${lists.map(({ id, name }) =>
+    `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
+      aria-controls="board-list-${id}"><span>${e(name)}</span></button>`
+  ).join('')}</nav>`;
+}
+
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
     return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
@@ -111,7 +118,7 @@ function listHTML(list, expanded) {
   const active = list.tasks.filter(task => !task.done);
   const completed = list.tasks.filter(task => task.done);
   const attrs = `data-id="${list.id}"`;
-  return `<section class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
     <header class="list-head">
       <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
@@ -143,6 +150,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
     <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
     <div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="storage-warning" role="alert" hidden></div>
+      ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
         ${contents}
       </div>

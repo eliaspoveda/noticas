@@ -145,6 +145,44 @@ function selectCategory(id, onSelected = () => focusCategory(id)) {
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
   onSelected();
 }
+function listTab(id) {
+  return document.querySelector(`.list-tab[data-id="${id}"]`);
+}
+function markCurrentList(tab, reveal = true) {
+  const previous = tab.parentElement.querySelector('[aria-current]');
+  if (previous !== tab) {
+    previous?.removeAttribute('aria-current');
+    tab.setAttribute('aria-current', 'true');
+  }
+  if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+function showList(listId, reveal = true) {
+  const tab = listTab(listId);
+  if (!tab?.parentElement.clientWidth) return;
+  const list = document.getElementById(tab.getAttribute('aria-controls'));
+  const board = list.parentElement;
+  board.scrollTo({ left: list.offsetLeft - board.firstElementChild.offsetLeft, behavior: 'instant' });
+  markCurrentList(tab, reveal);
+}
+function syncListTabs(board, strip) {
+  if (!strip?.clientWidth || board.classList.contains('drag-active')) return;
+  const previous = strip.querySelector('[aria-current]');
+  const origin = board.firstElementChild.offsetLeft;
+  const limit = board.scrollWidth - board.clientWidth;
+  const scroll = board.scrollLeft;
+  let nearest, distance = Infinity;
+  for (const tab of strip.children) {
+    const list = document.getElementById(tab.getAttribute('aria-controls'));
+    const offset = Math.min(list.offsetLeft - origin, limit);
+    const delta = Math.abs(scroll - offset);
+    // Several lists can share the last scroll position on a wide Android screen.
+    if (delta < distance || (delta === distance && tab === previous)) {
+      nearest = tab;
+      distance = delta;
+    }
+  }
+  if (nearest !== previous) markCurrentList(nearest);
+}
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
   if (from < 0 || from === index) return;
@@ -294,10 +332,15 @@ function moveList(listId, index) {
   const lists = current()?.lists ?? [];
   const from = lists.findIndex(list => list.id === listId);
   if (from < 0 || from === index) return;
-  dispatch({ type: 'list.move', listId, index }, {
+  if (!dispatch({ type: 'list.move', listId, index }, {
     render: false,
     message: p.position(lists[from].name, index, lists.length),
-  });
+  })) return;
+  const tab = listTab(listId);
+  const strip = tab.parentElement;
+  const peers = [...strip.children].filter(peer => peer !== tab);
+  strip.insertBefore(tab, peers[index] ?? null);
+  syncListTabs(app.querySelector('#board'), strip);
 }
 
 function moveListToCategory(listId, toCategoryId, arrival) {
@@ -349,6 +392,7 @@ function undoListMove() {
   board.focus({ preventScroll: true });
   const restored = board.querySelector(`[data-list="${list.id}"]`);
   if (!restored) return;
+  showList(list.id);
   restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
   const handle = restored.querySelector('[data-drag]');
   const tab = app.querySelector(`#category-tab-${source.id}`);
@@ -461,6 +505,9 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
     body => [body.parentElement.dataset.list, body.scrollTop]));
   const tabsScroll = document.querySelector('.category-tabs')?.scrollLeft || 0;
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
+  const previousListTabs = document.querySelector('.list-tabs');
+  const listTabsScroll = previousListTabs?.scrollLeft || 0;
+  const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
   closeMenu(false);
   const cat = current();
   settleTaskStatus?.();
@@ -476,6 +523,15 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
   if (state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const listTabs = document.querySelector('.list-tabs');
+  if (listTabs) {
+    if (state.selectedId === previousCategory) {
+      listTabs.scrollLeft = listTabsScroll;
+      if (previousList) showList(previousList, false);
+    }
+    syncListTabs(board, listTabs);
+    board.addEventListener('scroll', () => syncListTabs(board, listTabs), { passive: true });
+  }
   refreshStatus();
   if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
@@ -665,6 +721,7 @@ function openSearchResult({ categoryId, id }) {
     card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
     const completed = card.closest('.completed-section');
     if (completed) completed.open = true;
+    showList(card.dataset.listId);
     card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     card.focus({ preventScroll: true });
   });
@@ -769,6 +826,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
       if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
       title.textContent = name;
       title.setAttribute('aria-label', p.drag(name));
+      listTab(listId).firstElementChild.textContent = name;
       menuButton.setAttribute('aria-label', p.menu(name));
       menuButton.title = p.menu(name);
     }
@@ -781,6 +839,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   activeInlineEdit = finish;
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
+  showList(listId);
   list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
@@ -1205,6 +1264,7 @@ document.addEventListener('click', event => {
     case 'category.manage': editCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
+    case 'list.select': showList(id); break;
     case 'list.add': addList({ hideOutline: event.detail > 0 }); break;
     case 'list.rename': editListTitle(id, { hideOutline: event.detail > 0 }); break;
     case 'list.undo-move': undoListMove(); break;
@@ -1301,6 +1361,7 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   closeMenu(false);
+  syncListTabs(app.querySelector('#board'), app.querySelector('.list-tabs'));
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
 document.addEventListener('scroll', () => { if (menu) closeMenu(false); }, true);
@@ -1387,6 +1448,7 @@ function showSharedTask(text, finishShare) {
       closeDialog(true);
       renderApp();
       const card = document.querySelector(`[data-task="${id}"]`);
+      if (card) showList(card.dataset.listId);
       card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       card?.focus({ preventScroll: true });
       announce('Task added.');

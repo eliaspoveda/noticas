@@ -178,6 +178,23 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:6px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
+.list-tabs {
+  display:none; flex-shrink:0; padding-inline:var(--board-gutter); margin-bottom:8px;
+  overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+  border-bottom:1px solid color-mix(in srgb,var(--line) 40%,var(--paper))
+}
+:root[data-platform="android"] .list-tabs { display:flex }
+.list-tab {
+  position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
+  padding:0 12px; color:var(--muted); font-size:14px
+}
+.list-tab>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.list-tab:hover,.list-tab[aria-current] { color:var(--ink) }
+.list-tab[aria-current]::after {
+  content:''; position:absolute; inset:auto 12px 0; height:3px;
+  border-radius:3px 3px 0 0; background:currentColor
+}
+.list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
 .primary-button {
   min-height:40px; border-radius:20px; background:var(--accent); color:var(--accent-ink);
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
@@ -675,6 +692,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
+  main:has(.list-tabs) .category-navigation { margin-bottom:0 }
+  .list-tabs { display:flex }
   .category-actions { position:relative }
   .task-search { --search-width:min(34vw,140px); position:static }
   .search-panel:not([hidden]) { inset-inline:0; width:auto }
@@ -716,6 +735,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
+  .list-tab[aria-current]::after { forced-color-adjust:none; background:Highlight }
   .list::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }

@@ -44,6 +44,7 @@ let settleTaskStatus;
 let categoryManagerDrag;
 let activeInlineEdit = null;
 let activeTaskScreen = null;
+let taskScreenBackPending = false;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
@@ -684,6 +685,12 @@ function closeTaskSearch(restoreFocus = true) {
   sync?.wake();
   return true;
 }
+function revealTask(card) {
+  const completed = card.closest('.completed-section');
+  if (completed) completed.open = true;
+  showList(card.dataset.listId);
+  card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
 function openSearchResult({ categoryId, id }) {
   closeTaskSearch(false);
   selectCategory(categoryId, () => {
@@ -692,10 +699,7 @@ function openSearchResult({ categoryId, id }) {
     if (!card) return;
     card.classList.add('search-target');
     card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
-    const completed = card.closest('.completed-section');
-    if (completed) completed.open = true;
-    showList(card.dataset.listId);
-    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    revealTask(card);
     card.focus({ preventScroll: true });
   });
 }
@@ -1113,8 +1117,8 @@ function toggleTask(task, completed, keyboard) {
   if (height) animateCompletion(task, listId, nextId, height);
 }
 
-function openTaskScreen(card) {
-  if (!card || taskScreen.open) return;
+function openTaskScreen(card, { fromHistory = false } = {}) {
+  if (!card || taskScreen.open || taskScreenBackPending) return;
   activeInlineEdit?.();
   closeMenu(false);
   const { task: taskId, listId } = card.dataset;
@@ -1124,7 +1128,7 @@ function openTaskScreen(card) {
   if (!task) return;
   const categoryId = category.id;
   let activeListId = listId;
-  activeTaskScreen = showTaskScreen({
+  const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
     save: fields => dispatch({ type: 'task.edit', categoryId, listId: activeListId, taskId, ...fields },
       { render: false, message: 'Task updated.' }),
@@ -1136,21 +1140,43 @@ function openTaskScreen(card) {
     },
     onClose({ edited, action }) {
       activeTaskScreen = null;
+      closeMenu(false);
+      // An in-app dismissal must leave the task's history entry too.
+      if (!android && window.history.state?.noticasTask === taskId) {
+        taskScreenBackPending = true;
+        window.history.back();
+      }
       if (edited) renderApp();
       const restored = app.querySelector(`[data-task="${taskId}"]`);
-      if (restored && activeListId !== listId) {
-        showList(activeListId);
-        const completed = restored.closest('.completed-section');
-        if (completed) completed.open = true;
-        restored.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
+      if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done, false);
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       sync?.wake();
     },
   });
+  activeTaskScreen = { ...screen, taskId };
+  if (!android && !fromHistory) {
+    window.history.pushState({ ...window.history.state, noticasTask: taskId }, '');
+  }
   refreshStatus();
+}
+
+function restoreTaskScreen() {
+  taskScreenBackPending = false;
+  const taskId = window.history?.state?.noticasTask;
+  if (taskId === activeTaskScreen?.taskId) return;
+  activeTaskScreen?.close();
+  if (!taskId || dialog.open || categoryManager.open) return;
+  const category = state.categories.find(cat => cat.lists.some(list => list.tasks.some(task => task.id === taskId)));
+  if (!category) return;
+  selectCategory(category.id, () => {
+    settleTaskStatus?.();
+    const card = app.querySelector(`[data-task="${taskId}"]`);
+    if (!card) return;
+    revealTask(card);
+    openTaskScreen(card, { fromHistory: true });
+  });
 }
 
 function deleteTask(card) {
@@ -1372,6 +1398,10 @@ window.addEventListener('storage', event => {
 restoreHighlight();
 renderApp();
 if (loaded?.fresh) persist();
+if (!android) {
+  window.addEventListener('popstate', restoreTaskScreen);
+  restoreTaskScreen();
+}
 if (sync) {
   account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
@@ -1405,7 +1435,7 @@ if (android) window.noticasBack = () => {
     else dismissDialog();
   } else if (categoryManager.open) categoryManager.close();
   else if (menu) closeMenu();
-  else if (activeTaskScreen) activeTaskScreen.close();
+  else if (activeTaskScreen) activeTaskScreen.back();
   else if (activeInlineEdit) activeInlineEdit({ focus: true });
   else return closeTaskSearch();
   return true;

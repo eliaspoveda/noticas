@@ -47,13 +47,14 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   }
 
   function close(action) {
-    if (picker.open) return picker.close();
     if (!commit()) return;
     events.abort();
+    if (picker.open) picker.close();
     dialog.close();
     dialog.replaceChildren();
     onClose({ edited, action });
   }
+  const back = () => picker.open ? picker.close() : close();
 
   title.addEventListener('blur', () => { if (!title.value.trim()) title.value = saved.title; }, { signal });
   title.addEventListener('keydown', event => {
@@ -63,8 +64,8 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
     }
   }, { signal });
   dialog.addEventListener('change', commit, { signal });
-  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); }, { signal });
-  dialog.querySelector('[data-action="task.back"]').addEventListener('click', () => close(), { signal });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
+  dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   dialog.querySelector('[data-action="task.screen-toggle"]').addEventListener('click', () => close('toggle'), { signal });
   trigger.addEventListener('click', () => {
     choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',
@@ -95,5 +96,5 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
     dialog.addEventListener('input', resize, { signal });
     window.addEventListener('resize', resize, { signal });
   }
-  return { close, save: commit };
+  return { back, close, save: commit };
 }

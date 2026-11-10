@@ -38,10 +38,14 @@ function workspaceMenuButtonHTML() {
 function categoryNavigationHTML({ categories }, cat) {
   const tabs = categories.map(({ id, name }) => {
     const selected = id === cat?.id;
+    const label = e(name);
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
-      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content"><span class="category-tab-pill"><span class="category-name">${e(name)}</span></span></span></button>`;
+      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
+        ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
+        <span class="category-tab-pill" data-label="${label}"><span class="category-name">${label}</span></span>
+      </span></button>`;
   }).join('');
   const categoryPicker = !cat ? '' : categories.length > 1
     ? `<button type="button" id="active-category" class="category-picker-control" data-action="category.picker"

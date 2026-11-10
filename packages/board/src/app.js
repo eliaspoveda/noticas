@@ -563,6 +563,8 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
     body => [body.parentElement.dataset.list, body.scrollTop]));
   const tabsScroll = document.querySelector('.category-tabs')?.scrollLeft || 0;
   const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
+  const previousPill = switchingCategory && !reduce.matches && !compactCategories()
+    ? document.querySelector('.category-tabs .category-tab-indicator')?.getBoundingClientRect() : null;
   const previousListTabs = document.querySelector('.list-tabs');
   const listTabsScroll = previousListTabs?.scrollLeft || 0;
   const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
@@ -582,7 +584,18 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   }
   dragController = attachBoardDrags(board, tabs);
   tabs.scrollLeft = tabsScroll;
-  if (!compactCategories() && state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!compactCategories() && state.selectedId !== previousCategory) {
+    const selected = document.querySelector(`#category-tab-${state.selectedId}`);
+    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const indicator = selected?.querySelector('.category-tab-indicator');
+    if (previousPill?.width && indicator) {
+      // Keep the starting position tied to the track if revealing the tab scrolled it.
+      const left = previousPill.left - indicator.getBoundingClientRect().left + tabsScroll - tabs.scrollLeft;
+      indicator.animate({ translate: [`${left}px`, '0px'], width: [`${previousPill.width}px`, '100%'] }, {
+        duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)',
+      });
+    }
+  }
   const listTabs = document.querySelector('.list-tabs');
   listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
     id => rememberList(cat.id, id)) : null;

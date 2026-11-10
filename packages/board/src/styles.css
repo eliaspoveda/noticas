@@ -156,7 +156,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .category-tabs {
-  position:relative; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
+  position:relative; isolation:isolate; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
 .category-tab {
@@ -165,7 +165,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 /* Each tab paints its part of the track so it scrolls with the labels. */
 .category-tabs>.category-tab::before {
-  content:''; box-sizing:border-box; position:absolute; inset-inline:0; inset-block-start:50%; height:44px;
+  content:''; box-sizing:border-box; position:absolute; z-index:-1; inset-inline:0; inset-block-start:50%; height:44px;
   transform:translateY(-50%); background:var(--surface);
   pointer-events:none
 }
@@ -181,18 +181,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:relative; display:flex; align-items:center; min-width:0; border-radius:6px
 }
 .category-tab-pill {
-  display:flex; align-items:center; min-width:0; min-height:36px; padding:8px 14px;
-  border-radius:inherit; transition:background-color 140ms
+  position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr);
+  align-items:center; min-width:0; min-height:36px; padding:8px 14px; border-radius:inherit
+}
+/* Size every label at the selected weight so switching tabs cannot shift the track. */
+.category-tab-pill::before,.category-tab-pill>.category-name { grid-area:1/1 }
+.category-tab-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
+.category-tab-pill>.category-name { contain:inline-size }
+.category-tab-indicator {
+  position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit;
+  background:var(--hover); box-shadow:0 1px 2px var(--surface); pointer-events:none
 }
 .category-tab:hover { color:var(--ink) }
 .category-tab[aria-selected="true"] { color:var(--ink); font-weight:600 }
-.category-tab[aria-selected="true"] .category-tab-pill {
-  background:var(--hover);
-  box-shadow:0 1px 2px var(--surface)
-}
 @media(prefers-reduced-motion:no-preference) {
-  .category-tab-pill { transition:background-color 105ms,transform 105ms var(--ease) }
-  .category-tab.category-pressed:not(.tab-drop-placeholder) .category-tab-pill {
+  .category-tab-pill,.category-tab-indicator { transition:transform 105ms var(--ease) }
+  .category-tab.category-pressed:not(.tab-drop-placeholder) :is(.category-tab-pill,.category-tab-indicator) {
     transform:scale(.96); transition-duration:65ms
   }
 }
@@ -909,6 +913,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { color:ButtonText; border-color:ButtonText }
   .task-check input:checked+span { forced-color-adjust:none; border-color:transparent }
   .completed-toggle::before { border-left-color:ButtonText }
+  .category-tab-indicator { display:none }
   .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-pill {
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }

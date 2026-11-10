@@ -9,7 +9,7 @@ export const copy = {
   noCategoriesToEdit: 'No categories to edit.',
   saved: 'Saved in this browser',
   create: 'Create', save: 'Save changes', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
-  name: 'Name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', bodyPlaceholder: 'Add a little detail, or paste a website link…',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',

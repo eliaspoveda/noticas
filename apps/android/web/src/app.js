@@ -709,11 +709,12 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
-  const field = `<input id="name" name="name" required maxlength="100" value="${e(original)}" autocomplete="off" aria-label="${t.name}" placeholder="${t.name}">`;
+  const field = `<input id="category-title" type="text" required maxlength="100" value="${e(original)}"
+    autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
-  const input = dialog.querySelector('#name'); input.focus(); input.select();
+  const input = dialog.querySelector('#category-title'); input.focus(); input.select();
   dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();

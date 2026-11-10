@@ -852,6 +852,9 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
+function taskAddSelector(listId) {
+  return isAndroid || narrow.matches ? '.task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
+}
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
   if (!list) return;
@@ -875,7 +878,7 @@ function addTask(listId) {
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       card.remove();
-      if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
+      if (focus || submit) document.querySelector(taskAddSelector(listId))?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
   }
@@ -1133,9 +1136,10 @@ function toggleTask(task, completed, keyboard) {
   const nextId = peers[index + 1]?.dataset.task;
   const adjacent = nextId || peers[index - 1]?.dataset.task;
   const height = reduce.matches ? 0 : task.offsetHeight;
-  const fallback = height && !list.tasks.some(item => item.done) ? '[data-action="task.add"]' : '.completed-toggle';
+  const fallback = height && !list.tasks.some(item => item.done)
+    ? taskAddSelector(listId) : `[data-list="${listId}"] .completed-toggle`;
   const focus = keyboard ? '#toast [data-action="task.undo-completion"]'
-    : adjacent ? `[data-task="${adjacent}"] input` : `[data-list="${listId}"] ${fallback}`;
+    : adjacent ? `[data-task="${adjacent}"] input` : fallback;
 
   const previousToast = toast;
   toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
@@ -1318,7 +1322,12 @@ document.addEventListener('click', event => {
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
-    case 'task.add': addTask(id); break;
+    case 'task.add': {
+      const listId = id ?? app.querySelector('.list-tab[aria-current]')?.dataset.id;
+      if (!id && listId) showList(listId);
+      addTask(listId);
+      break;
+    }
     case 'task.menu':
     case 'task.screen-menu': showMenu('task', null, target); break;
     case 'task.delete':

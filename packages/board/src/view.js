@@ -159,6 +159,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
         ${contents}
       </div>
+      ${hasLists ? button('task.add', t.addTask, 'plus', 'task-fab') : ''}
     </div>
   </main>`;
 }

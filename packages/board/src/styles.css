@@ -190,17 +190,20 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .secondary-button:hover { background:color-mix(in srgb,var(--accent) 8%,transparent) }
 .board {
-  display:flex; align-items:flex-start; gap:8px; overflow:auto hidden; padding:0 var(--board-gutter) 18px;
+  display:flex; align-items:flex-start; gap:var(--board-gap,8px); overflow:auto hidden; padding:0 var(--board-gutter) 18px;
   flex:1; min-height:0; scroll-padding:var(--board-gutter); overscroll-behavior-x:contain;
   scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
+.board:not(.drag-active) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list {
-  flex:0 0 316px; width:316px; max-height:100%; position:relative; background:var(--surface);
+  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
   display:flex; flex-direction:column; overflow:clip;
   border-radius:16px; padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
 }
-.list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab; touch-action:none }
+.board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
+.list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab }
+.list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:#777b80 transparent;
   padding-bottom:20px; margin-inline:calc(-1 * var(--list-inset))
@@ -212,7 +215,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-title-drag {
   display:flex; width:fit-content; max-width:100%; min-height:40px; padding:4px 0; justify-content:flex-start;
-  text-align:left; font:inherit; overflow-wrap:anywhere; cursor:grab; touch-action:none; user-select:none
+  text-align:left; font:inherit; overflow-wrap:anywhere; cursor:grab; user-select:none
 }
 .list-head h2 { font-size:18px; line-height:1.4; font-weight:400; flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
@@ -656,7 +659,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(max-width:720px) {
   [data-action="task.open"] { display:block }
   [data-action="task.inline"] { display:none }
-  :root { --board-gutter:12px; --list-inset:15px }
+  :root {
+    --board-gutter:12px; --list-inset:15px;
+    --board-gap:var(--board-gutter); --board-snap:x mandatory;
+    --list-width:100%; --list-header-touch:pan-x
+  }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
   .category-actions { position:relative }
@@ -664,7 +671,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .search-panel:not([hidden]) { inset-inline:0; width:auto }
   .category-tab { max-width:210px }
   .board { padding-bottom:20px }
-  .list { flex-basis:min(316px,calc(100vw - 40px)); width:min(316px,calc(100vw - 40px)) }
   .list-head h2 { font-size:18px }
   .task h3 { font-size:15px }
   .task p { font-size:13px }

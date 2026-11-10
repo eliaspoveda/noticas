@@ -827,7 +827,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   input.setAttribute('aria-label', t.listName);
   input.setAttribute('aria-describedby', 'inline-edit-help');
 
-  function finish({ cancel = false, focus = false, submit = false } = {}) {
+  function finish({ cancel = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
     if (!cancel && name && name !== original) {
@@ -841,7 +841,7 @@ function editListTitle(listId, { hideOutline = false } = {}) {
     activeInlineEdit = null;
     events.abort();
     input.replaceWith(title);
-    if (focus || submit) title.focus({ preventScroll: true });
+    if (cancel) title.focus({ preventScroll: true });
   }
 
   activeInlineEdit = finish;

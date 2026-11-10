@@ -581,7 +581,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:block; field-sizing:content; resize:none; min-height:44px; max-height:min(25dvh,160px);
   border:0; padding:10px 6px; font-size:16px; line-height:24px; overflow-wrap:anywhere
 }
-.task-composer textarea[name="title"]:focus { box-shadow:none }
+.task-composer textarea:focus,.task-draft .task-prompt-input:focus { box-shadow:none }
 .task-composer textarea:focus-visible { outline-offset:-2px }
 .task-composer textarea::placeholder { color:var(--muted) }
 .task-composer-actions { display:flex; justify-content:flex-end; align-items:center; margin-top:4px }

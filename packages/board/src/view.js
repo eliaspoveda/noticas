@@ -7,10 +7,8 @@ export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
 
-export function iconButton(action, label, glyph, attrs = '', tooltip = '') {
-  const escapedLabel = e(label);
-  const hint = tooltip ? `data-tooltip="${e(tooltip)}"` : `title="${escapedLabel}"`;
-  return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" ${hint} ${attrs}`);
+export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
+  return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}" data-tooltip="${e(tooltip)}" ${attrs}`);
 }
 
 export function colourPickerHTML(name, label, selected) {
@@ -32,7 +30,7 @@ function workspaceMenuButtonHTML() {
   const menuAttrs = 'aria-haspopup="menu" aria-expanded="false"';
   if (!account.id) return iconButton('category.menu', 'Options', 'dots', menuAttrs);
   return `<button type="button" class="icon-button" data-action="category.menu" ${menuAttrs}
-    aria-label="${t.accountOptions}" title="${t.accountOptions}">
+    aria-label="${t.accountOptions}" data-tooltip="${t.accountOptions}">
     <span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>
   </button>`;
 }
@@ -101,7 +99,7 @@ export function taskHTML(task, listId, parentId) {
   const toggleLabel = e(taskToggleLabel(task));
   return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
-    <label class="task-check" title="${toggleLabel}">
+    <label class="task-check" data-tooltip="${toggleLabel}">
       <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${toggleLabel}">
       <span>${icon('check')}</span>
     </label>
@@ -140,7 +138,7 @@ function listHTML(list, expanded) {
     <header class="list-head">
       <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${iconButton('task.add', t.addTask, 'plus', attrs, t.addTask)}
+      ${iconButton('task.add', t.addTask, 'plus', attrs)}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, 'Options')}
     </header>
     <div class="list-body">

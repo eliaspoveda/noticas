@@ -9,7 +9,7 @@ import {
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
 import { attachListNavigation } from './list-navigation.js';
-import { attachListTooltips } from './list-tooltips.js';
+import { attachTooltips } from './tooltips.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -65,7 +65,7 @@ const compactCategories = () => isAndroid || narrow.matches;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
-const hideListTooltip = attachListTooltips(app);
+const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const completionToastDuration = 8000;
 let renderedToast = null;
@@ -200,11 +200,12 @@ function moveCategory(categoryId, index, { render = true } = {}) {
 }
 function updateTaskLabels(card, task) {
   const toggleLabel = taskToggleLabel(task);
-  card.querySelector('.task-check').title = toggleLabel;
+  card.querySelector('.task-check').dataset.tooltip = toggleLabel;
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', toggleLabel);
   const menuButton = card.querySelector('[data-action="task.menu"]');
-  menuButton.title = p.menu(task.title);
-  menuButton.setAttribute('aria-label', menuButton.title);
+  const menuLabel = p.menu(task.title);
+  menuButton.dataset.tooltip = menuLabel;
+  menuButton.setAttribute('aria-label', menuLabel);
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
@@ -544,7 +545,7 @@ function labelCategoryPanel() {
 }
 
 function renderApp(focus = null, { switchingCategory = false } = {}) {
-  hideListTooltip();
+  hideTooltip();
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
@@ -599,10 +600,11 @@ function renderToast() {
   if (visibleToast) {
     const html = toastHTML(visibleToast, state.trash.length > 0);
     if (html !== renderedToastHTML) {
+      hideTooltip(notification);
       notification.innerHTML = html;
       renderedToastHTML = html;
     }
-  }
+  } else hideTooltip(notification);
   notification.inert = !visibleToast;
   notification.classList.toggle('toast-visible', Boolean(visibleToast));
   if (renderedToast === visibleToast) return;
@@ -696,6 +698,7 @@ function showMenu(kind, id, trigger, point) {
   trackOverlayHistory();
 }
 function renderCategoryManager(focusId, action) {
+  hideTooltip(categoryManager);
   categoryManagerDrag?.cancel();
   const content = categoryManager.querySelector('.category-manager-categories');
   const rows = state.categories.map(({ id, name }) => {

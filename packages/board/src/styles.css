@@ -295,12 +295,12 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none; color:var(--accent) }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
-.list-tooltip { position:fixed; z-index:3; padding-top:8px }
-.list-tooltip.above { padding:0 0 8px }
-.list-tooltip>span {
+.control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-top:8px }
+.control-tooltip.above { padding:0 0 8px }
+.control-tooltip>span {
   display:block; padding:6px 10px; border:1px solid color-mix(in srgb,var(--line) 50%,var(--hover));
   border-radius:8px; background:var(--hover); color:var(--ink); box-shadow:0 3px 8px #0005;
-  font-size:13px; line-height:1.2; white-space:nowrap
+  font-size:13px; line-height:1.2; overflow-wrap:anywhere
 }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 .task,.completed-toggle {

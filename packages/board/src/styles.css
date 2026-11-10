@@ -97,7 +97,7 @@ a:hover { text-decoration:underline }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
   min-height:68px; flex-shrink:0;
-  padding-inline:calc(var(--board-gutter) - 2px) 24px;
+  padding-inline:var(--board-gutter) 24px;
   display:flex; align-items:center; gap:32px
 }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
@@ -207,7 +207,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker { display:none; flex:1; min-width:0 }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; min-height:44px;
-  padding:0 12px; border-radius:8px; background:var(--hover); font-size:14px; font-weight:600; white-space:nowrap
+  padding:0 12px; border-radius:8px; background:var(--surface); font-size:14px; font-weight:600; white-space:nowrap
 }
 button.category-picker-control:hover,button.category-picker-control[aria-expanded="true"] { background:#3c4043 }
 .category-picker-control:focus-visible { outline-offset:-2px }
@@ -900,7 +900,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
-  .topbar { padding-inline-start:calc(var(--board-gutter) - var(--tab-inline-padding) - 1px) }
   .colour-option:has(input:checked) { border-color:Highlight }
   .colour-swatch,.account-avatar,.settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }

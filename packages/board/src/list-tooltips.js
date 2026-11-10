@@ -1,3 +1,5 @@
+import { keyboardFocus } from './focus.js';
+
 export function attachListTooltips(app) {
   let tooltip;
   let trigger;
@@ -15,7 +17,7 @@ export function attachListTooltips(app) {
     element.setAttribute('aria-hidden', 'true');
     element.append(document.createElement('span'));
     element.addEventListener('pointerleave', event => {
-      if (!trigger?.contains(event.relatedTarget) && !trigger?.matches(':focus-visible')) hide();
+      if (!trigger?.contains(event.relatedTarget) && !trigger?.matches(keyboardFocus)) hide();
     });
     document.body.append(element);
     return element;
@@ -45,11 +47,11 @@ export function attachListTooltips(app) {
   });
   app.addEventListener('pointerout', event => {
     if (!trigger?.contains(event.target) || trigger.contains(event.relatedTarget)
-        || tooltip?.contains(event.relatedTarget) || trigger.matches(':focus-visible')) return;
+        || tooltip?.contains(event.relatedTarget) || trigger.matches(keyboardFocus)) return;
     hide();
   });
   app.addEventListener('focusin', event => {
-    if (event.target.matches('button[data-tooltip]:focus-visible')) show(event.target, 0);
+    if (event.target.matches('button[data-tooltip]') && event.target.matches(keyboardFocus)) show(event.target, 0);
   });
   app.addEventListener('focusout', event => {
     if (event.target === trigger) hide();

@@ -1,0 +1,16 @@
+export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
+
+// Scripted focus can inherit :focus-visible from a text field after a click.
+const root = document.documentElement;
+let pointerInput = false;
+document.addEventListener('pointerdown', () => {
+  pointerInput = true;
+  root.classList.add('pointer-focus');
+}, true);
+document.addEventListener('keydown', event => {
+  if (!['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) pointerInput = false;
+}, true);
+document.addEventListener('focusin', () => {
+  // Typing in a clicked field keeps its editing indicator until focus moves.
+  if (!pointerInput) root.classList.remove('pointer-focus');
+}, true);

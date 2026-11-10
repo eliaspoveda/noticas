@@ -4,6 +4,7 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
+import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
 if (!isAndroid && /^\/releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
@@ -277,13 +278,6 @@ function bindSignIn(form, { message = '', isOpen = () => true } = {}) {
   const alert = form.querySelector('[role="alert"]');
   const choices = form.closest('.signin-page')?.querySelectorAll('[data-account-id]') ?? [];
   alert.textContent = message;
-  if (!isAndroid) {
-    form.addEventListener('click', event => {
-      const field = event.target.closest('label')?.control ?? event.target;
-      if (event.detail > 0 && (field === email || field === password)) field.classList.add('pointer-focused');
-    });
-    form.addEventListener('focusout', event => event.target.classList.remove('pointer-focused'));
-  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;

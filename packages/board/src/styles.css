@@ -52,9 +52,14 @@ button {
 }
 button:disabled { cursor:default; opacity:.4 }
 svg { width:20px; height:20px; flex-shrink:0 }
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible {
+:where(button,a,input,select,textarea,summary,[tabindex]):focus { outline:none }
+:where(:root:not(.pointer-focus)) :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
   outline:2px solid var(--focus);
   outline-offset:3px
+}
+:where(textarea,input:not([type]),input:is([type="text"],[type="search"],[type="email"],[type="password"])):focus {
+  caret-color:var(--focus);
+  box-shadow:inset 0 -1px var(--focus)
 }
 button:disabled:focus { outline:none }
 a { color:var(--accent); text-underline-offset:3px; text-decoration:none }
@@ -74,7 +79,6 @@ a:hover { text-decoration:underline }
 }
 .signin-brand img { flex:none }
 .signin-form input:is([type="email"],[type="password"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
-.signin-form input:is(:active,.pointer-focused) { outline:none }
 .signin-form .primary-button { width:100%; min-height:44px; margin-top:20px }
 .signin-error:not(:empty) { margin-top:12px; line-height:1.5 }
 .compact-dialog .signin-fields input { min-height:44px; font-size:16px }
@@ -129,8 +133,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-search:not([inert]) { width:var(--search-width); margin-inline-end:0; opacity:1 }
 .search-field { overflow:hidden }
 .search-field input[type="search"] {
-  display:block; min-width:0; min-height:44px; padding:8px 10px; border:0; border-radius:8px; background:var(--surface); outline:none
+  display:block; min-width:0; min-height:44px; padding:8px 10px; border:0; border-radius:8px; background:var(--surface)
 }
+.search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:4px;
@@ -145,7 +150,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:grid; gap:4px; width:100%; min-height:44px; padding:9px 10px; border-radius:6px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
-.search-result:hover,.search-result:focus-visible { background:var(--hover) }
+.search-result:is(:hover,:where(:root:not(.pointer-focus)) :focus-visible) { background:var(--hover) }
 .search-result:focus-visible { outline-offset:-2px }
 .search-result-title { font-weight:500; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
@@ -188,12 +193,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 @media(prefers-reduced-motion:no-preference) {
   .category-tab-pill { transition:background-color 105ms,transform 105ms var(--ease) }
-  :where(.category-pointer-focus) .category-tab.category-pressed:not(.tab-drop-placeholder) .category-tab-pill {
+  .category-tab.category-pressed:not(.tab-drop-placeholder) .category-tab-pill {
     transform:scale(.96); transition-duration:65ms
   }
 }
 .category-tab:focus-visible { outline:none }
-:where(#app:not(.category-pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid var(--focus) }
+:where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--accent-soft) }
 .category-tab.list-drop-target .category-tab-content {
   color:var(--accent); background:var(--accent-soft); outline:2px solid var(--focus); outline-offset:-2px
@@ -286,7 +291,6 @@ input.list-title-input[type="text"] {
   min-height:40px; border:1px solid transparent; border-radius:4px; padding:4px 0;
   font:inherit; background:transparent; caret-color:var(--accent)
 }
-.list-title-input.no-outline { outline:none }
 .list-head>.icon-button { height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:#9aa0a6 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>[data-action="task.add"] { display:none; color:var(--accent) }
@@ -317,7 +321,7 @@ input.list-title-input[type="text"] {
   min-height:40px; padding:6px var(--list-inset); list-style:none;
   color:#c4c7c5; font-size:15px; cursor:pointer; -webkit-tap-highlight-color:transparent
 }
-.completed-toggle:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;
@@ -363,7 +367,7 @@ input.list-title-input[type="text"] {
   place-content:center; pointer-events:none; transition:background 150ms,border-color 150ms
 }
 .task-check svg { width:18px; height:18px; stroke-width:2.2; opacity:0 }
-.task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
+:where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { border-color:transparent }
 .task-check input:checked+span svg { opacity:1 }
 .task-completing:not(.task) { overflow:hidden; pointer-events:none }
@@ -440,14 +444,9 @@ input.list-title-input[type="text"] {
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
   display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
   border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit;
-  resize:none; overflow:hidden; outline:none; cursor:text
+  resize:none; overflow:hidden; cursor:text
 }
-.task-field .task-inline-input:focus:not(.no-outline) {
-  outline:2px solid var(--focus); outline-offset:3px
-}
-.task-details-prompt .task-prompt-input:focus-visible:not(.no-outline) {
-  outline:2px solid var(--focus); outline-offset:-2px
-}
+.task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
 .task-prompt-input::placeholder { opacity:0 }
 .task-input-hint {
   position:absolute; top:0; left:0; color:var(--muted); pointer-events:none; user-select:none;
@@ -490,7 +489,9 @@ input.list-title-input[type="text"] {
   display:flex; width:100%; justify-content:flex-start; padding:11px 16px; min-height:40px;
   font-size:14px; gap:16px; text-align:start; overflow-wrap:anywhere
 }
-.popover-menu button:hover:not(:disabled),.popover-menu button:focus-visible { background:#48494c; outline-offset:-3px }
+.popover-menu button:is(:hover:not(:disabled),:where(:root:not(.pointer-focus)) :focus-visible) {
+  background:#48494c; outline-offset:-3px
+}
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)); overflow:auto; overscroll-behavior:contain }
 .category-picker-menu button { min-height:44px }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
@@ -501,7 +502,7 @@ input.list-title-input[type="text"] {
 .workspace-menu button { padding:8px 10px; border-radius:6px }
 .workspace-menu [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) { color:#ffdfa6 }
 .workspace-menu [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) { color:var(--accent) }
-.workspace-menu button:hover:not(:disabled),.workspace-menu button:focus-visible {
+.workspace-menu button:is(:hover:not(:disabled),:where(:root:not(.pointer-focus)) :focus-visible) {
   background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-2px
 }
 .workspace-menu .menu-divider { margin:4px 6px; background:color-mix(in srgb,var(--line) 42%,transparent) }
@@ -571,8 +572,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:block; border:0; padding:3px 0; font-size:inherit; line-height:inherit
 }
 .task-composer .child-task-fields input[type="text"] { min-height:44px; padding:10px 6px; font-size:16px }
-.child-task-fields input[type="text"]:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
-.task-composer textarea:focus { outline:none }
+.child-task-fields input[type="text"]:focus-visible,.task-composer textarea:focus-visible { outline-offset:-2px }
 .task-composer textarea::placeholder { color:var(--muted) }
 .task-composer-actions { display:flex; justify-content:flex-end; align-items:center; margin-top:4px }
 .task-composer-actions>button { min-width:44px; min-height:44px; border-radius:22px }
@@ -644,7 +644,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:10px 22px;
   gap:16px; font-size:16px; text-align:start; overflow-wrap:anywhere
 }
-.task-list-choices button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-3px }
+.task-list-choices button:is(:hover,:where(:root:not(.pointer-focus)) :focus-visible) {
+  background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-3px
+}
 .task-list-choices button:not([aria-current]) svg { visibility:hidden }
 @keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
@@ -681,7 +683,6 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
-.compact-dialog-body #category-title:focus { outline:none }
 .compact-dialog>.dialog-actions {
   flex:none; flex-wrap:wrap; margin:0; padding:12px 16px; border-top:1px solid #444746
 }
@@ -707,7 +708,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 #task-discard-confirmation button { min-height:44px; padding:0 14px; border-radius:22px }
 #task-discard-confirmation button:hover { background:color-mix(in srgb,var(--ink) 8%,transparent) }
 .completed-section:has(.search-target)::details-content { transition:none }
-.task.search-target:focus { outline:2px solid var(--focus); outline-offset:-2px }
+.task.search-target:focus-visible { outline-offset:-2px }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
 #category-manager[open] { animation-name:category-manager-in }
@@ -742,7 +743,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .colour-option:has(input:checked) {
   background:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 55%,var(--accent-soft))
 }
-.colour-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+:where(:root:not(.pointer-focus)) .colour-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 .colour-swatch {
   display:grid; place-items:center; width:20px; height:20px; border-radius:50%;
   color:var(--accent-ink); background:var(--accent)
@@ -780,7 +781,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .settings-switch::before { content:""; width:12px; height:12px; border-radius:50%; background:var(--muted) }
 .settings-haptics input:checked+.settings-switch { justify-content:flex-end; background:var(--accent); border-color:var(--accent) }
 .settings-haptics input:checked+.settings-switch::before { background:var(--accent-ink) }
-.settings-haptics input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
+:where(:root:not(.pointer-focus)) .settings-haptics input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
 .discard-prompt { background:#3e3030; padding:16px; border:1px solid #8c6564; border-radius:12px; margin-top:18px }
 .discard-prompt strong { font-size:14px }
 .discard-prompt p { font-size:13px; color:var(--muted) }
@@ -914,7 +915,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-pill {
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }
-  :where(#app:not(.category-pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content {
+  :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content {
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }

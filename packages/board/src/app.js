@@ -250,7 +250,7 @@ function watchInlineEdit(initialInputs, finish) {
   initialInputs.forEach(watch);
   return { signal, watch, abort: () => events.abort() };
 }
-function editTaskField(trigger, { hideOutline = false } = {}) {
+function editTaskField(trigger) {
   activeInlineEdit?.();
   const card = trigger.closest('[data-task]');
   const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state.selectedId;
@@ -263,7 +263,6 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   const detailsInput = prompt?.querySelector('textarea');
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
-  if (hideOutline) input.classList.add('no-outline');
   input.rows = 1;
   input.maxLength = field === 'title' ? 300 : 10000;
   input.required = field === 'title';
@@ -314,7 +313,6 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
       if (updated.details) prompt.outerHTML = taskFieldHTML(updated, 'details');
       else {
         prompt.inert = true;
-        detailsInput.classList.remove('no-outline');
         detailsInput.value = '';
         resizeTaskInput(detailsInput);
       }
@@ -331,8 +329,6 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   const events = watchInlineEdit(detailsInput ? [input, detailsInput] : [input], finish);
   if (prompt) {
     resizeTaskInput(detailsInput);
-    detailsInput.addEventListener('mousedown', () => detailsInput.classList.add('no-outline'), { signal: events.signal });
-    detailsInput.addEventListener('blur', () => detailsInput.classList.remove('no-outline'), { signal: events.signal });
     detailsInput.addEventListener('input', () => resizeTaskInput(detailsInput), { signal: events.signal });
     prompt.inert = false;
   }
@@ -944,13 +940,13 @@ function categoryNameDialog(id = null, returnTo) {
   };
   input.oninput = () => input.setCustomValidity('');
 }
-function addList({ hideOutline }) {
+function addList() {
   const categoryId = state.selectedId, listId = uid();
   if (!categoryId || !dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
-  editListTitle(listId, { hideOutline });
+  editListTitle(listId);
 }
 
-function editListTitle(listId, { hideOutline = false } = {}) {
+function editListTitle(listId) {
   activeInlineEdit?.();
   const categoryId = state.selectedId;
   const list = document.querySelector(`[data-list="${listId}"]`);
@@ -962,7 +958,6 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'list-title-input';
-  if (hideOutline) input.classList.add('no-outline');
   input.maxLength = 100;
   input.value = original === t.newList ? '' : original;
   input.placeholder = t.newList;
@@ -1520,8 +1515,6 @@ function releaseCategoryPress(event) {
 app.addEventListener('pointerdown', event => {
   const tab = event.target.closest('.category-tab');
   if (!tab || event.button !== 0 || !event.isPrimary) return;
-  // Drag handling can focus the tab on press, before a click selects it.
-  app.classList.add('category-pointer-focus');
   if (categoryPress) categoryPress.tab.classList.remove('category-pressed');
   categoryPress = { tab, pointerId: event.pointerId };
   tab.classList.add('category-pressed');
@@ -1555,8 +1548,8 @@ document.addEventListener('click', event => {
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'list.select': showList(id, { animate: true }); break;
-    case 'list.add': addList({ hideOutline: event.detail > 0 }); break;
-    case 'list.rename': editListTitle(id, { hideOutline: event.detail > 0 }); break;
+    case 'list.add': addList(); break;
+    case 'list.rename': editListTitle(id); break;
     case 'list.undo-move': undoListMove(); break;
     case 'category.menu': showMenu('category', id, target); break;
     case 'list.menu': showMenu('list', id, target); break;
@@ -1579,7 +1572,7 @@ document.addEventListener('click', event => {
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.open': openTaskScreen(task); break;
-    case 'task.inline': editTaskField(target, { hideOutline: event.detail > 0 }); break;
+    case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
     case 'task.undo-completion': undoCompletion(); break;
     case 'undo': undo(); break;
@@ -1623,7 +1616,6 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('keydown', event => {
   if (dialog.open) trackOverlayHistory();
-  app.classList.remove('category-pointer-focus');
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
       && !dialog.open && !categoryManager.open && !taskScreen.open && !dragController?.isDragging()) {

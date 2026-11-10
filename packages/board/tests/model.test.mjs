@@ -85,8 +85,31 @@ test('search finds literal text in active and completed tasks across categories'
     [personal.id, personal.lists[0].id, completed.id],
   ]);
   assert.match(matches[1].excerpt, /^….*Café \[a\]$/);
-  assert.deepEqual(searchTasks(state, '  '), []);
+  for (const query of ['  ', ' a ', ' e\u0301 ']) assert.deepEqual(searchTasks(state, query), []);
+  assert.deepEqual(searchTasks(state, 'ca').map(({ task }) => task.id), ['active', 'other', 'completed']);
   assert.deepEqual(state, before);
+});
+
+test('search requires every term and ranks title and phrase matches first', () => {
+  const state = exampleWorkspace();
+  const [work, personal] = state.categories;
+  work.lists[0].tasks = [
+    { id: 'split', title: 'Renew policy', details: 'Background. '.repeat(30) + 'Insurance is due soon.', done: false },
+    { id: 'details-phrase', title: 'Reminder', details: 'Renew insurance tomorrow.', done: false },
+    { id: 'title-words', title: 'Insurance to renew', details: '', done: false },
+    { id: 'partial', title: 'Renew passport', details: '', done: false },
+    { id: 'title-phrase', title: 'Remember to renew insurance', details: '', done: false },
+  ];
+  personal.lists[0].tasks = [
+    { id: 'title-start', title: 'Renew insurance tomorrow', details: '', done: false },
+    { id: 'title-exact', title: 'Renew insurance', details: '', done: true },
+  ];
+
+  const matches = searchTasks(state, ' RENEW   insurance ');
+  assert.deepEqual(matches.map(({ task }) => task.id), [
+    'title-exact', 'title-start', 'title-phrase', 'title-words', 'details-phrase', 'split',
+  ]);
+  assert.match(matches.at(-1).excerpt, /^….*Insurance is due soon\.$/);
 });
 
 test('category lifecycle, isolation and selected fallback', () => {

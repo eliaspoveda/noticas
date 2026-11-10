@@ -1,5 +1,5 @@
 import {
-  transition, taskCount, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
@@ -623,9 +623,10 @@ function showTaskSearch(trigger) {
   const status = form.querySelector('.search-status');
   const results = form.querySelector('.search-results');
   input.oninput = () => {
-    const matches = searchTasks(state, input.value);
-    panel.hidden = !input.value.trim();
-    status.hidden = matches.length > 0;
+    const query = normalizeSearchQuery(input.value);
+    const matches = query ? searchTasks(state, query) : [];
+    panel.hidden = !query;
+    status.hidden = !query || matches.length > 0;
     results.innerHTML = searchResultsHTML(matches);
     results.hidden = !matches.length;
     results.scrollTop = 0;

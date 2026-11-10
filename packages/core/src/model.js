@@ -2,25 +2,48 @@
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
 
-export function searchTasks({ categories }, query) {
+const searchCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+
+export function normalizeSearchQuery(query) {
   const term = query.trim().normalize();
+  const characters = (searchCharacters?.segment(term) ?? term)[Symbol.iterator]();
+  return characters.next().done || characters.next().done ? '' : term;
+}
+
+export function searchTasks({ categories }, query) {
+  const term = normalizeSearchQuery(query);
   if (!term) return [];
-  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const escapedWords = term.split(/\s+/u).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const phrase = new RegExp(escapedWords.join('\\s+'), 'iu');
+  const words = escapedWords.map(word => new RegExp(word, 'iu'));
+  const anyWord = new RegExp(escapedWords.join('|'), 'iu');
   const results = [];
   for (const category of categories) {
     for (const list of category.lists) {
       for (const task of list.tasks) {
+        const title = task.title.normalize();
         const details = task.details.normalize();
-        const match = pattern.exec(details);
-        if (!match && !pattern.test(task.title.normalize())) continue;
+        const titlePhrase = phrase.exec(title);
+        const detailsPhrase = phrase.exec(details);
+        const allInTitle = titlePhrase || words.every(word => word.test(title));
+        if (!allInTitle && !detailsPhrase && !words.every(word => word.test(title) || word.test(details))) continue;
+
+        let rank = 5;
+        if (titlePhrase?.[0] === title) rank = 0;
+        else if (titlePhrase?.index === 0) rank = 1;
+        else if (titlePhrase) rank = 2;
+        else if (allInTitle) rank = 3;
+        else if (detailsPhrase) rank = 4;
+
+        const match = detailsPhrase || anyWord.exec(details);
         const start = Math.max(0, (match?.index ?? 0) - 40);
-        const end = Math.max(start + 160, (match?.index ?? 0) + term.length);
+        const end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));
         const excerpt = (start ? '…' : '') + details.slice(start, end) + (end < details.length ? '…' : '');
-        results.push({ category, list, task, excerpt });
+        results.push({ rank, category, list, task, excerpt });
       }
     }
   }
-  return results;
+  return results.sort((a, b) => a.rank - b.rank).map(({ category, list, task, excerpt }) => ({ category, list, task, excerpt }));
 }
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 const TRASH_LIMIT = 20;

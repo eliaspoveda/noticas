@@ -1,5 +1,6 @@
 import { readPairingLink } from './pairing.js';
-import { dialogHeading } from './view.js';
+import { copy as t } from './text.js';
+import { button, compactDialogHTML } from './view.js';
 
 let decoder;
 function loadDecoder() {
@@ -14,16 +15,17 @@ function loadDecoder() {
 }
 
 export function showPairingScanner({ dialog, open, close, approve }) {
-  open(`${dialogHeading('settings')}<h2 id="dialog-title">Scan pairing code</h2>
+  const content = `
     <p class="dialog-description">Scan the code displayed on the device you want to add. You can also paste the Noticas pairing link.</p>
     <video class="qr-preview" playsinline muted aria-hidden="true" hidden></video>
     <p class="dialog-description" role="status"></p>
-    <form class="pairing-link-form">
-      <label class="field-label" for="pairing-link">Pairing link</label>
-      <input id="pairing-link" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false">
-      <p class="danger-text" role="alert" hidden></p>
-      <div class="dialog-actions"><button class="primary-button" type="submit">Check link</button></div>
-    </form>`);
+    <div><label class="field-label" for="pairing-link">Pairing link</label>
+      <input id="pairing-link" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <p class="danger-text" role="alert" hidden></p>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button class="primary-button" type="submit">Check link</button>`;
+  open(compactDialogHTML('Scan pairing code', content, actions, { wide: true, form: true }));
+  dialog.querySelector('#dialog-title').focus();
   const video = dialog.querySelector('video');
   const status = dialog.querySelector('[role="status"]');
   const form = dialog.querySelector('form');

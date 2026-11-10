@@ -169,8 +169,3 @@ export function compactDialogHTML(title, body, actions, { wide = false, form = f
     ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}
   </${tag}>`;
 }
-
-export function dialogHeading(glyph) {
-  const symbol = glyph ? `<span class="dialog-icon">${icon(glyph)}</span>` : '';
-  return `<div class="dialog-heading">${symbol}${iconButton('dialog.close', t.close, 'close')}</div>`;
-}

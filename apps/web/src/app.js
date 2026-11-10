@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
 } from './view.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -905,9 +905,11 @@ async function signOut() {
   const returnTo = dialogReturn;
   closeDialog();
   const error = await account.signOut();
-  if (error) openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.signOutFailed}</h2>
-    <p class="dialog-description">${t.signOutRetry}</p>
-    <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`, returnTo);
+  if (error) {
+    const content = `<p class="dialog-description">${t.signOutRetry}</p>`;
+    const done = button('dialog.close', t.done, null, 'primary-button');
+    openDialog(compactDialogHTML(t.signOutFailed, content, done), returnTo);
+  }
 }
 function downloadBackup(backup, suffix = '') {
   const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
@@ -1193,7 +1195,7 @@ document.addEventListener('click', event => {
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target,
+        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target, dismissOnBackdrop,
         pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, target), close: closeDialog, announce }),
       });
       break;
@@ -1211,7 +1213,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     return;
   }
-  if (dialog.open && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); dialog.querySelector('form')?.requestSubmit(); }
+  if (dialog.open && dialog.contains(event.target) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    dialog.querySelector('form')?.requestSubmit();
+  }
   if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
     event.preventDefault();

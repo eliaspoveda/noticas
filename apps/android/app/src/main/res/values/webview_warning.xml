@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="webview_warning_border">#444746</color>
+    <string name="webview_warning_title">Update Android System WebView</string>
+    <string name="webview_warning_message">Install the latest version from your app store, then reopen Noticas.</string>
+    <string name="webview_warning_close">Close</string>
+</resources>

@@ -3,6 +3,7 @@ package com.grupico.noticas;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -12,7 +13,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.HapticFeedbackConstants;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -80,12 +83,27 @@ public final class MainActivity extends Activity {
         try {
             showWorkspace();
         } catch (RuntimeException failure) {
-            new android.app.AlertDialog.Builder(this)
-                    .setMessage("Noticas needs an up-to-date Android System WebView. Update it in your app store, then reopen Noticas.")
-                    .setPositiveButton("Close", (dialog, button) -> finish())
-                    .setOnCancelListener(dialog -> finish())
-                    .show();
+            showWebViewWarning();
         }
+    }
+
+    private void showWebViewWarning() {
+        Dialog warning = new Dialog(this);
+        warning.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        warning.setTitle(R.string.webview_warning_title);
+        warning.setContentView(R.layout.webview_warning);
+        warning.setCanceledOnTouchOutside(true);
+        warning.setOnDismissListener(dialog -> finish());
+        warning.findViewById(R.id.close_webview_warning).setOnClickListener(view -> warning.dismiss());
+
+        Window window = warning.getWindow();
+        window.setBackgroundDrawableResource(android.R.color.transparent);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setDimAmount(0.44f);
+        warning.show();
+        int widthDp = Math.min(350, getResources().getConfiguration().screenWidthDp - 24);
+        int width = Math.round(widthDp * getResources().getDisplayMetrics().density);
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
     }
 
     // Scripts come from the installed bundle. Remote navigation opens in Android’s browser.
@@ -432,7 +450,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         closePort();
         if (web != null) {
-            ((FrameLayout) web.getParent()).removeView(web);
+            if (web.getParent() instanceof FrameLayout frame) frame.removeView(web);
             web.destroy();
         }
         super.onDestroy();

@@ -196,8 +196,7 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
         applyWorkspace(record.workspace);
       }
       if (!key) {
-        setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup',
-          cloud ? '' : 'Your workspace is saved on this device.');
+        setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup');
         return;
       }
       // A remembered key must open the current snapshot before it can update that snapshot.

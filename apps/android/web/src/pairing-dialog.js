@@ -1,7 +1,7 @@
 import { pairingLifetime, newPairingRequest, pairingLink, pairingRpc } from './pairing.js';
-import { dialogHeading } from './view.js';
+import { copy as t } from './text.js';
+import { button, compactDialogHTML } from './view.js';
 
-const heading = title => `${dialogHeading('settings')}<h2 id="dialog-title">${title}</h2>`;
 const unavailable = 'This pairing code has expired or been replaced. Open a new code on the device you want to add.';
 
 function whileOpen(dialog) {
@@ -11,10 +11,12 @@ function whileOpen(dialog) {
 }
 
 export async function showPairingCode({ client, sync, dialog, open, close, announce }) {
-  open(`${heading('Add this device')}
+  const content = `
     <p class="dialog-description">On a device that already has your workspace, scan this code and approve the request in Noticas. The code expires in five minutes.</p>
     <div class="pairing-code" hidden></div>
-    <p id="pairing-status" class="dialog-description" role="status">Creating a pairing code…</p>`);
+    <p id="pairing-status" class="dialog-description" role="status">Creating a pairing code…</p>`;
+  open(compactDialogHTML('Add this device', content, button('dialog.close', t.cancel, null, 'secondary-button')));
+  dialog.querySelector('#dialog-title').focus();
   const signal = whileOpen(dialog);
   const status = dialog.querySelector('#pairing-status');
   const container = dialog.querySelector('.pairing-code');
@@ -63,22 +65,51 @@ export async function showPairingCode({ client, sync, dialog, open, close, annou
 }
 
 export async function showPairingApproval({ client, sync, request, dialog, open }) {
-  open(`${heading('Approve a device')}
+  const content = `
     <p id="pairing-status" class="dialog-description" role="status">Checking the pairing code…</p>
-    <form id="pairing-approval" hidden>
+    <div id="pairing-approval" hidden>
       <p class="dialog-description">Approve only if you just scanned the code on the device you want to add.</p>
       <div id="pairing-recovery" hidden>
         <p class="dialog-description">Enter your recovery key once to enable pairing from this device.</p>
         <label class="field-label" for="pairing-recovery-key">Recovery key</label>
         <input id="pairing-recovery-key" name="recoveryKey" type="password" spellcheck="false" autocapitalize="off" autocomplete="off">
       </div>
-      <div class="dialog-actions"><button type="submit" class="primary-button">Approve device</button></div>
-    </form>`);
+    </div>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button id="pairing-approve" type="submit" class="primary-button" hidden>Approve device</button>`;
+  open(compactDialogHTML('Approve a device', content, actions, { form: true }));
+  dialog.querySelector('#dialog-title').focus();
   const signal = whileOpen(dialog);
   const status = dialog.querySelector('#pairing-status');
-  const form = dialog.querySelector('#pairing-approval');
+  const approval = dialog.querySelector('#pairing-approval');
+  const approve = dialog.querySelector('#pairing-approve');
+  const dismiss = dialog.querySelector('[data-action="dialog.close"]');
+  const form = approve.form;
   const field = form.elements.recoveryKey;
   dialog.addEventListener('close', () => form.remove(), { once: true });
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (approve.hidden || approve.disabled) return;
+    approve.disabled = true;
+    status.textContent = 'Approving device…';
+    try {
+      const response = await sync.pairingAnswer(request, field.value, signal);
+      signal.throwIfAborted();
+      const approved = await pairingRpc(client, 'approve', { id: request.id, response }, signal);
+      if (signal.aborted || !dialog.open) return;
+      approval.hidden = true;
+      approve.hidden = true;
+      status.textContent = approved ? 'Device approved. Return to that device to finish.' : unavailable;
+      if (approved) dismiss.textContent = t.done;
+      dismiss.focus();
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message;
+    } finally {
+      field.value = '';
+      approve.disabled = false;
+    }
+  };
 
   try {
     const [pending] = await pairingRpc(client, 'get', { id: request.id }, signal);
@@ -89,30 +120,9 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
     dialog.querySelector('#pairing-recovery').hidden = !needsRecovery;
     field.required = needsRecovery;
     status.textContent = '';
-    form.hidden = false;
+    approval.hidden = false;
+    approve.hidden = false;
   } catch (error) {
     if (!signal.aborted) status.textContent = error.message;
-    return;
   }
-
-  const approve = form.querySelector('button');
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (approve.disabled) return;
-    approve.disabled = true;
-    status.textContent = 'Approving device…';
-    try {
-      const response = await sync.pairingAnswer(request, field.value, signal);
-      signal.throwIfAborted();
-      const approved = await pairingRpc(client, 'approve', { id: request.id, response }, signal);
-      if (signal.aborted || !dialog.open) return;
-      form.hidden = true;
-      status.textContent = approved ? 'Device approved. Return to that device to finish.' : unavailable;
-    } catch (error) {
-      if (!signal.aborted) status.textContent = error.message;
-    } finally {
-      field.value = '';
-      approve.disabled = false;
-    }
-  };
 }

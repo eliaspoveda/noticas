@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, dialogHeading, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
 } from './view.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -906,9 +906,11 @@ async function signOut() {
   const returnTo = dialogReturn;
   closeDialog();
   const error = await account.signOut();
-  if (error) openDialog(`${dialogHeading('settings')}<h2 id="dialog-title">${t.signOutFailed}</h2>
-    <p class="dialog-description">${t.signOutRetry}</p>
-    <div class="dialog-actions">${button('dialog.close', t.close, null, 'primary-button')}</div>`, returnTo);
+  if (error) {
+    const content = `<p class="dialog-description">${t.signOutRetry}</p>`;
+    const done = button('dialog.close', t.done, null, 'primary-button');
+    openDialog(compactDialogHTML(t.signOutFailed, content, done), returnTo);
+  }
 }
 function downloadBackup(backup, suffix = '') {
   const filename = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
@@ -1196,7 +1198,7 @@ document.addEventListener('click', event => {
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target,
+        sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo: target, dismissOnBackdrop,
         pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, target), close: closeDialog, announce }),
       });
       break;
@@ -1218,7 +1220,10 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     return;
   }
-  if (dialog.open && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); dialog.querySelector('form')?.requestSubmit(); }
+  if (dialog.open && dialog.contains(event.target) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    dialog.querySelector('form')?.requestSubmit();
+  }
   if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
     event.preventDefault();
@@ -1292,8 +1297,10 @@ if (sync) {
 }
 
 window.noticasBack = () => {
+  const recoveryConfirmation = document.querySelector('#recovery-confirmation[open]');
   if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
+  else if (recoveryConfirmation) recoveryConfirmation.close();
   else if (dialog.open) {
     const back = dialog.querySelector('[data-action="settings.back"]');
     if (back) back.click();
@@ -1319,22 +1326,22 @@ function showSharedTask(text, finishShare) {
   const firstDestination = (current()?.lists.length ? current() : groups[0])?.lists[0]?.id;
   const destinations = groups.flatMap(category => category.lists.map(list => ({ categoryId: category.id, listId: list.id })));
   const destinationPicker = destinations.length
-    ? `<label class="field-label" for="share-destination">Save to</label>
+    ? `<div><label class="field-label" for="share-destination">Save to</label>
       <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
-        `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
-    : `${state.categories.length ? '' : '<label class="field-label" for="share-category">New category</label><input id="share-category" name="categoryName" maxlength="100" value="Inbox" required>'}
-      <label class="field-label" for="share-list">New list${current() ? ` in ${e(current().name)}` : ''}</label>
-      <input id="share-list" name="listName" maxlength="100" value="To do" required>`;
-  openDialog(`${dialogHeading('panel')}<h2 id="dialog-title">Add shared task</h2>
-    <form class="share-form">
-      <label class="field-label" for="share-title">Title</label>
-      <input id="share-title" name="title" value="${e(title)}" maxlength="300" required>
-      <label class="field-label" for="share-body">Description</label>
-      <textarea id="share-body" name="body" maxlength="10000" rows="3">${e(body)}</textarea>
-      ${destinationPicker}
-      <p class="danger-text" role="alert"></p>
-      <div class="dialog-actions">${button('dialog.close', t.cancel, null, 'secondary-button')}<button type="submit" class="primary-button">Add task</button></div>
-    </form>`);
+        `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`
+    : `${state.categories.length ? '' : '<div><label class="field-label" for="share-category">New category</label><input id="share-category" name="categoryName" maxlength="100" value="Inbox" required></div>'}
+      <div><label class="field-label" for="share-list">New list${current() ? ` in ${e(current().name)}` : ''}</label>
+        <input id="share-list" name="listName" maxlength="100" value="To do" required></div>`;
+  const content = `
+    <div><label class="field-label" for="share-title">Title</label>
+      <input id="share-title" name="title" value="${e(title)}" maxlength="300" required></div>
+    <div><label class="field-label" for="share-body">Description</label>
+      <textarea id="share-body" name="body" maxlength="10000" rows="3">${e(body)}</textarea></div>
+    ${destinationPicker}
+    <p class="danger-text share-error" role="alert"></p>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="submit" class="primary-button">Add task</button>`;
+  openDialog(compactDialogHTML('Add shared task', content, actions, { wide: true, form: true }));
   const form = dialog.querySelector('form');
   const alert = form.querySelector('[role="alert"]');
   dialog.querySelector('[data-action="dialog.close"]').focus();

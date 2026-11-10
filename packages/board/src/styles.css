@@ -78,9 +78,8 @@ a:hover { text-decoration:underline }
 #app { height:100dvh }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
-  --tab-inline-padding:2px;
   min-height:68px; flex-shrink:0;
-  padding-inline:calc(var(--board-gutter) - var(--tab-inline-padding)) 24px;
+  padding-inline:calc(var(--board-gutter) - 2px) 24px;
   display:flex; align-items:center; gap:32px
 }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
@@ -125,24 +124,44 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .category-tabs {
-  position:relative; display:flex; flex:1; align-self:stretch; align-items:stretch; gap:8px; min-width:0;
+  --track-line:color-mix(in srgb,var(--line) 40%,var(--surface));
+  position:relative; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
 .category-tab {
-  flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
-  padding:0 var(--tab-inline-padding); color:var(--muted); font-size:14px; white-space:nowrap; cursor:pointer
+  position:relative; flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
+  padding:0 1px; color:var(--muted); font-size:14px; white-space:nowrap; cursor:pointer
+}
+/* Each tab paints its part of the track so it scrolls with the labels. */
+.category-tabs>.category-tab::before {
+  content:''; box-sizing:border-box; position:absolute; inset-inline:0; inset-block-start:50%; height:44px;
+  transform:translateY(-50%); background:var(--surface); border-block:1px solid var(--track-line);
+  pointer-events:none
+}
+.category-tabs>.category-tab:first-child { padding-inline-start:4px }
+.category-tabs>.category-tab:last-child { padding-inline-end:4px }
+.category-tabs>.category-tab:first-child::before {
+  border-inline-start:1px solid var(--track-line);
+  border-start-start-radius:10px; border-end-start-radius:10px
+}
+.category-tabs>.category-tab:last-child::before {
+  border-inline-end:1px solid var(--track-line);
+  border-start-end-radius:10px; border-end-end-radius:10px
 }
 .category-tab-content {
-  display:flex; align-items:center; min-width:0; border-radius:20px
+  position:relative; display:flex; align-items:center; min-width:0; border-radius:6px
 }
 .category-tab-pill {
-  display:flex; align-items:center; min-width:0; padding:9px 14px;
+  display:flex; align-items:center; min-width:0; min-height:36px; padding:8px 14px;
   border-radius:inherit; transition:background-color 140ms
 }
 .category-tab:hover { color:var(--ink) }
 .category-tab:hover:where(:not(.list-drop-target)) .category-tab-pill { background:var(--hover) }
-.category-tab[aria-selected="true"] { color:var(--accent) }
-.category-tab[aria-selected="true"] .category-tab-pill { background:var(--accent-soft) }
+.category-tab[aria-selected="true"] { color:var(--ink); font-weight:600 }
+.category-tab[aria-selected="true"] .category-tab-pill {
+  background:var(--hover);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 70%,var(--hover)),0 1px 2px var(--surface)
+}
 @media(prefers-reduced-motion:no-preference) {
   .category-tab-pill { transition:background-color 105ms,transform 105ms var(--ease) }
   :where(.category-pointer-focus) .category-tab.category-pressed:not(.tab-drop-placeholder) .category-tab-pill {
@@ -156,7 +175,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   color:var(--accent); background:var(--accent-soft); outline:2px solid var(--focus); outline-offset:-2px
 }
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
-.category-tab.drag-ghost { min-height:0; padding:0; border-radius:20px; background:var(--hover) }
+.category-tab.drag-ghost { min-height:0; padding:0; border-radius:6px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
 .primary-button {

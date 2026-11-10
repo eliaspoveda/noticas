@@ -256,7 +256,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto 12px 0; height:3px;
-  border-radius:3px 3px 0 0; background:var(--accent); transform-origin:left center; pointer-events:none
+  border-radius:3px; background:var(--accent); transform-origin:left center; pointer-events:none
 }
 .list-tab[aria-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }

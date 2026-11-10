@@ -4,6 +4,7 @@ import { isAndroid } from './platform.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
   taskOptions: 'Task options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
+  deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
   categories: 'Categories', moveToCategory: 'Move to category',
@@ -50,11 +51,14 @@ export const copy = {
 };
 export const phrases = {
   taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,
+  completedTaskCount: n => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
   listCount: n => `${n} ${n === 1 ? 'list' : 'lists'}`,
   completed: n => `Completed (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
   deleteScope: (kind, lists, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the list and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,
   deleted: name => `“${name}” deleted.`, restored: name => `“${name}” restored.`,
+  deleteCompletedScope: (count, list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
+  deletedCompleted: count => `Deleted ${phrases.completedTaskCount(count)}.`,
   position: (name, index, total) => `${name} moved to position ${index + 1} of ${total}.`,
   listMoved: (list, category) => `“${list}” moved to “${category}”.`,
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,

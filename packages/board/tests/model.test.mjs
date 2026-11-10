@@ -176,6 +176,24 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('bulk deletion clears only completed tasks in the selected list', () => {
+  const state = act(exampleWorkspace(), { type: 'task.delete', listId: 'ideas', taskId: 'sketch' });
+  const [today, ideas] = state.categories[0].lists;
+  const [draft, review] = today.tasks;
+  const child = { id: 'follow-up', title: 'Follow up', details: '', done: false, parentId: review.id };
+  const completed = { id: 'sent', title: 'Send the brief', details: '', done: true };
+  today.tasks.push(child, completed);
+  ideas.tasks.push({ ...completed, id: 'sent-idea' });
+
+  const action = { type: 'list.delete-completed', listId: today.id };
+  const updated = act(state, action);
+  assert.deepEqual(updated.categories[0].lists[0], { ...today, tasks: [draft, child] });
+  assert.deepEqual(updated.categories[0].lists.slice(1), state.categories[0].lists.slice(1));
+  assert.deepEqual(updated.categories[1], state.categories[1]);
+  assert.deepEqual(updated.trash, state.trash);
+  assert.deepEqual(act(updated, action), updated);
+  assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
+});
 test('task moves preserve content and completion within a list, across lists, and after reload', () => {
   let s = exampleWorkspace();
   const original = structuredClone(s);

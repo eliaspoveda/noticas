@@ -123,6 +123,7 @@ export function transition(current, action) {
     case 'list.add': if (category) category.lists.push(createList(nameValue(action.name), [], action.id || undefined)); break;
     case 'list.rename': if (list) list.name = nameValue(action.name); break;
     case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
+    case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       if (!list || !destination || !Number.isInteger(action.index)) break;

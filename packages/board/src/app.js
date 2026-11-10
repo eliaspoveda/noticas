@@ -670,10 +670,15 @@ function showMenu(kind, id, trigger, point) {
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
-    el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', `role="menuitem" data-id="${id}"`)
+    const attrs = `role="menuitem" data-id="${id}"`;
+    const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
+    el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', attrs)
       + (kind === 'list' && compactCategories() && state.categories.length > 1
-        ? button('list.move-picker', t.moveToCategory, null, '', `role="menuitem" data-id="${id}"`) : '')
-      + '<div class="menu-divider"></div>' + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', `role="menuitem" data-id="${id}"`);
+        ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
+      + '<div class="menu-divider" role="separator"></div>'
+      + (list ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
+        `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
+      + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs);
   }
   menu = { element: el, trigger, kind };
   refreshSyncStatus();
@@ -1071,6 +1076,25 @@ function removeEntity(kind, id, returnTo) {
   openDialog(compactDialogHTML(p.deleteTitle(kind, entity.name), description, actions), returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
+}
+function deleteCompletedTasks(listId) {
+  const category = current();
+  const list = category?.lists.find(list => list.id === listId);
+  const count = list?.tasks.filter(task => task.done).length;
+  if (!count) return;
+
+  const description = `<p class="dialog-description">${e(p.deleteCompletedScope(count, list.name))}</p>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
+    <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
+  openDialog(compactDialogHTML(t.deleteCompletedTitle, description, actions));
+  dialog.querySelector('#confirm-delete').onclick = () => {
+    closeDialog(true);
+    toast = { message: p.deletedCompleted(count) };
+    dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
+      message: toast.message,
+      focus: `[data-list="${listId}"] [data-action="list.menu"]`,
+    });
+  };
 }
 function applyColour(name, value) {
   const colour = Object.hasOwn(t.colours, value) ? value : 'yellow';
@@ -1538,6 +1562,7 @@ document.addEventListener('click', event => {
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
+    case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
       if (id) addTask(id);
       else composeTask(app.querySelector('.list-tab[aria-current]')?.dataset.id, target);

@@ -10,6 +10,7 @@
   --danger:#f2b8b5;
   --ease:cubic-bezier(.2,.8,.2,1);
   --board-gutter:18px;
+  --board-surface-radius:10px;
   --list-inset:17px;
   --list-action-width:36px;
   --list-menu-overhang:8px;
@@ -172,10 +173,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tabs>.category-tab:first-child { padding-inline-start:4px }
 .category-tabs>.category-tab:last-child { padding-inline-end:4px }
 .category-tabs>.category-tab:first-child::before {
-  border-start-start-radius:10px; border-end-start-radius:10px
+  border-start-start-radius:var(--board-surface-radius); border-end-start-radius:var(--board-surface-radius)
 }
 .category-tabs>.category-tab:last-child::before {
-  border-start-end-radius:10px; border-end-end-radius:10px
+  border-start-end-radius:var(--board-surface-radius); border-end-end-radius:var(--board-surface-radius)
 }
 .category-tab-content {
   position:relative; display:flex; align-items:center; min-width:0; border-radius:6px
@@ -268,7 +269,7 @@ button.category-picker-control:hover,button.category-picker-control[aria-expande
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
   display:flex; flex-direction:column; overflow:clip;
-  border-radius:16px; padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
+  border-radius:var(--board-surface-radius); padding-inline:calc(var(--list-inset) - 1px); border:1px solid transparent
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
 .list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab }

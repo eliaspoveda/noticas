@@ -582,8 +582,8 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
-  const boardControls = document.querySelector('.board-navigation');
-  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls, () => reduce.matches) : null;
+  const boardFooter = document.querySelector('.board-footer');
+  boardNavigation = !isAndroid && boardFooter ? attachBoardNavigation(board, boardFooter, () => reduce.matches) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;

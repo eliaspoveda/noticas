@@ -110,9 +110,8 @@ a:hover { text-decoration:underline }
 #app { height:100dvh }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
-  --topbar-end-gutter:24px;
   min-height:68px; flex-shrink:0;
-  padding-inline:var(--board-gutter) var(--topbar-end-gutter);
+  padding-inline:var(--board-gutter) 24px;
   display:flex; align-items:center; gap:32px
 }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
@@ -135,8 +134,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-actions { --action-gap:8px; display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap) }
 .category-actions>button { flex-shrink:0 }
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
-.board-navigation { display:none; flex:none; border-radius:24px; background:var(--surface) }
-.board-navigation button[aria-disabled="true"] { opacity:.4; cursor:default; background:none; color:var(--muted) }
 .account-avatar {
   display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%;
   font-size:16px; font-weight:600; line-height:1; text-transform:uppercase;
@@ -296,6 +293,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .board:not(.drag-active,.list-switching) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
+.board-footer { display:none; flex:none; align-items:center; gap:12px; padding:0 var(--board-gutter) 6px }
+.board-scrollbar {
+  flex:1; min-width:0; height:16px; overflow:scroll hidden; overscroll-behavior-x:contain;
+  scrollbar-width:thin; scrollbar-color:#5f6368 transparent
+}
+.board-scrollbar::before { content:''; display:block; width:calc(100% + var(--board-scroll-range)); height:1px }
+@supports selector(::-webkit-scrollbar) {
+  .board-scrollbar { scrollbar-width:auto; scrollbar-color:auto }
+  .board-scrollbar::-webkit-scrollbar { height:16px }
+  .board-scrollbar::-webkit-scrollbar-button { display:none }
+  .board-scrollbar::-webkit-scrollbar-thumb {
+    background:#5f6368; background-clip:padding-box; border-block:5px solid transparent; border-radius:8px
+  }
+}
+.board-navigation { display:flex; flex:none; border-radius:24px; background:var(--surface) }
+.board-navigation button[aria-disabled="true"] { opacity:.4; cursor:default; background:none; color:var(--muted) }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
   display:flex; flex-direction:column; overflow:clip;
@@ -897,16 +910,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .completed-toggle { min-height:44px }
 }
 @media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }
-@media(max-width:1100px) { .topbar { --topbar-end-gutter:18px; gap:20px } }
+@media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
-  :root:not([data-platform="android"]) .topbar:has(.board-navigation:not([hidden])) {
-    padding-inline-end:var(--board-gutter);
-
-    & .category-navigation { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); column-gap:16px }
-    & .board-navigation { display:flex }
-    & .category-actions { justify-self:end; padding-inline-end:calc(var(--topbar-end-gutter) - var(--board-gutter)) }
-  }
+  :root:not([data-platform="android"]) .board-footer:not([hidden]) { display:flex }
+  :root:not([data-platform="android"]) .board:has(+.board-footer:not([hidden])) { padding-block-end:4px; scrollbar-width:none }
+  :root:not([data-platform="android"]) .board-outgoing { scrollbar-width:none }
   :root:not([data-platform="android"]) .task-fab { display:none }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] { display:inline-flex }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }

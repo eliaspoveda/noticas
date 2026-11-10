@@ -707,7 +707,7 @@ function openDialog(content, returnTo) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
-  dialog.classList.remove('settings-closing');
+  dialog.classList.remove('dialog-closing');
   dialog.innerHTML = content;
   dialogDirty = () => false;
   dialog.showModal();
@@ -724,7 +724,7 @@ function closeDialog(force = false) {
   }
   listReorderDrag?.cancel();
   listReorderDrag = null;
-  dialog.close(); dialog.classList.remove('settings-closing'); dialogDirty = () => false;
+  dialog.close(); dialog.classList.remove('dialog-closing'); dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -786,17 +786,21 @@ function openSearchResult({ categoryId, id }) {
   });
 }
 function dismissDialog() {
-  const settings = dialog.querySelector('.settings-content');
-  if (!settings || reduce.matches) return closeDialog();
-  if (dialog.classList.contains('settings-closing')) return;
+  const content = dialog.querySelector('.settings-content, :scope > .list-reorder');
+  if (!content || reduce.matches) return closeDialog();
+  if (dialog.classList.contains('dialog-closing')) return;
 
-  dialog.classList.add('settings-closing');
+  if (listReorderDrag) {
+    listReorderDrag.cancel();
+    dialog.style.setProperty('--list-reorder-exit-start', getComputedStyle(dialog).translate);
+  }
+  dialog.classList.add('dialog-closing');
   dialog.firstElementChild.inert = true;
-  const [fade] = dialog.getAnimations();
+  const [animation] = dialog.getAnimations();
   const finish = () => {
-    if (settings.isConnected && dialog.classList.contains('settings-closing')) closeDialog();
+    if (content.isConnected && dialog.classList.contains('dialog-closing')) closeDialog();
   };
-  if (fade) fade.finished.then(finish, finish);
+  if (animation) animation.finished.then(finish, finish);
   else finish();
 }
 function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {

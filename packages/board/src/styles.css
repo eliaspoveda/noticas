@@ -481,7 +481,7 @@ dialog {
   max-height:calc(100dvh - 32px); overflow:auto; background:#282a2c; color:var(--ink); box-shadow:0 20px 100px #0006
 }
 dialog[open] { animation:dialog-in 180ms var(--ease) }
-dialog[open].settings-closing {
+dialog[open].dialog-closing:has(.settings-content) {
   animation:none; opacity:0; transition:opacity 140ms var(--ease)
 }
 dialog::backdrop { background:#0008 }
@@ -507,6 +507,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   background:var(--hover); box-shadow:none
 }
 #editor[open]:has(>.list-reorder) { animation:task-composer-in 180ms var(--ease) }
+#editor[open].dialog-closing:has(>.list-reorder) { animation:list-reorder-out 180ms ease-in both }
+@keyframes list-reorder-out {
+  from { translate:var(--list-reorder-exit-start,none) }
+  to { translate:0 100% }
+}
 .list-reorder { display:flex; flex-direction:column; max-height:calc(85dvh - 32px - env(safe-area-inset-bottom)) }
 .list-reorder>header { display:flex; align-items:center; justify-content:space-between; padding:0 16px 8px 24px }
 .list-reorder h2 { margin:0; outline:none; font-size:14px; font-weight:500; letter-spacing:normal; color:var(--muted) }
@@ -617,7 +622,7 @@ dialog:has(.settings-content) {
   width:min(var(--compact-dialog-width),calc(100vw - var(--settings-right,12px) - 12px))
 }
 dialog:has(.settings-content)::backdrop { background:transparent }
-dialog[open]:has(.settings-content):not(.settings-closing) { animation:settings-in 150ms var(--ease) }
+dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in 150ms var(--ease) }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2,.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none

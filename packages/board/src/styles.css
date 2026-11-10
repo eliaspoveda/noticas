@@ -235,7 +235,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control>svg { transform:rotate(0deg); transition:transform 180ms ease }
 .category-picker-control[aria-expanded="true"]>svg { transform:rotate(180deg) }
 .category-picker-control:focus-visible { outline-offset:-2px }
-#desktop-category-picker { flex:none; font-weight:400; color:var(--muted); background:none }
+#desktop-category-picker { flex:none; min-width:44px; padding:0; color:var(--muted); background:none }
 #desktop-category-picker:is(:hover,[aria-expanded="true"]) { color:var(--ink); background:var(--hover) }
 .category-panel { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0 }
 .list-tabs {

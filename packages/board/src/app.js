@@ -582,8 +582,8 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
-  const boardFooter = document.querySelector('.board-footer');
-  boardNavigation = !isAndroid && boardFooter ? attachBoardNavigation(board, boardFooter, () => reduce.matches) : null;
+  const boardControls = document.querySelector('.board-navigation');
+  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls, () => reduce.matches) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;
@@ -1680,6 +1680,8 @@ document.addEventListener('keydown', event => {
     const index = state.categories.findIndex(c => c.id === event.target.dataset.id);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? state.categories.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + state.categories.length) % state.categories.length;
     selectCategory(state.categories[next].id);
+  } else if (!dialog.open && !categoryManager.open && !taskScreen.open && !dragController?.isDragging()) {
+    boardNavigation?.handleKey(event);
   }
 });
 dismissOnBackdrop(dialog, dismissDialog, () => !dialog.querySelector('#task-discard-confirmation[open]')

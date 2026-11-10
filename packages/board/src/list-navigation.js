@@ -1,28 +1,18 @@
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
-export function attachBoardNavigation(board, footer, reducedMotion) {
-  const scrollbar = footer.querySelector('.board-scrollbar');
-  const [previous, next] = footer.querySelector('.board-navigation').children;
+export function attachBoardNavigation(board, controls, reducedMotion) {
+  const [previous, next] = controls.children;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   let motion;
-  let mirroredPosition;
-
-  function syncPosition() {
-    scrollbar.scrollLeft = board.scrollLeft;
-    // Ignore the scrollbar event from mirroring the board's own scroll.
-    mirroredPosition = scrollbar.scrollLeft;
-    const position = motion?.destination ?? board.scrollLeft;
-    previous.setAttribute('aria-disabled', position <= .5);
-    next.setAttribute('aria-disabled', position >= scrollLimit() - .5);
-  }
 
   function sync() {
     if (board.classList.contains('drag-active')) return;
     const limit = scrollLimit();
-    footer.hidden = limit <= 0;
-    scrollbar.style.setProperty('--board-scroll-range', `${limit}px`);
-    syncPosition();
+    const position = motion?.destination ?? board.scrollLeft;
+    controls.hidden = limit <= 0;
+    previous.setAttribute('aria-disabled', position <= .5);
+    next.setAttribute('aria-disabled', position >= limit - .5);
   }
 
   function cancel() {
@@ -61,29 +51,22 @@ export function attachBoardNavigation(board, footer, reducedMotion) {
     sync();
   }
 
-  board.addEventListener('scroll', syncPosition, { passive: true });
-  scrollbar.addEventListener('scroll', () => {
-    const position = scrollbar.scrollLeft;
-    if (position === mirroredPosition) return;
-    cancel();
-    board.scrollLeft = position;
-    syncPosition();
-  }, { passive: true });
-  scrollbar.addEventListener('pointerdown', cancel, { passive: true });
-  scrollbar.addEventListener('wheel', cancel, { passive: true });
+  function handleKey(event) {
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!direction || event.defaultPrevented || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || event.target.isContentEditable || event.target.closest('input, textarea, select, #task-search')
+        || !controls.clientWidth || board.classList.contains('drag-active')) return;
+    event.preventDefault();
+    move(direction);
+  }
+
+  board.addEventListener('scroll', () => { if (!motion) sync(); }, { passive: true });
   board.addEventListener('pointerdown', cancel, { capture: true, passive: true });
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
-  board.addEventListener('keydown', event => {
-    if (event.target !== board || event.defaultPrevented || event.isComposing
-        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-    if (!direction || !footer.clientWidth || board.classList.contains('drag-active')) return;
-    event.preventDefault();
-    move(direction);
-  });
-  return { cancel, move, sync };
+  return { cancel, move, sync, handleKey };
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {

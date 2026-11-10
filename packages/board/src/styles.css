@@ -111,7 +111,7 @@ a:hover { text-decoration:underline }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
   min-height:68px; flex-shrink:0;
-  padding-inline:var(--board-gutter) 24px;
+  padding-inline:var(--board-gutter);
   display:flex; align-items:center; gap:32px
 }
 .sync-copy { display:flex; align-items:center; gap:8px; padding-block:10px; border-bottom:1px solid var(--line) }
@@ -134,6 +134,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-actions { --action-gap:8px; display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap) }
 .category-actions>button { flex-shrink:0 }
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
+.category-actions>button:has(>.account-avatar) { justify-content:flex-end; padding-inline:0 }
 .account-avatar {
   display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%;
   font-size:16px; font-weight:600; line-height:1; text-transform:uppercase;
@@ -904,7 +905,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .completed-toggle { min-height:44px }
 }
 @media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }
-@media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
+@media(max-width:1100px) { .topbar { gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
   :root:not([data-platform="android"]) .board-footer:not([hidden]) { display:flex }

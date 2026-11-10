@@ -1,4 +1,4 @@
-import { mkdir, cp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { copyBoard } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries, qrcodeLicense } from '../../../packages/board/auth-assets.mjs';
@@ -19,9 +19,8 @@ await cp('index.html', `${output}/index.html`);
 await copyBoard(output);
 
 if (hosted) {
-  const html = await readFile('index.html', 'utf8');
-  await writeFile(`${output}/index.html`, authenticatedIndex(html
-    .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.'), SUPABASE_URL));
+  const html = authenticatedIndex((await readFile('index.html', 'utf8'))
+    .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.'), SUPABASE_URL);
   for (const [file, source] of Object.entries(authLibraries)) await cp(source, `${output}/${file}`);
   await cp(qrcodeLicense, `${output}/src/qrcode.LICENSE.txt`);
   await writeFile(`${output}/src/auth-config.js`, authConfig({
@@ -29,12 +28,22 @@ if (hosted) {
   }));
   const worker = await readFile('scripts/sw.js', 'utf8');
   const scripts = (await readdir(`${output}/src`)).filter(file => /\.(js|css)$/.test(file)).sort();
-  const shell = ['index.html', 'favicon.svg', ...scripts.map(file => `src/${file}`)];
-  const hash = createHash('sha256').update(worker);
+  const shell = ['favicon.svg', ...scripts.map(file => `src/${file}`)];
+  const hash = createHash('sha256').update(worker).update(html);
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
+  const version = hash.digest('hex').slice(0, 24);
+  const release = `releases/${version}`;
+  const hostedHtml = html.replaceAll('="./src/', `="./${release}/src/`);
+  await mkdir(`${output}/${release}`, { recursive: true });
+  await rename(`${output}/src`, `${output}/${release}/src`);
+  await writeFile(`${output}/index.html`, hostedHtml);
+  await writeFile(`${output}/${release}/index.html`, hostedHtml);
+  // The Android personal build reads the public configuration at this path.
+  await mkdir(`${output}/src`);
+  await cp(`${output}/${release}/src/auth-config.js`, `${output}/src/auth-config.js`);
   await writeFile(`${output}/sw.js`, [
-    `const VERSION = ${JSON.stringify(hash.digest('hex').slice(0, 24))};`,
-    `const SHELL = ${JSON.stringify(['./', ...shell.slice(1)])};`,
+    `const VERSION = ${JSON.stringify(version)};`,
+    `const SHELL = ${JSON.stringify([`${release}/`, 'favicon.svg', ...shell.slice(1).map(file => `${release}/${file}`)])};`,
     worker,
   ].join('\n'));
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);

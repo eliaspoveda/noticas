@@ -517,7 +517,8 @@ input.list-title-input[type="text"] {
 .empty-board-button svg { width:22px; height:22px }
 .popover-menu {
   position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 0; background:#36373a;
-  box-shadow:0 6px 16px #0005; border:1px solid transparent; border-radius:8px; animation:pop 120ms var(--ease)
+  box-shadow:0 6px 16px #0005; border:1px solid transparent; border-radius:8px;
+  overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
   display:flex; width:100%; justify-content:flex-start; padding:11px 16px; min-height:40px;
@@ -526,7 +527,7 @@ input.list-title-input[type="text"] {
 .popover-menu button:is(:hover:not(:disabled),:where(:root:not(.pointer-focus)) :focus-visible) {
   background:#48494c; outline-offset:-3px
 }
-.category-picker-menu { min-width:min(160px,calc(100vw - 16px)); overflow:auto; overscroll-behavior:contain }
+.category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu button { min-height:44px }
 .category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
@@ -870,7 +871,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
 @keyframes settings-in { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:none } }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
-@keyframes pop { from { opacity:0; translate:0 -3px } to { opacity:1; translate:0 0 } }
 @media(hover:none) {
   :root { --list-action-width:48px }
   .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }

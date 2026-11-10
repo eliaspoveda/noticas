@@ -43,6 +43,7 @@ const loaded = sync ? null : load(storage);
 let state = sync?.workspace || loaded.state;
 let storageError = sync?.error || loaded?.error || '';
 let menu = null;
+let menuExit = null;
 let toast = null;
 let dialogReturn = null;
 let dialogDirty = () => false;
@@ -140,7 +141,7 @@ function refreshStatus() {
   }
   refreshSyncStatus();
 }
-function refreshSyncStatus() {
+function refreshSyncStatus(menuElement = menu?.element) {
   if (!sync) return;
   const { label, mode } = sync.status;
   const attention = app.querySelector('#sync-attention');
@@ -149,7 +150,7 @@ function refreshSyncStatus() {
   if (needsReview && !syncAttentionVisible) announce('Sync needs attention. Review sync is available on the board.');
   syncAttentionVisible = needsReview;
 
-  const control = menu?.element.querySelector('[data-action="sync"]');
+  const control = menuElement?.querySelector('[data-action="sync"]');
   if (!control) return;
   control.dataset.mode = mode;
   const status = control.querySelector('[role="status"]');
@@ -651,18 +652,36 @@ function resumeCompletionToast() {
   }, completionToastRemaining);
 }
 
-function closeMenu(restoreFocus = true) {
+function closeMenu(restoreFocus = true, { animate = true } = {}) {
+  if (!animate) menuExit?.cancel();
   if (!menu) return;
-  menu.element.remove(); menu.trigger.setAttribute('aria-expanded', 'false');
-  if (restoreFocus && menu.trigger.isConnected) menu.trigger.focus();
+  const { element, trigger, collapsedTransform } = menu;
   menu = null;
+  trigger.setAttribute('aria-expanded', 'false');
+  element.inert = true;
+  if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+  if (animate && !reduce.matches && element.isConnected) {
+    // Start from the current pose if the menu is dismissed during its entrance.
+    const style = getComputedStyle(element);
+    const start = { opacity: style.opacity, transform: style.transform };
+    element.getAnimations().forEach(animation => animation.cancel());
+    const exit = element.animate([start, { opacity: 0, transform: collapsedTransform }], {
+      duration: 105, easing: 'ease-in', fill: 'both',
+    });
+    menuExit = exit;
+    const remove = () => {
+      element.remove();
+      if (menuExit === exit) menuExit = null;
+    };
+    exit.finished.then(remove, remove);
+  } else element.remove();
   releaseOverlayHistory();
 }
 function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
   const choosingCategory = kind === 'category-picker';
   if (!fromTab && menu?.trigger === trigger && menu.kind === kind) return closeMenu();
-  closeMenu(false);
+  closeMenu(false, { animate: false });
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
@@ -699,23 +718,33 @@ function showMenu(kind, id, trigger, point) {
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
       + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs);
   }
-  menu = { element: el, trigger, kind };
-  refreshSyncStatus();
+  refreshSyncStatus(el);
   (trigger.closest('dialog') || document.body).append(el);
   const rect = trigger.getBoundingClientRect();
-  const left = point?.x ?? (fromTab || (choosingCategory && !id) ? rect.left : rect.right - el.offsetWidth);
-  let top = point?.y ?? rect.bottom + 6;
-  if (choosingCategory) {
-    const spaceBelow = innerHeight - top - 8;
-    const spaceAbove = rect.top - 14;
-    const openAbove = el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
-    el.style.maxHeight = `${openAbove ? spaceAbove : spaceBelow}px`;
-    if (openAbove) top = rect.top - el.offsetHeight - 6;
+  const margin = 8, gap = 6;
+  const spaceBelow = innerHeight - rect.bottom - gap - margin;
+  const spaceAbove = rect.top - gap - margin;
+  const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
+  el.style.maxHeight = `${point ? innerHeight - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
+  const width = el.offsetWidth, height = el.offsetHeight;
+  const anchorLeft = fromTab || (choosingCategory && !id) ? rect.left : rect.right - width;
+  const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
+  const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
+  const top = Math.max(margin, Math.min(innerHeight - height - margin, point?.y ?? anchorTop));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+  const originX = Math.max(0, Math.min(width, (point?.x ?? rect.left + rect.width / 2) - left));
+  const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
+  el.style.transformOrigin = `${originX}px ${originY}px`;
+  const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
+  menu = { element: el, trigger, kind, collapsedTransform };
+  if (!reduce.matches) {
+    el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
+      duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
+    });
   }
-  el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left))}px`;
-  el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top))}px`;
   trigger.setAttribute('aria-expanded', 'true');
-  el.querySelector('button:not(:disabled)')?.focus();
+  el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
 }
 function renderCategoryManager(focusId, action) {
@@ -1681,13 +1710,13 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   listReorderDrag?.cancel();
-  closeMenu(false);
+  closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
   if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
 });
 document.addEventListener('scroll', event => {
-  if (menu && !menu.element.contains(event.target)) closeMenu(false);
+  if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;

@@ -4,7 +4,7 @@ import { isAndroid } from './platform.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
   scrollLists: 'Scroll lists', previousList: 'Previous list', nextList: 'Next list',
-  listArrowKeys: 'Use the Left and Right arrow keys to move between lists.',
+  listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
@@ -54,6 +54,7 @@ export const phrases = {
   taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,
   completedTaskCount: n => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
   listCount: n => `${n} ${n === 1 ? 'list' : 'lists'}`,
+  listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
   completed: n => `Completed (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
   deleteScope: (kind, lists, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the list and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,

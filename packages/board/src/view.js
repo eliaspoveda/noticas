@@ -186,8 +186,8 @@ export function workspaceHTML(state, cat, expandedCompleted) {
         ${contents}
       </div>
       ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
-        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', `${t.previousList}. ${t.listArrowKeys}`)}
-        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', `${t.nextList}. ${t.listArrowKeys}`)}
+        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
+        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
         <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
       </div>` : ''}
       ${hasLists ? button('task.add', t.addTask, 'plus', 'task-fab', 'aria-haspopup="dialog"') : ''}

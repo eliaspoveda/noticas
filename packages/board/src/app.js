@@ -10,6 +10,7 @@ import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachTooltips } from './tooltips.js';
+import { keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -1675,7 +1676,9 @@ document.addEventListener('keydown', event => {
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault(); items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     } else if (event.key === 'Escape' || event.key === 'Tab') { if (event.key === 'Escape') event.preventDefault(); closeMenu(); }
-  } else if (!dialog.open && event.target.matches('.category-tab') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+  } else if (!dialog.open && event.target.matches('.category-tab')
+      && (['Home', 'End'].includes(event.key)
+        || (['ArrowLeft', 'ArrowRight'].includes(event.key) && event.target.matches(keyboardFocus)))) {
     event.preventDefault();
     const index = state.categories.findIndex(c => c.id === event.target.dataset.id);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? state.categories.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + state.categories.length) % state.categories.length;

@@ -47,6 +47,7 @@ let dialogReturn = null;
 let dialogDirty = () => false;
 let dragController;
 let listNavigation;
+let listPaddingObserver;
 let settleBoardCrossfade;
 let settleListReturn;
 let settleTaskStatus;
@@ -485,6 +486,32 @@ function restoreListScroll(board, offsets) {
   }
 }
 
+function observeListPadding(board) {
+  const addButton = document.querySelector('.task-fab');
+  if (!addButton) return;
+  const contents = [...board.querySelectorAll('.list-content')];
+  function updatePadding() {
+    const button = addButton.getBoundingClientRect();
+    const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
+    const clearAt = button.top - 8;
+    const extra = button.height ? Math.max(0, Math.ceil(boardBottom - clearAt)) : 0;
+    const clearances = contents.map(content => {
+      const body = content.parentElement;
+      const contentBottom = body.getBoundingClientRect().top + content.offsetHeight;
+      return contentBottom > clearAt ? extra : 0;
+    });
+    contents.forEach((content, index) => {
+      content.parentElement.style.setProperty('--list-fab-clearance', `${clearances[index]}px`);
+    });
+  }
+  const observer = new ResizeObserver(updatePadding);
+  for (const element of [board, addButton, ...contents, ...board.querySelectorAll('.list-head')]) {
+    observer.observe(element);
+  }
+  updatePadding();
+  return observer;
+}
+
 function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, listScroll) {
   outgoing.removeAttribute('id');
   outgoing.setAttribute('aria-hidden', 'true');
@@ -526,6 +553,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   settleBoardCrossfade?.();
   settleListReturn?.();
   listNavigation?.cancel();
+  listPaddingObserver?.disconnect();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -550,6 +578,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
+  listPaddingObserver = observeListPadding(board);
   if (!switchingCategory) {
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll);

@@ -270,9 +270,10 @@ button.category-picker-control:hover,button.category-picker-control[aria-expande
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:#777b80 transparent;
-  padding-bottom:max(20px,var(--task-fab-clearance)); scroll-padding-bottom:var(--task-fab-clearance);
+  padding-bottom:max(12px,var(--list-fab-clearance,0px)); scroll-padding-bottom:var(--list-fab-clearance,0px);
   margin-inline:calc(-1 * var(--list-inset))
 }
+.list-content { display:flow-root }
 @supports selector(::-webkit-scrollbar) {
   .list-body { scrollbar-color:auto }
   .list-body::-webkit-scrollbar { width:16px }

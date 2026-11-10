@@ -372,8 +372,8 @@ input.list-title-input[type="text"] {
 }
 .task {
   --task-title-line-height:21px;
-  --task-circle-size:20px;
-  --task-circle-gap:10px;
+  --task-circle-size:16px;
+  --task-circle-gap:18px;
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
@@ -400,7 +400,7 @@ input.list-title-input[type="text"] {
   color:#c4c7c5; border:1.8px solid currentColor; width:var(--task-circle-size); height:var(--task-circle-size); border-radius:50%; display:grid;
   place-content:center; pointer-events:none; transition:background 150ms,border-color 150ms
 }
-.task-check svg { width:18px; height:18px; stroke-width:2.2; opacity:0 }
+.task-check svg { width:var(--task-circle-size); height:var(--task-circle-size); stroke-width:2.2; opacity:0 }
 :where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { border-color:transparent }
 .task-check input:checked+span svg { opacity:1 }

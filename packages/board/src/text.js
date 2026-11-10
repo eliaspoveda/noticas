@@ -4,6 +4,7 @@ import { isAndroid } from './platform.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
   scrollLists: 'Scroll lists', listScrollbar: 'List scrollbar', previousList: 'Previous list', nextList: 'Next list',
+  listArrowKeys: 'Use the Left and Right arrow keys when the board is focused.',
   taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',

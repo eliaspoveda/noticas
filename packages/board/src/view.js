@@ -188,9 +188,10 @@ export function workspaceHTML(state, cat, expandedCompleted) {
       ${cat?.lists.length > 1 ? `<div class="board-footer" hidden>
         <div class="board-scrollbar" role="region" aria-label="${t.listScrollbar}" aria-controls="board" tabindex="-1"></div>
         <div class="board-navigation" role="group" aria-label="${t.scrollLists}">
-          ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" data-direction="-1"')}
-          ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" data-direction="1"')}
+          ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" data-direction="-1"', `${t.previousList}. ${t.listArrowKeys}`)}
+          ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" data-direction="1"', `${t.nextList}. ${t.listArrowKeys}`)}
         </div>
+        <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
       </div>` : ''}
       ${hasLists ? button('task.add', t.addTask, 'plus', 'task-fab', 'aria-haspopup="dialog"') : ''}
     </div>

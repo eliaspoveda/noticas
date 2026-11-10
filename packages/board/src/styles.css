@@ -198,9 +198,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tabs>.category-tab:last-child::before {
   border-start-end-radius:var(--board-surface-radius); border-end-end-radius:var(--board-surface-radius)
 }
-.category-tab-content {
-  position:relative; display:flex; align-items:center; min-width:0; border-radius:6px
-}
+.category-tab-content,.board-navigation>.icon-button { border-radius:6px }
+.category-tab-content { position:relative; display:flex; align-items:center; min-width:0 }
 .category-tab-pill {
   position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr);
   align-items:center; min-width:0; min-height:36px; padding:8px 14px; border-radius:inherit
@@ -297,7 +296,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .board:not(.drag-active,.list-switching) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
-.board-footer { display:none; flex:none; align-items:center; gap:12px; padding:0 var(--board-gutter) 6px }
+.board-footer { display:none; flex:none; align-items:center; gap:12px; padding:0 var(--board-gutter) var(--board-gutter) }
 .board-scrollbar {
   flex:1; min-width:0; height:16px; overflow:scroll hidden; overscroll-behavior-x:contain;
   scrollbar-width:thin; scrollbar-color:#5f6368 transparent
@@ -311,7 +310,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
     background:#5f6368; background-clip:padding-box; border-block:5px solid transparent; border-radius:8px
   }
 }
-.board-navigation { display:flex; flex:none; border-radius:24px; background:var(--surface) }
+.board-navigation { display:flex; flex:none; padding:2px; border-radius:var(--board-surface-radius); background:var(--surface) }
 .board-navigation button[aria-disabled="true"] { opacity:.4; cursor:default; background:none; color:var(--muted) }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);

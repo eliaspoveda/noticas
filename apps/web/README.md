@@ -4,7 +4,7 @@ Noticas is a browser app for organizing tasks into categories and lists. The hos
 
 ## Run locally
 
-With Node.js 22 or newer and Docker running, run `npm ci` and `npm run dev` from `apps/web`. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) and sign in as `owner@noticas.test` with `noticas-local-test`. The board’s **⋯ Options** menu gives access to **Sign out**.
+With Node.js 22 or newer and Docker running, run `npm ci` and `npm run dev` from `apps/web`. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) and sign in as `owner@noticas.test` or `second@noticas.test`. Both local accounts use `noticas-local-test`.
 
 The dev server serves the current source and starts a loopback-only Supabase project with its own database. The first run downloads the Docker images and applies the repository migrations locally. The stack stays running between dev sessions. To stop it, run `npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth` from `apps/web`.
 
@@ -14,6 +14,7 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 
 ## Use Noticas
 
+- **Accounts.** Open your avatar menu and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
 - **Categories.** On a narrow screen, tap the active category to switch categories. Use the top-right **⋯** menu to create a category or open **Edit categories** to rename, delete, or reorder categories. On a wider screen, you can also drag a tab to reorder it or right-click it for rename and delete.
 - **Lists.** Choose **Add list** from the top-right **⋯** menu. Drag a list by its title to reorder it, or onto another category tab to move it there. On a narrow screen, use **Move to category** in the list menu. The list menu also lets you rename or delete a list.
 - **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
@@ -48,9 +49,9 @@ Noticas encrypts the entire backup payload with AES-256-GCM before sending it to
 
 ## Hosted release
 
-The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Keep the existing owner account and keep public sign-ups and anonymous sign-in disabled.
+The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Provision additional accounts through Supabase Auth. Keep public sign-ups and anonymous sign-in disabled.
 
-- With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the existing owner's Auth user ID. Run `npm run build:hosted`. The build contains only public Supabase configuration.
+- With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the original owner's Auth user ID to preserve their existing browser session. Run `npm run build:hosted`. The build contains only public Supabase configuration.
 - After review, apply any pending migrations in the repository's [`supabase/migrations/`](../../supabase/migrations/) directory to the existing Noticas project before deploying `apps/web/dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
 - Existing hosted browser workspaces are picked up from the original per-account storage key. For notes from the standalone app or another origin, export a JSON backup there and restore it in the hosted app. The previous browser copy stays in place.
 - An online refresh checks for the latest release. Offline refreshes use the last complete cached release. If a release needs to be rolled back, build and deploy the previous app code with the current service worker.

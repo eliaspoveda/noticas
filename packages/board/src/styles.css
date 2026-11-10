@@ -77,6 +77,15 @@ a:hover { text-decoration:underline }
 .signin-form input:is(:active,.pointer-focused) { outline:none }
 .signin-form .primary-button { width:100%; min-height:44px; margin-top:20px }
 .signin-error:not(:empty) { margin-top:12px; line-height:1.5 }
+.compact-dialog .signin-fields input { min-height:44px; font-size:16px }
+.compact-dialog .signin-fields input+.field-label { margin-top:12px }
+.account-current { display:grid; gap:4px; margin:0; overflow-wrap:anywhere }
+.account-current small { color:var(--muted) }
+.account-choices { display:grid; gap:8px }
+.signin-page .account-choices { margin-top:16px }
+.account-choices button { justify-content:flex-start; min-height:44px; text-align:start; overflow-wrap:anywhere }
+.account-switch-error { margin:0 }
+.account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
 .icon-button:hover { background:#3c4043; color:var(--ink) }
 #app { height:100dvh }

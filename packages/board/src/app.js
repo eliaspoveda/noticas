@@ -608,6 +608,7 @@ function showMenu(kind, id, trigger, point) {
       + button('category.manage', t.editCategories, null, '', 'role="menuitem"')
       + divider
       + (sync ? '<button type="button" data-action="sync" role="menuitem" aria-haspopup="dialog"><span role="status"></span></button>' : '')
+      + (account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'role="menuitem" aria-haspopup="dialog"') : '')
       + button('settings', t.settings, null, '', 'role="menuitem"');
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
@@ -1499,6 +1500,11 @@ document.addEventListener('click', event => {
       showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
       break;
     case 'settings': settings(); break;
+    case 'account.switch': {
+      const returnTo = menu?.trigger ?? target;
+      account.showSwitcher({ dialog, open: content => openDialog(content, returnTo) });
+      break;
+    }
     case 'account.signOut': signOut(); break;
     case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
@@ -1587,6 +1593,7 @@ if (!android) {
   restoreTaskScreen();
 }
 if (sync) {
+  account.prepareSwitch = () => { saveOpenEdits(); return state === sync.workspace; };
   account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
   account.showPairingApproval = request => {

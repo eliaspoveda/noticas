@@ -1,6 +1,7 @@
 import { account } from './account.js';
-import { ownerId, supabaseUrl, publishableKey } from './auth-config.js';
-import { copy as t } from './text.js';
+import { ownerId as legacyOwnerId, supabaseUrl, publishableKey } from './auth-config.js';
+import { copy as t, escapeHTML as e } from './text.js';
+import { button, compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
 
@@ -17,23 +18,39 @@ window.addEventListener('hashchange', () => {
   else pairingRequest = request;
 });
 
-const client = window.supabase.createClient(supabaseUrl, publishableKey, {
-  auth: { detectSessionInUrl: false },
-  global: {
-    fetch: (input, options) => fetch(input, {
-      ...options,
-      cache: 'no-store',
-      signal: options?.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)])
-        : AbortSignal.timeout(12000),
-    }),
-  },
-});
-const { auth } = client;
+const project = new URL(supabaseUrl).hostname.split('.')[0];
+const legacySessionKey = `sb-${project}-auth-token`;
+const activeKey = `${legacySessionKey}.active`;
+const rememberedPrefix = `${legacySessionKey}.account.`;
+const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+// Keep the original owner's storage key so existing installs stay signed in.
+const sessionKey = id => id === legacyOwnerId ? legacySessionKey : `${legacySessionKey}.${id}`;
+const rememberedKey = id => rememberedPrefix + id;
+const legacyVerifiedKey = `noticas.account.${legacyOwnerId}.verified`;
+const legacyInitialKey = `noticas.account.${legacyOwnerId}.initial`;
 const app = document.querySelector('#app');
-const verifiedKey = `noticas.account.${ownerId}.verified`;
-const initialKey = `noticas.account.${ownerId}.initial`;
 const checkingSession = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
+const switchError = '<p class="signin-error account-switch-error danger-text" role="alert"></p>';
+
+function createClient(id, autoRefreshToken = false) {
+  return window.supabase.createClient(supabaseUrl, publishableKey, {
+    auth: {
+      storageKey: id ? sessionKey(id) : `${legacySessionKey}.login.${crypto.randomUUID()}`,
+      persistSession: Boolean(id),
+      autoRefreshToken,
+      detectSessionInUrl: false,
+    },
+    global: {
+      fetch: (input, options) => fetch(input, {
+        ...options,
+        cache: 'no-store',
+        signal: options?.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)])
+          : AbortSignal.timeout(12000),
+      }),
+    },
+  });
+}
 
 // Local auth development serves source files directly, without an offline cache.
 if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
@@ -45,60 +62,150 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
   }).catch(() => {});
 }
 
-function forgetVerifiedUser() {
-  localStorage.removeItem(verifiedKey);
-  localStorage.removeItem(initialKey);
+function rememberedAccount(id) {
+  if (!localStorage.getItem(sessionKey(id))) return null;
+  const email = localStorage.getItem(rememberedKey(id));
+  if (email !== null) return { id, email, initial: [...email][0] || '' };
+  if (id === legacyOwnerId && localStorage.getItem(legacyVerifiedKey) === '1') {
+    return { id, email: '', initial: localStorage.getItem(legacyInitialKey) || '' };
+  }
+  return null;
 }
 
-function rememberVerifiedUser(user) {
-  const [initial = ''] = user.email?.trim() || '';
+function savedAccounts() {
   try {
-    localStorage.setItem(verifiedKey, '1');
-    localStorage.setItem(initialKey, initial);
-  } catch { /* Online sign-in still works without browser storage. */ }
-  return initial;
+    const ids = new Set([legacyOwnerId]);
+    for (const key of Object.keys(localStorage)) {
+      const id = key.slice(rememberedPrefix.length);
+      if (key.startsWith(rememberedPrefix) && userIdPattern.test(id)) ids.add(id);
+    }
+    return [...ids].map(rememberedAccount).filter(Boolean).sort((a, b) => a.email.localeCompare(b.email));
+  } catch { return []; }
+}
+
+function forgetAccount(id) {
+  try {
+    localStorage.removeItem(rememberedKey(id));
+    if (id === legacyOwnerId) {
+      localStorage.removeItem(legacyVerifiedKey);
+      localStorage.removeItem(legacyInitialKey);
+    }
+    if (localStorage.getItem(activeKey) === id) localStorage.setItem(activeKey, '');
+  } catch { /* Storage can be disabled. */ }
+}
+
+function selectAccount(id) {
+  localStorage.setItem(activeKey, id);
+  pinAccount(id);
+}
+
+function pinAccount(id) {
+  // Tabs can keep different workspaces open. A new tab starts with the last selection.
+  try { sessionStorage.setItem(activeKey, id); } catch { /* Use the browser-wide selection. */ }
+}
+
+function selectedAccount() {
+  try {
+    const id = sessionStorage.getItem(activeKey) ?? localStorage.getItem(activeKey) ?? legacyOwnerId;
+    return userIdPattern.test(id) ? id : '';
+  } catch { return legacyOwnerId; }
+}
+
+function authUnavailable(error) {
+  return error?.name === 'AuthRetryableFetchError' || error?.status >= 500;
+}
+
+async function checkSession(id, client) {
+  let data, error;
+  if (navigator.onLine) {
+    try { ({ data, error } = await client.auth.getUser()); }
+    catch { error = { name: 'AuthRetryableFetchError' }; }
+    if (!error && data?.user?.id === id && !data.user.is_anonymous) {
+      const email = data.user.email?.trim() || '';
+      try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
+      return { profile: { id, email, initial: [...email][0] || '' } };
+    }
+  }
+  if (!navigator.onLine || authUnavailable(error)) {
+    let profile;
+    try { profile = rememberedAccount(id); } catch { /* Offline access requires local storage. */ }
+    return { profile, message: t.signInUnavailable };
+  }
+  forgetAccount(id);
+  return { message: error?.name === 'AuthSessionMissingError' ? '' : t.accountSessionExpired };
 }
 
 function leaveWorkspace() {
-  try { forgetVerifiedUser(); } catch { /* Storage can be disabled. */ }
   account.closeWorkspace?.();
   account.id = null;
-  account.initial = '';
+  account.showPairingApproval = null;
   app.innerHTML = checkingSession;
-  for (const dialog of document.querySelectorAll('dialog')) {
-    dialog.close();
-    dialog.replaceChildren();
+  if (!isAndroid) {
+    const { noticasOverlay, noticasTask, ...entry } = history.state || {};
+    history.replaceState(entry, '');
   }
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   location.reload();
 }
 
-// Also close a board when its session ends in another tab.
-auth.onAuthStateChange((event, session) => {
-  if (event === 'SIGNED_OUT' || session && session.user.id !== ownerId) {
-    try { forgetVerifiedUser(); } catch { /* Storage can be disabled. */ }
-    if (account.id) leaveWorkspace();
-  }
-});
-window.addEventListener('storage', event => {
-  if (account.id && (event.key === verifiedKey || event.key === null) && event.newValue === null) leaveWorkspace();
-});
-window.addEventListener('pageshow', event => {
-  if (event.persisted && account.id) location.reload();
-});
-
-async function openWorkspace(initial) {
-  account.id = ownerId;
-  account.initial = initial;
-  account.client = client;
-  account.pairingRequest = pairingRequest;
+async function openWorkspace({ id, email, initial }, client) {
+  pinAccount(id);
+  Object.assign(account, { id, initial, client, pairingRequest });
   pairingRequest = null;
+
+  function sessionEnded() {
+    if (account.id !== id) return;
+    forgetAccount(id);
+    pinAccount('');
+    leaveWorkspace();
+  }
+
+  // Only tabs using this account close when its session is removed.
+  client.auth.onAuthStateChange((event, session) => {
+    if (session && session.user.id !== id) sessionEnded();
+    else if (event === 'SIGNED_OUT') checkSessionRemoval();
+  });
+  function checkSessionRemoval() {
+    try { if (localStorage.getItem(sessionKey(id)) !== null) return; } catch { /* Fall back to the auth event. */ }
+    sessionEnded();
+  }
+  window.addEventListener('storage', event => {
+    if ((event.key === sessionKey(id) || event.key === null) && event.newValue === null) checkSessionRemoval();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && account.id) location.reload();
+  });
   account.signOut = async () => {
     try {
-      const { error } = await auth.signOut({ scope: 'local' });
-      if (!error && account.id) leaveWorkspace();
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      if (!error) sessionEnded();
       return account.id ? error : null;
     } catch (error) { return error; }
   };
+  account.showSwitcher = ({ dialog, open }) => {
+    function showChoices() {
+      const choices = accountChoices(id);
+      const content = `
+        <p class="account-current"><strong>${e(email || t.account)}</strong><small>${t.currentAccount}</small></p>
+        ${choices}
+        ${switchError}`;
+      open(compactDialogHTML(t.switchAccount, content,
+        button('dialog.close', t.cancel, null, 'secondary-button') +
+        `<button type="button" class="primary-button" data-account-add>${t.addAccount}</button>`));
+      dialog.querySelector('#dialog-title').focus();
+      bindChoices(dialog);
+      dialog.querySelector('[data-account-add]').onclick = () => {
+        open(compactDialogHTML(t.addAccount, signInFields,
+          `<button type="button" class="secondary-button" data-account-back>${t.back}</button>` + signInSubmit,
+          { form: true }));
+        dialog.querySelector('[data-account-back]').onclick = showChoices;
+        bindSignIn(dialog.querySelector('form'), { isOpen: () => dialog.open });
+        dialog.querySelector('#dialog-title').focus();
+      };
+    }
+    showChoices();
+  };
+
   try {
     await import('./app.js');
   } catch (error) {
@@ -109,31 +216,66 @@ async function openWorkspace(initial) {
   }
 }
 
-function showSignIn(message = '') {
-  const fields = `
+async function activate(profile, client) {
+  if (account.prepareSwitch && !account.prepareSwitch()) return t.accountSaveBeforeSwitch;
+  selectAccount(profile.id);
+  if (account.id) leaveWorkspace();
+  else if (pairingRequest) {
+    // Keep the pairing request, which has already been removed from the URL.
+    await openWorkspace(profile, client);
+  } else location.reload();
+  return '';
+}
+
+function accountChoices(excludeId) {
+  const accounts = savedAccounts().filter(({ id }) => id !== excludeId);
+  if (!accounts.length) return '';
+  return `<div class="account-choices" role="group" aria-label="${t.savedAccounts}">${accounts.map(({ id, email }) =>
+    `<button type="button" class="secondary-button" data-account-id="${id}">${e(email || t.account)}</button>`
+  ).join('')}</div>`;
+}
+
+function bindChoices(surface) {
+  const choices = surface.querySelectorAll('[data-account-id]');
+  const action = surface.querySelector('[data-account-add], [type="submit"]');
+  const alert = surface.querySelector('.account-switch-error');
+  for (const choice of choices) choice.onclick = async () => {
+    const isOpen = () => choice.isConnected && (surface === app || surface.open);
+    const id = choice.dataset.accountId;
+    const client = createClient(id, Boolean(pairingRequest));
+    for (const control of choices) control.disabled = true;
+    if (action) action.disabled = true;
+    alert.textContent = '';
+    try {
+      const { profile, message } = await checkSession(id, client);
+      if (!isOpen()) return;
+      alert.textContent = profile ? await activate(profile, client) : message || t.accountSessionExpired;
+    } catch {
+      alert.textContent = t.accountSwitchFailed;
+    } finally {
+      if (account.client !== client) await client.auth.dispose();
+      for (const control of choices) control.disabled = false;
+      if (action) action.disabled = false;
+    }
+  };
+}
+
+const signInFields = `
+  <div class="signin-fields">
     <label class="field-label" for="email">${t.email}</label>
     <input type="email" id="email" name="email" autocomplete="username" required>
     <label class="field-label" for="password">${t.password}</label>
     <input type="password" id="password" name="password" autocomplete="current-password" required>
-    <div class="signin-error danger-text" role="alert"></div>`;
-  const submitButton = `<button type="submit" class="primary-button">${t.signIn}</button>`;
-  app.innerHTML = `<main id="main" class="signin-page" tabindex="-1">
-    ${isAndroid ? `<form class="signin-card" aria-labelledby="signin-title" method="post">
-      <h1 id="signin-title">${t.signInTitle}</h1>
-      ${fields}
-      <div class="dialog-actions">${submitButton}</div>
-    </form>` : `<div class="signin-layout">
-      <h1 class="signin-brand"><img src="./favicon.svg" alt="" width="52" height="52"> Noticas</h1>
-      <form class="signin-form" aria-label="${t.signInTitle}" method="post">
-        ${fields}
-        ${submitButton}
-      </form>
-    </div>`}
-  </main>`;
-  const form = app.querySelector('form');
+    <div class="signin-error danger-text" role="alert"></div>
+  </div>`;
+const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
+
+function bindSignIn(form, { message = '', isOpen = () => true } = {}) {
+  form.method = 'post';
   const { email, password } = form.elements;
-  const submit = form.querySelector('button');
+  const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');
+  const choices = form.closest('.signin-page')?.querySelectorAll('[data-account-id]') ?? [];
   alert.textContent = message;
   if (!isAndroid) {
     form.addEventListener('click', event => {
@@ -145,46 +287,73 @@ function showSignIn(message = '') {
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
+    const login = createClient();
+    let target, saved = false;
+    const canContinue = () => form.isConnected && isOpen();
     submit.disabled = true;
+    for (const choice of choices) choice.disabled = true;
     submit.textContent = t.signingIn;
     alert.textContent = '';
     try {
-      const { data, error } = await auth.signInWithPassword({ email: email.value.trim(), password: password.value });
-      if (!error && data.user?.id === ownerId) {
-        const initial = rememberVerifiedUser(data.user);
-        if (pairingRequest) await openWorkspace(initial);
-        else location.reload();
+      const { data, error } = await login.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+      if (!canContinue()) return;
+      if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {
+        alert.textContent = authUnavailable(error) ? t.signInUnavailable : t.signInRejected;
         return;
       }
-      if (data.session) await auth.signOut({ scope: 'local' });
-      alert.textContent = error && (!error.status || error.status >= 500) ? t.signInUnavailable : t.signInRejected;
+      const id = data.user.id;
+      target = account.id === id ? account.client : createClient(id, Boolean(pairingRequest));
+      const { data: restored, error: restoreError } = await target.auth.setSession(data.session);
+      if (restoreError || restored.user?.id !== id || !localStorage.getItem(sessionKey(id))) {
+        alert.textContent = t.signInUnavailable;
+        return;
+      }
+      saved = true;
+      const address = restored.user.email?.trim() || '';
+      localStorage.setItem(rememberedKey(id), address);
+      if (canContinue()) alert.textContent = await activate({ id, email: address, initial: [...address][0] || '' }, target);
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
+      if (target && account.client !== target) await target.auth.dispose();
+      if (!saved) await login.auth.signOut({ scope: 'local' }).catch(() => {});
+      await login.auth.dispose();
       password.value = '';
       submit.disabled = false;
+      for (const choice of choices) choice.disabled = false;
       submit.textContent = t.signIn;
     }
   };
 }
 
-app.innerHTML = checkingSession;
-const networkError = { name: 'AuthRetryableFetchError' };
-const { data, error } = navigator.onLine
-  ? await auth.getUser().catch(() => ({ data: {}, error: networkError }))
-  : { data: {}, error: networkError };
-const verified = !error && data.user?.id === ownerId;
-let returningOffline = false;
-let initial = '';
-try {
-  if (verified) initial = rememberVerifiedUser(data.user);
-  else if (error?.name === 'AuthRetryableFetchError' || error?.status >= 500) {
-    returningOffline = localStorage.getItem(verifiedKey) === '1';
-    if (returningOffline) [initial = ''] = localStorage.getItem(initialKey) || '';
-  } else forgetVerifiedUser();
-} catch { /* Local access is unavailable without browser storage. */ }
-if (verified || returningOffline) {
-  await openWorkspace(initial);
-} else {
-  showSignIn(data.user ? t.signInRejected : error?.name === 'AuthSessionMissingError' ? '' : t.signInUnavailable);
+function showSignIn(message = '') {
+  pinAccount('');
+  const choices = accountChoices();
+  app.innerHTML = `<main id="main" class="signin-page" tabindex="-1">
+    ${isAndroid ? `<div class="signin-card">
+      <h1 id="signin-title">${t.signInTitle}</h1>
+      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div></form>
+      ${choices}
+      ${choices ? switchError : ''}
+    </div>` : `<div class="signin-layout">
+      <h1 class="signin-brand"><img src="./favicon.svg" alt="" width="52" height="52"> Noticas</h1>
+      <form class="signin-form" aria-label="${t.signInTitle}">${signInFields}${signInSubmit}</form>
+      ${choices}
+      ${choices ? switchError : ''}
+    </div>`}
+  </main>`;
+  bindSignIn(app.querySelector('form'), { message });
+  bindChoices(app);
 }
+
+app.innerHTML = checkingSession;
+const selectedId = selectedAccount();
+if (selectedId) {
+  const client = createClient(selectedId, true);
+  const { profile, message } = await checkSession(selectedId, client);
+  if (profile) await openWorkspace(profile, client);
+  else {
+    await client.auth.dispose();
+    showSignIn(message);
+  }
+} else showSignIn();

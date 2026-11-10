@@ -9,7 +9,10 @@ const bindOption = 'com.docker.network.bridge.host_binding_ipv4';
 const loopback = '127.0.0.1';
 const supabaseUrl = `http://${loopback}:56421`;
 const ownerId = '6c0ca0a7-d65e-4ab6-9f20-030e7daaee19';
-const email = 'owner@noticas.test';
+const accounts = [
+  { id: ownerId, email: 'owner@noticas.test' },
+  { id: '45bfa726-5978-4b0b-87e2-2e888922d06c', email: 'second@noticas.test' },
+];
 const password = 'noticas-local-test';
 const cli = fileURLToPath(new URL('../node_modules/supabase/dist/supabase.js', import.meta.url));
 
@@ -43,12 +46,14 @@ export async function localAuth() {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (url, options) => fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(12000) }) },
   });
-  const { error } = await auth.admin.createUser({ id: ownerId, email, password, email_confirm: true });
-  if (error) {
-    const { data } = await auth.admin.getUserById(ownerId);
-    if (data?.user?.email !== email) throw new Error(`Could not provision the local test account: ${error.message}`);
+  for (const { id, email } of accounts) {
+    const { error } = await auth.admin.createUser({ id, email, password, email_confirm: true });
+    if (error) {
+      const { data } = await auth.admin.getUserById(id);
+      if (data?.user?.email !== email) throw new Error(`Could not provision the local test account: ${error.message}`);
+    }
   }
 
-  console.log(`Local test account: ${email} / ${password}`);
+  console.log(`Local test accounts: ${accounts.map(({ email }) => email).join(', ')} (password: ${password})`);
   return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, ownerId };
 }

@@ -15,6 +15,8 @@ Use Android’s share sheet to send text or a link to Noticas, then review the t
 
 Tap the magnifying glass to search task titles and details across all categories, including completed tasks. Search works offline. Tap a result to jump to the task.
 
+To use another Noticas account, open the avatar menu and choose **Switch account → Add account**. After signing in once, choose either account by email.
+
 The sync service receives encrypted workspaces. App-private copies and exported JSON are plain text. Save your recovery key somewhere you can reach if you lose this device. Clearing app storage or uninstalling removes local copies and unsynced edits.
 
 ## Build

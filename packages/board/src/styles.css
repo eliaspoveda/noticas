@@ -61,10 +61,18 @@ a:hover { text-decoration:underline }
 }
 .skip-link { position:fixed; top:-100px; left:16px; background:var(--surface); padding:12px; z-index:1000 }
 .skip-link:focus { top:12px }
-.signin-page { min-height:100dvh; display:grid; place-items:center; padding:24px; overflow:auto }
-.signin-card { width:min(100%,380px); padding:24px; border:1px solid var(--line); border-radius:24px; background:var(--surface) }
-.signin-card h1 { margin:0 0 24px; font-size:26px; font-weight:400 }
-.signin-error:not(:empty) { margin-top:14px; line-height:1.5 }
+.signin-page { padding:clamp(20px,5vw,64px); overflow:auto }
+.signin-page>[role="status"] { margin:auto; color:var(--muted) }
+.signin-layout { width:min(100%,360px); margin:auto }
+.signin-brand {
+  display:flex; align-items:center; justify-content:center; gap:12px;
+  margin:0 0 32px; font-size:clamp(40px,8vw,56px); line-height:1.1; letter-spacing:-.04em; font-weight:600
+}
+.signin-brand img { flex:none }
+.signin-form input:is([type="email"],[type="password"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
+.signin-form input:is(:active,.pointer-focused) { outline:none }
+.signin-form .primary-button { width:100%; min-height:44px; margin-top:20px }
+.signin-error:not(:empty) { margin-top:12px; line-height:1.5 }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
 .icon-button:hover { background:#3c4043; color:var(--ink) }
 #app { height:100dvh }

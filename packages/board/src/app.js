@@ -714,7 +714,7 @@ function categoryNameDialog(id = null, returnTo) {
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
   const input = dialog.querySelector('#category-title'); input.focus(); input.select();
-  dialogDirty = () => input.value !== original;
+  if (!entity) dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();
     if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }

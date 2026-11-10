@@ -75,21 +75,38 @@ async function openWorkspace() {
 }
 
 function showSignIn(message = '') {
+  const fields = `
+    <label class="field-label" for="email">${t.email}</label>
+    <input type="email" id="email" name="email" autocomplete="username" required>
+    <label class="field-label" for="password">${t.password}</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required>
+    <div class="signin-error danger-text" role="alert"></div>`;
+  const submitButton = `<button type="submit" class="primary-button">${t.signIn}</button>`;
   app.innerHTML = `<main id="main" class="signin-page" tabindex="-1">
-    <form class="signin-card" aria-labelledby="signin-title">
+    ${isAndroid ? `<form class="signin-card" aria-labelledby="signin-title" method="post">
       <h1 id="signin-title">${t.signInTitle}</h1>
-      <label class="field-label" for="email">${t.email}</label>
-      <input type="email" id="email" name="email" autocomplete="username" required>
-      <label class="field-label" for="password">${t.password}</label>
-      <input type="password" id="password" name="password" autocomplete="current-password" required>
-      <div class="signin-error danger-text" role="alert"></div>
-      <div class="dialog-actions"><button type="submit" class="primary-button">${t.signIn}</button></div>
-    </form></main>`;
+      ${fields}
+      <div class="dialog-actions">${submitButton}</div>
+    </form>` : `<div class="signin-layout">
+      <h1 class="signin-brand"><img src="./favicon.svg" alt="" width="52" height="52"> Noticas</h1>
+      <form class="signin-form" aria-label="${t.signInTitle}" method="post">
+        ${fields}
+        ${submitButton}
+      </form>
+    </div>`}
+  </main>`;
   const form = app.querySelector('form');
   const { email, password } = form.elements;
   const submit = form.querySelector('button');
   const alert = form.querySelector('[role="alert"]');
   alert.textContent = message;
+  if (!isAndroid) {
+    form.addEventListener('click', event => {
+      const field = event.target.closest('label')?.control ?? event.target;
+      if (event.detail > 0 && (field === email || field === password)) field.classList.add('pointer-focused');
+    });
+    form.addEventListener('focusout', event => event.target.classList.remove('pointer-focused'));
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;

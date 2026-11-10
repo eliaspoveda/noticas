@@ -151,7 +151,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .category-tabs {
-  --track-line:color-mix(in srgb,var(--line) 40%,var(--surface));
   position:relative; display:flex; flex:1; align-self:stretch; align-items:stretch; min-width:0;
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:#5f6368 transparent
 }
@@ -162,17 +161,15 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 /* Each tab paints its part of the track so it scrolls with the labels. */
 .category-tabs>.category-tab::before {
   content:''; box-sizing:border-box; position:absolute; inset-inline:0; inset-block-start:50%; height:44px;
-  transform:translateY(-50%); background:var(--surface); border-block:1px solid var(--track-line);
+  transform:translateY(-50%); background:var(--surface);
   pointer-events:none
 }
 .category-tabs>.category-tab:first-child { padding-inline-start:4px }
 .category-tabs>.category-tab:last-child { padding-inline-end:4px }
 .category-tabs>.category-tab:first-child::before {
-  border-inline-start:1px solid var(--track-line);
   border-start-start-radius:10px; border-end-start-radius:10px
 }
 .category-tabs>.category-tab:last-child::before {
-  border-inline-end:1px solid var(--track-line);
   border-start-end-radius:10px; border-end-end-radius:10px
 }
 .category-tab-content {
@@ -187,7 +184,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab[aria-selected="true"] { color:var(--ink); font-weight:600 }
 .category-tab[aria-selected="true"] .category-tab-pill {
   background:var(--hover);
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 70%,var(--hover)),0 1px 2px var(--surface)
+  box-shadow:0 1px 2px var(--surface)
 }
 @media(prefers-reduced-motion:no-preference) {
   .category-tab-pill { transition:background-color 105ms,transform 105ms var(--ease) }

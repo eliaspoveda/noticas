@@ -60,10 +60,16 @@ export function taskFieldHTML(task, field) {
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
   const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
-  const control = isAndroid
-    ? (field === 'title' ? `<button type="button" class="task-field-edit" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '')
+  const open = field === 'title'
+    ? `<button type="button" class="task-field-edit" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '';
+  const edit = isAndroid ? ''
     : `<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
-  return `<${tag} class="task-field">${text}${control}</${tag}>`;
+  return `<${tag} class="task-field">${text}${open}${edit}</${tag}>`;
+}
+
+export function resizeTaskInput(input) {
+  input.style.height = '0';
+  input.style.height = `${input.scrollHeight}px`;
 }
 
 export function taskToggleLabel(task) {

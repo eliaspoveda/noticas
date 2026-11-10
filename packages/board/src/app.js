@@ -4,8 +4,9 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
+import { showTaskScreen } from './task-screen.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -40,6 +41,8 @@ let activeInlineEdit = null;
 let activeTaskScreen = null;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const narrow = matchMedia('(max-width: 720px)');
+const usesTaskScreen = () => isAndroid || narrow.matches;
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
 const notification = document.querySelector('#toast');
@@ -52,7 +55,7 @@ let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const categoryManager = document.querySelector('#category-manager');
-const taskScreen = isAndroid ? document.querySelector('#task-screen') : null;
+const taskScreen = document.querySelector('#task-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
@@ -155,11 +158,8 @@ function updateTaskLabels(card, task) {
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
+  card.querySelector('[data-action="task.open"]')?.setAttribute('aria-label', p.openTask(task.title));
   card.setAttribute('aria-label', p.dragTask(task.title));
-}
-function resizeTaskInput(input) {
-  input.style.height = '0';
-  input.style.height = `${input.scrollHeight}px`;
 }
 function handleInlineEditKey(event, finish) {
   if (event.isComposing) return;
@@ -1087,7 +1087,7 @@ function openTaskScreen(card) {
   const list = current()?.lists.find(list => list.id === listId);
   const task = list?.tasks.find(item => item.id === taskId);
   if (!task) return;
-  activeTaskScreen = android.showTaskScreen({
+  activeTaskScreen = showTaskScreen({
     dialog: taskScreen, list, task,
     save: fields => dispatch({ type: 'task.edit', categoryId, listId, taskId, ...fields },
       { render: false, message: 'Task updated.' }),
@@ -1096,7 +1096,10 @@ function openTaskScreen(card) {
       if (edited) renderApp();
       const restored = app.querySelector(`[data-task="${taskId}"]`);
       if (toggle && restored) toggleTask(restored, !task.done, false);
-      else restored?.querySelector('[data-action="task.open"]').focus({ preventScroll: true });
+      else {
+        const selector = usesTaskScreen() ? '[data-action="task.open"]' : '[data-field="title"]';
+        restored?.querySelector(selector)?.focus({ preventScroll: true });
+      }
       sync?.wake();
     },
   });
@@ -1182,7 +1185,7 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
-    if (isAndroid && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
+    if (usesTaskScreen() && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
     return;
   }
   dragController?.cancel();
@@ -1286,8 +1289,10 @@ function saveOpenEdits() {
   activeTaskScreen?.save();
 }
 window.addEventListener('pagehide', saveOpenEdits);
-if (android) document.addEventListener('visibilitychange', () => {
-  if (document.hidden) saveOpenEdits();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (android) saveOpenEdits();
+  else activeTaskScreen?.save();
 });
 window.addEventListener('resize', () => {
   settleBoardCrossfade?.();

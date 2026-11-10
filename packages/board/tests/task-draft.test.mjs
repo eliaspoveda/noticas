@@ -110,7 +110,7 @@ async function fixture() {
   const app = node(), board = node(), tabs = node(), dialog = node();
   Object.defineProperty(app, 'innerHTML', { set() { for (const list of lists.values()) list.cards.length = 0; } });
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['toast', 'category-manager', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'task-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'storage-warning'].map(id => [`#${id}`, node()])]);
   doc.createElement = () => node();
   doc.querySelector = selector => {
     if (fixed.has(selector)) return fixed.get(selector);
@@ -125,7 +125,7 @@ async function fixture() {
   const data = new Map([[STORAGE_KEY, JSON.stringify(exampleWorkspace())]]); let writes = 0;
   const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
   const win = { ...eventTarget(), localStorage: storage };
-  Object.assign(globalThis, { document: doc, window: win, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0 });
+  Object.assign(globalThis, { document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0 });
   const appUrl = new URL('../src/app.js', import.meta.url);
   const source = (await readFile(appUrl, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(path, appUrl).href}'`);
   await import(`data:text/javascript;base64,${Buffer.from(`${source}\n// fixture ${++fixtureId}`).toString('base64')}`);

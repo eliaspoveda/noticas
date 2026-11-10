@@ -16,7 +16,7 @@ If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser ad
 
 - **Categories.** Use the top-right **⋯** menu to create a category or open **Edit categories** to rename, delete, or reorder categories. You can also drag a tab to reorder it or right-click it for rename and delete.
 - **Lists.** Choose **Add list** from the top-right **⋯** menu, drag a list by its title to reorder it, or open its **⋮** menu to rename or delete it.
-- **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. Click a saved task’s title to edit it or reveal the **Details** hint. Click existing details to edit them directly. Drag tasks within or between lists, and check them to move them to **Completed**.
+- **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
 - **Search.** Click the magnifying glass to find tasks by title or details across all categories, including completed tasks. Select a result to open its list and jump to the task. Search works offline.
 - **Undo.** Use **Undo** in the deletion notification to restore what you just deleted.
 

@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { button, iconButton } from './view.js';
+import { button, iconButton, resizeTaskInput } from './view.js';
 
 export function showTaskScreen({ dialog, list, task, save, onClose }) {
   dialog.setAttribute('aria-label', task.title);
@@ -56,5 +56,15 @@ export function showTaskScreen({ dialog, list, task, save, onClose }) {
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', () => close(), { signal });
   dialog.querySelector('[data-action="task.screen-toggle"]').addEventListener('click', () => close(true), { signal });
   dialog.showModal();
+  if (!CSS.supports('field-sizing: content')) {
+    const resize = () => {
+      resizeTaskInput(title);
+      resizeTaskInput(details);
+    };
+    resize();
+    title.addEventListener('blur', resize, { signal });
+    dialog.addEventListener('input', resize, { signal });
+    window.addEventListener('resize', resize, { signal });
+  }
   return { close, save: commit };
 }

@@ -348,6 +348,8 @@ input.list-title-input[type="text"] {
 }
 .task-field { position:relative }
 .task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
+[data-action="task.open"] { display:none }
+[data-platform="android"] [data-action="task.open"] { display:block }
 .task-field a { position:relative; z-index:1 }
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
   display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
@@ -436,6 +438,39 @@ input::placeholder,textarea::placeholder { color:#9aa0a6 }
 textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .dialog-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:27px }
 .dialog-description { font-size:14px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere }
+#task-screen {
+  position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
+  margin:0; padding:0; border:0; border-radius:0; background:var(--paper); box-shadow:none; overflow:hidden
+}
+#task-screen[open] { display:flex; flex-direction:column }
+:root:not([data-platform="android"]) #task-screen {
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+.task-screen-panel {
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding:8px 20px 20px; border-radius:20px; background:var(--surface)
+}
+.task-screen-panel header { margin-inline-start:-12px }
+.task-screen-panel .icon-button { width:48px; height:48px }
+.task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
+.task-screen-list { margin:16px 0 24px; font-size:14px; font-weight:600; overflow-wrap:anywhere }
+#task-screen textarea {
+  display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
+  resize:none; padding:0; border:0; border-radius:4px; overflow-wrap:anywhere
+}
+#task-screen textarea[name="title"] { min-height:44px; font-size:24px; line-height:1.3 }
+.task-screen-details {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:16px;
+  margin-top:8px; color:var(--muted)
+}
+.task-screen-details svg { margin-top:13px }
+#task-screen textarea[name="details"] {
+  min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
+}
+#task-screen textarea::placeholder { color:var(--muted) }
+#task-screen footer { display:flex; justify-content:flex-end; padding:16px 20px 12px }
+#task-screen footer button { min-height:44px; border-radius:24px }
+#task-screen-warning { padding:10px 20px; color:var(--danger); overflow-wrap:anywhere }
 dialog:has(>.compact-dialog) {
   --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);
   width:min(var(--compact-dialog-width),calc(100vw - 24px)); max-width:none; max-height:var(--compact-dialog-height);
@@ -619,6 +654,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(any-pointer:coarse) { .highlight-option { flex-basis:44px; height:44px } }
 @media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
 @media(max-width:720px) {
+  [data-action="task.open"] { display:block }
+  [data-action="task.inline"] { display:none }
   :root { --board-gutter:12px; --list-inset:15px }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }

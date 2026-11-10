@@ -10,6 +10,8 @@ export const copy = {
   editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder categories. Changes save as you go.',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
+  reorderLists: 'Reorder lists',
+  reorderListsHelp: 'Press Space or Enter on a handle to pick up a list. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   saved: isAndroid ? 'Saved on this device' : 'Saved in this browser',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details', detailsPlaceholder: 'Add details, or paste a website link…',

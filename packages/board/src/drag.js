@@ -13,6 +13,10 @@ export function attachCategoryDrag({ list, dialog, ...options }) {
   return attachReorderDrag({ ...options, board: list, ghostHost: dialog }, 'category');
 }
 
+export function attachListReorderDrag({ list, dialog, ...options }) {
+  return attachReorderDrag({ ...options, board: list, ghostHost: dialog }, 'managed-list');
+}
+
 function transformAtCategory(ghost, target) {
   const tab = target.getBoundingClientRect();
   const strip = target.parentElement.getBoundingClientRect();
@@ -66,10 +70,11 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const shifts = new WeakMap();
   const tabs = type === 'tab';
   const lists = type === 'list';
-  const vertical = type === 'category';
-  const itemSelector = vertical ? '[data-managed-category]' : tabs ? '.category-tab' : '.list';
-  const idKey = vertical ? 'managedCategory' : tabs ? 'category' : 'list';
-  const kind = vertical ? 'Category' : tabs ? 'Tab' : 'List';
+  const managedList = type === 'managed-list';
+  const vertical = type === 'category' || managedList;
+  const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
+  const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab' : '.list';
+  const kind = type === 'category' ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';

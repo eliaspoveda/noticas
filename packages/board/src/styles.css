@@ -205,10 +205,13 @@ button.category-picker-control:hover,button.category-picker-control[aria-expande
 :root[data-platform="android"] .list-tabs { display:flex }
 .list-tab {
   position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
-  padding:0 12px; color:var(--muted); font-size:14px
+  padding:0 12px; color:var(--muted); font-size:14px; user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.list-tab:hover,.list-tab[aria-current] { color:var(--ink) }
+.list-tab[aria-current] { color:var(--ink) }
+@media(hover:hover) {
+  .list-tab:hover { color:var(--ink) }
+}
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto 12px 0; height:3px;
   border-radius:3px 3px 0 0; background:var(--accent); transform-origin:left center; pointer-events:none
@@ -497,6 +500,28 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 #editor[open]:has(>.task-composer) { animation:task-composer-in 180ms var(--ease) }
 @keyframes task-composer-in { from { translate:0 100% } to { translate:0 0 } }
+#editor:has(>.list-reorder) {
+  position:fixed; inset:auto 0 0; width:min(100%,720px); max-width:none; margin:0 auto; overflow:hidden;
+  max-height:85dvh; border:0; border-radius:26px 26px 0 0;
+  padding:12px env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  background:var(--hover); box-shadow:none
+}
+#editor[open]:has(>.list-reorder) { animation:task-composer-in 180ms var(--ease) }
+.list-reorder { display:flex; flex-direction:column; max-height:calc(85dvh - 32px - env(safe-area-inset-bottom)) }
+.list-reorder>header { display:flex; align-items:center; justify-content:space-between; padding:0 16px 8px 24px }
+.list-reorder h2 { margin:0; outline:none; font-size:14px; font-weight:500; letter-spacing:normal; color:var(--muted) }
+.list-reorder-rows {
+  position:relative; margin:0; padding:0 16px; list-style:none;
+  overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin
+}
+.list-reorder-row,.list-reorder-row.category-drag-ghost {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  min-height:48px; padding:0 0 0 8px; border:0; font-size:16px
+}
+.list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
+.list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
+.list-reorder-handle:focus-visible { outline-offset:-4px }
+#list-reorder-warning { margin:0 16px 8px; padding:8px; background:#493b23; color:#ffdfa6; border-radius:8px }
 .task-composer { padding-inline:16px }
 .task-composer textarea {
   display:block; field-sizing:content; resize:none; min-height:44px; max-height:min(25dvh,160px);

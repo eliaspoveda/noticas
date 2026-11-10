@@ -2,9 +2,11 @@ const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
 
-export function attachListNavigation(board, strip, reducedMotion) {
+export function attachListNavigation(board, strip, reducedMotion, onReorder) {
   let motion;
   let transformedIndicator;
+  let press;
+  let touchTab;
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
@@ -76,6 +78,7 @@ export function attachListNavigation(board, strip, reducedMotion) {
   }
 
   function cancel() {
+    cancelPress();
     transformIndicator();
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
@@ -136,5 +139,42 @@ export function attachListNavigation(board, strip, reducedMotion) {
   board.addEventListener('pointerdown', interrupt, { capture: true, passive: true });
   strip.addEventListener('touchmove', interrupt, { passive: true });
   for (const element of [board, strip]) element.addEventListener('wheel', interrupt, { passive: true });
+
+  function cancelPress(event) {
+    if (!press || (event?.pointerId !== undefined && event.pointerId !== press.id)) return;
+    clearTimeout(press.timer);
+    press = null;
+  }
+
+  strip.addEventListener('pointerdown', event => {
+    cancelPress();
+    const tab = event.target.closest('.list-tab');
+    touchTab = event.pointerType === 'touch' ? tab : null;
+    if (!touchTab || !event.isPrimary || event.button !== 0) return;
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    press = { id, x, y, timer: setTimeout(() => {
+      press = null;
+      if (tab.isConnected && !document.hidden) onReorder(tab);
+    }, 400) };
+  });
+  strip.addEventListener('pointermove', event => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelPress(event);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'scroll']) {
+    strip.addEventListener(type, cancelPress);
+  }
+  strip.addEventListener('contextmenu', event => {
+    if (touchTab || event.pointerType === 'touch') event.preventDefault();
+  });
+  strip.addEventListener('click', event => {
+    if (!touchTab || !event.detail || touchTab !== event.target.closest('.list-tab')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    touchTab = null;
+  }, true);
+  strip.addEventListener('keydown', event => {
+    const tab = event.target.closest('.list-tab');
+    if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();
+  });
   return { cancel, interrupt, show, sync };
 }

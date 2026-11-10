@@ -9,7 +9,7 @@ import {
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
 import { attachListNavigation } from './list-navigation.js';
-import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
+import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
@@ -43,6 +43,7 @@ let settleBoardCrossfade;
 let settleListReturn;
 let settleTaskStatus;
 let categoryManagerDrag;
+let listReorderDrag;
 let activeInlineEdit = null;
 let activeTaskScreen = null;
 let historyBackPending = false;
@@ -73,7 +74,8 @@ const activeSearch = () => document.querySelector('#task-search:not([inert])');
 let announceTimer;
 let syncAttentionVisible = false;
 function announce(text) {
-  const live = document.querySelector('#category-manager[open] [role="status"]') || document.querySelector('#announcer');
+  const live = document.querySelector('#category-manager[open] [role="status"], #editor[open] .list-reorder [role="status"]')
+    || document.querySelector('#announcer');
   live.textContent = '';
   clearTimeout(announceTimer);
   announceTimer = setTimeout(() => { live.textContent = text; }, 35);
@@ -120,7 +122,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
 }
 function refreshStatus() {
   const message = storageError || sync?.error;
-  for (const selector of ['#storage-warning', '#category-manager-warning', '#task-screen-warning']) {
+  for (const selector of ['#storage-warning', '#category-manager-warning', '#task-screen-warning', '#list-reorder-warning']) {
     const warning = document.querySelector(selector);
     if (warning) { warning.hidden = !message; warning.innerHTML = `<span>${e(message || '')}</span>${(sync?.readOnly ?? loaded?.readOnly) ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
   }
@@ -312,14 +314,14 @@ function editTaskField(trigger, { hideOutline = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
   input.addEventListener('input', () => { clearError(); resizeTaskInput(input); });
 }
-function moveList(listId, index) {
+function moveList(listId, index, { render = false } = {}) {
   const lists = current()?.lists ?? [];
   const from = lists.findIndex(list => list.id === listId);
   if (from < 0 || from === index) return;
   if (!dispatch({ type: 'list.move', listId, index }, {
-    render: false,
+    render,
     message: p.position(lists[from].name, index, lists.length),
-  })) return;
+  }) || render) return;
   const tab = listTab(listId);
   const strip = tab.parentElement;
   const peers = [...strip.children].filter(peer => peer !== tab);
@@ -521,7 +523,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   tabs.scrollLeft = tabsScroll;
   if (!compactCategories() && state.selectedId !== previousCategory) document.querySelector(`#category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const listTabs = document.querySelector('.list-tabs');
-  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches) : null;
+  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder) : null;
   if (listTabs) {
     if (state.selectedId === previousCategory) {
       listTabs.scrollLeft = listTabsScroll;
@@ -669,6 +671,38 @@ function editCategories() {
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
 }
+function openListReorder(tab) {
+  const lists = current()?.lists;
+  if (!lists || lists.length < 2 || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
+  const triggerId = tab.dataset.id;
+  activeInlineEdit?.();
+  closeMenu(false);
+  listNavigation.interrupt();
+  const rows = lists.map(({ id, name }) => `<li class="list-reorder-row" data-managed-list="${id}">
+    <span>${e(name)}</span>
+    <button type="button" class="icon-button list-reorder-handle" data-drag aria-label="${e(p.drag(name))}"
+      aria-describedby="list-reorder-help">${icon('grip')}</button>
+  </li>`).join('');
+  openDialog(`<div class="list-reorder">
+    <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close')}</header>
+    <div id="list-reorder-warning" role="alert" hidden></div>
+    <ol class="list-reorder-rows" role="list">${rows}</ol>
+    <p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>`, listTab(triggerId));
+  listReorderDrag = attachListReorderDrag({
+    ...dragFeedback, dialog, list: dialog.querySelector('.list-reorder-rows'),
+    onDrop(id, index) {
+      const activeId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
+      moveList(id, index, { render: true });
+      if (activeId) showList(activeId);
+      dialogReturn = listTab(triggerId);
+    },
+  });
+  refreshStatus();
+  pulse();
+  return true;
+}
 function openDialog(content, returnTo) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
@@ -688,6 +722,8 @@ function closeDialog(force = false) {
     const content = dialog.querySelector('.compact-dialog-body') || dialog;
     content.append(warning); warning.querySelector('button').focus(); return;
   }
+  listReorderDrag?.cancel();
+  listReorderDrag = null;
   dialog.close(); dialog.classList.remove('settings-closing'); dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
@@ -1471,7 +1507,7 @@ document.addEventListener('keydown', event => {
     selectCategory(state.categories[next].id);
   }
 });
-dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.task-composer)'));
+dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
 categoryManager.addEventListener('close', () => {
@@ -1495,6 +1531,7 @@ window.addEventListener('resize', () => {
   listNavigation?.cancel();
   dragController?.cancel();
   categoryManagerDrag?.cancel();
+  listReorderDrag?.cancel();
   closeMenu(false);
   labelCategoryPanel();
   listNavigation?.sync();
@@ -1547,6 +1584,7 @@ if (android) window.noticasBack = () => {
   const recoveryConfirmation = document.querySelector('#recovery-confirmation[open]');
   if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
+  else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (recoveryConfirmation) recoveryConfirmation.close();
   else if (dialog.open) {
     const back = dialog.querySelector('[data-action="settings.back"]');

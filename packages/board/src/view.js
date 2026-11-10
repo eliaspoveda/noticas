@@ -1,5 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
+import { account } from './account.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -10,19 +11,28 @@ export function iconButton(action, label, glyph, attrs = '') {
   return button(action, label, glyph, 'icon-button', `aria-label="${escapedLabel}" title="${escapedLabel}" ${attrs}`);
 }
 
-export function highlightPickerHTML(selected) {
-  const options = Object.entries(t.highlightColours).map(([colour, label]) => `<label class="highlight-option" data-highlight="${colour}">
-    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"
-      aria-label="${e(label)}"${colour === selected ? ' checked' : ''}>
-    <span class="highlight-swatch" aria-hidden="true">${icon('check')}</span>
+export function colourPickerHTML(name, label, selected) {
+  const options = Object.entries(t.colours).map(([colour, colourLabel]) => `<label class="colour-option" data-highlight="${colour}">
+    <input type="radio" class="sr-only" name="${name}-colour" value="${colour}"
+      aria-label="${e(colourLabel)}"${colour === selected ? ' checked' : ''}>
+    <span class="colour-swatch" aria-hidden="true">${icon('check')}</span>
   </label>`).join('');
-  return `<div class="highlight-picker">
-    <div class="highlight-row" role="radiogroup" aria-labelledby="highlight-colour-label">
-      <span id="highlight-colour-label">${t.highlightColour}</span>
-      <div class="highlight-options">${options}</div>
+  return `<div id="${name}-picker">
+    <div class="colour-row" role="radiogroup" aria-labelledby="${name}-colour-label">
+      <span id="${name}-colour-label">${e(label)}</span>
+      <div class="colour-options">${options}</div>
     </div>
-    <p class="highlight-status danger-text" role="status"></p>
+    <p class="colour-status danger-text" role="status"></p>
   </div>`;
+}
+
+function workspaceMenuButtonHTML() {
+  const menuAttrs = 'aria-haspopup="menu" aria-expanded="false"';
+  if (!account.id) return iconButton('category.menu', 'Options', 'dots', menuAttrs);
+  return `<button type="button" class="icon-button" data-action="category.menu" ${menuAttrs}
+    aria-label="${t.accountOptions}" title="${t.accountOptions}">
+    <span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>
+  </button>`;
 }
 
 function categoryNavigationHTML({ categories }, cat) {
@@ -51,7 +61,7 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
-      ${iconButton('category.menu', 'Options', 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+      ${workspaceMenuButtonHTML()}
     </div>
   </div>`;
 }

@@ -4,7 +4,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML, resizeTaskInput,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -21,7 +21,13 @@ import { isAndroid } from './platform.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
-const highlightKey = 'noticas.highlight.v1';
+const highlightPreference = {
+  name: 'highlight', key: 'noticas.highlight.v1', label: t.highlightColour, saveFailed: t.highlightSaveFailed,
+};
+const avatarPreference = account.id ? {
+  name: 'avatar', key: `noticas.account.${account.id}.avatar-colour`, label: t.avatarColour, saveFailed: t.avatarSaveFailed,
+} : null;
+const colourPreferences = [highlightPreference, avatarPreference].filter(Boolean);
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const sync = account.client ? createSync({
@@ -586,7 +592,7 @@ function showMenu(kind, id, trigger, point) {
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'category' ? 'Options' : 'List options';
+    : kind === 'task' || kind === 'category' ? trigger.getAttribute('aria-label') : 'List options';
   el.setAttribute('aria-label', label);
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
@@ -985,17 +991,33 @@ function removeEntity(kind, id, returnTo) {
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = doRemove;
 }
-function applyHighlight(value) {
-  const colour = Object.hasOwn(t.highlightColours, value) ? value : 'yellow';
-  document.documentElement.dataset.highlight = colour;
+function applyColour(name, value) {
+  const colour = Object.hasOwn(t.colours, value) ? value : 'yellow';
+  document.documentElement.dataset[name] = colour;
   if (!dialog.open) return;
-  const input = dialog.querySelector(`[name="highlight-colour"][value="${colour}"]`);
+  const input = dialog.querySelector(`[name="${name}-colour"][value="${colour}"]`);
   if (input) input.checked = true;
 }
-function restoreHighlight() {
+function restoreColour({ name, key }) {
   let colour;
-  try { colour = storage.getItem(highlightKey); } catch { /* Use the default when storage is unavailable. */ }
-  applyHighlight(colour);
+  try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
+  applyColour(name, colour);
+}
+function colourPicker({ name, label }) {
+  return colourPickerHTML(name, label, document.documentElement.dataset[name]);
+}
+function bindColourPicker({ name, key, saveFailed }) {
+  const picker = dialog.querySelector(`#${name}-picker`);
+  picker.onchange = ({ target }) => {
+    applyColour(name, target.value);
+    const status = picker.querySelector('.colour-status');
+    try {
+      storage.setItem(key, target.value);
+      status.textContent = '';
+    } catch {
+      status.textContent = saveFailed;
+    }
+  };
 }
 function positionSettings() {
   const trigger = app.querySelector('.topbar [data-action="category.menu"]');
@@ -1005,11 +1027,11 @@ function positionSettings() {
   dialog.style.setProperty('--settings-right', `${Math.max(12, innerWidth - right)}px`);
 }
 
-function settings({ fromRestore = false } = {}) {
+function settings(returnAction) {
   const canVibrate = android || typeof navigator.vibrate === 'function';
   const content = `<div class="settings-content">
     <div class="settings-section">
-      ${highlightPickerHTML(document.documentElement.dataset.highlight)}
+      ${colourPicker(highlightPreference)}
       ${canVibrate ? `<label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
@@ -1022,30 +1044,29 @@ function settings({ fromRestore = false } = {}) {
       ${button('backup.restore', t.restoreBackup)}
     </div>
     ${account.signOut ? `<div class="settings-actions">
+      ${button('settings.avatar', t.avatar, null, '', 'aria-haspopup="dialog"')}
       ${button('pair.scan', 'Scan pairing code')}
       ${button('account.signOut', t.signOut)}
     </div>` : ''}
   </div>`;
   positionSettings();
-  openDialog(compactDialogHTML(t.settings, content),
-    fromRestore ? dialogReturn : undefined);
-  const focus = fromRestore ? '[data-action="backup.restore"]' : '#dialog-title';
+  openDialog(compactDialogHTML(t.settings, content), returnAction ? dialogReturn : undefined);
+  const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
-  dialog.querySelector('.highlight-picker').onchange = ({ target }) => {
-    applyHighlight(target.value);
-    const status = dialog.querySelector('.highlight-status');
-    try {
-      storage.setItem(highlightKey, target.value);
-      status.textContent = '';
-    } catch {
-      status.textContent = t.highlightSaveFailed;
-    }
-  };
+  bindColourPicker(highlightPreference);
   if (!canVibrate) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse();
   };
+}
+function showAvatarSettings() {
+  if (!avatarPreference) return;
+  const content = `<div class="settings-content">${colourPicker(avatarPreference)}</div>`;
+  const back = button('settings.back', t.back, null, 'secondary-button', 'data-return-action="settings.avatar"');
+  openDialog(compactDialogHTML(t.avatar, content, back), dialogReturn);
+  dialog.querySelector('#dialog-title').focus();
+  bindColourPicker(avatarPreference);
 }
 async function signOut() {
   activeInlineEdit?.();
@@ -1078,7 +1099,7 @@ function showBackupRestore() {
     <div><label class="field-label" for="backup-file">${t.backupFile}</label>
       <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
     <div class="danger-text backup-restore-error" role="alert"></div>`;
-  const actions = `${button('settings.back', t.back, null, 'secondary-button')}
+  const actions = `${button('settings.back', t.back, null, 'secondary-button', 'data-return-action="backup.restore"')}
     <button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
   openDialog(compactDialogHTML(t.restoreBackup, content, actions, { wide: true }), dialogReturn);
   const input = dialog.querySelector('#backup-file');
@@ -1462,7 +1483,8 @@ document.addEventListener('click', event => {
       downloadBackup(serializeBackup(state));
       break;
     case 'backup.restore': showBackupRestore(); break;
-    case 'settings.back': settings({ fromRestore: true }); break;
+    case 'settings.avatar': showAvatarSettings(); break;
+    case 'settings.back': settings(target.dataset.returnAction); break;
     case 'sync': {
       const returnTo = menu?.trigger ?? target;
       activeInlineEdit?.();
@@ -1546,7 +1568,9 @@ document.addEventListener('scroll', event => {
 }, true);
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
-  if (event.key === highlightKey || event.key === null) restoreHighlight();
+  for (const preference of colourPreferences) {
+    if (event.key === preference.key || event.key === null) restoreColour(preference);
+  }
   const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
   if (event.key !== null && !keys.includes(event.key)) return;
   if (sync) sync.stale();
@@ -1555,7 +1579,7 @@ window.addEventListener('storage', event => {
   refreshStatus();
   announce(storageError);
 });
-restoreHighlight();
+colourPreferences.forEach(restoreColour);
 renderApp();
 if (loaded?.fresh) persist();
 if (!android) {

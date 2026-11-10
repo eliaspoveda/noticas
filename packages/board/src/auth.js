@@ -32,6 +32,7 @@ const client = window.supabase.createClient(supabaseUrl, publishableKey, {
 const { auth } = client;
 const app = document.querySelector('#app');
 const verifiedKey = `noticas.account.${ownerId}.verified`;
+const initialKey = `noticas.account.${ownerId}.initial`;
 const checkingSession = `<main id="main" class="signin-page" tabindex="-1"><p role="status">${t.checkingSession}</p></main>`;
 
 // Local auth development serves source files directly, without an offline cache.
@@ -44,10 +45,25 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
   }).catch(() => {});
 }
 
+function forgetVerifiedUser() {
+  localStorage.removeItem(verifiedKey);
+  localStorage.removeItem(initialKey);
+}
+
+function rememberVerifiedUser(user) {
+  const [initial = ''] = user.email?.trim() || '';
+  try {
+    localStorage.setItem(verifiedKey, '1');
+    localStorage.setItem(initialKey, initial);
+  } catch { /* Online sign-in still works without browser storage. */ }
+  return initial;
+}
+
 function leaveWorkspace() {
-  try { localStorage.removeItem(verifiedKey); } catch { /* Storage can be disabled. */ }
+  try { forgetVerifiedUser(); } catch { /* Storage can be disabled. */ }
   account.closeWorkspace?.();
   account.id = null;
+  account.initial = '';
   app.innerHTML = checkingSession;
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.close();
@@ -59,7 +75,7 @@ function leaveWorkspace() {
 // Also close a board when its session ends in another tab.
 auth.onAuthStateChange((event, session) => {
   if (event === 'SIGNED_OUT' || session && session.user.id !== ownerId) {
-    try { localStorage.removeItem(verifiedKey); } catch { /* Storage can be disabled. */ }
+    try { forgetVerifiedUser(); } catch { /* Storage can be disabled. */ }
     if (account.id) leaveWorkspace();
   }
 });
@@ -70,8 +86,9 @@ window.addEventListener('pageshow', event => {
   if (event.persisted && account.id) location.reload();
 });
 
-async function openWorkspace() {
+async function openWorkspace(initial) {
   account.id = ownerId;
+  account.initial = initial;
   account.client = client;
   account.pairingRequest = pairingRequest;
   pairingRequest = null;
@@ -86,6 +103,7 @@ async function openWorkspace() {
     await import('./app.js');
   } catch (error) {
     account.id = null;
+    account.initial = '';
     app.innerHTML = '<main id="main" class="signin-page" tabindex="-1"><p role="alert">Noticas couldn’t open your workspace. <a href="">Reload Noticas</a></p></main>';
     console.error(error);
   }
@@ -133,8 +151,8 @@ function showSignIn(message = '') {
     try {
       const { data, error } = await auth.signInWithPassword({ email: email.value.trim(), password: password.value });
       if (!error && data.user?.id === ownerId) {
-        try { localStorage.setItem(verifiedKey, '1'); } catch { /* Online sign-in still works. */ }
-        if (pairingRequest) await openWorkspace();
+        const initial = rememberVerifiedUser(data.user);
+        if (pairingRequest) await openWorkspace(initial);
         else location.reload();
         return;
       }
@@ -157,15 +175,16 @@ const { data, error } = navigator.onLine
   : { data: {}, error: networkError };
 const verified = !error && data.user?.id === ownerId;
 let returningOffline = false;
+let initial = '';
 try {
-  if (verified) localStorage.setItem(verifiedKey, '1');
+  if (verified) initial = rememberVerifiedUser(data.user);
   else if (error?.name === 'AuthRetryableFetchError' || error?.status >= 500) {
     returningOffline = localStorage.getItem(verifiedKey) === '1';
-  }
-  else localStorage.removeItem(verifiedKey);
+    if (returningOffline) [initial = ''] = localStorage.getItem(initialKey) || '';
+  } else forgetVerifiedUser();
 } catch { /* Local access is unavailable without browser storage. */ }
 if (verified || returningOffline) {
-  await openWorkspace();
+  await openWorkspace(initial);
 } else {
   showSignIn(data.user ? t.signInRejected : error?.name === 'AuthSessionMissingError' ? '' : t.signInUnavailable);
 }

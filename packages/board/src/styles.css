@@ -22,16 +22,16 @@
   color:var(--ink);
   background:var(--paper)
 }
-:root,[data-highlight="yellow"] {
+:root,[data-highlight="yellow"],:root[data-avatar="yellow"] .account-avatar {
   --accent:#ceb57d; --accent-soft:#3d3525; --accent-hover:#dbc592; --accent-ink:#3b2c00
 }
-[data-highlight="blue"] {
+[data-highlight="blue"],:root[data-avatar="blue"] .account-avatar {
   --accent:#a8c7fa; --accent-soft:#283549; --accent-hover:#c2d7fb; --accent-ink:#062e6f
 }
-[data-highlight="green"] {
+[data-highlight="green"],:root[data-avatar="green"] .account-avatar {
   --accent:#a8dab5; --accent-soft:#293d31; --accent-hover:#c1ebcd; --accent-ink:#10351e
 }
-[data-highlight="purple"] {
+[data-highlight="purple"],:root[data-avatar="purple"] .account-avatar {
   --accent:#d7bafa; --accent-soft:#3c304b; --accent-hover:#e5d0fc; --accent-ink:#351953
 }
 * { box-sizing:border-box }
@@ -59,7 +59,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 button:disabled:focus { outline:none }
 a { color:var(--accent); text-underline-offset:3px; text-decoration:none }
 a:hover { text-decoration:underline }
-.sr-only,.icon-button>span,.task-fab>span {
+.sr-only,.icon-button>span:not(.account-avatar),.task-fab>span {
   position:absolute; width:1px; height:1px; padding:0; margin:-1px;
   overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0
 }
@@ -106,6 +106,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-actions { --action-gap:8px; display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap) }
 .category-actions>button { flex-shrink:0 }
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
+.account-avatar {
+  display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%;
+  font-size:16px; font-weight:600; line-height:1; text-transform:uppercase;
+  background:var(--accent); color:var(--accent-ink)
+}
+.account-avatar svg { width:17px; height:17px }
 .task-search {
   --search-width:min(30vw,240px);
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
@@ -682,26 +688,26 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 #category-manager-warning { border-radius:8px; margin:12px 0 }
 .danger-button { min-height:40px; padding:10px 20px; background:var(--danger); color:#601410; border-radius:20px; font-size:14px }
 .danger-button:hover { background:#f8d5d3 }
-.highlight-row { display:grid; grid-template-columns:auto minmax(min-content,1fr); align-items:center; gap:8px }
-.highlight-row>span { font-weight:500 }
-.highlight-options { display:flex; justify-content:flex-end; gap:4px }
-.highlight-option {
+.colour-row { display:grid; grid-template-columns:minmax(0,1fr) min(57%,188px); align-items:center; gap:8px }
+.colour-row>span { font-weight:500 }
+.colour-options { display:flex; justify-content:flex-end; gap:4px }
+.colour-option {
   position:relative; display:grid; place-items:center; flex:0 1 36px; min-width:24px; height:36px;
   border:1px solid transparent; border-radius:50%; cursor:pointer
 }
-.highlight-option:hover { background:var(--paper) }
-.highlight-option:has(input:checked) {
+.colour-option:hover { background:var(--paper) }
+.colour-option:has(input:checked) {
   background:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 55%,var(--accent-soft))
 }
-.highlight-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
-.highlight-swatch {
+.colour-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+.colour-swatch {
   display:grid; place-items:center; width:20px; height:20px; border-radius:50%;
   color:var(--accent-ink); background:var(--accent)
 }
-.highlight-swatch svg { width:13px; height:13px; stroke-width:2.5; visibility:hidden }
-.highlight-option:has(input:checked) .highlight-swatch svg { visibility:visible }
-.highlight-status { margin:0; font-size:12px; line-height:1.6 }
-.highlight-status:not(:empty) { margin-top:8px }
+.colour-swatch svg { width:13px; height:13px; stroke-width:2.5; visibility:hidden }
+.colour-option:has(input:checked) .colour-swatch svg { visibility:visible }
+.colour-status { margin:0; font-size:12px; line-height:1.6 }
+.colour-status:not(:empty) { margin-top:8px }
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--accent); cursor:pointer; flex-shrink:0 }
@@ -714,7 +720,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
 .settings-actions button:hover { background:var(--paper) }
-.settings-actions [data-action="backup.restore"]::after {
+.settings-actions :is([data-action="backup.restore"],[data-action="settings.avatar"])::after {
   content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
@@ -797,7 +803,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { align-self:start; margin-top:10px }
   .completed-toggle { min-height:44px }
 }
-@media(any-pointer:coarse) { .highlight-option { flex-basis:44px; height:44px } }
+@media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }
 @media(max-width:1100px) { .topbar { padding-inline-end:18px; gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
@@ -846,8 +852,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
   .topbar { padding-inline-start:calc(var(--board-gutter) - var(--tab-inline-padding) - 1px) }
-  .highlight-option:has(input:checked) { border-color:Highlight }
-  .highlight-swatch,.settings-switch::before { border:1px solid ButtonText }
+  .colour-option:has(input:checked) { border-color:Highlight }
+  .colour-swatch,.account-avatar,.settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; border-color:ButtonText }

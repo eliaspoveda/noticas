@@ -831,6 +831,9 @@ function openDialog(content, returnTo, direction) {
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
   cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
+  const anchor = returnTo && returnTo === settingsTrigger() ? returnTo : null;
+  dialog.classList.toggle('settings-dialog', Boolean(anchor));
+  if (anchor) positionSettings(anchor);
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
@@ -872,7 +875,9 @@ function closeDialog(force = false) {
   listReorderDrag?.cancel();
   listReorderDrag = null;
   cancelDialogMotion();
-  dialog.close(); dialog.classList.remove('dialog-closing', 'dialog-navigating'); dialogDirty = () => false;
+  dialog.close();
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'settings-dialog');
+  dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -947,7 +952,8 @@ function openSearchResult({ categoryId, id }) {
   });
 }
 function dismissDialog() {
-  const content = dialog.querySelector('.settings-content, :scope > .list-reorder');
+  const content = dialog.classList.contains('settings-dialog') ? dialog.firstElementChild
+    : dialog.querySelector(':scope > .list-reorder');
   if (!content || reduce.matches) return closeDialog();
   if (dialog.classList.contains('dialog-closing')) return;
 
@@ -1195,8 +1201,7 @@ function bindColourPicker({ name, key, saveFailed }) {
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
-function positionSettings() {
-  const trigger = settingsTrigger();
+function positionSettings(trigger = settingsTrigger()) {
   if (!trigger) return;
   const { bottom, right } = trigger.getBoundingClientRect();
   dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
@@ -1231,7 +1236,6 @@ function settings(returnAction) {
       ${account.signOut ? button('account.signOut', t.signOut) : ''}
     </div>` : ''}
   </div>`;
-  positionSettings();
   openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), settingsTrigger(), returnAction ? 'back' : undefined);
   refreshSyncStatus();
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
@@ -1760,7 +1764,7 @@ window.addEventListener('resize', () => {
   closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
-  if (dialog.open && dialog.querySelector('.settings-content')) positionSettings();
+  if (dialog.open && dialog.classList.contains('settings-dialog')) positionSettings();
 });
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {

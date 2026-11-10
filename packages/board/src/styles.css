@@ -712,7 +712,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .compact-dialog-body {
   display:grid; gap:12px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 16px 16px
 }
-.compact-dialog>h2.sr-only+.compact-dialog-body { padding-top:16px }
+.compact-dialog>h2.sr-only+.compact-dialog-body:has(>.settings-content) { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
 .compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {
@@ -723,7 +723,7 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 }
 .compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
 .compact-dialog>.dialog-actions>button[hidden] { display:none }
-.compact-dialog-body>#sync-pair { justify-self:start }
+.compact-dialog-body>:is(#sync-pair,#sync-scan) { justify-self:start }
 .sync-key-row { display:flex; align-items:center; gap:8px }
 .sync-key-row>input { flex:1; min-width:0 }
 .sync-key-row>button { flex:none; min-height:44px; padding:0 4px; white-space:nowrap; text-decoration:underline }
@@ -790,18 +790,23 @@ dialog[open]:has(.settings-content):not(.dialog-closing) { animation:settings-in
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--accent); cursor:pointer; flex-shrink:0 }
-.settings-content { display:grid; gap:12px }
-.settings-content>*+* { padding-top:12px; border-top:1px solid #444746 }
-.settings-section { display:grid; gap:8px }
-.settings-actions { display:grid; gap:2px }
+.settings-content { display:grid; gap:5px }
+.settings-content>*+* { padding-top:5px; border-top:1px solid #444746 }
+.settings-actions { display:grid }
 .settings-actions button {
   justify-content:space-between; gap:12px; min-height:40px;
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
 .settings-actions button:hover { background:var(--paper) }
-.settings-actions [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) { color:#ffdfa6 }
-.settings-actions [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) { color:var(--accent) }
-.settings-actions :is([data-action="backup.restore"],[data-action="settings.avatar"])::after {
+.settings-sync-status {
+  display:flex; align-items:center; gap:4px; margin-inline-start:auto; color:var(--muted); text-align:end;
+  font-size:13px; overflow-wrap:anywhere
+}
+.settings-sync-status svg { display:none; width:14px; height:14px; stroke-width:2 }
+[data-mode="synced"] .settings-sync-status svg { display:block }
+[data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) .settings-sync-status { color:#ffdfa6; font-weight:600 }
+[data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) .settings-sync-status { color:var(--accent) }
+.settings-actions button[aria-haspopup="dialog"]::after {
   content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }

@@ -1176,12 +1176,16 @@ function positionSettings() {
 
 function settings(returnAction) {
   const content = `<div class="settings-content">
-    ${sync || account.showSwitcher ? `<div class="settings-actions">
-      ${sync ? '<button type="button" data-action="sync" aria-haspopup="dialog" aria-labelledby="settings-sync-label"><span id="settings-sync-label" role="status"></span></button>' : ''}
-      ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
+    ${sync ? `<div class="settings-actions">
+      <button type="button" data-action="sync" aria-haspopup="dialog"
+        aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
+        <span id="settings-sync-label">${t.sync}</span>
+        <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status"></span></span>
+      </button>
     </div>` : ''}
-    <div class="settings-section">
+    <div class="settings-actions">
       ${colourPicker(highlightPreference)}
+      ${avatarPreference ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
       ${android ? `<label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
@@ -1191,12 +1195,11 @@ function settings(returnAction) {
     </div>
     <div class="settings-actions">
       ${button('backup.export', t.exportBackup)}
-      ${button('backup.restore', t.restoreBackup)}
+      ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
     </div>
-    ${account.signOut ? `<div class="settings-actions">
-      ${button('settings.avatar', t.avatar, null, '', 'aria-haspopup="dialog"')}
-      ${button('pair.scan', 'Scan pairing code')}
-      ${button('account.signOut', t.signOut)}
+    ${account.showSwitcher || account.signOut ? `<div class="settings-actions">
+      ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
+      ${account.signOut ? button('account.signOut', t.signOut) : ''}
     </div>` : ''}
   </div>`;
   positionSettings();
@@ -1215,7 +1218,7 @@ function showAvatarSettings() {
   if (!avatarPreference) return;
   const content = `<div class="settings-content">${colourPicker(avatarPreference)}</div>`;
   const back = button('settings.back', t.back, null, 'secondary-button', 'data-return-action="settings.avatar"');
-  openDialog(compactDialogHTML(t.avatar, content, back), dialogReturn);
+  openDialog(compactDialogHTML(t.avatarColour, content, back), dialogReturn);
   dialog.querySelector('#dialog-title').focus();
   bindColourPicker(avatarPreference);
 }
@@ -1623,18 +1626,19 @@ document.addEventListener('click', event => {
     case 'settings.avatar': showAvatarSettings(); break;
     case 'settings.back': settings(target.dataset.returnAction); break;
     case 'sync': {
-      const returnTo = dialog.contains(target) ? dialogReturn : target;
+      const fromSettings = dialog.contains(target);
+      const returnTo = fromSettings ? dialogReturn : target;
       activeInlineEdit?.();
       showSyncDialog({
         sync, workspace: state, dialog, open: openDialog, close: closeDialog, download: downloadBackup, returnTo, dismissOnBackdrop,
+        back: fromSettings ? () => settings('sync') : null,
         pair: () => showPairingCode({ client: account.client, sync, dialog, open: html => openDialog(html, returnTo), close: closeDialog, announce }),
+        scan: back => showPairingScanner({
+          dialog, open: html => openDialog(html, returnTo), close: closeDialog, back, approve: account.showPairingApproval,
+        }),
       });
       break;
     }
-    case 'pair.scan':
-      activeInlineEdit?.();
-      showPairingScanner({ dialog, open: html => openDialog(html, dialogReturn), close: closeDialog, approve: account.showPairingApproval });
-      break;
     case 'settings': settings(); break;
     case 'account.switch':
       account.showSwitcher({ dialog, open: content => openDialog(content, dialogReturn) });
@@ -1772,7 +1776,7 @@ if (android) window.noticasBack = () => {
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (recoveryConfirmation) recoveryConfirmation.close();
   else if (dialog.open) {
-    const back = dialog.querySelector('[data-action="settings.back"]');
+    const back = dialog.querySelector('[data-action="settings.back"], [data-action="dialog.back"]');
     if (back) back.click();
     else dismissDialog();
   } else if (categoryManager.open) categoryManager.close();

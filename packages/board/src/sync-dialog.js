@@ -70,7 +70,7 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBack
 }
 
 export function showSyncDialog(options) {
-  const { sync, workspace, dialog, open, close, download, returnTo, pair, dismissOnBackdrop } = options;
+  const { sync, workspace, dialog, open, close, download, returnTo, back, pair, scan, dismissOnBackdrop } = options;
   const { label, mode, detail } = sync.status;
   const conflict = sync.conflict;
   const recoveries = sync.recoveries();
@@ -119,6 +119,7 @@ export function showSyncDialog(options) {
     ${detail ? `<p class="dialog-description">${e(detail)}</p>` : ''}
     ${controls}
     <p class="danger-text" id="sync-error" role="alert" hidden></p>
+    <button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>
     ${recoveries.length ? `<section class="sync-recoveries" aria-label="Recovery copies">
       <h3>Recovery copies</h3>
       <p class="dialog-description">Download a JSON copy, then choose Restore backup in Settings. Backup files are plain text.</p>
@@ -129,7 +130,9 @@ export function showSyncDialog(options) {
         <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
       </div>`).join('')}
     </section>` : ''}`;
-  const actions = button('dialog.close', t.cancel, null, 'secondary-button') + primary;
+  const dismiss = back ? button('dialog.back', t.back, null, 'secondary-button')
+    : button('dialog.close', t.cancel, null, 'secondary-button');
+  const actions = dismiss + primary;
   const title = review ? 'Review sync changes' : conflict ? 'Choose a workspace' : label;
   open(compactDialogHTML(title, content, actions, { wide: true, form: usesRecoveryKey || Boolean(review) }), returnTo);
   dialog.querySelector('#dialog-title').focus();
@@ -140,8 +143,17 @@ export function showSyncDialog(options) {
     alert.textContent = message;
   }
   const form = dialog.querySelector('form');
+  if (back) dialog.querySelector('[data-action="dialog.back"]').onclick = back;
   const pairButton = dialog.querySelector('#sync-pair');
   if (pairButton) pairButton.onclick = pair;
+  const scanButton = dialog.querySelector('#sync-scan');
+  scanButton.onclick = () => {
+    const panel = dialog.firstElementChild;
+    scan(() => {
+      dialog.replaceChildren(panel);
+      scanButton.focus({ preventScroll: true });
+    });
+  };
   if (form) dialog.addEventListener('close', () => form.remove(), { once: true });
   const copyKey = dialog.querySelector('#sync-copy-key');
   if (copyKey) copyKey.onclick = async () => {

@@ -18,7 +18,7 @@ function loadDecoder() {
   return decoder;
 }
 
-export function showPairingScanner({ dialog, open, close, approve }) {
+export function showPairingScanner({ dialog, open, close, back, approve }) {
   const content = `
     <p class="dialog-description">Scan the code displayed on the device you want to add. You can also paste the Noticas pairing link.</p>
     <video class="qr-preview" playsinline muted aria-hidden="true" hidden></video>
@@ -26,9 +26,9 @@ export function showPairingScanner({ dialog, open, close, approve }) {
     <div><label class="field-label" for="pairing-link">Pairing link</label>
       <input id="pairing-link" type="text" inputmode="url" required autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <p class="danger-text" role="alert" hidden></p>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+  const actions = `${button('dialog.back', t.back, null, 'secondary-button')}
     <button class="primary-button" type="submit">Check link</button>`;
-  open(compactDialogHTML('Scan pairing code', content, actions, { wide: true, form: true }));
+  open(compactDialogHTML(t.scanPairingCode, content, actions, { wide: true, form: true }));
   dialog.querySelector('#dialog-title').focus();
   const video = dialog.querySelector('video');
   const status = dialog.querySelector('[role="status"]');
@@ -65,6 +65,11 @@ export function showPairingScanner({ dialog, open, close, approve }) {
   dialog.addEventListener('close', stop, { once: true });
   document.addEventListener('visibilitychange', pauseIfHidden);
 
+  form.querySelector('[data-action="dialog.back"]').onclick = () => {
+    dialog.removeEventListener('close', stop);
+    stop();
+    back();
+  };
   form.onsubmit = event => {
     event.preventDefault();
     const request = readPairingLink(link.value);

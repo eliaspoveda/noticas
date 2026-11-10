@@ -30,7 +30,7 @@ export const copy = {
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',
   accountSwitchFailed: 'Couldn’t switch accounts. Try again.',
   accountSaveBeforeSwitch: 'Your latest changes are only in memory. Save them before switching accounts.',
-  avatar: 'Avatar',
+  sync: 'Sync', scanPairingCode: 'Scan pairing code',
   avatarColour: 'Avatar colour',
   avatarSaveFailed: 'The avatar colour could not be saved. It applies until you close or reload Noticas.',
   highlightColour: 'Highlight colour',

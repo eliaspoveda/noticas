@@ -6,7 +6,7 @@ Noticas runs on Android 11 and later with a current Android System WebView. The 
 
 1. Copy the personal APK to your phone and open it. Android may ask you to allow installation from the app opening the file. With USB debugging enabled you can also use `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`.
 2. Sign in with your existing Noticas account.
-3. If your workspace is already synced, open **Settings → Unlock sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **Settings → Scan pairing code**. Review the request before approving it.
+3. If your workspace is already synced, open **Settings → Sync**. Enter your recovery key or choose **Show pairing code**, then scan it on a device that already has access. To approve another device from Android, open **Settings → Sync → Scan pairing code**. Review the request before approving it.
 4. If your notes still live only in the web browser, enable encrypted sync there first, or export a JSON backup from the web app and restore it on Android.
 
 Tap the active category to switch categories or choose **New category** or **Edit categories**. Tap **+** after the last list tab to add a list. Use **Move to category** in a list’s menu to move the list. Hold tasks and list titles to drag them.

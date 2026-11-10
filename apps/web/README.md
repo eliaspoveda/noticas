@@ -38,8 +38,8 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 
 ## Encrypted sync
 
-1. Sign in on the device with your notes. Open **Settings → Set up sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
-2. On another device, sign in with the same account and choose **Settings → Unlock sync → Show pairing code**. On a device that already has access, open **Settings → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
+1. Sign in on the device with your notes. Open **Settings → Sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
+2. On another device, sign in with the same account and choose **Settings → Sync → Show pairing code**. On a device that already has access, open **Settings → Sync → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
 Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.

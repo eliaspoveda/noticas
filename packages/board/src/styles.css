@@ -489,6 +489,27 @@ input::placeholder,textarea::placeholder { color:#9aa0a6 }
 textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .dialog-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:27px }
 .dialog-description { font-size:14px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere }
+#editor:has(>.task-composer) {
+  position:fixed; inset:auto 0 var(--composer-bottom,0px); width:min(100%,720px); max-width:none;
+  max-height:var(--composer-height,100dvh); margin:0 auto; border:0; border-radius:26px 26px 0 0;
+  padding:14px env(safe-area-inset-right) calc(8px + max(0px,env(safe-area-inset-bottom) - var(--composer-bottom,0px))) env(safe-area-inset-left);
+  background:var(--hover); box-shadow:none; overscroll-behavior:contain
+}
+#editor[open]:has(>.task-composer) { animation:category-manager-in 140ms var(--ease) }
+.task-composer { padding-inline:16px }
+.task-composer textarea {
+  display:block; field-sizing:content; resize:none; min-height:44px; max-height:min(25dvh,160px);
+  border:0; padding:10px 6px; font-size:16px; line-height:24px; overflow-wrap:anywhere
+}
+.task-composer textarea[hidden] { display:none }
+.task-composer textarea:focus { outline:none }
+.task-composer textarea::placeholder { color:var(--muted) }
+.task-composer-actions { display:flex; justify-content:space-between; align-items:center; margin-top:4px }
+.task-composer-actions>button { min-width:44px; min-height:44px; border-radius:22px }
+.task-composer-actions>button:enabled:hover { background:color-mix(in srgb,var(--ink) 8%,transparent) }
+.task-composer-actions .icon-button { color:var(--muted) }
+.task-composer-actions [type="submit"] { padding-inline:14px; color:var(--accent); font-weight:500 }
+.task-composer-actions [type="submit"]:disabled { color:var(--muted) }
 .compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }

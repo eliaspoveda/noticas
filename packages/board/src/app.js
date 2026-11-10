@@ -7,6 +7,7 @@ import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, highlightPickerHTML, searchResultsHTML, resizeTaskInput,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
+import { showTaskComposer } from './task-composer.js';
 import { attachListNavigation } from './list-navigation.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -866,8 +867,23 @@ function editListTitle(listId, { hideOutline = false } = {}) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
-function taskAddSelector(listId) {
-  return isAndroid || narrow.matches ? '.task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
+function composeTask(listId, trigger) {
+  const category = current();
+  if (!category?.lists.some(list => list.id === listId)) return;
+  activeInlineEdit?.();
+  showList(listId);
+  showTaskComposer({
+    dialog, open: content => openDialog(content, trigger),
+    save(fields) {
+      const id = uid();
+      if (!dispatch({ type: 'task.add', categoryId: category.id, listId, id, ...fields },
+        { render: false, message: 'Task added.' })) return;
+      closeDialog();
+      renderApp();
+      revealTask(app.querySelector(`[data-task="${id}"]`));
+      app.querySelector('.task-fab')?.focus({ preventScroll: true });
+    },
+  });
 }
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
@@ -892,7 +908,7 @@ function addTask(listId) {
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       card.remove();
-      if (focus || submit) document.querySelector(taskAddSelector(listId))?.focus({ preventScroll: true });
+      if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
   }
@@ -1379,9 +1395,8 @@ document.addEventListener('click', event => {
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'task.add': {
-      const listId = id ?? app.querySelector('.list-tab[aria-current]')?.dataset.id;
-      if (!id && listId) showList(listId);
-      addTask(listId);
+      if (id) addTask(id);
+      else composeTask(app.querySelector('.list-tab[aria-current]')?.dataset.id, target);
       break;
     }
     case 'task.menu':
@@ -1456,7 +1471,7 @@ document.addEventListener('keydown', event => {
     selectCategory(state.categories[next].id);
   }
 });
-dismissOnBackdrop(dialog, dismissDialog);
+dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.task-composer)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
 categoryManager.addEventListener('close', () => {

@@ -11,7 +11,7 @@ export const copy = {
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
   saved: isAndroid ? 'Saved on this device' : 'Saved in this browser',
-  create: 'Create', save: 'Save changes', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
+  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details', detailsPlaceholder: 'Add details, or paste a website link…',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Press Enter to place or Escape to cancel.',

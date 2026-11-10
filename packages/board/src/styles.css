@@ -691,11 +691,11 @@ dialog:has(>.compact-dialog) {
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
 dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
 dialog.settings-dialog {
+  --compact-dialog-width:280px;
   --compact-dialog-height:calc(100dvh - var(--settings-top,12px) - 12px);
   position:fixed; inset:var(--settings-top,12px) var(--settings-right,12px) auto auto; margin:0;
   width:min(var(--compact-dialog-width),calc(100vw - var(--settings-right,12px) - 12px))
 }
-dialog.settings-dialog:has(.settings-content) { --compact-dialog-width:280px }
 dialog.settings-dialog::backdrop { background:transparent }
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color 210ms var(--ease) }

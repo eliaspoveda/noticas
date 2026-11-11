@@ -2,16 +2,17 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
+import { createAccountCredentials, hasPasswordKey } from '../../../packages/board/src/account-keys.js';
 
 const run = promisify(execFile);
 const network = 'noticas-dev-auth';
 const bindOption = 'com.docker.network.bridge.host_binding_ipv4';
 const loopback = '127.0.0.1';
 const supabaseUrl = `http://${loopback}:56421`;
-const ownerId = '6c0ca0a7-d65e-4ab6-9f20-030e7daaee19';
+const ownerId = '223db623-5da8-4fa6-ad77-7e98cbc98e07';
 const accounts = [
-  { id: ownerId, email: 'owner@noticas.test' },
-  { id: '45bfa726-5978-4b0b-87e2-2e888922d06c', email: 'second@noticas.test' },
+  { id: ownerId, email: 'owner-encrypted@noticas.test' },
+  { id: '80ebdb66-d227-49b4-aa5c-401c57cc7383', email: 'second-encrypted@noticas.test' },
 ];
 const password = 'noticas-local-test';
 const cli = fileURLToPath(new URL('../node_modules/supabase/dist/supabase.js', import.meta.url));
@@ -51,10 +52,15 @@ export async function localAuth() {
     global: { fetch: (url, options) => fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(12000) }) },
   });
   for (const { id, email } of accounts) {
-    const { error } = await auth.admin.createUser({ id, email, password, email_confirm: true });
+    const credentials = await createAccountCredentials(email, password);
+    const { error } = await auth.admin.createUser({
+      id, email, password: credentials.password, user_metadata: credentials.data, email_confirm: true,
+    });
     if (error) {
       const { data } = await auth.admin.getUserById(id);
-      if (data?.user?.email !== email) throw new Error(`Could not provision the local test account: ${error.message}`);
+      if (data?.user?.email !== email || !hasPasswordKey(data.user)) {
+        throw new Error(`Could not provision the local test account: ${error.message}`);
+      }
     }
   }
 

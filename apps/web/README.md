@@ -4,9 +4,11 @@ Noticas is a browser app for organizing tasks into categories and lists. The hos
 
 ## Run locally
 
-With Node.js 22 or newer and Docker running, run `npm ci` and `npm run dev` from `apps/web`. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) and sign in as `owner@noticas.test` or `second@noticas.test`. Both local accounts use `noticas-local-test`.
+With Node.js 22 or newer and Docker running, run `npm ci` and `npm run dev` from `apps/web`. Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) and sign in as `owner-encrypted@noticas.test` or `second-encrypted@noticas.test`. Both local accounts use `noticas-local-test`.
 
 The dev server serves the current source and starts a loopback-only Supabase project with its own database. The first run downloads the Docker images and applies the repository migrations locally. The stack stays running between dev sessions. To stop it, run `npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth` from `apps/web`.
+
+For an already running local stack, apply new migrations with `npm exec -- supabase migration up --workdir ../.. --network-id noticas-dev-auth`.
 
 `npm run dev:auth` is an alias for `npm run dev`. For the standalone app without sign-in, run `npm run dev:offline`. The standalone app needs only Node.js 20 or newer and can run without installing dependencies.
 
@@ -18,13 +20,13 @@ If the local Supabase stack was running before the signup changes, stop it with 
 
 1. From the signed-out screen, choose **Create account** and enter a fresh test address such as `signup@noticas.test`.
 2. Open [Mailpit](http://127.0.0.1:56424/), find the verification email, and enter its six-digit code in Noticas. Sign in to open the starter workspace.
-3. Sign out, choose **Forgot password?**, and enter the same email address. Enter the reset code from Mailpit, save a new password, and sign in with it.
+3. Sign out on the same browser, choose **Forgot password?**, and enter the same email address. Enter the reset code from Mailpit, save a new password, and sign in with it. To test recovery in a fresh browser, create a recovery code in Settings before signing out and enter it during the reset.
 
 Mailpit captures local emails. The signup and reset controls are enabled by `npm run dev` for the local web app. Codes expire after ten minutes.
 
 ### Test account deletion
 
-If the local stack was already running before account deletion was added, stop it and restart `npm run dev` to enable the Edge Runtime. Create a disposable account, save a task and enable sync. Open **Settings → Delete account** and confirm. Check that Noticas returns to sign-in, the deleted account can no longer sign in, and another local test account can still open its workspace.
+If the local stack was already running before account deletion was added, stop it and restart `npm run dev` to enable the Edge Runtime. Create a disposable account and save a task. After it syncs, open **Settings → Delete account** and confirm. Check that Noticas returns to sign-in, the deleted account can no longer sign in, and another local test account can still open its workspace.
 
 ## Use Noticas
 
@@ -53,15 +55,15 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 
 ## Encrypted sync
 
-1. Sign in on the device with your notes. Open **Settings → Sync**, save the generated recovery key in your password manager, then select **Enable encrypted sync**.
-2. On another device, sign in with the same account and choose **Settings → Sync → Show pairing code**. On a device that already has access, open **Settings → Sync → Scan pairing code**, scan the code, and approve. The code expires after five minutes. Browsers set up before QR pairing may ask for the recovery key once before approving. You can also enter the recovery key directly. If the browser already has a workspace, Noticas asks which one to sync.
+1. Create and verify a Noticas account, then sign in. Sync uses end-to-end encryption automatically.
+2. On another device, sign in with the same email and password to open your notes. If the browser already has a workspace for this account, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
 Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
 
-The recovery key is separate from your sign-in password. If you lose a device, sign in on another and enter the recovery key to get the latest synced workspace. If you lose the key but still have a device with your notes, export a JSON backup from it. If you lose both the key and every local copy or backup, the cloud workspace cannot be recovered. An account password reset leaves the encryption key unchanged.
+To set up an optional recovery code, open **Settings → Recovery code** and save the generated code in your password manager. If you forget your password, reset it from a device where you previously opened your notes, or enter the recovery code after verifying your email. Resetting sign-in with email alone leaves your notes locked.
 
-Noticas encrypts the entire backup payload with AES-256-GCM before sending it to Supabase. The browser remembers a non-extractable key for sync and stores a locally encrypted copy for approving new browsers. The QR code contains a temporary secret used to encrypt the key for transfer. Supabase receives only the encrypted transfer. Local copies and downloaded JSON backups are plain text. The trusted browser can open its local copy offline after a successful sign-in.
+Noticas encrypts the workspace with a random AES-256-GCM key before sending it to Supabase. PBKDF2-SHA-256 and HKDF derive a sign-in credential and a separate key that encrypts the workspace key on your device. Supabase receives the sign-in credential and encrypted workspace key. Recovery codes protect an independent encrypted copy of that key. The browser remembers a non-extractable key for sync and a locally encrypted copy for recovery. Local workspace copies and exported JSON backups are plain text. A browser can open its local copy offline after a successful sign-in.
 
 ## Hosted release
 
@@ -72,7 +74,7 @@ The hosted sign-in page offers **Create account** and **Forgot password?**. Set 
 - With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the original owner's Auth user ID to preserve their existing browser session. Run `npm run build:hosted`. The build contains only public Supabase configuration.
 - From the repository root, deploy the account deletion endpoint with `apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api` before releasing the web or Android build. The function uses the server-only credentials injected by Supabase.
 - After review, apply any pending migrations in the repository's [`supabase/migrations/`](../../supabase/migrations/) directory to the existing Noticas project before deploying `apps/web/dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
-- Existing hosted browser workspaces are picked up from the original per-account storage key. For notes from the standalone app or another origin, export a JSON backup there and restore it in the hosted app. The previous browser copy stays in place.
+- Release the updated web app and Android APK together. This release uses fresh accounts. Existing test accounts can be retired after exporting any notes you want to keep. Use the updated clients when creating or signing in with a new account. To bring notes from a test account, standalone app, or another origin, export a JSON backup and restore it in the new account.
 - An online refresh checks for the latest release. Offline refreshes use the last complete cached release. If a release needs to be rolled back, build and deploy the previous app code with the current service worker.
 
 ## Development

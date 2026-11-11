@@ -119,7 +119,7 @@ export function showSyncDialog(options) {
     ${detail ? `<p class="dialog-description">${e(detail)}</p>` : ''}
     ${controls}
     <p class="danger-text" id="sync-error" role="alert" hidden></p>
-    <button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>
+    ${scan ? `<button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>` : ''}
     ${recoveries.length ? `<section class="sync-recoveries" aria-label="Recovery copies">
       <h3>Recovery copies</h3>
       <p class="dialog-description">Download a JSON copy, then choose Restore backup in Settings. Backup files are plain text.</p>

@@ -1,5 +1,10 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { normalizeAccountEmail } from './core.js';
+import {
+  changeAccountCredentials, createAccountCredentials, hasPasswordKey, minimumPasswordLength,
+  openRecoveryCode, trustedWorkspaceKey,
+} from './account-keys.js';
 
 const emailField = email => `
   <label class="field-label" for="auth-email">${t.email}</label>
@@ -23,7 +28,7 @@ async function discardSession(auth) {
   finally { await auth.dispose(); }
 }
 
-export function selfServiceForms({ panel, createClient, showSignIn }) {
+export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount }) {
   async function request(action) {
     const { auth } = createClient();
     try { return await action(auth); }
@@ -82,16 +87,22 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
       });
     }
     form.querySelector('#auth-title').focus();
+    return form;
   }
 
   function createAccount(email) {
-    render({ title: t.createAccount, fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
+    render({ title: t.createAccount, description: 'Your password unlocks your encrypted notes on each device.',
+      fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
       submit: t.createAccount, email,
       async action(fields) {
-        const address = fields.email.value.trim();
+        const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
+        if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
+        const credentials = await createAccountCredentials(address, password);
         const error = await request(async auth => {
-          const result = await auth.signUp({ email: address, password });
+          const result = await auth.signUp({
+            email: address, password: credentials.password, options: { data: credentials.data },
+          });
           if (result.data.session) {
             await auth.signOut({ scope: 'local' });
             return new Error('Email confirmation is required');
@@ -111,7 +122,7 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
   function forgotPassword(email) {
     render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, email,
       async action(fields) {
-        const address = fields.email.value.trim();
+        const address = normalizeAccountEmail(fields.email.value);
         const error = await sendResetCode(address);
         if (error) return errorMessage(error);
         enterCode(address, 'recovery');
@@ -133,13 +144,15 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
         return error?.code === 'user_not_found' ? null : error;
       }),
       async action(fields) {
-        const { auth } = createClient();
+        const client = createClient();
+        const { auth } = client;
         let keepSession = false;
         try {
           const { data, error } = await auth.verifyOtp({ email, token: fields.code.value, type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
           if (recovering) {
-            choosePassword(email, auth);
+            if (!hasPasswordKey(data.user)) return t.accountNeedsRecreation;
+            await choosePassword(client, data.user);
             keepSession = true;
           } else showSignIn({ email, notice: t.emailVerified });
         } finally {
@@ -149,20 +162,56 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
     });
   }
 
-  function choosePassword(email, auth) {
-    render({ title: t.newPassword, fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }),
-      submit: t.savePassword, email,
+  async function choosePassword(client, user) {
+    const { auth } = client;
+    const trusted = await trustedWorkspaceKey(user.id).catch(() => null);
+    const recoveryFields = trusted ? '' : `
+      <label class="field-label" for="auth-recovery-code">${t.recoveryCode}</label>
+      <input id="auth-recovery-code" name="recoveryCode" type="password" autocomplete="off"
+        spellcheck="false" autocapitalize="off" autocorrect="off">
+      <label class="preference"><span>Reset sign-in only and leave my notes locked</span>
+        <input name="accountOnly" type="checkbox"></label>
+      <button type="button" class="text-button" id="start-over">Delete account and start over</button>`;
+    const form = render({ title: t.newPassword,
+      description: trusted
+        ? 'This device can recover your notes when you reset your password.'
+        : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
+      fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }) + recoveryFields,
+      submit: t.savePassword, email: user.email,
       back: () => { void discardSession(auth); },
       async action(fields) {
-        const { error } = await auth.updateUser({ password: fields.password.value });
+        const password = fields.password.value;
+        if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
+        let key = trusted;
+        const code = fields.recoveryCode?.value.trim();
+        if (code) {
+          try { key = await openRecoveryCode(client, user.id, code); }
+          catch { return t.recoveryUnavailable; }
+          if (!key) return t.recoveryCodeRejected;
+        }
+        if (!key && !fields.accountOnly?.checked) return t.recoveryRequired;
+        const credentials = await changeAccountCredentials(user.email, password, key);
+        const { error } = await auth.updateUser(credentials);
         if (error) {
           const expired = error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code);
           return errorMessage(error, expired ? t.resetSessionExpired : undefined);
         }
-        showSignIn({ email, notice: t.passwordUpdated });
+        showSignIn({ email: user.email, notice: key ? t.passwordUpdated : t.passwordUpdatedNotesLocked });
         void discardSession(auth);
       },
     });
+    if (!trusted) form.querySelector('#start-over').onclick = () => {
+      render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
+        fields: '', submit: t.deleteAccount, email: user.email,
+        back: () => { void discardSession(auth); },
+        async action() {
+          const { error, notice } = await deleteVerifiedAccount(client, user.id);
+          if (error) return error;
+          showSignIn({ email: user.email, notice });
+          void discardSession(auth);
+        },
+      });
+    };
   }
 
   return { createAccount, forgotPassword, verifyEmail };

@@ -1,7 +1,8 @@
 import { aboutHTML } from './about.js';
 import { account } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
-import { removeDeviceKey, workspaceStorageKeys } from './core.js';
+import { deriveAccountKeys, normalizeAccountEmail, removeDeviceKey, workspaceStorageKeys } from './core.js';
+import { hasPasswordKey, rememberWorkspaceKey, unlockPasswordKey } from './account-keys.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
@@ -69,9 +70,14 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
 }
 
 function rememberedAccount(id) {
-  if (!localStorage.getItem(sessionKey(id))) return null;
+  const rawSession = localStorage.getItem(sessionKey(id));
+  if (!rawSession) return null;
   const email = localStorage.getItem(rememberedKey(id));
-  if (email !== null) return { id, email, initial: [...email][0] || '' };
+  if (email !== null) {
+    let passwordSync = false;
+    try { passwordSync = hasPasswordKey(JSON.parse(rawSession).user); } catch { /* The session check handles invalid storage. */ }
+    return { id, email, initial: [...email][0] || '', passwordSync };
+  }
   if (id === legacyOwnerId && localStorage.getItem(legacyVerifiedKey) === '1') {
     return { id, email: '', initial: localStorage.getItem(legacyInitialKey) || '' };
   }
@@ -142,6 +148,25 @@ function authUnavailable(error) {
   return error?.name === 'AuthRetryableFetchError' || error?.status >= 500;
 }
 
+async function deleteRemoteAccount(id, client) {
+  if (!navigator.onLine) return t.deleteAccountOffline;
+  const { data: { session }, error: sessionError } = await client.auth.getSession();
+  if (authUnavailable(sessionError)) return t.deleteAccountFailed;
+  if (sessionError || session?.user.id !== id) return t.deleteAccountExpired;
+  const { data, error, response } = await client.functions.invoke('delete-account', {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (response?.status === 401) return t.deleteAccountExpired;
+  return error || data?.deleted !== true ? t.deleteAccountFailed : null;
+}
+
+async function clearAccountData(id) {
+  let notice = 'deleted';
+  try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
+  try { await removeDeviceKey(id); } catch { notice = 'local-data-remains'; }
+  return notice;
+}
+
 async function checkSession(id, client) {
   let data, error;
   if (navigator.onLine) {
@@ -150,7 +175,7 @@ async function checkSession(id, client) {
     if (!error && data?.user?.id === id && !data.user.is_anonymous) {
       const email = data.user.email?.trim() || '';
       try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
-      return { profile: { id, email, initial: [...email][0] || '' }, verified: true };
+      return { profile: { id, email, initial: [...email][0] || '', passwordSync: hasPasswordKey(data.user) }, verified: true };
     }
   }
   if (!navigator.onLine || authUnavailable(error)) {
@@ -175,9 +200,9 @@ function leaveWorkspace() {
   location.reload();
 }
 
-async function openWorkspace({ id, email, initial }, client, { verifyInBackground = false } = {}) {
+async function openWorkspace({ id, email, initial, passwordSync = false }, client, { verifyInBackground = false } = {}) {
   pinAccount(id);
-  Object.assign(account, { id, email, initial, client, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
+  Object.assign(account, { id, email, initial, client, passwordSync, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
   pairingRequest = null;
   let verified = false;
   let verification;
@@ -220,25 +245,15 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
     } catch (error) { return error; }
   };
   account.deleteAccount = async () => {
-    if (!navigator.onLine) return t.deleteAccountOffline;
     deleting = true;
     try {
-      const { data: { session }, error: sessionError } = await client.auth.getSession();
-      if (authUnavailable(sessionError)) return t.deleteAccountFailed;
-      if (sessionError || session?.user.id !== id) return t.deleteAccountExpired;
-
-      const { data, error, response } = await client.functions.invoke('delete-account', {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (response?.status === 401) return t.deleteAccountExpired;
-      if (error || data?.deleted !== true) return t.deleteAccountFailed;
+      const error = await deleteRemoteAccount(id, client);
+      if (error) return error;
 
       account.closeWorkspace?.();
       account.closeWorkspace = null;
       await client.auth.signOut({ scope: 'local' }).catch(() => {});
-      let notice = 'deleted';
-      try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
-      try { await removeDeviceKey(id); } catch { notice = 'local-data-remains'; }
+      const notice = await clearAccountData(id);
       try { sessionStorage.setItem(deletionNoticeKey, notice); } catch { /* Sign out even if the notice cannot be saved. */ }
     } catch { return t.deleteAccountFailed; }
     finally { deleting = false; }
@@ -355,7 +370,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
     event.preventDefault();
     if (submit.disabled) return;
     const login = createClient();
-    const submittedEmail = email.value.trim();
+    const submittedEmail = normalizeAccountEmail(email.value);
     let target, saved = false;
     const canContinue = () => form.isConnected && isOpen();
     submit.disabled = true;
@@ -363,7 +378,9 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
     submit.textContent = t.signingIn;
     alert.textContent = '';
     try {
-      const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: password.value });
+      const { credential, wrappingKey } = await deriveAccountKeys(submittedEmail, password.value);
+      if (!canContinue()) return;
+      const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
       if (verifyEmail && error?.code === 'email_not_confirmed') {
         verifyEmail(submittedEmail);
@@ -374,6 +391,22 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
         return;
       }
       const id = data.user.id;
+      if (!hasPasswordKey(data.user)) {
+        alert.textContent = t.accountNeedsRecreation;
+        return;
+      }
+      const workspaceKey = await unlockPasswordKey(data.user, wrappingKey).catch(() => null);
+      if (!canContinue()) return;
+      if (!workspaceKey) {
+        alert.textContent = t.accountNotesLocked;
+        return;
+      }
+      try { await rememberWorkspaceKey(id, workspaceKey); }
+      catch {
+        alert.textContent = t.accountKeyStorageFailed;
+        return;
+      }
+      if (!canContinue()) return;
       target = account.id === id ? account.client : createClient(id, Boolean(pairingRequest));
       const { data: restored, error: restoreError } = await target.auth.setSession(data.session);
       if (restoreError || restored.user?.id !== id || !localStorage.getItem(sessionKey(id))) {
@@ -383,7 +416,9 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
       saved = true;
       const address = restored.user.email?.trim() || '';
       localStorage.setItem(rememberedKey(id), address);
-      if (canContinue()) alert.textContent = await activate({ id, email: address, initial: [...address][0] || '' }, target);
+      if (canContinue()) alert.textContent = await activate({
+        id, email: address, initial: [...address][0] || '', passwordSync: true,
+      }, target);
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
@@ -403,13 +438,17 @@ function showSignIn(message = '', details) {
   const noticeHTML = notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
   pinAccount('');
   const choices = accountChoices();
-  const canSignUp = signupEnabled && !isAndroid;
-  const canResetPassword = passwordResetEnabled && !isAndroid;
+  const canSignUp = signupEnabled;
+  const canResetPassword = passwordResetEnabled;
+  const actions = canSignUp || canResetPassword ? `<div class="signin-auth-actions">
+    ${canSignUp ? `<button type="button" class="text-button" data-self-service="create">${t.createAccount}</button>` : ''}
+    ${canResetPassword ? `<button type="button" class="text-button" data-self-service="reset">${t.forgotPassword}</button>` : ''}
+  </div>` : '';
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
-    ${isAndroid ? `<div class="signin-card">
+    ${isAndroid ? `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
       ${noticeHTML}
-      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div></form>
+      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${actions}</form>
       ${choices}
       ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
@@ -418,10 +457,7 @@ function showSignIn(message = '', details) {
         ${noticeHTML}
         <form class="signin-form" aria-label="${t.signInTitle}">
           ${signInFields}${signInSubmit}
-          ${canSignUp || canResetPassword ? `<div class="signin-auth-actions">
-            ${canSignUp ? `<button type="button" class="text-button" data-self-service="create">${t.createAccount}</button>` : ''}
-            ${canResetPassword ? `<button type="button" class="text-button" data-self-service="reset">${t.forgotPassword}</button>` : ''}
-          </div>` : ''}
+          ${actions}
         </form>
         ${choices}
         ${choices ? switchError : ''}
@@ -440,9 +476,13 @@ function showSignIn(message = '', details) {
   };
   about.querySelector('[data-action="dialog.close"]').onclick = () => about.close();
   if (isAndroid) window.noticasBack = () => {
-    if (!about.open) return false;
-    about.close();
-    return true;
+    if (about.open) {
+      about.close();
+      return true;
+    }
+    const back = app.querySelector('[data-auth-back]');
+    back?.click();
+    return Boolean(back);
   };
   const form = app.querySelector('form');
   form.elements.email.value = email;
@@ -451,6 +491,13 @@ function showSignIn(message = '', details) {
   const flows = canSignUp || canResetPassword ? selfServiceForms({
     panel: app.querySelector('[data-auth-panel]'), createClient,
     showSignIn: options => showSignIn('', options),
+    async deleteVerifiedAccount(client, id) {
+      const error = await deleteRemoteAccount(id, client);
+      if (error) return { error };
+      const notice = await clearAccountData(id);
+      forgetAccount(id);
+      return { notice: notice === 'deleted' ? t.accountDeleted : t.accountDeletedLocalError };
+    },
   }) : null;
   if (canSignUp) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
   if (canResetPassword) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());

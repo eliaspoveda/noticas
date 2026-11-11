@@ -16,6 +16,7 @@ import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorde
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showSyncDialog } from './sync-dialog.js';
+import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
@@ -33,6 +34,7 @@ const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-
 const activeLists = new Map();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
+  passwordSync: account.passwordSync,
   canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
@@ -1633,9 +1635,11 @@ document.addEventListener('click', event => {
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
-    case 'settings.about':
-      openSettingsPanel(action, aboutHTML({ headerBack: true }));
-      dialog.querySelector('#dialog-title').focus();
+    case 'settings.recoveryCode':
+      void showRecoveryCodeSettings({
+        dialog, client: account.client, owner: account.id,
+        open: content => openSettingsPanel(action, content),
+      });
       break;
     case 'sync': {
       const fromSettings = dialog.contains(target);
@@ -1648,7 +1652,7 @@ document.addEventListener('click', event => {
         back: fromSettings ? () => settings('sync') : null,
         restore: content => openDialog(content, returnTo, 'back'),
         pair: back => showPairingCode({ client: account.client, sync, dialog, open: openPairing, close: closeDialog, back, announce }),
-        scan: back => showPairingScanner({
+        scan: account.passwordSync ? null : back => showPairingScanner({
           dialog, open: openPairing, close: closeDialog, back, approve: account.showPairingApproval,
         }),
       });

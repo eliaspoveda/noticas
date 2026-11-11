@@ -13,6 +13,7 @@ export function settingsHTML({ hasSync, haptics }) {
         <span id="settings-sync-label">${t.sync}</span>
         <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status"></span></span>
       </button>` : ''}
+      ${account.passwordSync ? button('settings.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
       ${button('backup.export', t.exportBackup)}
       ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
     </div>

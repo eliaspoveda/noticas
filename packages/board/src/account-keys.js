@@ -1,0 +1,78 @@
+import {
+  deriveAccountKeys, deviceKey, importRecoveryCode, newWorkspaceKey, normalizeAccountEmail,
+  openWorkspaceKey, prepareDeviceKey, sealWorkspaceKey, unwrapDeviceKey,
+} from './core.js';
+
+const passwordEnvelopeField = 'noticas_password_key';
+const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
+const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
+
+export const minimumPasswordLength = 15;
+
+export function hasPasswordKey(user) {
+  return typeof user?.user_metadata?.[passwordEnvelopeField] === 'string';
+}
+
+export async function createAccountCredentials(email, password) {
+  return changeAccountCredentials(email, password, await newWorkspaceKey());
+}
+
+export async function changeAccountCredentials(email, password, key) {
+  const { credential, wrappingKey } = await deriveAccountKeys(email, password);
+  // Auth updates the password and its encrypted envelope in the same transaction.
+  const data = key ? { [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)) } : undefined;
+  return { password: credential, data };
+}
+
+export function unlockPasswordKey(user, wrappingKey) {
+  return openWorkspaceKey(user.user_metadata[passwordEnvelopeField], wrappingKey, passwordContext(user.email));
+}
+
+export async function rememberWorkspaceKey(owner, key) {
+  const { localKey, pairing } = await prepareDeviceKey(key);
+  await deviceKey(owner, localKey, pairing);
+}
+
+export async function trustedWorkspaceKey(owner) {
+  const saved = await deviceKey(`${owner}.pairing`);
+  return saved ? unwrapDeviceKey(saved) : null;
+}
+
+function recoveryRow(client, owner) {
+  return client.from('noticas_recovery_codes').select('wrapped_key').eq('user_id', owner).maybeSingle();
+}
+
+export async function readRecoveryEnvelope(client, owner) {
+  const { data, error } = await recoveryRow(client, owner);
+  if (error) throw error;
+  return data?.wrapped_key ?? null;
+}
+
+export async function openRecoveryCode(client, owner, code) {
+  const wrappingKey = await importRecoveryCode(code).catch(() => null);
+  if (!wrappingKey) return null;
+  const envelope = await readRecoveryEnvelope(client, owner);
+  if (!envelope) return null;
+  try { return await openWorkspaceKey(envelope, wrappingKey, recoveryContext(owner)); }
+  catch { return null; }
+}
+
+export async function prepareRecoveryCode(owner, code) {
+  const key = await trustedWorkspaceKey(owner);
+  if (!key) throw new Error('Sign in again on this device before creating a recovery code.');
+  return sealWorkspaceKey(key, await importRecoveryCode(code), recoveryContext(owner));
+}
+
+export async function saveRecoveryEnvelope(client, owner, envelope, previous) {
+  const table = client.from('noticas_recovery_codes');
+  const write = previous
+    ? table.update({ wrapped_key: envelope }).eq('user_id', owner).eq('wrapped_key', previous)
+    : table.insert({ user_id: owner, wrapped_key: envelope });
+  const { data, error } = await write.select('wrapped_key').maybeSingle();
+  if (data?.wrapped_key === envelope) return true;
+  // Confirm an interrupted save without overwriting a code saved on another device.
+  const current = await readRecoveryEnvelope(client, owner);
+  if (current === envelope) return true;
+  if (current !== previous) return false;
+  throw error ?? new Error('Recovery code could not be saved.');
+}

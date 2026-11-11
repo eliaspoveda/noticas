@@ -31,6 +31,8 @@ if (personal) {
     if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`Invalid public Noticas config field: ${name}`);
     return [name, value];
   }));
+  config.signupEnabled = /^export const signupEnabled = true;$/m.test(source);
+  config.passwordResetEnabled = /^export const passwordResetEnabled = true;$/m.test(source);
 }
 
 await rm(output, { recursive: true, force: true });

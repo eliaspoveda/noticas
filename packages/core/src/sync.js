@@ -10,7 +10,7 @@ const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
 const attention = 'Sync needs attention';
 
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed }) {
+export function createSync({ storage, owner, client, verifySession, passwordSync, applyWorkspace, canApply, changed }) {
   const { legacyKey, storageKey } = workspaceStorageKeys(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let legacy, raw, record, error = '', readOnly = false, blocked = false;
@@ -125,6 +125,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return data;
   }
 
+  function needsPassword() {
+    setStatus('Unlock sync', 'password', 'Sign out and sign in again to unlock encrypted sync on this device.');
+  }
+
   async function openCloud(revision) {
     const encrypted = await remoteWorkspace(revision);
     if (!encrypted) { wake(); return null; }
@@ -135,7 +139,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch {
       key = null;
       keyVerified = false;
-      setStatus('Unlock sync', 'unlock', 'Enter the recovery key for this cloud workspace.');
+      if (passwordSync) needsPassword();
+      else setStatus('Unlock sync', 'unlock', 'Enter the recovery key for this cloud workspace.');
       return null;
     }
   }
@@ -227,7 +232,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         applyWorkspace(record.workspace);
       }
       if (!key) {
-        setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup');
+        if (passwordSync) needsPassword();
+        else setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup');
         return;
       }
       if (cloud && cloud === record.sent) {

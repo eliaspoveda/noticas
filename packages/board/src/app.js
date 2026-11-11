@@ -23,8 +23,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { aboutHTML } from './about.js';
-import { createColourSettings, positionSettings, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, createColourSettings, positionAccountMenu, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
 import { createBackups } from './backups.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -887,7 +886,7 @@ function cancelDialogMotion() {
   for (const animation of dialogMotion) animation.cancel();
   dialogMotion = [];
 }
-function openDialog(content, returnTo, direction) {
+function openDialog(content, returnTo, direction, layout) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
@@ -897,9 +896,9 @@ function openDialog(content, returnTo, direction) {
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
   cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
-  const anchor = returnTo && returnTo === settingsTrigger() ? returnTo : null;
-  dialog.classList.toggle('settings-dialog', Boolean(anchor));
-  if (anchor) positionSettings(dialog, anchor);
+  dialog.classList.toggle('account-menu-dialog', layout === 'account-menu');
+  dialog.classList.toggle('settings-dialog', layout === 'settings');
+  if (layout === 'account-menu') positionAccountMenu(dialog, returnTo);
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
@@ -943,7 +942,7 @@ function closeDialog(force = false) {
   listReorderDrag = null;
   cancelDialogMotion();
   dialog.close();
-  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'settings-dialog');
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'settings-dialog');
   dialogDirty = () => false;
   if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
@@ -1020,7 +1019,7 @@ function openSearchResult({ categoryId, id }) {
 }
 function dismissDialog() {
   if (deletingAccount) return;
-  const content = dialog.classList.contains('settings-dialog') ? dialog.firstElementChild
+  const content = dialog.classList.contains('account-menu-dialog') ? dialog.firstElementChild
     : dialog.querySelector(':scope > .list-reorder');
   if (!content || reduce.matches) return closeDialog();
   if (dialog.classList.contains('dialog-closing')) return;
@@ -1246,13 +1245,20 @@ function deleteCompletedTasks(listId) {
   };
 }
 function settingsTrigger() {
-  return app.querySelector('.topbar [data-action="settings"]');
+  return app.querySelector('.topbar :is([data-action="account.menu"],[data-action="settings"])');
 }
-function settings(returnAction) {
-  openDialog(settingsHTML({ hasSync: Boolean(sync), haptics: state.haptics }), settingsTrigger(), returnAction ? 'back' : undefined);
-  refreshSyncStatus();
+function focusSettingsRow(returnAction) {
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
+}
+function showAccountMenu(returnAction) {
+  openDialog(accountMenuHTML(sync?.status), settingsTrigger(), returnAction ? 'back' : undefined, 'account-menu');
+  focusSettingsRow(returnAction);
+}
+function settings(returnAction) {
+  openDialog(settingsHTML({ syncStatus: sync?.status, haptics: state.haptics }), settingsTrigger(),
+    returnAction ? 'back' : 'forward', 'settings');
+  focusSettingsRow(returnAction);
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
@@ -1269,7 +1275,7 @@ function confirmSignOut() {
     <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;
   openDialog(compactDialogHTML(t.signOutTitle, description, actions), dialogReturn, 'forward');
   const cancel = dialog.querySelector('#cancel-sign-out');
-  cancel.onclick = () => settings('account.signOut');
+  cancel.onclick = () => showAccountMenu('account.signOut');
   cancel.focus();
   dialog.querySelector('#confirm-sign-out').onclick = signOut;
 }
@@ -1661,7 +1667,7 @@ document.addEventListener('click', event => {
       break;
     case 'backup.restore':
       activeInlineEdit?.();
-      backups.showRestore();
+      backups.showRestore(account.email);
       break;
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
@@ -1673,14 +1679,15 @@ document.addEventListener('click', event => {
       });
       break;
     case 'sync': {
-      const fromSettings = dialog.contains(target);
-      const returnTo = fromSettings ? dialogReturn : target;
+      const back = target.closest('.account-menu') ? () => showAccountMenu('sync')
+        : target.closest('.settings-page') ? () => settings('sync') : null;
+      const returnTo = back ? dialogReturn : target;
       const openPairing = content => openDialog(content, returnTo, 'forward');
       activeInlineEdit?.();
       showSyncDialog({
         sync, workspace: state, dialog, close: closeDialog, download: backups.download, dismissOnBackdrop,
-        open: content => openDialog(content, returnTo, fromSettings && target.isConnected ? 'forward' : undefined),
-        back: fromSettings ? () => settings('sync') : null,
+        open: content => openDialog(content, returnTo, back && target.isConnected ? 'forward' : undefined),
+        back,
         restore: content => openDialog(content, returnTo, 'back'),
         pair: back => showPairingCode({ client: account.client, sync, dialog, open: openPairing, close: closeDialog, back, announce }),
         scan: account.passwordSync ? null : back => showPairingScanner({
@@ -1689,12 +1696,15 @@ document.addEventListener('click', event => {
       });
       break;
     }
-    case 'settings': settings(); break;
+    case 'account.menu': showAccountMenu(); break;
+    case 'settings':
+    case 'settings.page': settings(); break;
     case 'account.switch':
       account.showSwitcher({
         dialog,
         open: (content, direction) => openDialog(content, dialogReturn, direction),
-        back: () => settings('account.switch'),
+        back: () => showAccountMenu('account.switch'),
+        add: target.hasAttribute('data-add-account'),
       });
       break;
     case 'account.signOut': confirmSignOut(); break;
@@ -1781,7 +1791,7 @@ window.addEventListener('resize', () => {
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
-  if (dialog.open && dialog.classList.contains('settings-dialog')) positionSettings(dialog, settingsTrigger());
+  if (dialog.open && dialog.classList.contains('account-menu-dialog')) positionAccountMenu(dialog, settingsTrigger());
 });
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {

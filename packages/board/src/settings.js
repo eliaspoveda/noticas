@@ -1,61 +1,99 @@
 import { account } from './account.js';
+import { aboutDetailsHTML } from './about.js';
 import { icon } from './icons.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { currentTheme, selectTheme } from './theme.js';
-import { button, compactDialogHTML } from './view.js';
+import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
-export function settingsHTML({ hasSync, haptics }) {
-  const content = `<div class="settings-content">
-    <div class="settings-actions">
-      ${hasSync ? `<button type="button" data-action="sync" aria-haspopup="dialog"
-        aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
-        <span id="settings-sync-label">${t.sync}</span>
-        <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status"></span></span>
-      </button>` : ''}
-      ${account.passwordSync ? button('settings.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
-      ${button('backup.export', t.exportBackup)}
-      ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
+function syncButton(status, { shortcut = false } = {}) {
+  if (!status) return '';
+  const label = shortcut && status.mode === 'conflict' ? t.reviewSyncChanges : status.label;
+  return `<button type="button" data-action="sync" data-mode="${e(status.mode)}" aria-haspopup="dialog"
+    ${shortcut ? '' : 'aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status"'}>
+    ${shortcut ? '' : `<span id="settings-sync-label">${t.syncDetails}</span>`}
+    <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status">${e(label)}</span></span>
+  </button>`;
+}
+
+export function accountMenuHTML(syncStatus) {
+  const canSwitch = account.hasOtherAccounts?.();
+  const content = `<div class="account-menu">
+    <div class="account-menu-profile">
+      ${accountAvatarHTML()}
+      <div class="settings-actions">
+        <strong>${e(account.email || t.account)}</strong>
+        ${syncButton(syncStatus, { shortcut: true })}
+      </div>
     </div>
     <div class="settings-actions">
+      ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
+        `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
+      ${button('settings.page', t.settings, null, '', 'aria-haspopup="dialog"')}
+    </div>
+    ${account.signOut ? `<div class="settings-actions">${button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"')}</div>` : ''}
+  </div>`;
+  return compactDialogHTML(t.account, content, null, { hideTitle: true });
+}
+
+function colourRow(name, label) {
+  const colour = document.documentElement.dataset[name];
+  return `<button type="button" data-action="settings.${name}" aria-haspopup="dialog">
+    <span>${label}</span><span class="settings-value" data-settings-colour="${name}">${t.colours[colour] || t.colours.yellow}</span>
+  </button>`;
+}
+
+export function settingsHTML({ syncStatus, haptics }) {
+  const content = `<div class="settings-page">
+    <section class="settings-actions">
+      <h3>${t.appearance}</h3>
       <button type="button" data-action="settings.theme" aria-haspopup="dialog">
         <span>${t.theme}</span>
-        <span class="settings-theme-value">${t.themes[currentTheme()]}</span>
+        <span class="settings-value" id="settings-theme-value">${t.themes[currentTheme()]}</span>
       </button>
-      ${button('settings.highlight', t.highlightColour, null, '', 'aria-haspopup="dialog"')}
-      ${account.id ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
-      ${isAndroid ? `<label class="settings-haptics">
+      ${colourRow('highlight', t.highlightColour)}
+    </section>
+    <section class="settings-actions">
+      <h3>${syncStatus ? t.syncAndBackups : t.backups}</h3>
+      ${syncButton(syncStatus)}
+      ${button('backup.export', t.exportBackup)}
+      ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
+    </section>
+    ${account.id ? `<section class="settings-actions">
+      <h3>${t.accountSettings}</h3>
+      <div class="settings-account-email"><span>${t.email}</span><span class="settings-value">${e(account.email || t.account)}</span></div>
+      ${colourRow('avatar', t.avatarColour)}
+      ${account.passwordSync ? button('settings.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
+      ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
+    </section>` : ''}
+    ${isAndroid ? `<section class="settings-actions">
+      <h3>${t.deviceSettings}</h3>
+      <label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
           aria-describedby="haptics-description" ${haptics ? 'checked' : ''}>
         <span class="settings-switch" aria-hidden="true"></span>
-      </label>` : ''}
-    </div>
-    ${account.showSwitcher || account.signOut || account.deleteAccount ? `<div class="settings-actions">
-      ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
-      ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
-      ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
-    </div>` : ''}
-    <div class="settings-actions">
-      ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
-    </div>
+      </label>
+    </section>` : ''}
+    <footer><h3>${t.aboutNoticas}</h3>${aboutDetailsHTML()}</footer>
   </div>`;
-  return compactDialogHTML(t.settings, content, null, { hideTitle: true });
+  return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
 
 export function updateSettingsSync(dialog, { mode, label }) {
-  const control = dialog.open && dialog.querySelector('.settings-content [data-action="sync"]');
+  const control = dialog.open && dialog.querySelector('[data-action="sync"][data-mode]');
   if (!control) return;
+  if (mode === 'conflict' && control.closest('.account-menu')) label = t.reviewSyncChanges;
   if (control.dataset.mode !== mode) control.dataset.mode = mode;
   const status = control.querySelector('[role="status"]');
   if (status.textContent !== label) status.textContent = label;
 }
 
-export function positionSettings(dialog, trigger) {
+export function positionAccountMenu(dialog, trigger) {
   if (!trigger) return;
   const { bottom, right } = trigger.getBoundingClientRect();
-  dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-  dialog.style.setProperty('--settings-right', `${Math.max(12, innerWidth - right)}px`);
+  dialog.style.setProperty('--account-menu-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
+  dialog.style.setProperty('--account-menu-right', `${Math.max(12, innerWidth - right)}px`);
 }
 
 export function showThemeSettings(dialog, openPanel) {
@@ -77,7 +115,7 @@ export function showThemeSettings(dialog, openPanel) {
 
 export function updateSettingsTheme(dialog) {
   if (!dialog.open) return;
-  const value = dialog.querySelector('.settings-theme-value');
+  const value = dialog.querySelector('#settings-theme-value');
   if (value) value.textContent = t.themes[currentTheme()];
   const input = dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`);
   if (input) input.checked = true;
@@ -109,6 +147,8 @@ export function createColourSettings(dialog, storage) {
   function apply(name, colour) {
     if (root.dataset[name] !== colour) root.dataset[name] = colour;
     if (!dialog.open) return;
+    const value = dialog.querySelector(`[data-settings-colour="${name}"]`);
+    if (value) value.textContent = t.colours[colour];
     const input = dialog.querySelector(`[name="${name}-colour"][value="${colour}"]`);
     if (input) input.checked = true;
   }

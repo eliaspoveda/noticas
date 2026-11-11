@@ -260,7 +260,14 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
     sessionEnded();
     return null;
   };
-  account.showSwitcher = ({ dialog, open, back }) => {
+  account.hasOtherAccounts = () => savedAccounts().some(other => other.id !== id);
+  account.showSwitcher = ({ dialog, open, back, add }) => {
+    function showAdd(returnTo) {
+      open(compactDialogHTML(t.addAccount, signInFields, signInSubmit, { form: true, headerBack: true }), 'forward');
+      dialog.querySelector('[data-action="dialog.back"]').onclick = returnTo;
+      bindSignIn(dialog.querySelector('form'), { isOpen: () => dialog.open });
+      dialog.querySelector('#dialog-title').focus();
+    }
     function showChoices(direction = 'forward') {
       const choices = accountChoices(id);
       const content = `
@@ -273,14 +280,10 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
       (direction === 'back' ? add : dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
       dialog.querySelector('[data-action="dialog.back"]').onclick = back;
       bindChoices(dialog);
-      add.onclick = () => {
-        open(compactDialogHTML(t.addAccount, signInFields, signInSubmit, { form: true, headerBack: true }), 'forward');
-        dialog.querySelector('[data-action="dialog.back"]').onclick = () => showChoices('back');
-        bindSignIn(dialog.querySelector('form'), { isOpen: () => dialog.open });
-        dialog.querySelector('#dialog-title').focus();
-      };
+      add.onclick = () => showAdd(() => showChoices('back'));
     }
-    showChoices();
+    if (add) showAdd(back);
+    else showChoices();
   };
 
   try {

@@ -11,7 +11,7 @@ Each app's README lists its dependencies, build commands, and tests. Shared data
 
 Both builds bundle the workspace model, local storage, backup format, encryption, and sync from [`packages/core/`](packages/core/). The task board, sign-in flow, QR scanner, and regression tests are shared in [`packages/board/`](packages/board/). Android uses its native file picker and share sheet. The installed web app can receive shares in supported browsers.
 
-Choose **About** on the sign-in page or **Settings → About** in your workspace to see the installed version, maker, and license. Update [`VERSION`](VERSION) to set the release version for both builds and Android’s system app info.
+Choose **About** on the sign-in page or scroll to **About Noticas** in Settings to see the installed version, maker, and license. Update [`VERSION`](VERSION) to set the release version for both builds and Android’s system app info.
 
 ## License
 

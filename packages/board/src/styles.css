@@ -412,10 +412,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   .list-body::-webkit-scrollbar-thumb { background:var(--scroll-thumb); border:2px solid var(--surface); border-radius:8px }
 }
 .list-title-drag {
-  display:flex; width:fit-content; max-width:100%; min-height:40px; padding:4px 0; justify-content:flex-start;
-  text-align:left; font:inherit; overflow-wrap:anywhere; cursor:grab; user-select:none
+  display:block; width:fit-content; max-width:100%; min-height:40px; padding:4px 0;
+  text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
 }
-.list-head h2 { font-size:18px; line-height:1.4; font-weight:400; flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
+.list-head h2 { font-size:18px; line-height:1.4; font-weight:400; flex:1; min-width:0; margin:0 }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
 input.list-title-input[type="text"] {
   min-height:40px; border:1px solid transparent; border-radius:4px; padding:4px 0;
@@ -644,7 +644,7 @@ dialog {
   max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); color:var(--ink); box-shadow:0 20px 100px #0006
 }
 dialog[open]:not(.dialog-navigating) { animation:dialog-in 180ms var(--ease) }
-dialog.settings-dialog[open].dialog-closing {
+dialog.account-menu-dialog[open].dialog-closing {
   animation:none; opacity:0; transition:opacity 140ms var(--ease)
 }
 dialog::backdrop { background:#0008 }
@@ -787,23 +787,31 @@ dialog:has(>.compact-dialog) {
 }
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
 dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
-dialog.settings-dialog {
+dialog.account-menu-dialog {
   --compact-dialog-width:280px;
-  --compact-dialog-height:calc(100dvh - var(--settings-top,12px) - 12px);
-  position:fixed; inset:var(--settings-top,12px) var(--settings-right,12px) auto auto; margin:0;
-  width:min(var(--compact-dialog-width),calc(100vw - var(--settings-right,12px) - 12px))
+  --compact-dialog-height:calc(100dvh - var(--account-menu-top,12px) - 12px);
+  position:fixed; inset:var(--account-menu-top,12px) var(--account-menu-right,12px) auto auto; margin:0;
+  width:min(var(--compact-dialog-width),calc(100vw - var(--account-menu-right,12px) - 12px))
 }
-dialog.settings-dialog::backdrop { background:transparent }
+dialog.account-menu-dialog::backdrop { background:transparent }
+dialog.settings-dialog { --compact-dialog-width:480px }
+@media (max-width:720px), (hover:none) and (pointer:coarse) {
+  dialog.settings-dialog {
+    position:fixed; inset:0; width:100%; height:100dvh; max-height:none; margin:0;
+    border:0; border-radius:0; box-shadow:none;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+  }
+  :root[data-platform="android"] dialog.settings-dialog { padding:0 }
+  .settings-dialog>.compact-dialog { height:100%; max-height:none }
+}
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color 210ms var(--ease) }
 }
-dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:settings-in 150ms var(--ease) }
+dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:settings-in 150ms var(--ease) }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
 }
-.settings-dialog>.compact-dialog>h2:not(.sr-only),
-.settings-dialog>.compact-dialog>.compact-dialog-heading>h2 { font-size:16px }
 .compact-dialog-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px 6px 16px
 }
@@ -815,7 +823,7 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 .compact-dialog-body {
   display:grid; gap:12px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 16px 16px
 }
-.compact-dialog>h2.sr-only+.compact-dialog-body:has(>.settings-content) { padding-block:8px }
+.account-menu-dialog .compact-dialog-body { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
 .compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {
@@ -893,20 +901,33 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--accent); cursor:pointer; flex-shrink:0 }
-.settings-content { display:grid; gap:5px }
-.settings-content>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
+.account-menu { display:grid; gap:5px }
+.account-menu>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
+.account-menu-profile {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:10px; padding-block:8px 4px
+}
+.account-menu-profile .account-avatar { --avatar-size:28px }
+.account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
+.account-menu-profile .settings-actions>button { justify-content:flex-start; gap:8px; padding-block:4px }
+.account-menu-profile .settings-sync-status { margin:0; text-align:start }
+.settings-dialog .compact-dialog-body { padding:8px 20px 24px }
+.settings-page { display:grid; gap:18px }
+.settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
+.settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }
 .settings-actions { display:grid }
-.settings-actions button {
-  justify-content:space-between; gap:12px; min-height:40px;
+.settings-actions>button,.settings-account-email {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px;
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
-.settings-actions button:hover { background:var(--paper) }
+.settings-actions>button:hover { background:var(--paper) }
 .about-details { display:grid; gap:12px; margin:0; line-height:1.45 }
 .about-details div { display:grid; gap:2px }
 .about-details dt { color:var(--muted); font-size:13px }
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
-.settings-theme-value { margin-inline-start:auto; color:var(--muted); font-size:13px }
+.settings-page .about-details { gap:6px; margin-top:10px; font-size:13px }
+.settings-page .about-details div { grid-template-columns:minmax(64px,auto) 1fr; gap:10px }
+.settings-value { margin-inline-start:auto; color:var(--muted); font-size:13px; overflow-wrap:anywhere; text-align:end }
 .theme-option {
   display:flex; align-items:center; gap:10px; min-height:44px; margin-inline:-6px;
   padding:6px; border-radius:8px; cursor:pointer
@@ -923,7 +944,7 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 [data-mode="synced"] .settings-sync-status svg { display:block }
 [data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) .settings-sync-status { color:var(--warning-ink); font-weight:600 }
 [data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) .settings-sync-status { color:var(--accent) }
-.settings-actions button[aria-haspopup="dialog"]::after {
+.settings-actions>button[aria-haspopup="dialog"]::after {
   content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }

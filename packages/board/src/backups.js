@@ -1,5 +1,5 @@
 import { MAX_WORKSPACE_BYTES, parseBackup } from './core.js';
-import { copy as t } from './text.js';
+import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 
 export function createBackups({ dialog, openPanel, restore, exportToFiles, announce }) {
@@ -18,14 +18,14 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     announce(t.backupDownloaded);
   }
 
-  function showRestore() {
+  function showRestore(email) {
     const content = `
-      <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
+      <p id="restore-detail" class="dialog-description"><strong>${e(email || t.saved)}</strong><br>${t.restoreDetail}</p>
       <div><label class="field-label" for="backup-file">${t.backupFile}</label>
         <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
       <div class="danger-text backup-restore-error" role="alert"></div>`;
     const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
-    openPanel('backup.restore', compactDialogHTML(t.restoreBackup, content, actions, { wide: true, headerBack: true }));
+    openPanel('backup.restore', compactDialogHTML(t.restoreFromBackup, content, actions, { wide: true, headerBack: true }));
     const input = dialog.querySelector('#backup-file');
     const confirm = dialog.querySelector('#confirm-restore');
     const error = dialog.querySelector('[role="alert"]');

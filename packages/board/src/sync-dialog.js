@@ -122,7 +122,7 @@ export function showSyncDialog(options) {
     ${scan ? `<button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>` : ''}
     ${recoveries.length ? `<section class="sync-recoveries" aria-label="Recovery copies">
       <h3>Recovery copies</h3>
-      <p class="dialog-description">Download a JSON copy, then choose Restore backup in Settings. Backup files are plain text.</p>
+      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} in Settings. Backup files are plain text.</p>
       ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
         <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
         <small>${e(new Date(savedAt).toLocaleString())}</small></div>

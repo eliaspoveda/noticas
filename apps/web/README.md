@@ -26,12 +26,12 @@ Mailpit captures local emails. The signup and reset controls are enabled by `npm
 
 ### Test account deletion
 
-If the local stack was already running before account deletion was added, stop it and restart `npm run dev` to enable the Edge Runtime. Create a disposable account and save a task. After it syncs, open **Settings → Delete account** and confirm. Check that Noticas returns to sign-in, the deleted account can no longer sign in, and another local test account can still open its workspace.
+If the local stack was already running before account deletion was added, stop it and restart `npm run dev` to enable the Edge Runtime. Create a disposable account and save a task. After it syncs, open **Settings → Account → Delete account** and confirm. Check that Noticas returns to sign-in, the deleted account can no longer sign in, and another local test account can still open its workspace.
 
 ## Use Noticas
 
-- **Accounts.** Open **Settings** from your avatar and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
-- **Delete account.** In **Settings → Delete account**, review the account and confirm while online. This permanently removes the account, its synced workspace, and its saved data on the device where you confirm. Downloaded backups and local copies on other devices may remain.
+- **Accounts.** Open the avatar menu and choose **Add account** to sign in to a second account. Use **Switch account** to pick a saved account by email. Each tab keeps its own workspace. **Sign out** in the avatar menu ends the current account’s session in this browser.
+- **Delete account.** In **Settings → Account → Delete account**, review the account and confirm while online. This permanently removes the account, its synced workspace, and its saved data on the device where you confirm. Downloaded backups and local copies on other devices may remain.
 - **Categories.** On a narrow screen, tap the active category to switch categories or choose **New category** or **Edit categories**. On a wider screen, those actions are in the **Categories** dropdown beside the tabs. You can also drag a category tab to reorder it or right-click it to rename or delete it.
 - **Lists.** Select **+** after the last list tab on a narrow screen, or **Add list** after the last column on a wider screen. Drag a list by its title to reorder it, or onto another category tab to move it there. On a narrow screen, use **Move to category** in the list menu. The list menu also lets you rename or delete a list.
 - **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
@@ -50,8 +50,8 @@ If the local stack was already running before account deletion was added, stop i
 
 Noticas saves a plain-text copy of your workspace in this browser. Clearing site data removes the device’s copy, including unsynced edits and local recovery copies.
 
-- **Export backup.** Choose **Settings → Export backup** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
-- **Restore backup.** Open **Settings → Restore backup**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
+- **Export backup.** In Settings, choose **Export backup** under **Sync & backups** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
+- **Restore backup.** In Settings, choose **Restore from backup** under **Sync & backups**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
 
 ## Encrypted sync
 
@@ -59,9 +59,9 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 2. On another device, sign in with the same email and password to open your notes. If the browser already has a workspace for this account, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
-Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Settings → Restore backup** to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
+Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Restore from backup** in Settings to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
 
-To set up an optional recovery code, open **Settings → Recovery code** and save the generated code in your password manager. If you forget your password, reset it from a device where you previously opened your notes, or enter the recovery code after verifying your email. Resetting sign-in with email alone leaves your notes locked.
+To set up an optional recovery code, open **Settings → Account → Recovery code** and save the generated code in your password manager. If you forget your password, reset it from a device where you previously opened your notes, or enter the recovery code after verifying your email. Resetting sign-in with email alone leaves your notes locked.
 
 Noticas encrypts the workspace with a random AES-256-GCM key before sending it to Supabase. PBKDF2-SHA-256 and HKDF derive a sign-in credential and a separate key that encrypts the workspace key on your device. Supabase receives the sign-in credential and encrypted workspace key. Recovery codes protect an independent encrypted copy of that key. The browser remembers a non-extractable key for sync and a locally encrypted copy for recovery. Local workspace copies and exported JSON backups are plain text. A browser can open its local copy offline after a successful sign-in.
 

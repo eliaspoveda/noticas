@@ -18,13 +18,15 @@ export function storageWarningHTML(id) {
   </div>`;
 }
 
+export function accountAvatarHTML() {
+  return `<span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>`;
+}
+
 function settingsButtonHTML() {
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   if (!account.id) return iconButton('settings', t.settings, 'dots', dialogAttrs);
-  return `<button type="button" class="icon-button" data-action="settings" ${dialogAttrs}
-    aria-label="${t.settings}" data-tooltip="${t.settings}">
-    <span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>
-  </button>`;
+  return `<button type="button" class="icon-button" data-action="account.menu" ${dialogAttrs}
+    aria-label="${t.account}" data-tooltip="${t.account}">${accountAvatarHTML()}</button>`;
 }
 
 function categoryNavigationHTML({ categories }, cat) {

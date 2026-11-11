@@ -10,7 +10,7 @@ Noticas runs on Android 11 and later with a current Android System WebView. The 
 
 Tap the active category to switch categories or choose **New category** or **Edit categories**. Tap **+** after the last list tab to add a list. Use **Move to category** in a list’s menu to move the list. Hold tasks and list titles to drag them.
 
-Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. On narrow screens, swipe between lists and tap a task to edit it full-screen. On wider screens, lists sit side by side and you can edit a task in place. Open **Settings** to enable haptics. **Export backup** and **Restore backup** in Settings use Android Files and the same JSON format as the web app. Use **Undo** in the deletion notification to restore what you just deleted.
+Use Android’s share sheet to send text or a link to Noticas, then review the task and pick where it goes. On narrow screens, swipe between lists and tap a task to edit it full-screen. On wider screens, lists sit side by side and you can edit a task in place. Open **Settings → Device** to enable haptics. **Export backup** and **Restore from backup** under **Sync & backups** in Settings use Android Files and the same JSON format as the web app. Use **Undo** in the deletion notification to restore what you just deleted.
 
 Tap the magnifying glass to search task titles and details across all categories, including completed tasks. Search works offline. Tap a result to jump to the task.
 

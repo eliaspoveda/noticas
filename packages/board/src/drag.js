@@ -73,7 +73,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const managedList = type === 'managed-list';
   const vertical = type === 'category' || managedList;
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
-  const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab' : '.list';
+  const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab:not([hidden])' : '.list';
   const kind = type === 'category' ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';

@@ -269,24 +269,21 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0
 }
 .category-tabs {
-  --tab-edge-inset:4px;
   position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
-  overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:var(--line) transparent
+  padding-inline:2px; overflow:clip
 }
 .category-tabs:empty { display:none }
 .category-tab {
   position:relative; flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
   padding:0 1px; color:var(--muted); font-size:14px; white-space:nowrap; cursor:pointer
 }
-.category-tabs>.category-tab:first-child { padding-inline-start:var(--tab-edge-inset) }
-.category-tabs>.category-tab:last-child { padding-inline-end:var(--tab-edge-inset) }
+.category-tab[hidden] { display:none }
 .board-navigation>.icon-button { border-radius:6px }
 .category-tab-content { position:relative; display:flex; align-items:center; min-width:0; border-radius:999px }
 .category-tab-pill {
   position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr);
   align-items:center; min-width:0; min-height:32px; padding:6px 14px; border-radius:inherit
 }
-.category-tabs>.category-tab:first-child .category-tab-pill { padding-inline-start:calc(var(--list-inset) - var(--tab-edge-inset)) }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
 .category-tab-pill::before,.category-tab-pill>.category-name { grid-area:1/1 }
 .category-tab-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
@@ -315,6 +312,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control[aria-expanded="true"]>svg { transform:rotate(180deg) }
 .category-picker-control:focus-visible { outline-offset:-2px }
 #desktop-category-picker { flex:none; min-width:44px; padding:0; color:var(--muted); background:none }
+#desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:10px }
 #desktop-category-picker:is(:hover,[aria-expanded="true"]) { color:var(--ink); background:var(--hover) }
 .category-panel {
   --board-navigation-height:44px;

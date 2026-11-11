@@ -4,6 +4,7 @@ import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, p
 import { removeDeviceKey, workspaceStorageKeys } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
+import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
 import { selfServiceForms } from './self-service-auth.js';
@@ -337,14 +338,14 @@ const signInFields = `
   <div class="signin-fields">
     <label class="field-label" for="email">${t.email}</label>
     <input type="email" id="email" name="email" autocomplete="username" required>
-    <label class="field-label" for="password">${t.password}</label>
-    <input type="password" id="password" name="password" autocomplete="current-password" required>
+    ${passwordField({ id: 'password' })}
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
 
 function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {}) {
   form.method = 'post';
+  bindPasswordVisibility(form);
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');

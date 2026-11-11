@@ -145,6 +145,13 @@ a:hover { text-decoration:underline }
 }
 .signin-brand img { flex:none }
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
+.password-field { position:relative }
+.password-field>input[name="password"] { padding-inline-end:48px }
+.password-field>input::-ms-reveal { display:none }
+.password-field>.password-toggle {
+  position:absolute; inset-inline-end:2px; inset-block-start:50%; translate:0 -50%;
+  width:44px; min-width:44px; height:44px; min-height:44px; padding:0; outline-offset:-3px
+}
 .signin-form .primary-button { width:100%; min-height:44px; margin-top:20px }
 .signin-error:not(:empty) { margin-top:12px; line-height:1.5 }
 .self-service-form h2 { margin:0 0 12px; font-size:22px }

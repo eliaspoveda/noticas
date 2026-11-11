@@ -59,6 +59,7 @@ export const copy = {
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
   signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
+  showPassword: 'Show password', hidePassword: 'Hide password',
   signInUnavailable: 'Couldn’t reach Noticas sign-in. Check your connection and try again.',
   createAccount: 'Create account', forgotPassword: 'Forgot password?', backToSignIn: 'Back to sign in',
   verifyEmail: 'Verify your email', verifyCode: 'Verify code', emailCode: '6-digit code', resendCode: 'Resend code',

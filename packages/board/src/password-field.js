@@ -1,0 +1,36 @@
+import { icon } from './icons.js';
+import { copy as t } from './text.js';
+
+export function passwordField({ id, label = t.password, isNew = false }) {
+  return `
+    <label class="field-label" for="${id}">${label}</label>
+    <div class="password-field">
+      <input id="${id}" name="password" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"
+        spellcheck="false" autocapitalize="off" autocorrect="off"${isNew ? ` minlength="8" aria-describedby="${id}-hint"` : ''} required>
+      <button type="button" class="icon-button password-toggle" aria-controls="${id}"
+        aria-label="${t.showPassword}" title="${t.showPassword}">${icon('eye')}</button>
+    </div>
+    ${isNew ? `<p id="${id}-hint" class="signin-hint">${t.passwordLength}</p>` : ''}`;
+}
+
+export function bindPasswordVisibility(form) {
+  const toggle = form.querySelector('.password-toggle');
+  if (!toggle) return;
+  const { password } = form.elements;
+
+  function setVisible(visible) {
+    password.type = visible ? 'text' : 'password';
+    const label = visible ? t.hidePassword : t.showPassword;
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+    toggle.innerHTML = icon(visible ? 'eye-off' : 'eye');
+  }
+
+  toggle.onpointerdown = event => {
+    if (document.activeElement === password) event.preventDefault();
+  };
+  toggle.onclick = () => setVisible(password.type === 'password');
+  form.addEventListener('submit', () => {
+    if (password.type === 'text') setVisible(false);
+  });
+}

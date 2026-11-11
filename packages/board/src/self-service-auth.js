@@ -1,13 +1,9 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
+import { bindPasswordVisibility, passwordField } from './password-field.js';
 
 const emailField = email => `
   <label class="field-label" for="auth-email">${t.email}</label>
   <input id="auth-email" name="email" type="email" autocomplete="username" value="${e(email)}" required>`;
-const passwordField = label => `
-  <label class="field-label" for="auth-password">${label}</label>
-  <input id="auth-password" name="password" type="password" autocomplete="new-password"
-    minlength="8" aria-describedby="auth-password-hint" required>
-  <p id="auth-password-hint" class="signin-hint">${t.passwordLength}</p>`;
 const codeField = `
   <label class="field-label" for="auth-code">${t.emailCode}</label>
   <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
@@ -48,6 +44,7 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
       </div>
     </form>`;
     const form = panel.querySelector('form');
+    bindPasswordVisibility(form);
     const alert = form.querySelector('[role="alert"]');
     const status = form.querySelector('[role="status"]');
     const buttons = form.querySelectorAll('button');
@@ -88,7 +85,7 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
   }
 
   function createAccount(email) {
-    render({ title: t.createAccount, fields: emailField(email) + passwordField(t.password),
+    render({ title: t.createAccount, fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
       submit: t.createAccount, email,
       async action(fields) {
         const address = fields.email.value.trim();
@@ -153,7 +150,8 @@ export function selfServiceForms({ panel, createClient, showSignIn }) {
   }
 
   function choosePassword(email, auth) {
-    render({ title: t.newPassword, fields: passwordField(t.newPassword), submit: t.savePassword, email,
+    render({ title: t.newPassword, fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }),
+      submit: t.savePassword, email,
       back: () => { void discardSession(auth); },
       async action(fields) {
         const { error } = await auth.updateUser({ password: fields.password.value });

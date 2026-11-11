@@ -93,7 +93,8 @@ export function taskParents(tasks) {
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
-export const LIST_NAME_LIMIT = 32;
+export const LIST_NAME_LIMIT = 24;
+const STORED_LIST_NAME_LIMIT = 32;
 const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
@@ -269,7 +270,7 @@ export function validateState(s) {
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
-  const listOk = c => c && id(c.id) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
+  const listOk = c => c && id(c.id) && name(c.name, STORED_LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;

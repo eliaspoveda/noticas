@@ -633,6 +633,10 @@ input.list-title-input[type="text"] {
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu button { min-height:44px }
 .category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
+.category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
+.category-overflow-menu [data-action="category.select"]>span {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
+}
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
 body:has(#editor.settings-dialog[open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {

@@ -755,6 +755,7 @@ function showMenu(kind, id, trigger, point) {
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
+    if (trigger.id === 'desktop-category-picker') el.classList.add('category-overflow-menu');
     const showAll = id || compactCategories();
     const destinations = state.categories.filter(cat => cat.id !== state.selectedId
       && (showAll || categoryOverflow?.hiddenIds.has(cat.id)));

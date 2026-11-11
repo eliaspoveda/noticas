@@ -1,10 +1,14 @@
+import { isAndroid } from './platform.js';
 import { copy as t } from './text.js';
 import { compactDialogHTML, resizeTaskInput } from './view.js';
 
 export function showTaskComposer({ dialog, open, trackChanges, save, discard }) {
   const confirmationTitle = 'task-discard-title';
   const confirmationDescription = 'task-discard-description';
-  open(`<form class="task-composer">
+  const viewport = window.visualViewport;
+  const waitForKeyboard = viewport && (isAndroid || matchMedia('(pointer: coarse)').matches);
+  const initialHeight = viewport?.height;
+  open(`<form class="task-composer"${waitForKeyboard ? ' data-keyboard-entry="waiting"' : ''}>
     <h2 id="dialog-title" class="sr-only">${t.newTask}</h2>
     <textarea name="title" rows="1" maxlength="300" placeholder="${t.newTask}" aria-label="${t.newTask}" enterkeyhint="done" required autofocus></textarea>
     <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}"></textarea>
@@ -36,10 +40,15 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
     if (dialog.open && !confirmation.open) lastField.focus({ preventScroll: true });
   });
   const submit = form.querySelector('[type="submit"]');
-  const viewport = window.visualViewport;
   const events = new AbortController();
   const { signal } = events;
   const resize = !CSS.supports('field-sizing: content');
+  // A hardware keyboard may leave the viewport at its original size.
+  let revealTimer = waitForKeyboard ? setTimeout(reveal, 500) : undefined;
+
+  function reveal() {
+    if (dialog.open && form.isConnected) form.dataset.keyboardEntry = 'ready';
+  }
 
   function position() {
     if (!dialog.open || !form.isConnected) return;
@@ -50,8 +59,11 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
       dialog.style.setProperty('--composer-viewport-right', `${clientWidth - viewport.width - viewport.offsetLeft}px`);
       dialog.style.setProperty('--composer-viewport-bottom', `${clientHeight - viewport.height - viewport.offsetTop}px`);
       dialog.style.setProperty('--composer-viewport-left', `${viewport.offsetLeft}px`);
-      dialog.style.setProperty('--composer-height', `${viewport.height}px`);
-      dialog.style.setProperty('--composer-center', `${viewport.offsetTop + viewport.height / 2}px`);
+      if (form.dataset.keyboardEntry === 'waiting' && initialHeight - viewport.height > 64) {
+        // WebView can resize on each keyboard frame. Reveal after the last resize or pan.
+        clearTimeout(revealTimer);
+        revealTimer = setTimeout(reveal, 80);
+      }
     }
     if (resize) {
       resizeTaskInput(title);
@@ -80,6 +92,9 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
   window.addEventListener('resize', position, { signal });
   viewport?.addEventListener('resize', position, { signal });
   viewport?.addEventListener('scroll', position, { signal });
-  dialog.addEventListener('close', () => events.abort(), { once: true });
+  dialog.addEventListener('close', () => {
+    clearTimeout(revealTimer);
+    events.abort();
+  }, { once: true });
   position();
 }

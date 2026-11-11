@@ -420,7 +420,14 @@ input.list-title-input[type="text"] {
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
-.task[data-parent-task] { margin-inline-start:32px }
+.task[data-parent-task] {
+  --task-indent:32px;
+  margin-inline-start:var(--task-indent)
+}
+.task[data-task][data-parent-task]:not(.task-drop-placeholder)::after {
+  content:''; position:absolute; inset-block:-1px; inset-inline-end:calc(100% + 1px);
+  inline-size:var(--task-indent); background-color:inherit
+}
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
 .task-drop-placeholder[data-parent-task]::before {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;

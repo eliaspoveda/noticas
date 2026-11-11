@@ -8,6 +8,7 @@
   --line:light-dark(#b8bcc1,#5f6368);
   --surface:light-dark(#fff,#131314);
   --hover:light-dark(#e9ebee,#28292a);
+  --category-tint:light-dark(var(--accent-soft),color-mix(in srgb,var(--accent-soft) 65%,var(--hover)));
   --control-hover:light-dark(#e0e3e7,#3c4043);
   --panel:light-dark(#fff,#282a2c);
   --panel-line:light-dark(#d8dbe0,#444746);
@@ -288,7 +289,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab-pill>.category-name { contain:inline-size }
 .category-tab-indicator {
   position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit;
-  background:var(--accent-soft); box-shadow:0 1px 2px var(--surface); pointer-events:none
+  background:var(--category-tint); box-shadow:0 1px 2px var(--surface); pointer-events:none
 }
 .category-tab:hover { color:var(--ink) }
 .category-tab[aria-selected="true"] { color:var(--ink); font-weight:600 }
@@ -304,7 +305,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker { display:none; flex:1; min-width:0 }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; min-height:44px;
-  padding:0 12px; border-radius:8px; background:var(--accent-soft); font-size:14px; font-weight:600; white-space:nowrap
+  padding:0 12px; border-radius:8px; background:var(--category-tint); font-size:14px; font-weight:600; white-space:nowrap
 }
 .category-picker-control>svg { transform:rotate(0deg); transition:transform 180ms ease }
 .category-picker-control[aria-expanded="true"]>svg { transform:rotate(180deg) }

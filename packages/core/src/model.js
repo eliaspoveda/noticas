@@ -66,15 +66,25 @@ export function searchTasks({ categories }, query) {
   }
   return results.sort((a, b) => a.rank - b.rank).map(({ rank, ...result }) => result);
 }
+export function completedTasks(tasks) {
+  return tasks.filter(task => task.done)
+    .sort((a, b) => (b.completedOrder ?? 0) - (a.completedOrder ?? 0));
+}
+
+function setCompletedOrder(tasks) {
+  tasks.forEach((task, index) => { task.completedOrder = tasks.length - index; });
+}
+
 // A child belongs to the preceding root in its visible group. Keep the saved
 // link when a parent is temporarily absent so completion and deletion Undo can restore it.
 export function taskParents(tasks) {
-  const roots = new Map();
   const parents = new Map();
-  for (const task of tasks) {
-    const root = roots.get(task.done);
-    if (root && task.parentId === root) parents.set(task.id, root);
-    else roots.set(task.done, task.id);
+  for (const group of [tasks.filter(task => !task.done), completedTasks(tasks)]) {
+    let root;
+    for (const task of group) {
+      if (root && task.parentId === root) parents.set(task.id, root);
+      else root = task.id;
+    }
   }
   return parents;
 }
@@ -165,13 +175,36 @@ export function transition(current, action) {
       break;
     }
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
-    case 'task.toggle': if (item) item.done = !item.done; break;
+    case 'task.toggle': {
+      if (!item) break;
+      if (item.done) {
+        item.done = false;
+        delete item.completedOrder;
+        break;
+      }
+      // Keep the saved task position so reopening also restores child placement.
+      const completed = completedTasks(list.tasks);
+      item.done = true;
+      const firstOrder = completed[0]?.completedOrder ?? 0;
+      if (firstOrder === Number.MAX_SAFE_INTEGER) setCompletedOrder([item, ...completed]);
+      else item.completedOrder = firstOrder + 1;
+      break;
+    }
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;
     case 'task.move': {
       const destination = category?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
       move(list.tasks, item, action.index, destination.tasks);
       if (typeof action.done === 'boolean') item.done = action.done;
+      if (!item.done) delete item.completedOrder;
+      else if (Number.isInteger(action.completedIndex)) {
+        const completed = completedTasks(destination.tasks);
+        const index = Math.max(0, Math.min(completed.length - 1, action.completedIndex));
+        if (completed[index] !== item) {
+          move(completed, item, index);
+          setCompletedOrder(completed);
+        }
+      }
       if (action.parentId) item.parentId = action.parentId;
       else delete item.parentId;
       if (item.parentId && !taskParents(destination.tasks).has(item.id)) delete item.parentId;
@@ -199,7 +232,9 @@ export function validateState(s) {
   const seen = new Set();
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100;
-  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean' && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
+  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
+    && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
+    && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
   const listOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.lists) && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || !s.categories.every(catOk)) return false;

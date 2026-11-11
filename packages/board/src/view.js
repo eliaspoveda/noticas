@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { taskParents } from './core.js';
+import { completedTasks, taskParents } from './core.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -131,7 +131,7 @@ export function taskDraftHTML() {
 function listHTML(list, expanded) {
   const parents = taskParents(list.tasks);
   const active = list.tasks.filter(task => !task.done);
-  const completed = list.tasks.filter(task => task.done);
+  const completed = completedTasks(list.tasks);
   const attrs = `data-id="${list.id}"`;
   return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
     <header class="list-head">

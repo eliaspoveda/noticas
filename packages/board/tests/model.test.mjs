@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, taskParents, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, completedTasks, taskParents, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -190,6 +190,44 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('new completions appear first and reopening restores the active order', () => {
+  const original = exampleWorkspace();
+  const list = original.categories[0].lists[0];
+  list.tasks.push(
+    { id: 'send', title: 'Send the brief', details: '', done: false, parentId: 'draft' },
+    { id: 'file', title: 'File the brief', details: '', done: true },
+  );
+  const toggle = (workspace, taskId) => act(workspace, { type: 'task.toggle', listId: list.id, taskId });
+  const tasks = workspace => workspace.categories[0].lists[0].tasks;
+  const completedIds = workspace => completedTasks(tasks(workspace)).map(task => task.id);
+
+  let workspace = toggle(original, 'send');
+  assert.deepEqual(completedIds(workspace), ['send', 'review', 'file']);
+  workspace = toggle(workspace, 'draft');
+  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
+  assert.equal(taskParents(tasks(workspace)).get('send'), 'draft');
+  workspace = parseBackup(serializeBackup(workspace));
+  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
+
+  workspace = toggle(workspace, 'draft');
+  workspace = toggle(workspace, 'send');
+  assert.deepEqual(workspace, original);
+  assert.equal(taskParents(tasks(workspace)).get('send'), 'draft');
+});
+
+test('dragging a completed task honors its drop position in the displayed order', () => {
+  let workspace = exampleWorkspace();
+  const list = workspace.categories[0].lists[0];
+  list.tasks.push({ id: 'send', title: 'Send the brief', details: '', done: false });
+  workspace = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'send' });
+  const move = { type: 'task.move', listId: list.id, toListId: list.id, taskId: 'review', done: true };
+  workspace = act(workspace, { ...move, index: 1, completedIndex: 0 });
+  const completed = completedTasks(workspace.categories[0].lists[0].tasks);
+  assert.deepEqual(completed.map(task => task.id), ['review', 'send']);
+  workspace = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'draft' });
+  assert.deepEqual(completedTasks(workspace.categories[0].lists[0].tasks).map(task => task.id), ['draft', 'review', 'send']);
+});
+
 test('bulk deletion clears only completed tasks in the selected list', () => {
   const state = act(exampleWorkspace(), { type: 'task.delete', listId: 'ideas', taskId: 'sketch' });
   const [today, ideas] = state.categories[0].lists;

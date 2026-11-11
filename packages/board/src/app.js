@@ -1,5 +1,5 @@
 import {
-  transition, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
@@ -418,18 +418,19 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   const task = source?.tasks.find(task => task.id === taskId);
   if (!destination || !task) return;
   const changesStatus = task.done !== done;
-  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && source.tasks.filter(peer => peer.done === done).indexOf(task) === index) return;
+  const destinationGroup = done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done);
+  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return;
 
   // The drag index is relative to the visible group. The saved array interleaves both groups.
   const rest = destination.tasks.filter(task => task.id !== taskId);
-  const peers = rest.filter(peer => peer.done === done);
+  const peers = destinationGroup.filter(peer => peer !== task);
   const before = peers[index];
   const after = peers[index - 1];
   const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
-  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId }, {
+  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId, completedIndex: done ? index : undefined }, {
     render: false,
     message,
   })) return;

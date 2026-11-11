@@ -329,7 +329,7 @@ function showSignIn(message = '') {
       ${choices}
       ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
-      <h1 class="signin-brand"><img src="./favicon.svg" alt="" width="52" height="52"> Noticas</h1>
+      <h1 class="signin-brand"><img src="./favicon.svg#brand" alt="" width="52" height="52"> Noticas</h1>
       <form class="signin-form" aria-label="${t.signInTitle}">${signInFields}${signInSubmit}</form>
       ${choices}
       ${choices ? switchError : ''}

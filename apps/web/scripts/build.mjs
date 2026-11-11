@@ -32,8 +32,11 @@ if (hosted) {
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
   const version = hash.digest('hex').slice(0, 24);
   const release = `releases/${version}`;
-  const hostedHtml = html.replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
+  const releaseFavicon = `${release}/favicon.svg`;
+  const hostedHtml = html.replace('href="./favicon.svg"', `href="/${releaseFavicon}"`)
+    .replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
   await mkdir(`${output}/${release}`, { recursive: true });
+  await cp(`${output}/favicon.svg`, `${output}/${releaseFavicon}`);
   await rename(`${output}/src`, `${output}/${release}/src`);
   await writeFile(`${output}/index.html`, hostedHtml);
   await writeFile(`${output}/${release}/index.html`, hostedHtml);
@@ -42,7 +45,7 @@ if (hosted) {
   await cp(`${output}/${release}/src/auth-config.js`, `${output}/src/auth-config.js`);
   await writeFile(`${output}/sw.js`, [
     `const VERSION = ${JSON.stringify(version)};`,
-    `const SHELL = ${JSON.stringify([`${release}/`, ...staticAssets, ...scripts.map(file => `${release}/src/${file}`)])};`,
+    `const SHELL = ${JSON.stringify([`${release}/`, releaseFavicon, ...staticAssets, ...scripts.map(file => `${release}/src/${file}`)])};`,
     worker,
   ].join('\n'));
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);

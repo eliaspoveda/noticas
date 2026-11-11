@@ -80,9 +80,9 @@ export function updateSettingsTheme(dialog) {
 
 function colourPickerHTML(name, selected) {
   const options = Object.entries(t.colours).map(([colour, colourLabel]) => `<label class="colour-option" data-highlight="${colour}">
-    <input type="radio" class="sr-only" name="${name}-colour" value="${colour}"
-      aria-label="${e(colourLabel)}"${colour === selected ? ' checked' : ''}>
+    <input type="radio" class="sr-only" name="${name}-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
     <span class="colour-swatch" aria-hidden="true">${icon('check')}</span>
+    <span class="colour-name">${e(colourLabel)}</span>
   </label>`).join('');
   return `<div id="${name}-picker">
     <div class="colour-options" role="radiogroup" aria-labelledby="dialog-title">${options}</div>

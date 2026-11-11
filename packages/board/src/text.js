@@ -36,7 +36,7 @@ export const copy = {
   avatarColour: 'Avatar colour',
   avatarSaveFailed: 'The avatar colour could not be saved. It applies until you close or reload Noticas.',
   highlightColour: 'Highlight colour',
-  colours: { yellow: 'Yellow', blue: 'Blue', green: 'Green', purple: 'Purple' },
+  colours: { yellow: 'Honey', blue: 'Sky', green: 'Mint', purple: 'Lavender', rose: 'Rose', slate: 'Slate' },
   highlightSaveFailed: 'The highlight colour could not be saved. It applies until you close or reload Noticas.',
   haptics: 'Haptic feedback', hapticsDetail: 'Vibrate when you complete a task, drop an item or undo a deletion.',
   back: 'Back', close: 'Close',

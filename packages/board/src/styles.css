@@ -56,20 +56,40 @@
   to { clip-path:circle(var(--theme-reveal-radius) at var(--theme-reveal-x) var(--theme-reveal-y)) }
 }
 :root,[data-highlight="yellow"],:root[data-avatar="yellow"] .account-avatar {
-  --accent:light-dark(#765610,#ceb57d); --accent-soft:light-dark(#f8ebcb,#3d3525);
-  --accent-hover:light-dark(#62460b,#dbc592); --accent-ink:light-dark(#fff,#3b2c00)
+  --accent-dark:#ceb57d;
+  --accent:light-dark(#79510d,var(--accent-dark)); --accent-soft:light-dark(#fcf1d5,#3d3525);
+  --accent-fill:light-dark(#f3d68c,var(--accent-dark)); --accent-hover:light-dark(#edc96e,#dbc592);
+  --accent-ink:light-dark(#493006,#3b2c00)
 }
 [data-highlight="blue"],:root[data-avatar="blue"] .account-avatar {
-  --accent:light-dark(#205bae,#a8c7fa); --accent-soft:light-dark(#e4edfc,#283549);
-  --accent-hover:light-dark(#194a91,#c2d7fb); --accent-ink:light-dark(#fff,#062e6f)
+  --accent-dark:#a8c7fa;
+  --accent:light-dark(#235b94,var(--accent-dark)); --accent-soft:light-dark(#e9f3fe,#283549);
+  --accent-fill:light-dark(#b9d9f8,var(--accent-dark)); --accent-hover:light-dark(#a4cdf4,#c2d7fb);
+  --accent-ink:light-dark(#143e68,#062e6f)
 }
 [data-highlight="green"],:root[data-avatar="green"] .account-avatar {
-  --accent:light-dark(#29653a,#a8dab5); --accent-soft:light-dark(#e2f2e7,#293d31);
-  --accent-hover:light-dark(#20532f,#c1ebcd); --accent-ink:light-dark(#fff,#10351e)
+  --accent-dark:#a8dab5;
+  --accent:light-dark(#226347,var(--accent-dark)); --accent-soft:light-dark(#e6f6ed,#293d31);
+  --accent-fill:light-dark(#b4e5cc,var(--accent-dark)); --accent-hover:light-dark(#9bdabb,#c1ebcd);
+  --accent-ink:light-dark(#174933,#10351e)
 }
 [data-highlight="purple"],:root[data-avatar="purple"] .account-avatar {
-  --accent:light-dark(#684293,#d7bafa); --accent-soft:light-dark(#f0e7fa,#3c304b);
-  --accent-hover:light-dark(#57357d,#e5d0fc); --accent-ink:light-dark(#fff,#351953)
+  --accent-dark:#d7bafa;
+  --accent:light-dark(#674999,var(--accent-dark)); --accent-soft:light-dark(#f0ebfc,#3c304b);
+  --accent-fill:light-dark(#d9cdf8,var(--accent-dark)); --accent-hover:light-dark(#ccbaf2,#e5d0fc);
+  --accent-ink:light-dark(#48336f,#351953)
+}
+[data-highlight="rose"],:root[data-avatar="rose"] .account-avatar {
+  --accent-dark:#f4b7cb;
+  --accent:light-dark(#8d3d5c,var(--accent-dark)); --accent-soft:light-dark(#fbeaf0,#49303a);
+  --accent-fill:light-dark(#f4c6d4,var(--accent-dark)); --accent-hover:light-dark(#f0b4c6,#f9c9d7);
+  --accent-ink:light-dark(#652742,#4d1730)
+}
+[data-highlight="slate"],:root[data-avatar="slate"] .account-avatar {
+  --accent-dark:#c1d1e3;
+  --accent:light-dark(#475d74,var(--accent-dark)); --accent-soft:light-dark(#ecf2f8,#303944);
+  --accent-fill:light-dark(#cedbe9,var(--accent-dark)); --accent-hover:light-dark(#bbcde0,#d6e3ef);
+  --accent-ink:light-dark(#2b4057,#24364a)
 }
 * { box-sizing:border-box }
 body { margin:0 }
@@ -190,7 +210,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .account-avatar {
   display:grid; place-items:center; flex:none; width:var(--avatar-size); height:var(--avatar-size); border-radius:50%;
   font-size:14px; font-weight:600; line-height:1; text-transform:uppercase;
-  background:var(--accent); color:var(--accent-ink)
+  background:var(--accent-fill); color:var(--accent-ink)
 }
 .account-avatar svg { width:15px; height:15px }
 .task-search {
@@ -328,7 +348,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-tab[aria-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
 .primary-button {
-  min-height:40px; border-radius:20px; background:var(--accent); color:var(--accent-ink);
+  min-height:40px; border-radius:20px; background:var(--accent-fill); color:var(--accent-ink);
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
 }
 .primary-button:hover { background:var(--accent-hover); box-shadow:0 2px 6px #0003 }
@@ -344,12 +364,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-fab {
   position:fixed; z-index:2; right:calc(var(--task-fab-offset) + env(safe-area-inset-right));
   bottom:var(--task-fab-bottom); width:var(--task-fab-size); height:var(--task-fab-size);
-  padding:0; border-radius:16px; background:var(--accent); color:var(--accent-ink);
+  padding:0; border-radius:16px; background:var(--accent-fill); color:var(--accent-ink);
   opacity:var(--task-fab-opacity); box-shadow:0 3px 8px #0006
 }
 .task-fab svg { width:24px; height:24px }
 .task-fab:hover { background:var(--accent-hover); box-shadow:0 5px 12px #0007 }
-.task-fab:active { background:color-mix(in srgb,var(--accent) 88%,var(--accent-ink)); box-shadow:0 2px 4px #0006 }
+.task-fab:active { background:color-mix(in srgb,var(--accent-fill) 88%,var(--accent-ink)); box-shadow:0 2px 4px #0006 }
 .secondary-button {
   min-height:40px; border:1px solid var(--line); border-radius:20px;
   padding:9px 20px; background:transparent; color:var(--accent); font-size:14px
@@ -778,6 +798,8 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
 }
+.settings-dialog>.compact-dialog>h2:not(.sr-only),
+.settings-dialog>.compact-dialog>.compact-dialog-heading>h2 { font-size:16px }
 .compact-dialog-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px 6px 16px
 }
@@ -844,10 +866,10 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 #category-manager-warning { border-radius:8px; margin:12px 0 }
 .danger-button { min-height:40px; padding:10px 20px; background:var(--danger); color:var(--danger-ink); border-radius:20px; font-size:14px }
 .danger-button:hover { background:var(--danger-hover) }
-.colour-options { display:flex; gap:8px }
+.colour-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 .colour-option {
-  position:relative; display:grid; place-items:center; flex:0 1 36px; min-width:24px; height:36px;
-  border:1px solid transparent; border-radius:50%; cursor:pointer
+  position:relative; display:grid; justify-items:center; align-content:center; gap:5px; min-height:62px;
+  padding:6px 2px; border:1px solid transparent; border-radius:8px; cursor:pointer
 }
 .colour-option:hover { background:var(--paper) }
 .colour-option:has(input:checked) {
@@ -855,9 +877,11 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 }
 :where(:root:not(.pointer-focus)) .colour-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 .colour-swatch {
-  display:grid; place-items:center; width:20px; height:20px; border-radius:50%;
-  color:var(--accent-ink); background:var(--accent)
+  display:grid; place-items:center; width:24px; height:24px; border-radius:50%;
+  color:var(--accent-ink); background:var(--accent-fill);
+  border:1px solid color-mix(in srgb,var(--accent) 42%,var(--accent-fill))
 }
+.colour-name { color:var(--ink); font-size:12px; line-height:1.2; text-align:center; overflow-wrap:anywhere }
 .colour-swatch svg { width:13px; height:13px; stroke-width:2.5; visibility:hidden }
 .colour-option:has(input:checked) .colour-swatch svg { visibility:visible }
 .colour-status { margin:0; font-size:12px; line-height:1.6 }
@@ -904,7 +928,7 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
   border:1px solid var(--line); border-radius:20px; background:var(--paper)
 }
 .settings-switch::before { content:""; width:12px; height:12px; border-radius:50%; background:var(--muted) }
-.settings-haptics input:checked+.settings-switch { justify-content:flex-end; background:var(--accent); border-color:var(--accent) }
+.settings-haptics input:checked+.settings-switch { justify-content:flex-end; background:var(--accent-fill); border-color:var(--accent) }
 .settings-haptics input:checked+.settings-switch::before { background:var(--accent-ink) }
 :where(:root:not(.pointer-focus)) .settings-haptics input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
 .discard-prompt { background:var(--discard); padding:16px; border:1px solid var(--discard-line); border-radius:12px; margin-top:18px }
@@ -927,7 +951,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .toast>.list-move-message { white-space:normal; overflow-wrap:anywhere }
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:hover { background:var(--toast-hover); color:var(--toast-ink) }
-.toast-undo { color:var(--accent-ink); font-size:14px; font-weight:500; padding:7px 9px; border-radius:6px; min-height:36px }
+.toast-undo { color:light-dark(var(--toast-ink),var(--accent-ink)); font-size:14px; font-weight:500; padding:7px 9px; border-radius:6px; min-height:36px }
 .toast-undo:hover { background:color-mix(in srgb,currentColor 8%,transparent) }
 #storage-warning,#category-manager-warning { background:var(--warning); color:var(--warning-ink); font-size:13px; line-height:1.6; padding:12px 24px; flex-shrink:0 }
 #storage-warning .text-button,#category-manager-warning .text-button { font-weight:600; text-decoration:underline; margin-left:10px }
@@ -982,7 +1006,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
   .completed-toggle { min-height:44px }
 }
-@media(any-pointer:coarse) { .colour-option { flex-basis:44px; height:44px } }
 @media(max-width:1100px) { .topbar { gap:20px } }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }

@@ -2,6 +2,7 @@ import { account } from './account.js';
 import { icon } from './icons.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
+import { currentTheme, selectTheme } from './theme.js';
 import { button, compactDialogHTML } from './view.js';
 
 export function settingsHTML({ hasSync, haptics }) {
@@ -16,6 +17,10 @@ export function settingsHTML({ hasSync, haptics }) {
       ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
     </div>
     <div class="settings-actions">
+      <button type="button" data-action="settings.theme" aria-haspopup="dialog">
+        <span>${t.theme}</span>
+        <span class="settings-theme-value">${t.themes[currentTheme()]}</span>
+      </button>
       ${button('settings.highlight', t.highlightColour, null, '', 'aria-haspopup="dialog"')}
       ${account.id ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
       ${isAndroid ? `<label class="settings-haptics">
@@ -46,6 +51,31 @@ export function positionSettings(dialog, trigger) {
   const { bottom, right } = trigger.getBoundingClientRect();
   dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
   dialog.style.setProperty('--settings-right', `${Math.max(12, innerWidth - right)}px`);
+}
+
+export function showThemeSettings(dialog, openPanel) {
+  const options = Object.entries(t.themes).map(([theme, label]) => `<label class="theme-option">
+    <input type="radio" name="theme" value="${theme}"${theme === currentTheme() ? ' checked' : ''}>
+    ${label}
+  </label>`).join('');
+  const content = `<div class="settings-content">
+    <div id="theme-picker" role="radiogroup" aria-labelledby="dialog-title">${options}</div>
+    <p class="theme-status danger-text" role="status"></p>
+  </div>`;
+  openPanel('settings.theme', compactDialogHTML(t.theme, content, null, { headerBack: true }));
+  dialog.querySelector('#dialog-title').focus();
+  const status = dialog.querySelector('.theme-status');
+  dialog.querySelector('#theme-picker').onchange = ({ target }) => {
+    selectTheme(target.value, target, saved => { status.textContent = saved ? '' : t.themeSaveFailed; });
+  };
+}
+
+export function updateSettingsTheme(dialog) {
+  if (!dialog.open) return;
+  const value = dialog.querySelector('.settings-theme-value');
+  if (value) value.textContent = t.themes[currentTheme()];
+  const input = dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`);
+  if (input) input.checked = true;
 }
 
 function colourPickerHTML(name, selected) {

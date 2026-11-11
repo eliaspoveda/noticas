@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -120,14 +121,14 @@ public final class MainActivity extends Activity {
             getWindow().setNavigationBarColor(Color.TRANSPARENT);
         }
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(getColor(R.color.surface));
+        frame.setBackgroundColor(getColor(R.color.workspace_background));
         WorkspaceInsets insets = new WorkspaceInsets(frame);
         frame.setOnApplyWindowInsetsListener(insets);
         frame.setWindowInsetsAnimationCallback(insets);
 
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.surface));
+        web.setBackgroundColor(getColor(R.color.workspace_background));
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -351,10 +352,26 @@ public final class MainActivity extends Activity {
                 case "haptic":
                     web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     break;
+                case "appearance":
+                    String background = message.optString("background");
+                    if (background.matches("#[0-9a-fA-F]{6}")) {
+                        updateAppearance(Color.parseColor(background), message.optBoolean("dark"));
+                    }
+                    break;
             }
         } catch (JSONException invalid) {
             // Only messages from the app's bundled board are part of this protocol.
         }
+    }
+
+    private void updateAppearance(int background, boolean dark) {
+        web.setBackgroundColor(background);
+        ((View) web.getParent()).setBackgroundColor(background);
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller == null) return;
+        int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
     }
 
     private void exportBackup(String backup, String filename) {

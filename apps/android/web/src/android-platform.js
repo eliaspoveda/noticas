@@ -1,3 +1,5 @@
+import { themeAppearance } from './theme.js';
+
 let port;
 let shareHandler;
 let lastShareId;
@@ -11,8 +13,15 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     lastShareId = id;
     shareHandler(text, () => send({ type: 'shareFinished', id }));
   };
+  updateAppearance();
   if (shareHandler) send({ type: 'ready' });
 });
+
+function updateAppearance() {
+  if (port) send({ type: 'appearance', ...themeAppearance() });
+}
+
+if (typeof document !== 'undefined') document.addEventListener('noticas-themechange', updateAppearance);
 
 function send(message) {
   if (!port) return false;

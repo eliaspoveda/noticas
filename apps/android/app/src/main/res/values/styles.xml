@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="surface">#1B1B1B</color>
-    <style name="Theme.Noticas" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/surface</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:colorAccent">#A8C7FA</item>
+    <color name="workspace_background">#F4F5F6</color>
+    <style name="Theme.Noticas" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/workspace_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorAccent">#205BAE</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

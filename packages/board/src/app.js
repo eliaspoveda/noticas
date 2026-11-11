@@ -20,7 +20,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { createColourSettings, positionSettings, settingsHTML, updateSettingsSync } from './settings.js';
+import { createColourSettings, positionSettings, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
 import { createBackups } from './backups.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -1557,6 +1557,7 @@ document.addEventListener('click', event => {
       backups.showRestore();
       break;
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
+    case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
     case 'sync': {
       const fromSettings = dialog.contains(target);
@@ -1668,6 +1669,7 @@ reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
+document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
   colours.restore(event.key);

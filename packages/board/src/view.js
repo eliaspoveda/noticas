@@ -8,7 +8,8 @@ export function button(action, label, glyph, className = '', attrs = '') {
 }
 
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
-  return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}" data-tooltip="${e(tooltip)}" ${attrs}`);
+  const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
+  return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);
 }
 
 export function storageWarningHTML(id) {
@@ -208,7 +209,7 @@ export function searchResultsHTML(results) {
 export function toastHTML(toast, hasDeletions) {
   return `<span${toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction && (toast.undoAction !== 'undo' || hasDeletions) ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
-    ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close')}`;
+    ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close', '', null)}`;
 }
 
 export function compactDialogHTML(title, body, actions, {
@@ -216,8 +217,8 @@ export function compactDialogHTML(title, body, actions, {
 } = {}) {
   const tag = form ? 'form' : 'div';
   const heading = `<h2 id="${titleId}" tabindex="-1"${hideTitle ? ' class="sr-only"' : ''}>${e(title)}</h2>`;
-  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left') : '';
-  const close = headerClose ? iconButton('dialog.close', t.close, 'close') : '';
+  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', '', null) : '';
+  const close = headerClose ? iconButton('dialog.close', t.close, 'close', '', null) : '';
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
     ${back || close ? `<div class="compact-dialog-heading">${back}${heading}${close}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>

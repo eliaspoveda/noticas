@@ -762,8 +762,8 @@ function renderCategoryManager(focusId, action) {
       <button type="button" class="icon-button category-drag-handle" data-drag aria-label="${e(p.drag(name))}" aria-describedby="category-manager-drag-help"${state.categories.length === 1 ? ' disabled' : ''}>${icon('grip')}</button>
       <span class="managed-category-name">${e(name)}</span>
       <div class="managed-category-actions">
-        ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs)}
-        ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs)}
+        ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs, 'Rename')}
+        ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}
       </div></li>`;
   });
   content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
@@ -807,7 +807,7 @@ function openListReorder(tab) {
       aria-describedby="list-reorder-help">${icon('grip')}</button>
   </li>`).join('');
   openDialog(`<div class="list-reorder">
-    <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close')}</header>
+    <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close', '', null)}</header>
     ${storageWarningHTML('list-reorder-warning')}
     <ol class="list-reorder-rows" role="list">${rows}</ol>
     <p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>

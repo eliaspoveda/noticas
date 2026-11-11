@@ -7,7 +7,7 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   dialog.innerHTML = `
     <div class="task-screen-panel">
       <header>
-        ${iconButton('task.back', t.back, 'back', 'autofocus')}
+        ${iconButton('task.back', t.back, 'back', 'autofocus', null)}
         ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
       </header>
       ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}

@@ -22,9 +22,14 @@ If the local Supabase stack was running before the signup changes, stop it with 
 
 Mailpit captures local emails. The signup and reset controls are enabled by `npm run dev` for the local web app. Codes expire after ten minutes.
 
+### Test account deletion
+
+If the local stack was already running before account deletion was added, stop it and restart `npm run dev` to enable the Edge Runtime. Create a disposable account, save a task and enable sync. Open **Settings → Delete account** and confirm. Check that Noticas returns to sign-in, the deleted account can no longer sign in, and another local test account can still open its workspace.
+
 ## Use Noticas
 
 - **Accounts.** Open **Settings** from your avatar and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
+- **Delete account.** In **Settings → Delete account**, review the account and confirm while online. This permanently removes the account, its synced workspace, and its saved data on the device where you confirm. Downloaded backups and local copies on other devices may remain.
 - **Categories.** On a narrow screen, tap the active category to switch categories or choose **New category** or **Edit categories**. On a wider screen, those actions are in the **Categories** dropdown beside the tabs. You can also drag a category tab to reorder it or right-click it to rename or delete it.
 - **Lists.** Select **+** after the last list tab on a narrow screen, or **Add list** after the last column on a wider screen. Drag a list by its title to reorder it, or onto another category tab to move it there. On a narrow screen, use **Move to category** in the list menu. The list menu also lets you rename or delete a list.
 - **Tasks.** Click a list’s **+** and type a title. Add text under **Details**, then click away to save. Drafts without a title are discarded. On a narrow screen, tap a saved task to open it full-screen, then tap **Back** to return to the board. On a wider screen, click a saved task’s title or details to edit them in place. Drag tasks within or between lists, and check them to move them to **Completed**.
@@ -65,6 +70,7 @@ The production target is the existing `noticas` Cloudflare Worker at `noticas.gr
 The hosted sign-in page offers **Create account** and **Forgot password?**. Set Supabase Auth’s Site URL to `https://noticas.grupico.com` and set email codes to six digits with a ten-minute expiry. Use the [confirmation email template](../../supabase/templates/confirmation.html) for **Confirm signup** and the [recovery email template](../../supabase/templates/recovery.html) for **Reset password**.
 
 - With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the original owner's Auth user ID to preserve their existing browser session. Run `npm run build:hosted`. The build contains only public Supabase configuration.
+- From the repository root, deploy the account deletion endpoint with `apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api` before releasing the web or Android build. The function uses the server-only credentials injected by Supabase.
 - After review, apply any pending migrations in the repository's [`supabase/migrations/`](../../supabase/migrations/) directory to the existing Noticas project before deploying `apps/web/dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.
 - Existing hosted browser workspaces are picked up from the original per-account storage key. For notes from the standalone app or another origin, export a JSON backup there and restore it in the hosted app. The previous browser copy stays in place.
 - An online refresh checks for the latest release. Offline refreshes use the last complete cached release. If a release needs to be rolled back, build and deploy the previous app code with the current service worker.

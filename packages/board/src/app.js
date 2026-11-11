@@ -45,6 +45,7 @@ let toast = null;
 let dialogReturn = null;
 let dialogMotion = [];
 let dialogDirty = () => false;
+let deletingAccount = false;
 let dragController;
 let boardNavigation;
 let listNavigation;
@@ -869,6 +870,7 @@ function openDialog(content, returnTo, direction) {
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
+  if (deletingAccount) return;
   const taskConfirmation = dialog.querySelector('#task-discard-confirmation');
   if (!force && taskConfirmation?.open) return taskConfirmation.close();
   if (!force && dialogDirty()) {
@@ -961,6 +963,7 @@ function openSearchResult({ categoryId, id }) {
   });
 }
 function dismissDialog() {
+  if (deletingAccount) return;
   const content = dialog.classList.contains('settings-dialog') ? dialog.firstElementChild
     : dialog.querySelector(':scope > .list-reorder');
   if (!content || reduce.matches) return closeDialog();
@@ -1223,6 +1226,33 @@ async function signOut() {
     const done = button('dialog.close', t.done, null, 'primary-button');
     openDialog(compactDialogHTML(t.signOutFailed, content, done), returnTo);
   }
+}
+function confirmDeleteAccount() {
+  const description = `<p class="dialog-description"><strong>${e(account.email || t.account)}</strong></p>
+    <p class="dialog-description">${t.deleteAccountDetail}</p>
+    <p class="dialog-description">${t.deleteAccountCopies}</p>
+    <p class="danger-text" role="alert"></p>`;
+  const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
+    <button type="button" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
+  openDialog(compactDialogHTML(t.deleteAccountTitle, description, actions), dialogReturn, 'forward');
+  const cancel = dialog.querySelector('#cancel-delete-account');
+  const confirm = dialog.querySelector('#confirm-delete-account');
+  const alert = dialog.querySelector('[role="alert"]');
+  cancel.onclick = () => settings('account.delete');
+  cancel.focus();
+  confirm.onclick = async () => {
+    deletingAccount = true;
+    cancel.disabled = confirm.disabled = true;
+    confirm.textContent = t.deletingAccount;
+    alert.textContent = '';
+    const error = await account.deleteAccount();
+    if (!error) return;
+    deletingAccount = false;
+    cancel.disabled = confirm.disabled = false;
+    confirm.textContent = t.deleteAccount;
+    alert.textContent = error;
+    confirm.focus();
+  };
 }
 function restoreWorkspace(workspace) {
   const result = writeWorkspace(workspace);
@@ -1607,6 +1637,7 @@ document.addEventListener('click', event => {
       });
       break;
     case 'account.signOut': confirmSignOut(); break;
+    case 'account.delete': confirmDeleteAccount(); break;
     case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;

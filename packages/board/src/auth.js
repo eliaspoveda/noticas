@@ -1,7 +1,7 @@
 import { aboutHTML } from './about.js';
 import { account } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
-import { workspaceStorageKeys } from './core.js';
+import { removeDeviceKey, workspaceStorageKeys } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
@@ -25,6 +25,7 @@ window.addEventListener('hashchange', () => {
 const project = new URL(supabaseUrl).hostname.split('.')[0];
 const legacySessionKey = `sb-${project}-auth-token`;
 const activeKey = `${legacySessionKey}.active`;
+const deletionNoticeKey = `${legacySessionKey}.deletion-notice`;
 const rememberedPrefix = `${legacySessionKey}.account.`;
 const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 // Keep the original owner's storage key so existing installs stay signed in.
@@ -110,6 +111,15 @@ function forgetAccount(id) {
   } catch { /* Storage can be disabled. */ }
 }
 
+function clearDeletedWorkspace(id) {
+  const prefix = `noticas.account.${id}.`;
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(prefix)) localStorage.removeItem(key);
+  }
+  const tokenKey = sessionKey(id);
+  for (const key of [tokenKey, `${tokenKey}-user`, `${tokenKey}-code-verifier`]) localStorage.removeItem(key);
+}
+
 function selectAccount(id) {
   localStorage.setItem(activeKey, id);
   pinAccount(id);
@@ -166,10 +176,11 @@ function leaveWorkspace() {
 
 async function openWorkspace({ id, email, initial }, client, { verifyInBackground = false } = {}) {
   pinAccount(id);
-  Object.assign(account, { id, initial, client, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
+  Object.assign(account, { id, email, initial, client, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
   pairingRequest = null;
   let verified = false;
   let verification;
+  let deleting = false;
 
   async function verifySession() {
     if (account.id !== id) return false;
@@ -179,6 +190,7 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
     verification ??= checkSession(id, client).then(result => {
       if (account.id !== id) return false;
       if (!result.profile) sessionEnded();
+      if (result.verified) account.email = result.profile.email;
       verified = Boolean(result.verified);
       return verified;
     }).finally(() => { verification = null; });
@@ -186,7 +198,7 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
   }
 
   function sessionEnded() {
-    if (account.id !== id) return;
+    if (account.id !== id || deleting) return;
     forgetAccount(id);
     pinAccount('');
     leaveWorkspace();
@@ -205,6 +217,32 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
       if (!error) sessionEnded();
       return account.id ? error : null;
     } catch (error) { return error; }
+  };
+  account.deleteAccount = async () => {
+    if (!navigator.onLine) return t.deleteAccountOffline;
+    deleting = true;
+    try {
+      const { data: { session }, error: sessionError } = await client.auth.getSession();
+      if (authUnavailable(sessionError)) return t.deleteAccountFailed;
+      if (sessionError || session?.user.id !== id) return t.deleteAccountExpired;
+
+      const { data, error, response } = await client.functions.invoke('delete-account', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (response?.status === 401) return t.deleteAccountExpired;
+      if (error || data?.deleted !== true) return t.deleteAccountFailed;
+
+      account.closeWorkspace?.();
+      account.closeWorkspace = null;
+      await client.auth.signOut({ scope: 'local' }).catch(() => {});
+      let notice = 'deleted';
+      try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
+      try { await removeDeviceKey(id); } catch { notice = 'local-data-remains'; }
+      try { sessionStorage.setItem(deletionNoticeKey, notice); } catch { /* Sign out even if the notice cannot be saved. */ }
+    } catch { return t.deleteAccountFailed; }
+    finally { deleting = false; }
+    sessionEnded();
+    return null;
   };
   account.showSwitcher = ({ dialog, open, back }) => {
     function showChoices(direction = 'forward') {
@@ -361,6 +399,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
 
 function showSignIn(message = '', details) {
   const { email = '', notice = '' } = details ?? {};
+  const noticeHTML = notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
   pinAccount('');
   const choices = accountChoices();
   const canSignUp = signupEnabled && !isAndroid;
@@ -368,13 +407,14 @@ function showSignIn(message = '', details) {
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card">
       <h1 id="signin-title">${t.signInTitle}</h1>
+      ${noticeHTML}
       <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div></form>
       ${choices}
       ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
       <h1 class="signin-brand"><img src="./favicon.svg#brand" alt="" width="52" height="52"> Noticas</h1>
       <div data-auth-panel>
-        ${notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : ''}
+        ${noticeHTML}
         <form class="signin-form" aria-label="${t.signInTitle}">
           ${signInFields}${signInSubmit}
           ${canSignUp || canResetPassword ? `<div class="signin-auth-actions">
@@ -430,4 +470,13 @@ if (selectedId) {
       showSignIn(message);
     }
   }
-} else showSignIn();
+} else {
+  let notice;
+  try {
+    const result = sessionStorage.getItem(deletionNoticeKey);
+    if (result === 'deleted') notice = t.accountDeleted;
+    if (result === 'local-data-remains') notice = t.accountDeletedLocalError;
+    sessionStorage.removeItem(deletionNoticeKey);
+  } catch { /* The sign-in page is still available. */ }
+  showSignIn('', notice ? { notice } : undefined);
+}

@@ -30,9 +30,10 @@ export function settingsHTML({ hasSync, haptics }) {
         <span class="settings-switch" aria-hidden="true"></span>
       </label>` : ''}
     </div>
-    ${account.showSwitcher || account.signOut ? `<div class="settings-actions">
+    ${account.showSwitcher || account.signOut || account.deleteAccount ? `<div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
+      ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
     </div>` : ''}
     <div class="settings-actions">
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}

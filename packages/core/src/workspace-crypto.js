@@ -67,8 +67,7 @@ export async function openPairingKey(envelope, owner, { id, secret }) {
     parameters(decode(iv), `noticas.pair.v1:${owner}:${id}`), 'AES-GCM', true, workspaceKeyUsages);
 }
 
-// IndexedDB can remember a non-extractable CryptoKey across offline reloads.
-export function deviceKey(owner, key, pairing) {
+function keyTransaction(mode, run) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('noticas-keys', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('keys');
@@ -76,12 +75,26 @@ export function deviceKey(owner, key, pairing) {
     open.onblocked = () => reject(new Error('Key storage is busy.'));
     open.onsuccess = () => {
       const db = open.result;
-      const transaction = db.transaction('keys', key ? 'readwrite' : 'readonly');
-      const store = transaction.objectStore('keys');
-      const request = key ? store.put(key, owner) : store.get(owner);
-      if (pairing) store.put(pairing, `${owner}.pairing`);
+      const transaction = db.transaction('keys', mode);
+      const request = run(transaction.objectStore('keys'));
       transaction.onabort = () => { db.close(); reject(transaction.error); };
       transaction.oncomplete = () => { db.close(); resolve(request.result); };
     };
+  });
+}
+
+// IndexedDB can remember a non-extractable CryptoKey across offline reloads.
+export function deviceKey(owner, key, pairing) {
+  return keyTransaction(key ? 'readwrite' : 'readonly', store => {
+    const request = key ? store.put(key, owner) : store.get(owner);
+    if (pairing) store.put(pairing, `${owner}.pairing`);
+    return request;
+  });
+}
+
+export function removeDeviceKey(owner) {
+  return keyTransaction('readwrite', store => {
+    store.delete(`${owner}.pairing`);
+    return store.delete(owner);
   });
 }

@@ -23,6 +23,8 @@ if (hosted) {
   for (const file of installAssets) await cp(file, `${output}/${file}`);
   await copyAuthAssets(output, {
     supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, ownerId: NOTICAS_OWNER_ID,
+    signupEnabled: true,
+    passwordResetEnabled: true,
   });
   const worker = await readFile('scripts/sw.js', 'utf8');
   const scripts = (await readdir(`${output}/src`)).filter(file => /\.(js|css)$/.test(file)).sort();

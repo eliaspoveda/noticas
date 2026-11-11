@@ -12,6 +12,16 @@ The dev server serves the current source and starts a loopback-only Supabase pro
 
 If the port is busy, use `PORT=4175 npm run dev`. Keep using the same browser address to access your saved workspace.
 
+### Test account creation and password reset
+
+If the local Supabase stack was running before the signup changes, stop it with the command above and run `npm run dev` again to load the Auth settings and start Mailpit.
+
+1. From the signed-out screen, choose **Create account** and enter a fresh test address such as `signup@noticas.test`.
+2. Open [Mailpit](http://127.0.0.1:56424/), find the verification email, and enter its six-digit code in Noticas. Sign in to open the starter workspace.
+3. Sign out, choose **Forgot password?**, and enter the same email address. Enter the reset code from Mailpit, save a new password, and sign in with it.
+
+Mailpit captures local emails. The signup and reset controls are enabled by `npm run dev` for the local web app. Codes expire after ten minutes.
+
 ## Use Noticas
 
 - **Accounts.** Open **Settings** from your avatar and choose **Switch account**. Use **Add account** to sign in once, then pick either account by email. Each tab keeps its own workspace. **Settings → Sign out** ends the current account’s session in this browser.
@@ -50,7 +60,9 @@ Noticas encrypts the entire backup payload with AES-256-GCM before sending it to
 
 ## Hosted release
 
-The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Provision additional accounts through Supabase Auth. Keep public sign-ups and anonymous sign-in disabled.
+The production target is the existing `noticas` Cloudflare Worker at `noticas.grupico.com` and the Noticas Supabase project `yvvuhiqhqhaafekhdxvv`. Enable email sign-ups and email confirmation in Supabase Auth. Keep anonymous sign-in disabled.
+
+The hosted sign-in page offers **Create account** and **Forgot password?**. Set Supabase Auth’s Site URL to `https://noticas.grupico.com` and set email codes to six digits with a ten-minute expiry. Use the [confirmation email template](../../supabase/templates/confirmation.html) for **Confirm signup** and the [recovery email template](../../supabase/templates/recovery.html) for **Reset password**.
 
 - With Node.js 22 or newer, run `npm ci`. Set `SUPABASE_URL` to `https://yvvuhiqhqhaafekhdxvv.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `NOTICAS_OWNER_ID` to the original owner's Auth user ID to preserve their existing browser session. Run `npm run build:hosted`. The build contains only public Supabase configuration.
 - After review, apply any pending migrations in the repository's [`supabase/migrations/`](../../supabase/migrations/) directory to the existing Noticas project before deploying `apps/web/dist-hosted/` as Workers Static Assets. Keep the production custom domain on the existing Worker. Run the laptop-to-phone smoke test with fictional notes before enabling sync for real notes.

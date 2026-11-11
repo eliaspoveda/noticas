@@ -145,9 +145,14 @@ a:hover { text-decoration:underline }
   margin:0 0 32px; font-size:clamp(40px,8vw,56px); line-height:1.1; letter-spacing:-.04em; font-weight:600
 }
 .signin-brand img { flex:none }
-.signin-form input:is([type="email"],[type="password"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
+.signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
 .signin-form .primary-button { width:100%; min-height:44px; margin-top:20px }
 .signin-error:not(:empty) { margin-top:12px; line-height:1.5 }
+.self-service-form h2 { margin:0 0 12px; font-size:22px }
+.signin-hint { margin:8px 0; color:var(--muted); line-height:1.5; overflow-wrap:anywhere }
+.signin-hint:empty { margin:0 }
+.signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin-top:8px }
+.signin-auth-actions button { min-height:44px }
 .compact-dialog .signin-fields input { min-height:44px; font-size:16px }
 .compact-dialog .signin-fields input+.field-label { margin-top:12px }
 .account-current { display:grid; gap:4px; margin:0; overflow-wrap:anywhere }

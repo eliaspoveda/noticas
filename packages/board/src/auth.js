@@ -1,11 +1,12 @@
 import { aboutHTML } from './about.js';
 import { account } from './account.js';
-import { ownerId as legacyOwnerId, supabaseUrl, publishableKey } from './auth-config.js';
+import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
 import { workspaceStorageKeys } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
 import { isAndroid } from './platform.js';
+import { selfServiceForms } from './self-service-auth.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -271,14 +272,14 @@ function accountChoices(excludeId) {
 
 function bindChoices(surface) {
   const choices = surface.querySelectorAll('[data-account-id]');
-  const action = surface.querySelector('[data-account-add], [type="submit"]');
+  const actions = surface.querySelectorAll('[data-account-add], [type="submit"], [data-self-service]');
   const alert = surface.querySelector('.account-switch-error');
   for (const choice of choices) choice.onclick = async () => {
     const isOpen = () => choice.isConnected && (surface === app || surface.open);
     const id = choice.dataset.accountId;
     const client = createClient(id, Boolean(pairingRequest));
     for (const control of choices) control.disabled = true;
-    if (action) action.disabled = true;
+    for (const action of actions) action.disabled = true;
     alert.textContent = '';
     try {
       const { profile, message } = await checkSession(id, client);
@@ -289,7 +290,7 @@ function bindChoices(surface) {
     } finally {
       if (account.client !== client) await client.auth.dispose();
       for (const control of choices) control.disabled = false;
-      if (action) action.disabled = false;
+      for (const action of actions) action.disabled = false;
     }
   };
 }
@@ -304,26 +305,31 @@ const signInFields = `
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
 
-function bindSignIn(form, { message = '', isOpen = () => true } = {}) {
+function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {}) {
   form.method = 'post';
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');
-  const choices = form.closest('.signin-page')?.querySelectorAll('[data-account-id]') ?? [];
+  const actions = form.closest('.signin-page')?.querySelectorAll('[data-account-id], [data-self-service]') ?? [];
   alert.textContent = message;
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
     const login = createClient();
+    const submittedEmail = email.value.trim();
     let target, saved = false;
     const canContinue = () => form.isConnected && isOpen();
     submit.disabled = true;
-    for (const choice of choices) choice.disabled = true;
+    for (const action of actions) action.disabled = true;
     submit.textContent = t.signingIn;
     alert.textContent = '';
     try {
-      const { data, error } = await login.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+      const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: password.value });
       if (!canContinue()) return;
+      if (verifyEmail && error?.code === 'email_not_confirmed') {
+        verifyEmail(submittedEmail);
+        return;
+      }
       if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {
         alert.textContent = authUnavailable(error) ? t.signInUnavailable : t.signInRejected;
         return;
@@ -347,15 +353,18 @@ function bindSignIn(form, { message = '', isOpen = () => true } = {}) {
       await login.auth.dispose();
       password.value = '';
       submit.disabled = false;
-      for (const choice of choices) choice.disabled = false;
+      for (const action of actions) action.disabled = false;
       submit.textContent = t.signIn;
     }
   };
 }
 
-function showSignIn(message = '') {
+function showSignIn(message = '', details) {
+  const { email = '', notice = '' } = details ?? {};
   pinAccount('');
   const choices = accountChoices();
+  const canSignUp = signupEnabled && !isAndroid;
+  const canResetPassword = passwordResetEnabled && !isAndroid;
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card">
       <h1 id="signin-title">${t.signInTitle}</h1>
@@ -364,9 +373,18 @@ function showSignIn(message = '') {
       ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
       <h1 class="signin-brand"><img src="./favicon.svg#brand" alt="" width="52" height="52"> Noticas</h1>
-      <form class="signin-form" aria-label="${t.signInTitle}">${signInFields}${signInSubmit}</form>
-      ${choices}
-      ${choices ? switchError : ''}
+      <div data-auth-panel>
+        ${notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : ''}
+        <form class="signin-form" aria-label="${t.signInTitle}">
+          ${signInFields}${signInSubmit}
+          ${canSignUp || canResetPassword ? `<div class="signin-auth-actions">
+            ${canSignUp ? `<button type="button" class="text-button" data-self-service="create">${t.createAccount}</button>` : ''}
+            ${canResetPassword ? `<button type="button" class="text-button" data-self-service="reset">${t.forgotPassword}</button>` : ''}
+          </div>` : ''}
+        </form>
+        ${choices}
+        ${choices ? switchError : ''}
+      </div>
     </div>`}
     <footer class="signin-footer">
       <span>© ${new Date().getFullYear()} Grupico</span>
@@ -385,7 +403,17 @@ function showSignIn(message = '') {
     about.close();
     return true;
   };
-  bindSignIn(app.querySelector('form'), { message });
+  const form = app.querySelector('form');
+  form.elements.email.value = email;
+  if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
+  if (details) form.elements[notice ? 'password' : 'email'].focus();
+  const flows = canSignUp || canResetPassword ? selfServiceForms({
+    panel: app.querySelector('[data-auth-panel]'), createClient,
+    showSignIn: options => showSignIn('', options),
+  }) : null;
+  if (canSignUp) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
+  if (canResetPassword) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
+  bindSignIn(form, { message, verifyEmail: canSignUp ? flows.verifyEmail : undefined });
   bindChoices(app);
 }
 

@@ -34,12 +34,16 @@ export async function localAuth() {
   let status = await supabase('status', '--output', 'json').catch(() => null);
   if (!status) {
     console.log('Starting local Supabase. The first run downloads Docker images.');
-    await supabase('start', '--exclude', 'mailpit');
+    await supabase('start');
     status = await supabase('status', '--output', 'json');
   }
-  const { API_URL, PUBLISHABLE_KEY, SECRET_KEY } = JSON.parse(status.stdout);
+  const { API_URL, PUBLISHABLE_KEY, SECRET_KEY, MAILPIT_URL } = JSON.parse(status.stdout);
   if (API_URL !== supabaseUrl || !PUBLISHABLE_KEY?.startsWith('sb_publishable_') || !SECRET_KEY?.startsWith('sb_secret_')) {
     throw new Error(`Expected local Supabase and its development keys at ${supabaseUrl}.`);
+  }
+  const mailpitUrl = `http://${loopback}:56424`;
+  if (MAILPIT_URL !== mailpitUrl) {
+    throw new Error(`Expected Mailpit at ${mailpitUrl}. Stop the local Noticas Supabase stack as described in the web README, then run npm run dev again.`);
   }
 
   const { auth } = createClient(supabaseUrl, SECRET_KEY, {
@@ -55,5 +59,6 @@ export async function localAuth() {
   }
 
   console.log(`Local test accounts: ${accounts.map(({ email }) => email).join(', ')} (password: ${password})`);
-  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, ownerId };
+  console.log(`Local verification and password reset emails: ${mailpitUrl}`);
+  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, ownerId, signupEnabled: true, passwordResetEnabled: true };
 }

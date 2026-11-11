@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { button, iconButton, resizeTaskInput } from './view.js';
+import { button, iconButton, resizeTaskInput, storageWarningHTML } from './view.js';
 
 export function showTaskScreen({ dialog, list, task, lists, save, move, onClose, dismissOnBackdrop }) {
   dialog.setAttribute('aria-label', task.title);
@@ -17,7 +17,7 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
         <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
       </label>
     </div>
-    <div id="task-screen-warning" role="alert" hidden></div>
+    ${storageWarningHTML('task-screen-warning')}
     <footer>${button('task.screen-toggle', task.done ? t.reopenTask : t.markCompleted, null, 'primary-button')}</footer>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${t.moveTaskTo}</h2>

@@ -85,7 +85,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
         webInputs.from(root.dir('../../packages/core/src'), root.dir('../../packages/board/src'),
             root.file('../../packages/board/assets.mjs'), root.file('../../packages/board/auth-assets.mjs'),
-            root.file('../../packages/board/favicon.svg'))
+            root.file('../../packages/board/favicon.svg'), root.file('../../packages/board/index.html'))
         if (flavor == 'personal') {
             webInputs.from(root.file('../../packages/board/qrcode-generator.txt'))
             configPath.set(configFile)

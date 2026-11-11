@@ -1,7 +1,7 @@
 import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { copyBoard } from '../../../packages/board/assets.mjs';
-import { authConfig, authenticatedIndex, authLibraries, qrcodeLicense } from '../../../packages/board/auth-assets.mjs';
+import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { authenticatedIndex, copyAuthAssets } from '../../../packages/board/auth-assets.mjs';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
@@ -15,20 +15,15 @@ if (hosted) {
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-await cp('index.html', `${output}/index.html`);
 await copyBoard(output);
 
 if (hosted) {
-  const html = authenticatedIndex((await readFile('index.html', 'utf8'))
-    .replace('Local fictional-data prototype.', 'Your workspace for tasks and ideas.')
-    .replace('<link rel="icon"', '<link rel="manifest" href="./manifest.webmanifest">\n  <link rel="icon"'), SUPABASE_URL);
+  const html = authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL);
   const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
-  for (const [file, source] of Object.entries(authLibraries)) await cp(source, `${output}/${file}`);
-  await cp(qrcodeLicense, `${output}/src/qrcode.LICENSE.txt`);
-  await writeFile(`${output}/src/auth-config.js`, authConfig({
+  await copyAuthAssets(output, {
     supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, ownerId: NOTICAS_OWNER_ID,
-  }));
+  });
   const worker = await readFile('scripts/sw.js', 'utf8');
   const scripts = (await readdir(`${output}/src`)).filter(file => /\.(js|css)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets];
@@ -51,6 +46,8 @@ if (hosted) {
     worker,
   ].join('\n'));
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);
+} else {
+  await writeFile(`${output}/index.html`, await readBoardIndex());
 }
 
 console.log(`Built Noticas → ${output}/`);

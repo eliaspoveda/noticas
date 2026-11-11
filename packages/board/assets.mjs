@@ -1,9 +1,25 @@
-import { cp } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 export const boardSource = fileURLToPath(new URL('./src', import.meta.url));
 export const coreSource = fileURLToPath(new URL('../core/src', import.meta.url));
 export const favicon = fileURLToPath(new URL('./favicon.svg', import.meta.url));
+
+export async function readBoardIndex({ android = false, installable = false } = {}) {
+  let html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  if (android) {
+    html = html.replace('<html lang="en">', '<html lang="en" data-platform="android">')
+      .replace("connect-src 'self';", "connect-src 'self'; frame-src 'none';")
+      .replace('  <script type="module" src="./src/startup.js"></script>',
+        '  <link rel="stylesheet" href="./src/android.css">\n'
+        + '  <script type="module" src="./src/android-platform.js"></script>\n'
+        + '  <script type="module" src="./src/startup.js"></script>');
+  }
+  if (installable) {
+    html = html.replace('<link rel="icon"', '<link rel="manifest" href="./manifest.webmanifest">\n  <link rel="icon"');
+  }
+  return html;
+}
 
 export async function copyBoard(output) {
   await cp(favicon, `${output}/favicon.svg`);

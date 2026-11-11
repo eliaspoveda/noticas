@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
-import { copyBoard } from '../../../packages/board/assets.mjs';
-import { authConfig, authenticatedIndex, authLibraries, qrcodeLicense } from '../../../packages/board/auth-assets.mjs';
+import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { authenticatedIndex, copyAuthAssets } from '../../../packages/board/auth-assets.mjs';
 
 const [, , mode, outputArg] = process.argv;
 if (!['demo', 'personal'].includes(mode) || !outputArg) {
@@ -37,14 +37,9 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await copyBoard(output);
 await cp('web/src', `${output}/src`, { recursive: true });
-let html = await readFile('web/index.html', 'utf8');
+let html = await readBoardIndex({ android: true });
 if (personal) {
   html = authenticatedIndex(html, config.supabaseUrl);
-  const libraries = {
-    ...authLibraries,
-    'src/qrcode.LICENSE.txt': qrcodeLicense,
-  };
-  for (const [file, source] of Object.entries(libraries)) await cp(source, `${output}/${file}`);
-  await writeFile(`${output}/src/auth-config.js`, authConfig(config));
+  await copyAuthAssets(output, config);
 }
 await writeFile(`${output}/index.html`, html);

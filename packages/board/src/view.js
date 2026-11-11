@@ -11,15 +11,9 @@ export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}" data-tooltip="${e(tooltip)}" ${attrs}`);
 }
 
-export function colourPickerHTML(name, selected) {
-  const options = Object.entries(t.colours).map(([colour, colourLabel]) => `<label class="colour-option" data-highlight="${colour}">
-    <input type="radio" class="sr-only" name="${name}-colour" value="${colour}"
-      aria-label="${e(colourLabel)}"${colour === selected ? ' checked' : ''}>
-    <span class="colour-swatch" aria-hidden="true">${icon('check')}</span>
-  </label>`).join('');
-  return `<div id="${name}-picker">
-    <div class="colour-options" role="radiogroup" aria-labelledby="dialog-title">${options}</div>
-    <p class="colour-status danger-text" role="status"></p>
+export function storageWarningHTML(id) {
+  return `<div id="${id}" class="storage-warning" role="alert" hidden>
+    <span></span>${button('retry', 'Try saving again', null, 'text-button', 'hidden')}
   </div>`;
 }
 
@@ -177,7 +171,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
         <span>Sync needs attention</span>
         ${button('sync', 'Review sync', null, '', 'aria-haspopup="dialog"')}
       </div>
-      <div id="storage-warning" role="alert" hidden></div>
+      ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
         ${contents}

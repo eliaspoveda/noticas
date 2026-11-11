@@ -1,10 +1,10 @@
 import {
-  transition, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, parseBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabels, toastHTML, workspaceHTML, colourPickerHTML, searchResultsHTML, resizeTaskInput,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabels, toastHTML, workspaceHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -20,16 +20,11 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
+import { createColourSettings, positionSettings, settingsHTML, updateSettingsSync } from './settings.js';
+import { createBackups } from './backups.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
-const highlightPreference = {
-  name: 'highlight', key: 'noticas.highlight.v1', label: t.highlightColour, saveFailed: t.highlightSaveFailed,
-};
-const avatarPreference = account.id ? {
-  name: 'avatar', key: `noticas.account.${account.id}.avatar-colour`, label: t.avatarColour, saveFailed: t.avatarSaveFailed,
-} : null;
-const colourPreferences = [highlightPreference, avatarPreference].filter(Boolean);
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
@@ -79,6 +74,8 @@ let completionToastDeadline;
 let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
+const colours = createColourSettings(dialog, storage);
+const backups = createBackups({ dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce });
 const categoryManager = document.querySelector('#category-manager');
 const taskScreen = document.querySelector('#task-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
@@ -122,11 +119,13 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     : transferringList || action.type === 'list.delete' || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
   const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category;
-  const before = new Map(layoutSelector && !reduce.matches ? [...app.querySelectorAll(layoutSelector)].map(el => [layoutId(el), el.getBoundingClientRect()]) : []);
+  const animateLayout = render && layoutSelector && !reduce.matches;
+  const before = animateLayout && new Map(Array.from(app.querySelectorAll(layoutSelector),
+    el => [layoutId(el), el.getBoundingClientRect()]));
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
   if (render) renderApp(focus, { switchingCategory: action.type === 'category.select' });
-  if (render && layoutSelector && !reduce.matches) for (const el of app.querySelectorAll(layoutSelector)) {
+  if (animateLayout) for (const el of app.querySelectorAll(layoutSelector)) {
     const old = before.get(layoutId(el));
     const rect = el.getBoundingClientRect();
     if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
@@ -136,27 +135,26 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   return true;
 }
 function refreshStatus() {
-  const message = storageError || sync?.error;
-  for (const selector of ['#storage-warning', '#category-manager-warning', '#task-screen-warning', '#list-reorder-warning']) {
-    const warning = document.querySelector(selector);
-    if (warning) { warning.hidden = !message; warning.innerHTML = `<span>${e(message || '')}</span>${(sync?.readOnly ?? loaded?.readOnly) ? '' : button('retry', 'Try saving again', null, 'text-button')}`; }
+  const message = storageError || sync?.error || '';
+  const canRetry = Boolean(message) && !(sync?.readOnly ?? loaded?.readOnly);
+  for (const warning of document.querySelectorAll('.storage-warning')) {
+    const [text, retry] = warning.children;
+    if (text.textContent !== message) text.textContent = message;
+    retry.toggleAttribute('hidden', !canRetry);
+    warning.toggleAttribute('hidden', !message);
   }
   refreshSyncStatus();
 }
 function refreshSyncStatus() {
   if (!sync) return;
-  const { label, mode } = sync.status;
+  const status = sync.status;
   const attention = app.querySelector('#sync-attention');
-  const needsReview = mode === 'conflict';
+  const needsReview = status.mode === 'conflict';
   if (attention) attention.hidden = !needsReview;
   if (needsReview && !syncAttentionVisible) announce('Sync needs attention. Review sync is available on the board.');
   syncAttentionVisible = needsReview;
 
-  const control = dialog.open && dialog.querySelector('.settings-content [data-action="sync"]');
-  if (!control) return;
-  control.dataset.mode = mode;
-  const status = control.querySelector('[role="status"]');
-  if (status.textContent !== label) status.textContent = label;
+  updateSettingsSync(dialog, status);
 }
 function categoryPickerTrigger() {
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
@@ -493,16 +491,21 @@ function observeListPadding(board, onResize) {
   const contents = [...board.querySelectorAll('.list-content')];
   function updatePadding() {
     const button = addButton.getBoundingClientRect();
-    const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const clearAt = button.top - 8;
-    const extra = button.height ? Math.max(0, Math.ceil(boardBottom - clearAt)) : 0;
+    let extra = 0;
+    if (button.height) {
+      const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
+      extra = Math.max(0, Math.ceil(boardBottom - clearAt));
+    }
     const clearances = contents.map(content => {
-      const body = content.parentElement;
-      const contentBottom = body.getBoundingClientRect().top + content.offsetHeight;
-      return contentBottom > clearAt ? extra : 0;
+      return extra && content.parentElement.getBoundingClientRect().top + content.offsetHeight > clearAt
+        ? `${extra}px` : '';
     });
     contents.forEach((content, index) => {
-      content.parentElement.style.setProperty('--list-fab-clearance', `${clearances[index]}px`);
+      const { style } = content.parentElement;
+      if (style.getPropertyValue('--list-fab-clearance') !== clearances[index]) {
+        style.setProperty('--list-fab-clearance', clearances[index]);
+      }
     });
     onResize?.();
   }
@@ -774,7 +777,7 @@ function editCategories() {
   closeMenu();
   categoryManager.innerHTML = compactDialogHTML(t.editCategories, `
     <p class="dialog-description">${t.editCategoriesHelp}</p>
-    <div id="category-manager-warning" role="alert" hidden></div>
+    ${storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
@@ -799,7 +802,7 @@ function openListReorder(tab) {
   </li>`).join('');
   openDialog(`<div class="list-reorder">
     <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close')}</header>
-    <div id="list-reorder-warning" role="alert" hidden></div>
+    ${storageWarningHTML('list-reorder-warning')}
     <ol class="list-reorder-rows" role="list">${rows}</ol>
     <p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -833,7 +836,7 @@ function openDialog(content, returnTo, direction) {
   dialog.classList.toggle('dialog-navigating', navigating);
   const anchor = returnTo && returnTo === settingsTrigger() ? returnTo : null;
   dialog.classList.toggle('settings-dialog', Boolean(anchor));
-  if (anchor) positionSettings(anchor);
+  if (anchor) positionSettings(dialog, anchor);
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
@@ -1173,68 +1176,11 @@ function deleteCompletedTasks(listId) {
     });
   };
 }
-function applyColour(name, value) {
-  const colour = Object.hasOwn(t.colours, value) ? value : 'yellow';
-  document.documentElement.dataset[name] = colour;
-  if (!dialog.open) return;
-  const input = dialog.querySelector(`[name="${name}-colour"][value="${colour}"]`);
-  if (input) input.checked = true;
-}
-function restoreColour({ name, key }) {
-  let colour;
-  try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
-  applyColour(name, colour);
-}
-function bindColourPicker({ name, key, saveFailed }) {
-  const picker = dialog.querySelector(`#${name}-picker`);
-  picker.onchange = ({ target }) => {
-    applyColour(name, target.value);
-    const status = picker.querySelector('.colour-status');
-    try {
-      storage.setItem(key, target.value);
-      status.textContent = '';
-    } catch {
-      status.textContent = saveFailed;
-    }
-  };
-}
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
-function positionSettings(trigger = settingsTrigger()) {
-  if (!trigger) return;
-  const { bottom, right } = trigger.getBoundingClientRect();
-  dialog.style.setProperty('--settings-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-  dialog.style.setProperty('--settings-right', `${Math.max(12, innerWidth - right)}px`);
-}
-
 function settings(returnAction) {
-  const content = `<div class="settings-content">
-    <div class="settings-actions">
-      ${sync ? `<button type="button" data-action="sync" aria-haspopup="dialog"
-        aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
-        <span id="settings-sync-label">${t.sync}</span>
-        <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status"></span></span>
-      </button>` : ''}
-      ${button('backup.export', t.exportBackup)}
-      ${button('backup.restore', t.restoreBackup, null, '', 'aria-haspopup="dialog"')}
-    </div>
-    <div class="settings-actions">
-      ${button('settings.highlight', t.highlightColour, null, '', 'aria-haspopup="dialog"')}
-      ${avatarPreference ? button('settings.avatar', t.avatarColour, null, '', 'aria-haspopup="dialog"') : ''}
-      ${android ? `<label class="settings-haptics">
-        <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
-        <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
-          aria-describedby="haptics-description" ${state.haptics ? 'checked' : ''}>
-        <span class="settings-switch" aria-hidden="true"></span>
-      </label>` : ''}
-    </div>
-    ${account.showSwitcher || account.signOut ? `<div class="settings-actions">
-      ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
-      ${account.signOut ? button('account.signOut', t.signOut) : ''}
-    </div>` : ''}
-  </div>`;
-  openDialog(compactDialogHTML(t.settings, content, null, { hideTitle: true }), settingsTrigger(), returnAction ? 'back' : undefined);
+  openDialog(settingsHTML({ hasSync: Boolean(sync), haptics: state.haptics }), settingsTrigger(), returnAction ? 'back' : undefined);
   refreshSyncStatus();
   const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
   dialog.querySelector(focus).focus();
@@ -1248,14 +1194,6 @@ function openSettingsPanel(action, content) {
   openDialog(content, dialogReturn, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
-function showColourSettings(preference, action) {
-  if (!preference) return;
-  const { name, label } = preference;
-  const content = `<div class="settings-content">${colourPickerHTML(name, document.documentElement.dataset[name])}</div>`;
-  openSettingsPanel(action, compactDialogHTML(label, content, null, { headerBack: true }));
-  dialog.querySelector('#dialog-title').focus();
-  bindColourPicker(preference);
-}
 async function signOut() {
   activeInlineEdit?.();
   const returnTo = dialogReturn;
@@ -1267,64 +1205,22 @@ async function signOut() {
     openDialog(compactDialogHTML(t.signOutFailed, content, done), returnTo);
   }
 }
-function downloadBackup(backup, suffix = '') {
-  const filename = `noticas-backup-${new Date().toISOString().slice(0, 10)}${suffix ? '-' + suffix : ''}.json`;
-  if (android?.exportToFiles(backup, filename)) return;
-  const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  announce(t.backupDownloaded);
-}
-function showBackupRestore() {
-  activeInlineEdit?.();
-  const content = `
-    <p id="restore-detail" class="dialog-description">${t.restoreDetail}</p>
-    <div><label class="field-label" for="backup-file">${t.backupFile}</label>
-      <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
-    <div class="danger-text backup-restore-error" role="alert"></div>`;
-  const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
-  openSettingsPanel('backup.restore', compactDialogHTML(t.restoreBackup, content, actions, { wide: true, headerBack: true }));
-  const input = dialog.querySelector('#backup-file');
-  input.focus();
-  const confirm = dialog.querySelector('#confirm-restore');
-  const error = dialog.querySelector('[role="alert"]');
-  let workspace = null;
-  input.onchange = async () => {
-    workspace = null;
-    confirm.disabled = true;
-    error.textContent = '';
-    const file = input.files[0];
-    if (!file) return;
-    const text = await file.text().catch(() => null);
-    if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-    if (text === null) { error.textContent = t.backupUnreadable; return; }
-    try { workspace = parseBackup(text); }
-    catch (err) { error.textContent = err.message; return; }
-    confirm.disabled = false;
-  };
-  confirm.onclick = () => {
-    const result = writeWorkspace(workspace);
-    if (!result.ok) {
-      if (result.readOnly) {
-        storageError = result.error;
-        refreshStatus();
-      }
-      error.textContent = result.readOnly ? result.error : t.restoreFailed;
-      return;
+function restoreWorkspace(workspace) {
+  const result = writeWorkspace(workspace);
+  if (!result.ok) {
+    if (result.readOnly) {
+      storageError = result.error;
+      refreshStatus();
     }
-    storageError = '';
-    state = workspace;
-    toast = null;
-    closeDialog(true);
-    renderApp();
-    focusCategory();
-    announce(t.backupRestored);
-  };
+    return result.readOnly ? result.error : t.restoreFailed;
+  }
+  storageError = '';
+  state = workspace;
+  toast = null;
+  closeDialog(true);
+  renderApp();
+  focusCategory();
+  announce(t.backupRestored);
 }
 function animateCompletion(task, listId, nextId, height) {
   const list = app.querySelector(`[data-list="${listId}"]`);
@@ -1653,18 +1549,21 @@ document.addEventListener('click', event => {
       break;
     case 'backup.export':
       activeInlineEdit?.();
-      downloadBackup(serializeBackup(state));
+      backups.download(serializeBackup(state));
       break;
-    case 'backup.restore': showBackupRestore(); break;
-    case 'settings.highlight': showColourSettings(highlightPreference, action); break;
-    case 'settings.avatar': showColourSettings(avatarPreference, action); break;
+    case 'backup.restore':
+      activeInlineEdit?.();
+      backups.showRestore();
+      break;
+    case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
+    case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
     case 'sync': {
       const fromSettings = dialog.contains(target);
       const returnTo = fromSettings ? dialogReturn : target;
       const openPairing = content => openDialog(content, returnTo, 'forward');
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, close: closeDialog, download: downloadBackup, dismissOnBackdrop,
+        sync, workspace: state, dialog, close: closeDialog, download: backups.download, dismissOnBackdrop,
         open: content => openDialog(content, returnTo, fromSettings && target.isConnected ? 'forward' : undefined),
         back: fromSettings ? () => settings('sync') : null,
         restore: content => openDialog(content, returnTo, 'back'),
@@ -1762,7 +1661,7 @@ window.addEventListener('resize', () => {
   closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
-  if (dialog.open && dialog.classList.contains('settings-dialog')) positionSettings();
+  if (dialog.open && dialog.classList.contains('settings-dialog')) positionSettings(dialog, settingsTrigger());
 });
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
@@ -1770,9 +1669,7 @@ document.addEventListener('scroll', event => {
 }, true);
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
-  for (const preference of colourPreferences) {
-    if (event.key === preference.key || event.key === null) restoreColour(preference);
-  }
+  colours.restore(event.key);
   const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
   if (event.key !== null && !keys.includes(event.key)) return;
   if (sync) sync.stale();
@@ -1781,7 +1678,7 @@ window.addEventListener('storage', event => {
   refreshStatus();
   announce(storageError);
 });
-colourPreferences.forEach(restoreColour);
+colours.restore();
 renderApp();
 if (loaded?.fresh) persist();
 if (!android) {

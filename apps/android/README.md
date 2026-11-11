@@ -37,4 +37,4 @@ The `local` APKs use the machine’s Android debug signing key for sideloading a
 
 ## Web source
 
-`web/` contains the Android entry page and the bridge for native sharing, backups, and haptics. The build bundles the UI from [`packages/board/`](../../packages/board/) and the workspace model, storage, backups, encryption, and sync from [`packages/core/`](../../packages/core/).
+`web/` contains the Android styles and the bridge for native sharing, backups, and haptics. The build bundles the entry page and UI from [`packages/board/`](../../packages/board/) and the workspace model, storage, backups, encryption, and sync from [`packages/core/`](../../packages/core/).

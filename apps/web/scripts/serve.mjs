@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve, extname, join, sep } from 'node:path';
-import { boardSource, coreSource, favicon } from '../../../packages/board/assets.mjs';
+import { boardSource, coreSource, favicon, readBoardIndex } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
 const preview = hosted || process.argv.includes('--dist');
@@ -29,9 +29,12 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset)) {
       res.writeHead(404); res.end('Not found'); return;
     }
-    let body = authPreview && relative === join('src', 'auth-config.js')
-      ? authConfig(authPreview) : await readFile(sharedFiles.get(relative) ?? file);
-    if (authPreview && relative === 'index.html') body = authenticatedIndex(body.toString(), authPreview.supabaseUrl);
+    let body;
+    if (!preview && relative === 'index.html') {
+      body = await readBoardIndex();
+      if (authPreview) body = authenticatedIndex(body, authPreview.supabaseUrl);
+    } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
+    else body = await readFile(sharedFiles.get(relative) ?? file);
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     res.end(body);
   } catch { res.writeHead(404); res.end('Not found'); }

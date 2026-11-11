@@ -179,14 +179,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
   scrollbar-width:thin
 }
+.search-results>li+li { border-block-start:1px solid color-mix(in srgb,var(--line) 50%,transparent) }
 .search-result {
-  display:grid; gap:4px; width:100%; min-height:44px; padding:9px 10px; border-radius:6px;
+  display:grid; gap:3px; width:100%; min-height:44px; padding:10px 12px; border-radius:6px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
-.search-result:is(:hover,:where(:root:not(.pointer-focus)) :focus-visible) { background:var(--hover) }
+.search-result:active,
+:where(:root:not(.pointer-focus)) .search-result:focus-visible {
+  background:color-mix(in srgb,var(--line) 58%,transparent)
+}
+@media (hover:hover) {
+  .search-result:hover { background:color-mix(in srgb,var(--line) 58%,transparent) }
+}
 .search-result:focus-visible { outline-offset:-2px }
-.search-result-title { font-weight:500; line-height:1.4 }
+.search-result-title { font-weight:600; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
+.search-result-meta { font-size:12px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0

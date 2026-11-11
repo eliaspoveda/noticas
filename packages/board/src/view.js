@@ -189,9 +189,9 @@ export function workspaceHTML(state, cat, expandedCompleted) {
 export function searchResultsHTML(results) {
   return results.map(({ category, list, task, excerpt }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
-      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
       <span class="search-result-title">${e(task.title)}</span>
       ${excerpt ? `<span class="search-result-excerpt">${e(excerpt)}</span>` : ''}
+      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
 }

@@ -133,7 +133,9 @@ a:hover { text-decoration:underline }
 .startup-screen:has(noscript>p) .startup-status { display:none }
 @keyframes show-startup-status { to { visibility:visible } }
 .signin-page { padding:clamp(20px,5vw,64px); overflow:auto }
+.signin-landing { padding-block-end:calc(16px + env(safe-area-inset-bottom)) }
 .signin-layout { width:min(100%,360px); margin:auto }
+.signin-footer { flex:none; margin-top:24px; color:var(--muted); font-size:13px; text-align:center }
 .signin-brand {
   display:flex; align-items:center; justify-content:center; gap:12px;
   margin:0 0 32px; font-size:clamp(40px,8vw,56px); line-height:1.1; letter-spacing:-.04em; font-weight:600

@@ -355,7 +355,7 @@ function bindSignIn(form, { message = '', isOpen = () => true } = {}) {
 function showSignIn(message = '') {
   pinAccount('');
   const choices = accountChoices();
-  app.innerHTML = `<main id="main" class="signin-page" tabindex="-1">
+  app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card">
       <h1 id="signin-title">${t.signInTitle}</h1>
       <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div></form>
@@ -366,7 +366,8 @@ function showSignIn(message = '') {
       <form class="signin-form" aria-label="${t.signInTitle}">${signInFields}${signInSubmit}</form>
       ${choices}
       ${choices ? switchError : ''}
-    </div>`}
+    </div>
+    <footer class="signin-footer">© ${new Date().getFullYear()} Grupico</footer>`}
   </main>`;
   bindSignIn(app.querySelector('form'), { message });
   bindChoices(app);

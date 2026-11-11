@@ -30,7 +30,7 @@ try { storage = window.localStorage; } catch { storage = { getItem() { throw new
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
 const activeLists = new Map();
 const sync = account.client ? createSync({
-  storage, owner: account.id, client: account.client,
+  storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,

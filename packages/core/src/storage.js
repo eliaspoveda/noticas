@@ -6,6 +6,10 @@ export const STORAGE_CONFLICT = 'Saved data changed in another tab. Reload to op
 const BACKUP_FORMAT = 'noticas-backup';
 const BACKUP_VERSION = 1;
 
+export function workspaceStorageKeys(owner) {
+  return { legacyKey: `noticas.account.${owner}.v1`, storageKey: `noticas.account.${owner}.sync.v1` };
+}
+
 function normalizeTask(task) {
   // Carry existing task text into the renamed field when opening a workspace.
   if (!task || !Object.hasOwn(task, 'body')) return;

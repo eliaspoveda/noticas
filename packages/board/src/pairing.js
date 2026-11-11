@@ -1,5 +1,6 @@
 import { randomSecret } from './core.js';
 import { isAndroid } from './platform.js';
+import { account } from './account.js';
 
 const pairingOrigin = 'https://noticas.grupico.com';
 const fragmentPattern = /^#pair=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([\w-]{43})$/;
@@ -44,8 +45,11 @@ export function takePairingRequest() {
 }
 
 export async function pairingRpc(client, action, args, signal) {
+  const unavailable = 'Couldn’t reach device pairing. Check your connection and try again.';
+  if (account.verifySession && !await account.verifySession()) throw new Error(unavailable);
+  signal?.throwIfAborted();
   const query = client.rpc(`noticas_${action}_pairing`, args);
   const { data, error } = await (signal ? query.abortSignal(signal) : query);
-  if (error) throw new Error('Couldn’t reach device pairing. Check your connection and try again.');
+  if (error) throw new Error(unavailable);
   return data;
 }

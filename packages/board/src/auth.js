@@ -1,5 +1,6 @@
 import { account } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey } from './auth-config.js';
+import { workspaceStorageKeys } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { takePairingRequest } from './pairing.js';
@@ -73,6 +74,18 @@ function rememberedAccount(id) {
   return null;
 }
 
+function cachedWorkspaceProfile(id) {
+  try {
+    const profile = rememberedAccount(id);
+    if (!profile) return null;
+    const session = JSON.parse(localStorage.getItem(sessionKey(id)));
+    if (typeof session?.access_token !== 'string' || !session.access_token || session.user?.id !== id || session.user.is_anonymous) return null;
+    const { legacyKey, storageKey } = workspaceStorageKeys(id);
+    if (localStorage.getItem(storageKey) !== null || localStorage.getItem(legacyKey) !== null) return profile;
+  } catch { /* Use the regular sign-in check if the cached session cannot be read. */ }
+  return null;
+}
+
 function savedAccounts() {
   try {
     const ids = new Set([legacyOwnerId]);
@@ -124,7 +137,7 @@ async function checkSession(id, client) {
     if (!error && data?.user?.id === id && !data.user.is_anonymous) {
       const email = data.user.email?.trim() || '';
       try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
-      return { profile: { id, email, initial: [...email][0] || '' } };
+      return { profile: { id, email, initial: [...email][0] || '' }, verified: true };
     }
   }
   if (!navigator.onLine || authUnavailable(error)) {
@@ -149,10 +162,26 @@ function leaveWorkspace() {
   location.reload();
 }
 
-async function openWorkspace({ id, email, initial }, client) {
+async function openWorkspace({ id, email, initial }, client, { verifyInBackground = false } = {}) {
   pinAccount(id);
-  Object.assign(account, { id, initial, client, pairingRequest });
+  Object.assign(account, { id, initial, client, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
   pairingRequest = null;
+  let verified = false;
+  let verification;
+
+  async function verifySession() {
+    if (account.id !== id) return false;
+    if (verified) return true;
+    if (!navigator.onLine) return false;
+    // Startup and sync can share the same request. Sync retries if auth is temporarily unavailable.
+    verification ??= checkSession(id, client).then(result => {
+      if (account.id !== id) return false;
+      if (!result.profile) sessionEnded();
+      verified = Boolean(result.verified);
+      return verified;
+    }).finally(() => { verification = null; });
+    return verification;
+  }
 
   function sessionEnded() {
     if (account.id !== id) return;
@@ -161,18 +190,10 @@ async function openWorkspace({ id, email, initial }, client) {
     leaveWorkspace();
   }
 
-  // Only tabs using this account close when its session is removed.
-  client.auth.onAuthStateChange((event, session) => {
-    if (session && session.user.id !== id) sessionEnded();
-    else if (event === 'SIGNED_OUT') checkSessionRemoval();
-  });
   function checkSessionRemoval() {
     try { if (localStorage.getItem(sessionKey(id)) !== null) return; } catch { /* Fall back to the auth event. */ }
     sessionEnded();
   }
-  window.addEventListener('storage', event => {
-    if ((event.key === sessionKey(id) || event.key === null) && event.newValue === null) checkSessionRemoval();
-  });
   window.addEventListener('pageshow', event => {
     if (event.persisted && account.id) location.reload();
   });
@@ -208,6 +229,18 @@ async function openWorkspace({ id, email, initial }, client) {
 
   try {
     await import('./app.js');
+    // Only tabs using this account close when its session is removed.
+    client.auth.onAuthStateChange((event, session) => {
+      if (session && session.user.id !== id) sessionEnded();
+      else if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session)) checkSessionRemoval();
+    });
+    window.addEventListener('storage', event => {
+      if ((event.key === sessionKey(id) || event.key === null) && event.newValue === null) checkSessionRemoval();
+    });
+    if (verifyInBackground) {
+      window.addEventListener('online', verifySession);
+      void verifySession();
+    }
   } catch (error) {
     account.id = null;
     account.initial = '';
@@ -341,11 +374,15 @@ function showSignIn(message = '') {
 
 const selectedId = selectedAccount();
 if (selectedId) {
+  const cached = !pairingRequest && cachedWorkspaceProfile(selectedId);
   const client = createClient(selectedId, true);
-  const { profile, message } = await checkSession(selectedId, client);
-  if (profile) await openWorkspace(profile, client);
+  if (cached) await openWorkspace(cached, client, { verifyInBackground: true });
   else {
-    await client.auth.dispose();
-    showSignIn(message);
+    const { profile, message, verified } = await checkSession(selectedId, client);
+    if (profile) await openWorkspace(profile, client, { verifyInBackground: !verified });
+    else {
+      await client.auth.dispose();
+      showSignIn(message);
+    }
   }
 } else showSignIn();

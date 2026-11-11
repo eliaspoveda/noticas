@@ -1,5 +1,5 @@
 import { emptyState } from './model.js';
-import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT } from './storage.js';
+import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKeys } from './storage.js';
 import { mergeWorkspace } from './workspace-merge.js';
 import {
   deviceKey, encryptWorkspace, decryptWorkspace, importRecoveryKey,
@@ -10,9 +10,8 @@ const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
 const attention = 'Sync needs attention';
 
-export function createSync({ storage, owner, client, applyWorkspace, canApply, changed }) {
-  const legacyKey = `noticas.account.${owner}.v1`;
-  const storageKey = `noticas.account.${owner}.sync.v1`;
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed }) {
+  const { legacyKey, storageKey } = workspaceStorageKeys(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let legacy, raw, record, error = '', readOnly = false, blocked = false;
   try {
@@ -114,6 +113,7 @@ export function createSync({ storage, owner, client, applyWorkspace, canApply, c
   }
 
   async function remoteRevision() {
+    if (verifySession && !await verifySession()) throw new Error(unavailable);
     const { data, error } = await table().select('revision').eq('user_id', owner).maybeSingle();
     if (error) throw error;
     return data?.revision ?? null;

@@ -99,7 +99,7 @@ export function showSyncDialog(options) {
   } else if (conflict) {
     const description = review
       ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.'
-      : `${conflict.first
+      : `${conflict.limit ? '' : conflict.first
         ? 'This device and the cloud already have workspaces.'
         : conflict.complex ? 'Some changes depend on each other and need to be kept together.'
           : 'This device and the cloud changed before Noticas could establish a shared version.'}

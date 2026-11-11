@@ -1,4 +1,4 @@
-import { parseBackup } from './core.js';
+import { MAX_WORKSPACE_BYTES, parseBackup } from './core.js';
 import { copy as t } from './text.js';
 import { compactDialogHTML } from './view.js';
 
@@ -37,6 +37,10 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
       error.textContent = '';
       const file = input.files[0];
       if (!file) return;
+      if (file.size > MAX_WORKSPACE_BYTES) {
+        error.textContent = 'Choose a backup file of 1 MiB or smaller.';
+        return;
+      }
       const text = await file.text().catch(() => null);
       if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
       if (text === null) {

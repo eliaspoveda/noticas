@@ -207,7 +207,7 @@ export function searchResultsHTML(results) {
 }
 
 export function toastHTML(toast, hasDeletions) {
-  return `<span${toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
+  return `<span${toast.limit ? ' class="workspace-limit-message"' : toast.listMove ? ' class="list-move-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction && (toast.undoAction !== 'undo' || hasDeletions) ? button(toast.undoAction, t.undo, null, 'toast-undo') : ''}
     ${toast.taskId ? '' : iconButton('toast.close', t.dismiss, 'close', '', null)}`;
 }

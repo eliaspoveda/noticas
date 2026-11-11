@@ -16,11 +16,13 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
         ${icon('details')}
         <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
       </label>
+      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
     ${storageWarningHTML('task-screen-warning')}
     <footer>${button('task.screen-toggle', task.done ? t.reopenTask : t.markCompleted, null, 'primary-button')}</footer>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${t.moveTaskTo}</h2>
+      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
       <div class="task-list-choices"></div>
     </dialog>`;
 
@@ -68,6 +70,7 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   dialog.querySelector('[data-action="task.screen-toggle"]').addEventListener('click', () => close('toggle'), { signal });
   trigger.addEventListener('click', () => {
+    picker.querySelector('[data-workspace-limit]').hidden = true;
     choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',
       `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`)).join('');
     picker.showModal();

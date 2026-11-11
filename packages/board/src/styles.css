@@ -957,6 +957,8 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
 }
 body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .toast>span { font-size:13px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.toast>.workspace-limit-message { max-width:min(260px,58vw); white-space:normal }
+.task-composer>[data-workspace-limit],#task-list-picker>[data-workspace-limit] { margin:0 16px 8px; font-size:13px }
 .toast>.list-move-message { white-space:normal; overflow-wrap:anywhere }
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:hover { background:var(--toast-hover); color:var(--toast-ink) }

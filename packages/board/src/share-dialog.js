@@ -1,4 +1,4 @@
-import { transition, uid } from './core.js';
+import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, transition, uid } from './core.js';
 import { button, compactDialogHTML } from './view.js';
 import { copy as t, escapeHTML as e } from './text.js';
 
@@ -21,9 +21,10 @@ export function showSharedTaskDialog({ text, finishShare, state, category, dialo
     ? `<div><label class="field-label" for="share-destination">Save to</label>
       <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
         `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`
-    : `${state.categories.length ? '' : '<div><label class="field-label" for="share-category">New category</label><input id="share-category" name="categoryName" maxlength="100" value="Inbox" required></div>'}
+    : `${state.categories.length ? '' : `<div><label class="field-label" for="share-category">New category</label>
+        <input id="share-category" name="categoryName" maxlength="${CATEGORY_NAME_LIMIT}" value="Inbox" required></div>`}
       <div><label class="field-label" for="share-list">New list${category ? ` in ${e(category.name)}` : ''}</label>
-        <input id="share-list" name="listName" maxlength="100" value="To do" required></div>`;
+        <input id="share-list" name="listName" maxlength="${LIST_NAME_LIMIT}" value="To do" required></div>`;
   const content = `
     <div><label class="field-label" for="share-title">Title</label>
       <input id="share-title" name="title" value="${e(title)}" maxlength="300" required></div>

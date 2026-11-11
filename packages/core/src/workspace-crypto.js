@@ -1,4 +1,8 @@
-import { parseBackup, serializeBackup } from './storage.js';
+import { parseBackup } from './storage.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
+
+// The database constraint uses the same envelope size, including the GCM tag.
+export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v1.'.length + 16 + 1 + Math.ceil((MAX_WORKSPACE_BYTES + 16) * 4 / 3);
 
 function encode(bytes) {
   let binary = '';
@@ -25,12 +29,14 @@ function parameters(iv, context) {
 }
 
 export async function encryptWorkspace(key, owner, revision, workspace) {
+  const plaintext = encodeWorkspaceData(serializeBackup(workspace));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(parameters(iv, `noticas.v1:${owner}:${revision}`), key, encoder.encode(serializeBackup(workspace)));
+  const ciphertext = await crypto.subtle.encrypt(parameters(iv, `noticas.v1:${owner}:${revision}`), key, plaintext);
   return `v1.${encode(iv)}.${encode(new Uint8Array(ciphertext))}`;
 }
 
 export async function decryptWorkspace(key, owner, { revision, ciphertext }) {
+  if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
   const [version, iv, payload, extra] = ciphertext.split('.');
   if (version !== 'v1' || iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
   const plaintext = await crypto.subtle.decrypt(parameters(decode(iv), `noticas.v1:${owner}:${revision}`), key, decode(payload));

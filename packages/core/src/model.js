@@ -1,4 +1,6 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
+import { encodeWorkspaceData, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
+
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
 
@@ -90,7 +92,38 @@ export function taskParents(tasks) {
 }
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
+export const CATEGORY_NAME_LIMIT = 24;
+export const LIST_NAME_LIMIT = 32;
+const MAX_CATEGORIES = 25;
+const MAX_LISTS_PER_CATEGORY = 30;
+const MAX_TASKS_PER_LIST = 500;
+const MAX_TASKS_PER_WORKSPACE = 2000;
 export const TRASH_LIMIT = 20;
+
+export function workspaceCountError(workspace) {
+  if (!Array.isArray(workspace?.categories)) return '';
+  if (workspace.categories.length > MAX_CATEGORIES) return `A workspace can have up to ${MAX_CATEGORIES} categories.`;
+
+  let tasks = 0;
+  for (const category of workspace.categories) {
+    const lists = category && Object.hasOwn(category, 'lists') ? category.lists : category?.columns;
+    if (!Array.isArray(lists)) continue;
+    if (lists.length > MAX_LISTS_PER_CATEGORY) return `A category can have up to ${MAX_LISTS_PER_CATEGORY} lists.`;
+    for (const list of lists) {
+      if (!Array.isArray(list?.tasks)) continue;
+      if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} tasks.`;
+      tasks += list.tasks.length;
+      if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`;
+    }
+  }
+  return '';
+}
+
+export function assertWorkspaceLimits(workspace) {
+  const message = workspaceCountError(workspace);
+  if (message) throw new WorkspaceLimitError(message);
+  encodeWorkspaceData(serializeBackup(workspace));
+}
 
 export function emptyState() {
   return { version: 1, categories: [], selectedId: null, haptics: false, trash: [] };
@@ -101,9 +134,9 @@ export function initialState() {
   const category = { id: uid(), name: 'Notes', lists: [createList('To-Do', [task])] };
   return { ...emptyState(), categories: [category], selectedId: category.id };
 }
-const nameValue = value => {
+const nameValue = (value, limit) => {
   const name = String(value ?? '').trim();
-  if (!name || name.length > 100) throw new Error('Use a name between 1 and 100 characters.');
+  if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
 const taskValue = ({ title, details = '' }) => {
@@ -138,11 +171,11 @@ export function transition(current, action) {
   switch (action.type) {
     case 'category.add': {
       const id = action.id || uid();
-      categories.push({ id, name: nameValue(action.name), lists: [] });
+      categories.push({ id, name: nameValue(action.name, CATEGORY_NAME_LIMIT), lists: [] });
       state.selectedId = id;
       break;
     }
-    case 'category.rename': if (category) category.name = nameValue(action.name); break;
+    case 'category.rename': if (category) category.name = nameValue(action.name, CATEGORY_NAME_LIMIT); break;
     case 'category.select': if (category) state.selectedId = category.id; break;
     case 'category.move': if (category) move(categories, category, action.index); break;
     case 'category.delete': {
@@ -151,8 +184,8 @@ export function transition(current, action) {
       if (state.selectedId === category.id) state.selectedId = (categories[index] ?? categories.at(-1))?.id ?? null;
       break;
     }
-    case 'list.add': if (category) category.lists.push(createList(nameValue(action.name), [], action.id || undefined)); break;
-    case 'list.rename': if (list) list.name = nameValue(action.name); break;
+    case 'list.add': if (category) category.lists.push(createList(nameValue(action.name, LIST_NAME_LIMIT), [], action.id || undefined)); break;
+    case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
     case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
     case 'list.move': {
@@ -225,19 +258,20 @@ export function transition(current, action) {
     case 'haptics': state.haptics = Boolean(action.enabled); break;
     default: throw new Error(`Unknown action: ${action.type}`);
   }
+  assertWorkspaceLimits(state);
   return state;
 }
 // Validate stored content before it can reach the interface.
 export function validateState(s) {
   const seen = new Set();
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
-  const name = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100;
+  const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
-  const listOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.tasks) && c.tasks.every(taskOk);
-  const catOk = c => c && id(c.id) && name(c.name) && Array.isArray(c.lists) && c.lists.every(listOk);
-  if (!s || s.version !== 1 || !Array.isArray(s.categories) || !s.categories.every(catOk)) return false;
+  const listOk = c => c && id(c.id) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
+  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
+  if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0) return false;

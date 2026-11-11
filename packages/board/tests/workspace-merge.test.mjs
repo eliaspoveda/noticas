@@ -214,4 +214,19 @@ test('encrypted sync merges from a persisted base and reviews a later overlappin
   await waitFor(legacy, 'conflict');
   assert.equal(legacy.conflict.issues, undefined);
   assert.equal(legacy.conflict.first, false);
+
+  assert.ok(legacy.resolve('device', legacy.conflict));
+  await waitFor(legacy, 'synced');
+  let nearLimit = legacy.workspace;
+  while (nearLimit.categories.length < 24) nearLimit = act(nearLimit, 'category.add', { name: 'Another category' });
+  assert.ok(legacy.saveWorkspace(nearLimit));
+  await waitFor(legacy, 'synced');
+  const deviceAtLimit = act(nearLimit, 'category.add', { name: 'Device category' });
+  const cloudAtLimit = act(nearLimit, 'category.add', { name: 'Cloud category' });
+  assert.ok(legacy.saveWorkspace(deviceAtLimit));
+  await setCloud(cloudAtLimit);
+  await waitFor(legacy, 'conflict');
+  assert.match(legacy.status.detail, /25 categories/);
+  assert.deepEqual(legacy.workspace, deviceAtLimit);
+  assert.deepEqual(await decryptWorkspace(key, owner, row), cloudAtLimit);
 });

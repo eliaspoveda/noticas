@@ -1,5 +1,6 @@
 import {
   transition, completedTasks, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
@@ -118,6 +119,25 @@ function persist(preferenceOnly = false) {
   if (!(sync?.readOnly ?? loaded?.readOnly)) storageError = writeWorkspace(state, preferenceOnly).error || '';
   refreshStatus();
 }
+function workspaceLimitAlert() {
+  return document.querySelector('dialog[open] dialog[open] [data-workspace-limit]')
+    || document.querySelector('dialog[open] [data-workspace-limit]');
+}
+function showWorkspaceLimit(message) {
+  const alert = workspaceLimitAlert();
+  if (alert) {
+    alert.hidden = false;
+    alert.textContent = message;
+    return;
+  }
+  // Let the action restore its previous undo notification before showing the error.
+  queueMicrotask(() => {
+    const previous = toast?.limit ? toast.previous : toast;
+    toast = { ...previous, message, limit: true, previous, arrival: null };
+    renderToast();
+    announce(message);
+  });
+}
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (render) activeInlineEdit?.();
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
@@ -131,7 +151,17 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const before = animateLayout && new Map(Array.from(app.querySelectorAll(layoutSelector),
     el => [layoutId(el), el.getBoundingClientRect()]));
   try { state = transition(state, action); persist(action.type === 'category.select'); }
-  catch (error) { announce(error.message); return false; }
+  catch (error) {
+    if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
+    else announce(error.message);
+    return false;
+  }
+  const limitAlert = workspaceLimitAlert();
+  if (limitAlert) limitAlert.hidden = true;
+  if (toast?.limit) {
+    toast = toast.previous;
+    if (!render) renderToast();
+  }
   if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select' });
   if (animateLayout) for (const el of app.querySelectorAll(layoutSelector)) {
     const old = before.get(layoutId(el));
@@ -1042,8 +1072,9 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
-  const field = `<input id="category-title" type="text" required maxlength="100" value="${e(original)}"
-    autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">`;
+  const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
+    autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
+    <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
@@ -1053,9 +1084,9 @@ function categoryNameDialog(id = null, returnTo) {
     event.preventDefault();
     if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
     const name = input.value.trim();
-    closeDialog(true);
     const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
     if (!applied) return;
+    closeDialog(true);
     if (categoryManager.open) renderCategoryManager(id, 'category.rename');
     else focusCategory(entity?.id ?? state.selectedId);
   };
@@ -1079,7 +1110,7 @@ function editListTitle(listId, { added = false } = {}) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'list-title-input';
-  input.maxLength = 100;
+  input.maxLength = LIST_NAME_LIMIT;
   input.value = original === t.newList ? '' : original;
   input.placeholder = t.newList;
   input.autocomplete = 'off';
@@ -1620,7 +1651,7 @@ document.addEventListener('click', event => {
     case 'task.undo-completion': undoCompletion(); break;
     case 'undo': undo(); break;
     case 'toast.close':
-      toast = null;
+      toast = toast?.limit ? toast.previous : null;
       renderToast();
       settingsTrigger()?.focus();
       break;

@@ -1,5 +1,6 @@
-import { emptyState } from './model.js';
+import { assertWorkspaceLimits, emptyState } from './model.js';
 import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKeys } from './storage.js';
+import { MAX_WORKSPACE_BYTES, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
 import {
   deviceKey, encryptWorkspace, decryptWorkspace, importRecoveryKey,
@@ -9,6 +10,8 @@ import {
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
 const attention = 'Sync needs attention';
+const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
+const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
 
 export function createSync({ storage, owner, client, verifySession, passwordSync, applyWorkspace, canApply, changed }) {
   const { legacyKey, storageKey } = workspaceStorageKeys(owner);
@@ -24,6 +27,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         revision: null, pending: legacy.fresh ? null : crypto.randomUUID(), sent: null,
       };
     } else {
+      if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
       record = JSON.parse(raw);
       for (const field of ['revision', 'pending', 'sent']) {
         if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
@@ -34,8 +38,10 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         catch { delete record.base; }
       } else delete record.base;
     }
-  } catch {
-    error = 'Saved data could not be read. Your workspace has been left in browser storage.';
+  } catch (failure) {
+    error = failure instanceof WorkspaceLimitError
+      ? `${failure.message} Your saved data is still in browser storage.`
+      : 'Saved data could not be read. Your workspace has been left in browser storage.';
     readOnly = true;
     record = { workspace: emptyState(), revision: null, pending: null, sent: null };
   }
@@ -92,6 +98,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
   }
 
   function saveWorkspace(workspace, preferenceOnly = false) {
+    assertWorkspaceLimits(workspace);
     const pending = preferenceOnly ? record.pending : crypto.randomUUID();
     const base = !preferenceOnly && record.revision && !record.pending
       ? { revision: record.revision, workspace: record.workspace } : record.base;
@@ -136,7 +143,11 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
       const workspace = await decryptWorkspace(key, owner, encrypted);
       keyVerified = true;
       return workspace;
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkspaceLimitError) {
+        setStatus(attention, 'error', `The cloud workspace exceeds a limit. ${error.message}`);
+        return null;
+      }
       key = null;
       keyVerified = false;
       if (passwordSync) needsPassword();
@@ -179,7 +190,11 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     const base = merged ? { revision, workspace } : undefined;
     const pending = merged ? crypto.randomUUID() : null;
     workspace = merged ?? workspace;
-    if (workspace.categories.some(category => category.id === selectedId)) workspace = { ...workspace, selectedId };
+    if (workspace.selectedId !== selectedId && workspace.categories.some(category => category.id === selectedId)) {
+      const preferred = { ...workspace, selectedId };
+      try { assertWorkspaceLimits(preferred); workspace = preferred; }
+      catch (error) { if (!(error instanceof WorkspaceLimitError)) throw error; }
+    }
     if (!commit({ workspace, revision, pending, sent: null, base })) return false;
     conflict = null;
     applyWorkspace(workspace);
@@ -191,7 +206,9 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
   }
 
   function report(error) {
-    if (!navigator.onLine || (!error.code && !error.status) || error.status >= 500) {
+    if (error instanceof WorkspaceLimitError || (error.code === '23514' && error.message?.includes('noticas_workspaces_ciphertext_size'))) {
+      setStatus(attention, 'error', error instanceof WorkspaceLimitError ? error.message : WORKSPACE_SIZE_ERROR);
+    } else if (!navigator.onLine || (!error.code && !error.status) || error.status >= 500) {
       setStatus(unavailable, 'waiting', 'Your saved workspace stays on this device. Noticas will retry when it can connect.');
     } else {
       setStatus(attention, 'error', 'Noticas could not access cloud sync. Try again or sign in again if your session has expired.');
@@ -205,9 +222,9 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     if (merge.workspace) return merge.workspace;
     conflict = {
       workspace, revision, pending: record.pending, first: record.revision === null,
-      issues: merge.issues, choices: new Map(), complex: Boolean(canMerge && !merge.issues),
+      issues: merge.issues, choices: new Map(), limit: merge.limit, complex: Boolean(canMerge && !merge.issues && !merge.limit),
     };
-    setStatus(attention, 'conflict');
+    setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
     return null;
   }
 
@@ -270,7 +287,10 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     const encrypted = revision && await remoteWorkspace(revision);
     if (!encrypted) throw new Error('The cloud workspace changed. Try again.');
     try { await decryptWorkspace(candidate, owner, encrypted); }
-    catch { throw new Error('This key could not unlock the cloud workspace.'); }
+    catch (error) {
+      if (error instanceof WorkspaceLimitError) throw error;
+      throw new Error('This key could not unlock the cloud workspace.');
+    }
   }
 
   async function unlockKey(getCandidate, { creating = false, signal } = {}) {
@@ -339,7 +359,8 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     const selections = new Map([...conflict.choices, ...choices]);
     const merge = mergeWorkspace(record.base.workspace, record.workspace, conflict.workspace, selections);
     if (!merge.workspace) {
-      conflict = { ...conflict, issues: merge.issues, choices: selections, complex: !merge.issues };
+      conflict = { ...conflict, issues: merge.issues, choices: selections, limit: merge.limit, complex: !merge.issues && !merge.limit };
+      setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
       return 'review';
     }
     try {

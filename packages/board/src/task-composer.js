@@ -12,6 +12,7 @@ export function showTaskComposer({ dialog, open, trackChanges, save, discard }) 
     <h2 id="dialog-title" class="sr-only">${t.newTask}</h2>
     <textarea name="title" rows="1" maxlength="300" placeholder="${t.newTask}" aria-label="${t.newTask}" enterkeyhint="done" required autofocus></textarea>
     <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDetails}" aria-label="${t.details}"></textarea>
+    <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     <div class="task-composer-actions">
       <button type="submit" disabled>${t.saveTask}</button>
     </div>

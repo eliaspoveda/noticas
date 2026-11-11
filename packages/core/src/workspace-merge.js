@@ -1,4 +1,5 @@
-import { TRASH_LIMIT, validateState } from './model.js';
+import { assertWorkspaceLimits, TRASH_LIMIT, validateState } from './model.js';
+import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const name = item => item.title ?? item.name;
@@ -260,5 +261,10 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
     trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),
     haptics,
   };
+  try { assertWorkspaceLimits(workspace); }
+  catch (error) {
+    if (error instanceof WorkspaceLimitError) return { limit: error.message };
+    throw error;
+  }
   return validateState(workspace) ? { workspace } : {};
 }

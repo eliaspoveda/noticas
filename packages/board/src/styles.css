@@ -199,7 +199,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-meta { font-size:12px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
-.search-result mark { color:var(--accent-ink); background:var(--accent); border-radius:2px }
+.search-result mark {
+  color:var(--accent); background:color-mix(in srgb,var(--accent-soft) 75%,transparent); border-radius:2px
+}
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0
 }

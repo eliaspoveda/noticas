@@ -1,3 +1,4 @@
+import { aboutHTML } from './about.js';
 import { account } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey } from './auth-config.js';
 import { workspaceStorageKeys } from './core.js';
@@ -366,9 +367,24 @@ function showSignIn(message = '') {
       <form class="signin-form" aria-label="${t.signInTitle}">${signInFields}${signInSubmit}</form>
       ${choices}
       ${choices ? switchError : ''}
-    </div>
-    <footer class="signin-footer">© ${new Date().getFullYear()} Grupico</footer>`}
+    </div>`}
+    <footer class="signin-footer">
+      <span>© ${new Date().getFullYear()} Grupico</span>
+      <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
+    </footer>
+    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML()}</dialog>
   </main>`;
+  const about = app.querySelector('#signin-about');
+  app.querySelector('#signin-about-button').onclick = () => {
+    about.showModal();
+    about.querySelector('#signin-about-title').focus();
+  };
+  about.querySelector('[data-action="dialog.close"]').onclick = () => about.close();
+  if (isAndroid) window.noticasBack = () => {
+    if (!about.open) return false;
+    about.close();
+    return true;
+  };
   bindSignIn(app.querySelector('form'), { message });
   bindChoices(app);
 }

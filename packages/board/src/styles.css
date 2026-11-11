@@ -135,7 +135,11 @@ a:hover { text-decoration:underline }
 .signin-page { padding:clamp(20px,5vw,64px); overflow:auto }
 .signin-landing { padding-block-end:calc(16px + env(safe-area-inset-bottom)) }
 .signin-layout { width:min(100%,360px); margin:auto }
-.signin-footer { flex:none; margin-top:24px; color:var(--muted); font-size:13px; text-align:center }
+.signin-footer {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 16px;
+  flex:none; margin-top:16px; color:var(--muted); font-size:13px
+}
+.signin-footer .text-button { min-height:44px; color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
 .signin-brand {
   display:flex; align-items:center; justify-content:center; gap:12px;
   margin:0 0 32px; font-size:clamp(40px,8vw,56px); line-height:1.1; letter-spacing:-.04em; font-weight:600
@@ -896,6 +900,11 @@ dialog.settings-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
 .settings-actions button:hover { background:var(--paper) }
+.about-details { display:grid; gap:12px; margin:0; line-height:1.45 }
+.about-details div { display:grid; gap:2px }
+.about-details dt { color:var(--muted); font-size:13px }
+.about-details dd { margin:0; overflow-wrap:anywhere }
+.about-details a { color:inherit; text-decoration:underline }
 .settings-theme-value { margin-inline-start:auto; color:var(--muted); font-size:13px }
 .theme-option {
   display:flex; align-items:center; gap:10px; min-height:44px; margin-inline:-6px;

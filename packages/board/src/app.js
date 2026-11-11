@@ -20,6 +20,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
+import { aboutHTML } from './about.js';
 import { createColourSettings, positionSettings, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
 import { createBackups } from './backups.js';
 
@@ -1576,6 +1577,10 @@ document.addEventListener('click', event => {
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
+    case 'settings.about':
+      openSettingsPanel(action, aboutHTML({ headerBack: true }));
+      dialog.querySelector('#dialog-title').focus();
+      break;
     case 'sync': {
       const fromSettings = dialog.contains(target);
       const returnTo = fromSettings ? dialogReturn : target;

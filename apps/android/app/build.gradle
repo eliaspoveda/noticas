@@ -42,7 +42,7 @@ android {
         minSdk 30
         targetSdk 36
         versionCode 1
-        versionName '0.1.0'
+        versionName providers.fileContents(rootProject.layout.projectDirectory.file('../../VERSION')).asText.get().trim()
     }
 
     flavorDimensions += 'workspace'
@@ -83,6 +83,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         mode.set(flavor)
         node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))
         webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
+        webInputs.from(root.file('../../VERSION'))
         webInputs.from(root.dir('../../packages/core/src'), root.dir('../../packages/board/src'),
             root.file('../../packages/board/assets.mjs'), root.file('../../packages/board/auth-assets.mjs'),
             root.file('../../packages/board/favicon.svg'), root.file('../../packages/board/index.html'))

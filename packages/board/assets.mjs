@@ -6,7 +6,10 @@ export const coreSource = fileURLToPath(new URL('../core/src', import.meta.url))
 export const favicon = fileURLToPath(new URL('./favicon.svg', import.meta.url));
 
 export async function readBoardIndex({ android = false, installable = false } = {}) {
+  const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('VERSION must be in X.Y.Z format.');
   let html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  html = html.replace('__NOTICAS_VERSION__', version);
   if (android) {
     html = html.replace('<html lang="en">', '<html lang="en" data-platform="android">')
       .replace("connect-src 'self';", "connect-src 'self'; frame-src 'none';")

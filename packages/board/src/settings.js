@@ -34,6 +34,9 @@ export function settingsHTML({ hasSync, haptics }) {
       ${account.showSwitcher ? button('account.switch', t.switchAccount, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
     </div>` : ''}
+    <div class="settings-actions">
+      ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
+    </div>
   </div>`;
   return compactDialogHTML(t.settings, content, null, { hideTitle: true });
 }

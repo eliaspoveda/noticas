@@ -186,11 +186,20 @@ export function workspaceHTML(state, cat, expandedCompleted) {
   </main>`;
 }
 
+function searchHighlightHTML(text, ranges) {
+  let html = '', cursor = 0;
+  for (const [start, end] of ranges) {
+    html += `${e(text.slice(cursor, start))}<mark>${e(text.slice(start, end))}</mark>`;
+    cursor = end;
+  }
+  return html + e(text.slice(cursor));
+}
+
 export function searchResultsHTML(results) {
-  return results.map(({ category, list, task, excerpt }) => `<li>
+  return results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
-      <span class="search-result-title">${e(task.title)}</span>
-      ${excerpt ? `<span class="search-result-excerpt">${e(excerpt)}</span>` : ''}
+      <span class="search-result-title">${searchHighlightHTML(task.title.normalize(), titleMatches)}</span>
+      ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
       <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');

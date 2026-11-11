@@ -10,12 +10,27 @@ export function normalizeSearchQuery(query) {
   return characters.next().done || characters.next().done ? '' : term;
 }
 
+function searchMatchRanges(text, words, offset = 0) {
+  const matches = words.flatMap(word => Array.from(text.matchAll(word), match => [
+    match.index + offset, match.index + match[0].length + offset,
+  ]));
+  matches.sort((a, b) => a[0] - b[0]);
+
+  const ranges = [];
+  for (const [start, end] of matches) {
+    const last = ranges.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else ranges.push([start, end]);
+  }
+  return ranges;
+}
+
 export function searchTasks({ categories }, query) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];
   const escapedWords = term.split(/\s+/u).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const phrase = new RegExp(escapedWords.join('\\s+'), 'iu');
-  const words = escapedWords.map(word => new RegExp(word, 'iu'));
+  const words = [...new Set(escapedWords)].map(word => new RegExp(word, 'giu'));
   const anyWord = new RegExp(escapedWords.join('|'), 'iu');
   const results = [];
   for (const category of categories) {
@@ -25,8 +40,8 @@ export function searchTasks({ categories }, query) {
         const details = task.details.normalize();
         const titlePhrase = phrase.exec(title);
         const detailsPhrase = phrase.exec(details);
-        const allInTitle = titlePhrase || words.every(word => word.test(title));
-        if (!allInTitle && !detailsPhrase && !words.every(word => word.test(title) || word.test(details))) continue;
+        const allInTitle = titlePhrase || words.every(word => title.search(word) >= 0);
+        if (!allInTitle && !detailsPhrase && !words.every(word => title.search(word) >= 0 || details.search(word) >= 0)) continue;
 
         let rank = 5;
         if (titlePhrase?.[0] === title) rank = 0;
@@ -36,14 +51,20 @@ export function searchTasks({ categories }, query) {
         else if (detailsPhrase) rank = 4;
 
         const match = detailsPhrase || anyWord.exec(details);
-        const start = Math.max(0, (match?.index ?? 0) - 40);
+        let start = Math.max(0, (match?.index ?? 0) - 16);
+        if (start && !/\s/u.test(details[start - 1])) {
+          start += details.slice(start, match.index).match(/^\S+\s+/u)?.[0].length ?? 0;
+        }
         const end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));
-        const excerpt = (start ? '…' : '') + details.slice(start, end) + (end < details.length ? '…' : '');
-        results.push({ rank, category, list, task, excerpt });
+        const preview = details.slice(start, end);
+        const excerpt = (start ? '…' : '') + preview + (end < details.length ? '…' : '');
+        const titleMatches = searchMatchRanges(title, words);
+        const excerptMatches = searchMatchRanges(preview, words, start ? 1 : 0);
+        results.push({ rank, category, list, task, excerpt, titleMatches, excerptMatches });
       }
     }
   }
-  return results.sort((a, b) => a.rank - b.rank).map(({ category, list, task, excerpt }) => ({ category, list, task, excerpt }));
+  return results.sort((a, b) => a.rank - b.rank).map(({ rank, ...result }) => result);
 }
 // A child belongs to the preceding root in its visible group. Keep the saved
 // link when a parent is temporarily absent so completion and deletion Undo can restore it.

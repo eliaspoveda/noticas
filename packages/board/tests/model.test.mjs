@@ -85,6 +85,10 @@ test('search finds literal text in active and completed tasks across categories'
     [personal.id, personal.lists[0].id, completed.id],
   ]);
   assert.match(matches[1].excerpt, /^….*Café \[a\]$/);
+  assert.deepEqual(matches[0].titleMatches, [[0, 4], [5, 8]]);
+  assert.deepEqual(matches[0].excerptMatches, []);
+  assert.deepEqual(matches[1].titleMatches, []);
+  assert.deepEqual(matches[1].excerptMatches.map(([start, end]) => matches[1].excerpt.slice(start, end)), ['Café', '[a]']);
   for (const query of ['  ', ' a ', ' e\u0301 ']) assert.deepEqual(searchTasks(state, query), []);
   assert.deepEqual(searchTasks(state, 'ca').map(({ task }) => task.id), ['active', 'other', 'completed']);
   assert.deepEqual(state, before);
@@ -110,6 +114,16 @@ test('search requires every term and ranks title and phrase matches first', () =
     'title-exact', 'title-start', 'title-phrase', 'title-words', 'details-phrase', 'split',
   ]);
   assert.match(matches.at(-1).excerpt, /^….*Insurance is due soon\.$/);
+});
+
+test('search highlights repeated and overlapping literal terms', () => {
+  const state = exampleWorkspace();
+  state.categories[0].lists[0].tasks = [{
+    id: 'task', title: 'Weekend <b>', details: 'Weekend & WEEKEND', done: false,
+  }];
+  const [result] = searchTasks(state, 'wee eek <b>');
+  assert.deepEqual(result.titleMatches, [[0, 4], [8, 11]]);
+  assert.deepEqual(result.excerptMatches, [[0, 4], [10, 14]]);
 });
 
 test('category lifecycle, isolation and selected fallback', () => {

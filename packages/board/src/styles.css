@@ -179,7 +179,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
   scrollbar-width:thin
 }
-.search-results>li+li { border-block-start:1px solid color-mix(in srgb,var(--line) 50%,transparent) }
+.search-results>li+li {
+  border-block-start:1px solid color-mix(in srgb,var(--line) 50%,transparent); padding-block-start:4px
+}
+.search-results>li:not(:last-child) { padding-block-end:4px }
 .search-result {
   display:grid; gap:3px; width:100%; min-height:44px; padding:10px 12px; border-radius:6px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
@@ -196,6 +199,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-meta { font-size:12px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.search-result mark { color:var(--accent-ink); background:var(--accent); border-radius:2px }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0
 }

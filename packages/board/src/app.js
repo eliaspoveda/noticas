@@ -114,6 +114,7 @@ function persist(preferenceOnly = false) {
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (render) activeInlineEdit?.();
   const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
+  const addingList = action.type === 'list.add';
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
     : transferringList || action.type === 'list.delete' || undoKind === 'list' ? '.list'
@@ -124,7 +125,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     el => [layoutId(el), el.getBoundingClientRect()]));
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) { announce(error.message); return false; }
-  if (render) renderApp(focus, { switchingCategory: action.type === 'category.select' });
+  if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select' });
   if (animateLayout) for (const el of app.querySelectorAll(layoutSelector)) {
     const old = before.get(layoutId(el));
     const rect = el.getBoundingClientRect();
@@ -188,13 +189,13 @@ function rememberList(categoryId, listId) {
   activeLists.set(categoryId, listId);
   try { storage.setItem(listPreferencePrefix + categoryId, listId); } catch { /* Keep the current tab's preference. */ }
 }
-function restoreActiveList(categoryId, previousList) {
+function restoreActiveList(categoryId, previousList, { preserveScroll = false } = {}) {
   let remembered = activeLists.get(categoryId);
   if (!remembered) {
     try { remembered = storage.getItem(listPreferencePrefix + categoryId); } catch { /* Use the first list. */ }
   }
   const tab = listTab(previousList) || listTab(remembered) || app.querySelector('.list-tab');
-  if (tab) listNavigation.show(tab, { reveal: tab.dataset.id !== previousList, remember: false });
+  if (tab) listNavigation.show(tab, { reveal: tab.dataset.id !== previousList, remember: false, scroll: !preserveScroll });
 }
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
@@ -554,8 +555,9 @@ function labelCategoryPanel() {
   if (revealTab) document.getElementById(`category-tab-${state.selectedId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function renderApp(focus = null, { switchingCategory = false } = {}) {
+function renderApp(focus = null, { addingList = false, switchingCategory = false } = {}) {
   hideTooltip();
+  const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
@@ -569,7 +571,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
     else expandedCompleted.delete(id);
   }
   const outgoing = document.querySelector('#board');
-  const boardScroll = outgoing?.scrollLeft || 0;
+  const boardScroll = addingFrom ?? outgoing?.scrollLeft ?? 0;
   const listScroll = new Map(Array.from(outgoing?.querySelectorAll('.list-body') ?? [],
     body => [body.parentElement.dataset.list, body.scrollTop]));
   const tabsScroll = document.querySelector('.category-tabs')?.scrollLeft || 0;
@@ -592,6 +594,8 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls, () => reduce.matches) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
+    // Keep the starting position even if the previous add was still scrolling between lists.
+    if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll);
   }
@@ -615,7 +619,7 @@ function renderApp(focus = null, { switchingCategory = false } = {}) {
   if (listTabs) {
     const sameCategory = cat.id === previousCategory;
     if (sameCategory) listTabs.scrollLeft = listTabsScroll;
-    restoreActiveList(cat.id, sameCategory ? previousList : null);
+    restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
   refreshStatus();
   if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
@@ -1030,10 +1034,10 @@ function categoryNameDialog(id = null, returnTo) {
 function addList() {
   const categoryId = state.selectedId, listId = uid();
   if (!categoryId || !dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
-  editListTitle(listId);
+  editListTitle(listId, { added: true });
 }
 
-function editListTitle(listId) {
+function editListTitle(listId, { added = false } = {}) {
   activeInlineEdit?.();
   const categoryId = state.selectedId;
   const list = document.querySelector(`[data-list="${listId}"]`);
@@ -1072,8 +1076,11 @@ function editListTitle(listId) {
   activeInlineEdit = finish;
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
-  showList(listId);
-  list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  showList(listId, { animate: added });
+  if (added) {
+    if (!narrow.matches) boardNavigation?.reveal(list);
+    if (!reduce.matches) list.animate({ opacity: [0, 1], translate: ['0 6px', '0 0'] }, { duration: 200, easing: 'ease-out' });
+  } else list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }

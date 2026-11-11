@@ -5,6 +5,7 @@ const mix = (start, end, progress) => start + (end - start) * progress;
 export function attachBoardNavigation(board, controls, reducedMotion) {
   const [previous, next] = controls.children;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
+  const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
   let motion;
 
   function sync() {
@@ -26,11 +27,20 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   function move(direction) {
     const first = board.firstElementChild;
     const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
-    const start = board.scrollLeft;
     // Count repeated steps from the pending destination, even while the board is moving.
-    const from = motion?.destination ?? start;
-    const destination = Math.max(0, Math.min(scrollLimit(), from + step * direction));
-    if (destination === from) return;
+    const from = motion?.destination ?? board.scrollLeft;
+    const destination = clamp(from + step * direction);
+    if (destination !== from) scrollTo(destination);
+  }
+
+  function reveal(list) {
+    const padding = parseFloat(getComputedStyle(board).scrollPaddingRight);
+    const overflow = list.getBoundingClientRect().right - (board.getBoundingClientRect().right - padding);
+    if (overflow > 0) scrollTo(clamp(board.scrollLeft + overflow));
+  }
+
+  function scrollTo(destination) {
+    const start = board.scrollLeft;
     cancel();
     if (reducedMotion() || destination === start) {
       board.scrollLeft = destination;
@@ -67,7 +77,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
-  return { cancel, move, sync, handleKey };
+  return { cancel, move, reveal, sync, handleKey };
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
@@ -162,14 +172,19 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     sync();
   }
 
-  function show(tab, { animate = false, reveal = true, remember = true } = {}) {
+  function show(tab, { animate = false, reveal = true, remember = true, scroll = true } = {}) {
     if (!strip.clientWidth) return;
+    if (!scroll) {
+      markCurrent(tab, remember);
+      return;
+    }
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
     if (animateSelection && previous === tab && motion) return;
     const from = animateSelection && previous !== tab ? indicatorFor(previous).getBoundingClientRect() : null;
     cancel();
     if (!from) {
+      board.classList.remove('list-switching');
       board.scrollTo({ left: offset(tab), behavior: 'instant' });
       markCurrent(tab, remember);
       if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });

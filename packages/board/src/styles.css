@@ -58,37 +58,37 @@
 :root,[data-highlight="yellow"],:root[data-avatar="yellow"] .account-avatar {
   --accent-dark:#ceb57d;
   --accent:light-dark(#79510d,var(--accent-dark)); --accent-soft:light-dark(#fcf1d5,#3d3525);
-  --accent-fill:light-dark(#f3d68c,var(--accent-dark)); --accent-hover:light-dark(#edc96e,#dbc592);
+  --accent-fill:light-dark(#f3d68c,var(--accent-dark)); --accent-dark-hover:#dbc592;
   --accent-ink:light-dark(#493006,#3b2c00)
 }
 [data-highlight="blue"],:root[data-avatar="blue"] .account-avatar {
   --accent-dark:#a8c7fa;
   --accent:light-dark(#235b94,var(--accent-dark)); --accent-soft:light-dark(#e9f3fe,#283549);
-  --accent-fill:light-dark(#b9d9f8,var(--accent-dark)); --accent-hover:light-dark(#a4cdf4,#c2d7fb);
+  --accent-fill:light-dark(#b9d9f8,var(--accent-dark)); --accent-dark-hover:#c2d7fb;
   --accent-ink:light-dark(#143e68,#062e6f)
 }
 [data-highlight="green"],:root[data-avatar="green"] .account-avatar {
   --accent-dark:#a8dab5;
   --accent:light-dark(#226347,var(--accent-dark)); --accent-soft:light-dark(#e6f6ed,#293d31);
-  --accent-fill:light-dark(#b4e5cc,var(--accent-dark)); --accent-hover:light-dark(#9bdabb,#c1ebcd);
+  --accent-fill:light-dark(#b4e5cc,var(--accent-dark)); --accent-dark-hover:#c1ebcd;
   --accent-ink:light-dark(#174933,#10351e)
 }
 [data-highlight="purple"],:root[data-avatar="purple"] .account-avatar {
   --accent-dark:#d7bafa;
   --accent:light-dark(#674999,var(--accent-dark)); --accent-soft:light-dark(#f0ebfc,#3c304b);
-  --accent-fill:light-dark(#d9cdf8,var(--accent-dark)); --accent-hover:light-dark(#ccbaf2,#e5d0fc);
+  --accent-fill:light-dark(#d9cdf8,var(--accent-dark)); --accent-dark-hover:#e5d0fc;
   --accent-ink:light-dark(#48336f,#351953)
 }
 [data-highlight="rose"],:root[data-avatar="rose"] .account-avatar {
   --accent-dark:#f4b7cb;
   --accent:light-dark(#8d3d5c,var(--accent-dark)); --accent-soft:light-dark(#fbeaf0,#49303a);
-  --accent-fill:light-dark(#f4c6d4,var(--accent-dark)); --accent-hover:light-dark(#f0b4c6,#f9c9d7);
+  --accent-fill:light-dark(#f4c6d4,var(--accent-dark)); --accent-dark-hover:#f9c9d7;
   --accent-ink:light-dark(#652742,#4d1730)
 }
 [data-highlight="slate"],:root[data-avatar="slate"] .account-avatar {
   --accent-dark:#c1d1e3;
   --accent:light-dark(#475d74,var(--accent-dark)); --accent-soft:light-dark(#ecf2f8,#303944);
-  --accent-fill:light-dark(#cedbe9,var(--accent-dark)); --accent-hover:light-dark(#bbcde0,#d6e3ef);
+  --accent-fill:light-dark(#cedbe9,var(--accent-dark)); --accent-dark-hover:#d6e3ef;
   --accent-ink:light-dark(#2b4057,#24364a)
 }
 * { box-sizing:border-box }
@@ -256,7 +256,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta { font-size:12px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
-  color:var(--accent); background:color-mix(in srgb,var(--accent-soft) 75%,transparent); border-radius:2px
+  color:light-dark(var(--accent-ink),var(--accent));
+  background:light-dark(var(--accent-fill),color-mix(in srgb,var(--accent-soft) 75%,transparent)); border-radius:2px
 }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; gap:8px; min-width:0
@@ -343,7 +344,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto 12px 3px; height:3px;
-  border-radius:3px; background:var(--accent); transform-origin:left center; pointer-events:none
+  border-radius:3px; background:var(--accent-fill); transform-origin:left center; pointer-events:none
 }
 .list-tab[aria-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
@@ -351,7 +352,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   min-height:40px; border-radius:20px; background:var(--accent-fill); color:var(--accent-ink);
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
 }
-.primary-button:hover { background:var(--accent-hover); box-shadow:0 2px 6px #0003 }
+.primary-button:hover { background:light-dark(var(--accent-fill),var(--accent-dark-hover)); box-shadow:0 2px 6px #0003 }
 .primary-button svg { width:18px; height:18px }
 @property --task-fab-opacity {
   syntax:"<number>";
@@ -368,8 +369,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   opacity:var(--task-fab-opacity); box-shadow:0 3px 8px #0006
 }
 .task-fab svg { width:24px; height:24px }
-.task-fab:hover { background:var(--accent-hover); box-shadow:0 5px 12px #0007 }
-.task-fab:active { background:color-mix(in srgb,var(--accent-fill) 88%,var(--accent-ink)); box-shadow:0 2px 4px #0006 }
+.task-fab:hover { background:light-dark(var(--accent-fill),var(--accent-dark-hover)); box-shadow:0 5px 12px #0007 }
+.task-fab:active {
+  background:light-dark(var(--accent-fill),color-mix(in srgb,var(--accent-fill) 88%,var(--accent-ink)));
+  box-shadow:0 2px 4px #0006
+}
 .secondary-button {
   min-height:40px; border:1px solid var(--line); border-radius:20px;
   padding:9px 20px; background:transparent; color:var(--accent); font-size:14px
@@ -397,7 +401,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:none; flex:none; justify-content:flex-start; margin-block-start:6px; margin-inline-start:4px;
   min-height:44px; padding:0 12px; border-radius:8px; color:var(--muted); white-space:nowrap
 }
-.board-add-list svg { width:16px; height:16px; color:var(--accent) }
+.board-add-list svg { width:16px; height:16px }
+.board-add-list svg,.list-head>[data-action="task.add"] svg {
+  color:light-dark(var(--accent-ink),var(--accent)); background:light-dark(var(--accent-fill),transparent); border-radius:50%
+}
 .board-add-list:is(:hover,:focus-visible) { background:var(--hover); color:var(--ink) }
 .list-head { display:flex; align-items:center; flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
@@ -424,7 +431,7 @@ input.list-title-input[type="text"] {
 }
 .list-head>.icon-button { height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--subtle) }
 .list-head>.icon-button svg { width:20px; height:20px }
-.list-head>[data-action="task.add"] { display:none; color:var(--accent) }
+.list-head>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-top:8px }
@@ -521,9 +528,9 @@ input.list-title-input[type="text"] {
   content:""; position:absolute; top:50%; left:50%; width:32px; height:32px;
   translate:-50% -50%; pointer-events:none;
   background:
-    radial-gradient(circle at 17% 29%, var(--accent) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 71% 14%, var(--accent-hover) 0 1.2px, transparent 1.8px),
-    radial-gradient(circle at 88% 68%, var(--accent) 0 .8px, transparent 1.4px);
+    radial-gradient(circle at 17% 29%, var(--accent-fill) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 71% 14%, light-dark(var(--accent-fill),var(--accent-dark-hover)) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 88% 68%, var(--accent-fill) 0 .8px, transparent 1.4px);
   animation:check-sparks 360ms 90ms var(--ease) both
 }
 .task-completing .task-check path {

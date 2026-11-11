@@ -1202,6 +1202,16 @@ function openSettingsPanel(action, content) {
   openDialog(content, dialogReturn, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
+function confirmSignOut() {
+  const description = `<p class="dialog-description">${t.signOutDetail}</p>`;
+  const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
+    <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;
+  openDialog(compactDialogHTML(t.signOutTitle, description, actions), dialogReturn, 'forward');
+  const cancel = dialog.querySelector('#cancel-sign-out');
+  cancel.onclick = () => settings('account.signOut');
+  cancel.focus();
+  dialog.querySelector('#confirm-sign-out').onclick = signOut;
+}
 async function signOut() {
   activeInlineEdit?.();
   const returnTo = dialogReturn;
@@ -1591,7 +1601,7 @@ document.addEventListener('click', event => {
         back: () => settings('account.switch'),
       });
       break;
-    case 'account.signOut': signOut(); break;
+    case 'account.signOut': confirmSignOut(); break;
     case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;

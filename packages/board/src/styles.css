@@ -510,10 +510,10 @@ input.list-title-input[type="text"] {
     var(--task-highlight-inline-end)
 }
 @media(hover:hover) {
-  :where(body:not(:has(>.task-drag-ghost))) :is(.task-text,.completed-toggle)::after {
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task-text,.completed-toggle)::after {
     transition:opacity 220ms ease
   }
-  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
     --task-hover-opacity:1
   }
 }
@@ -666,7 +666,7 @@ input.list-title-input[type="text"] {
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
-:where(body:has(>.task-drag-ghost)) .task-title>.icon-button { visibility:hidden }
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-title>.icon-button { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }
@@ -1064,6 +1064,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
 .managed-category-actions { display:flex; flex-shrink:0 }
+:where(#category-manager:has(>.category-drag-ghost)) .managed-category-actions { visibility:hidden }
 .managed-categories button:focus-visible { outline-offset:-2px }
 .category-drag-handle { cursor:grab; touch-action:none; user-select:none }
 .category-drag-handle:disabled { background:none }

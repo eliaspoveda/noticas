@@ -47,6 +47,7 @@ let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let menuExit = null;
 let toast = null;
+const listArrivals = new Map();
 let dialogReturn = null;
 let dialogMotion = [];
 let dialogDirty = () => false;
@@ -421,6 +422,13 @@ function moveList(listId, index, { render = false } = {}) {
   listNavigation.sync();
 }
 
+function updateListArrivalHighlights() {
+  const destinations = new Set(listArrivals.values());
+  for (const tab of app.querySelectorAll('.category-tab')) {
+    tab.classList.toggle('list-drop-arrival', destinations.has(tab.dataset.category));
+  }
+}
+
 function moveListToCategory(listId, toCategoryId, arrival) {
   const source = current();
   const destination = state.categories.find(cat => cat.id === toCategoryId);
@@ -443,7 +451,12 @@ function moveListToCategory(listId, toCategoryId, arrival) {
     toast = previousToast;
     return;
   }
-  arrival?.then(() => {
+  if (!arrival) return;
+  listArrivals.set(arrival, toCategoryId);
+  updateListArrivalHighlights();
+  arrival.then(() => {
+    listArrivals.delete(arrival);
+    updateListArrivalHighlights();
     if (toast !== moveToast) return;
     moveToast.arrival = null;
     renderToast();
@@ -652,6 +665,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   settleTaskStatus?.();
   const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
   app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
+  if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
   renderToast();
   const board = document.querySelector('#board');

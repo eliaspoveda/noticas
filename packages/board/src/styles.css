@@ -302,7 +302,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-name { contain:inline-size }
 .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
-.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.drag-ghost)) .category-tab-content {
+.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
   outline:1px solid var(--field-line)
 }
 .category-picker-label { color:var(--ink); background:var(--selected); font-weight:600 }
@@ -310,7 +310,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--hover) }
-.category-tab.list-drop-target .category-tab-content {
+.category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {
   color:var(--ink); background:var(--selected)
 }
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
@@ -1274,10 +1274,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.drag-ghost)) .category-tab-content {
+  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
     outline-color:Highlight
   }
-  .category-tab.list-drop-target .category-tab-content,
+  .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content,
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight

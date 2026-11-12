@@ -38,7 +38,7 @@ function categoryNavigationHTML({ categories }, cat) {
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        <span class="category-tab-pill" data-label="${label}"><span class="category-name">${label}</span></span>
+        <span class="category-pill" data-label="${label}"><span class="category-name">${label}</span></span>
       </span></button>`;
   }).join('');
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
@@ -48,7 +48,9 @@ function categoryNavigationHTML({ categories }, cat) {
       <button type="button" id="desktop-category-picker" ${pickerAttrs} aria-label="${t.categories}"><span class="category-overflow-label" data-menu-label="${t.moreCategories}" hidden>${t.more}</span>${icon('chevron-down')}</button>
     </div>
     <div class="category-picker">
-      <button type="button" id="active-category" ${pickerAttrs}><span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}</button>
+      <button type="button" id="active-category" ${pickerAttrs}><span class="category-pill">
+        <span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
+      </span></button>
     </div>
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}

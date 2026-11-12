@@ -8,7 +8,6 @@
   --line:light-dark(#b8bcc1,#5f6368);
   --surface:light-dark(#fff,#131314);
   --hover:light-dark(#e9ebee,#28292a);
-  --category-tint:light-dark(var(--accent-soft),color-mix(in srgb,var(--accent-soft) 65%,var(--hover)));
   --control-hover:light-dark(#e0e3e7,#3c4043);
   --panel:light-dark(#fff,#282a2c);
   --panel-line:light-dark(#d8dbe0,#444746);
@@ -279,23 +278,25 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab[hidden] { display:none }
 .board-navigation>.icon-button { border-radius:6px }
-.category-tab-content { position:relative; display:flex; align-items:center; min-width:0; border-radius:999px }
-.category-tab-pill {
-  position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr);
-  align-items:center; min-width:0; min-height:32px; padding:6px 14px; border-radius:inherit
+.category-tab-content,.category-pill { border-radius:999px }
+.category-tab-content { position:relative; display:flex; align-items:center; min-width:0 }
+.category-pill { align-items:center; min-width:0; min-height:32px; padding:6px 14px }
+.category-tab .category-pill {
+  position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr)
 }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
-.category-tab-pill::before,.category-tab-pill>.category-name { grid-area:1/1 }
-.category-tab-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
-.category-tab-pill>.category-name { contain:inline-size }
+.category-tab .category-pill::before,.category-tab .category-name { grid-area:1/1 }
+.category-tab .category-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
+.category-tab .category-name { contain:inline-size }
 .category-tab-indicator {
-  position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit;
-  background:var(--accent-fill); pointer-events:none
+  position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit; pointer-events:none
 }
+.category-tab-indicator,.category-picker .category-pill { background:var(--accent-fill) }
 .category-tab:hover { color:var(--ink) }
-.category-tab[aria-selected="true"] { color:var(--accent-ink); font-weight:600 }
-.category-tab:focus-visible { outline:none }
-:where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content { outline:2px solid var(--focus) }
+.category-tab[aria-selected="true"],#active-category { color:var(--accent-ink); font-weight:600 }
+.category-tab:focus-visible,#active-category:focus-visible { outline:none }
+:where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
+:where(:root:not(.pointer-focus)) #active-category:focus-visible .category-pill { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--accent-soft) }
 .category-tab.list-drop-target .category-tab-content {
   color:var(--accent); background:var(--accent-soft); outline:2px solid var(--focus); outline-offset:-2px
@@ -306,12 +307,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker { display:none; flex:1; min-width:0 }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; min-height:44px;
-  padding:0 12px; border-radius:8px; background:var(--category-tint); font-size:14px; font-weight:600; white-space:nowrap
+  padding:0; font-size:14px; font-weight:600; white-space:nowrap
 }
-.category-picker-control>svg { transform:rotate(0deg); transition:transform 180ms ease }
-.category-picker-control[aria-expanded="true"]>svg { transform:rotate(180deg) }
+.category-picker .category-pill { display:flex; gap:4px }
+.category-picker .category-pill>svg { width:16px; height:16px }
+.category-picker-control svg { transform:rotate(0deg); transition:transform 180ms ease }
+.category-picker-control[aria-expanded="true"] svg { transform:rotate(180deg) }
 .category-picker-control:focus-visible { outline-offset:-2px }
-#desktop-category-picker { flex:none; min-width:44px; padding:0; color:var(--muted); background:none }
+#desktop-category-picker { flex:none; min-width:44px; border-radius:8px; color:var(--muted) }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:10px }
 #desktop-category-picker:is(:hover,[aria-expanded="true"]) { color:var(--ink); background:var(--hover) }
 .category-panel {
@@ -1106,10 +1109,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check input:checked+span { forced-color-adjust:none; border-color:transparent }
   .completed-toggle::before { border-left-color:ButtonText }
   .category-tab-indicator { display:none }
-  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-tab-pill {
+  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-pill,
+  .category-picker .category-pill {
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }
-  :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content {
+  :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
+  :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-pill {
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }

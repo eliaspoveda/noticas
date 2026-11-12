@@ -648,7 +648,7 @@ input.list-title-input[type="text"] {
 }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
-body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
+body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
   background:var(--hover); color:var(--ink)
 }
 .danger-text { color:var(--danger) }
@@ -936,7 +936,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
 .settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }
 .settings-actions { display:grid }
-.settings-actions>button,.settings-account-email {
+.settings-actions>button {
   display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px;
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
@@ -955,14 +955,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .theme-option input { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:inherit }
 .theme-status { margin:0; font-size:12px; line-height:1.6 }
 .theme-status:empty { display:none }
-.settings-sync-status {
-  display:flex; align-items:center; gap:4px; margin-inline-start:auto; color:var(--muted); text-align:end;
-  font-size:13px; overflow-wrap:anywhere
-}
-.settings-sync-status svg { display:none; width:14px; height:14px; stroke-width:2 }
-[data-mode="synced"] .settings-sync-status svg { display:block }
-[data-action="sync"]:is([data-mode="conflict"],[data-mode="error"]) .settings-sync-status { color:var(--warning-ink); font-weight:600 }
-[data-action="sync"]:is([data-mode="setup"],[data-mode="unlock"]) .settings-sync-status { color:var(--accent) }
 .settings-actions>button[aria-haspopup="dialog"]::after {
   content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
@@ -1012,7 +1004,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   margin:0 var(--board-gutter) 8px; padding-inline:12px 4px; border-radius:8px;
   background:var(--warning); color:var(--warning-ink); font-size:13px; line-height:1.4
 }
-#sync-notice[data-mode="offline"] { padding:8px 12px; background:var(--hover); color:var(--muted) }
+#sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:8px 12px; background:var(--hover); color:var(--muted) }
 #sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 #sync-notice button[hidden] { display:none }
 .list::before,.task-drop-placeholder::before {

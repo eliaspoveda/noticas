@@ -85,7 +85,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
     showError('');
     try {
       if (!await saveRecoveryEnvelope(client, owner, envelope, previous)) {
-        if (isOpen()) showError('Your recovery code changed on another device. Reopen Settings to try again.');
+        if (isOpen()) showError('Your recovery code changed on another device. Reopen Recovery code to try again.');
         return;
       }
       if (!isOpen()) return;

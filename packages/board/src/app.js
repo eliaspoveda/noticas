@@ -16,14 +16,14 @@ import { keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
-import { showSyncDialog } from './sync-dialog.js';
+import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, createColourSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, createColourSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
 import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
@@ -185,23 +185,27 @@ function refreshStatus() {
 }
 function refreshSyncStatus() {
   if (!sync) return;
-  const status = sync.status;
-  const needsReview = status.mode === 'conflict';
+  const { mode, label, detail } = sync.status;
+  const needsReview = mode === 'conflict';
+  const needsAttention = ['setup', 'unlock', 'password', 'error'].includes(mode) && !storageError && !sync.error;
+  const canPair = !account.passwordSync && mode === 'synced';
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
-  const message = needsReview ? t.syncReviewNotice : offline ? t.syncOfflineNotice : '';
+  const message = needsReview ? t.syncReviewNotice : needsAttention ? detail || label
+    : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {
-    const [text, review] = notice.children;
+    const [text, action] = notice.children;
     if (text.textContent !== message) text.textContent = message;
-    notice.dataset.mode = needsReview ? 'conflict' : 'offline';
-    notice.hidden = !message;
-    review.hidden = !needsReview;
+    text.hidden = !message;
+    notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
+    notice.hidden = !message && !canPair;
+    action.hidden = !needsReview && !needsAttention && !canPair;
+    const actionLabel = needsReview ? t.reviewChanges : canPair ? t.scanPairingCode : t.details;
+    if (action.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
   const live = document.querySelector('#sync-announcer');
   const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
   if (live.textContent !== announcement) live.textContent = announcement;
-
-  updateSettingsSync(dialog, status);
 }
 function categoryPickerTrigger() {
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
@@ -908,7 +912,10 @@ function openDialog(content, returnTo, direction, layout) {
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
   dialog.classList.toggle('account-menu-dialog', layout === 'account-menu');
-  if (accountPanel) positionAccountPanel(dialog, returnTo);
+  if (accountPanel) {
+    dialog.dataset.panelTrigger = returnTo.dataset.action;
+    positionAccountPanel(dialog, returnTo);
+  }
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
@@ -953,8 +960,9 @@ function closeDialog(force = false) {
   listReorderDrag = null;
   cancelDialogMotion();
   dialog.close();
-  const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
+  const returnTo = dialog.classList.contains('account-panel-dialog') ? panelTrigger() : dialogReturn;
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
+  delete dialog.dataset.panelTrigger;
   dialogDirty = () => false;
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
@@ -1273,12 +1281,21 @@ function deleteCompletedTasks(listId) {
   };
 }
 function settingsTrigger() {
-  return app.querySelector('.topbar :is([data-action="account.menu"],[data-action="settings"])');
+  return app.querySelector('.topbar [data-action="settings"]');
+}
+function accountTrigger() {
+  return app.querySelector('.topbar [data-action="account.menu"]');
+}
+function panelTrigger() {
+  return dialog.dataset.panelTrigger === 'settings' ? settingsTrigger() : accountTrigger();
 }
 function openAccountPanel(content, direction, layout = 'account-panel') {
+  openDialog(content, accountTrigger(), direction, layout);
+}
+function openSettingsSurface(content, direction) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
-  openDialog(content, settingsTrigger(), direction, layout);
+  openDialog(content, settingsTrigger(), direction, 'account-panel');
 }
 function focusSettingsRow(returnAction) {
   const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
@@ -1290,10 +1307,8 @@ function showAccountMenu(returnAction) {
   focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
-  const fromAvatar = Boolean(account.id);
-  openAccountPanel(settingsHTML({ syncStatus: sync?.status, haptics: state.haptics, fromAvatar }),
-    returnAction ? 'back' : 'forward');
-  if (fromAvatar) dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu('settings.page');
+  openSettingsSurface(settingsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), haptics: state.haptics }),
+    returnAction ? 'back' : undefined);
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
   if (!android) return;
@@ -1303,20 +1318,24 @@ function settings(returnAction) {
   };
 }
 function openSettingsPanel(action, content) {
-  openAccountPanel(content, 'forward');
+  openSettingsSurface(content, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
+}
+function openAccountDetails(action, content) {
+  openAccountPanel(content, 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function confirmSignOut() {
   const description = `<p class="dialog-description">${t.signOutDetail}</p>
     <p class="danger-text" role="alert" hidden></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
     <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;
-  openAccountPanel(compactDialogHTML(t.signOutTitle, description, actions, { headerBack: true }), 'forward');
+  openAccountDetails('account.signOut', compactDialogHTML(t.signOutTitle, description, actions, { headerBack: true }));
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const cancel = dialog.querySelector('#cancel-sign-out');
   const confirm = dialog.querySelector('#confirm-sign-out');
   const alert = dialog.querySelector('[role="alert"]');
-  cancel.onclick = back.onclick = () => showAccountMenu('account.signOut');
+  cancel.onclick = back.onclick;
   cancel.focus();
   confirm.onclick = async () => {
     activeInlineEdit?.();
@@ -1338,12 +1357,12 @@ function confirmDeleteAccount() {
     <p class="danger-text" role="alert"></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
     <button type="button" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
-  openAccountPanel(compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true }), 'forward');
+  openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true }));
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
-  cancel.onclick = back.onclick = () => settings('account.delete');
+  cancel.onclick = back.onclick;
   cancel.focus();
   confirm.onclick = async () => {
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
@@ -1723,37 +1742,44 @@ document.addEventListener('click', event => {
       break;
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
-    case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
+    case 'account.avatar': colours.show('avatar', openAccountDetails); break;
     case 'settings.about':
       openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
       focusSettingsRow();
       break;
-    case 'settings.recoveryCode':
+    case 'account.recoveryCode':
       void showRecoveryCodeSettings({
         dialog, client: account.client, owner: account.id,
+        open: content => openAccountDetails(action, content),
+      });
+      break;
+    case 'backup.recovery':
+      showRecoveryCopies({ sync, dialog, download: backups.download,
         open: content => openSettingsPanel(action, content),
+        confirm: content => openSettingsSurface(content, 'forward'),
+        restore: content => openSettingsSurface(content, 'back'),
       });
       break;
     case 'sync': {
-      const back = target.closest('.settings-page') ? () => settings('sync') : null;
-      const openSyncPanel = back ? openAccountPanel : (content, direction) => openDialog(content, target, direction);
-      const open = content => openSyncPanel(content, 'forward');
+      const open = content => openDialog(content, target, 'forward');
       activeInlineEdit?.();
+      if (!account.passwordSync && sync.status.mode === 'synced') {
+        showPairingScanner({
+          dialog, open, back: closeDialog,
+          approve: request => showPairingApproval({ client: account.client, sync, request, dialog, open }),
+        });
+        break;
+      }
       showSyncDialog({
-        sync, workspace: state, dialog, close: closeDialog, download: backups.download, open,
-        back,
-        restore: content => openSyncPanel(content, 'back'),
+        sync, workspace: state, dialog, close: closeDialog, download: backups.download,
+        open: content => openDialog(content, target),
+        restore: content => openDialog(content, target, 'back'),
         pair: back => showPairingCode({ client: account.client, sync, dialog, open, close: closeDialog, back, announce }),
-        scan: account.passwordSync ? null : back => showPairingScanner({
-          dialog, open, back,
-          approve: request => showPairingApproval({ client: account.client, sync, request, dialog, open, back }),
-        }),
       });
       break;
     }
     case 'account.menu': showAccountMenu(); break;
-    case 'settings':
-    case 'settings.page': settings(); break;
+    case 'settings': settings(); break;
     case 'account.switch':
       account.showSwitcher({
         dialog,
@@ -1852,7 +1878,7 @@ window.addEventListener('resize', () => {
   repositionAccountPanel();
 });
 function repositionAccountPanel() {
-  if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
+  if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, panelTrigger());
 }
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);

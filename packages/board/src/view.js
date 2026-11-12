@@ -22,11 +22,10 @@ export function accountAvatarHTML() {
   return `<span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>`;
 }
 
-function settingsButtonHTML() {
-  const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
-  if (!account.id) return iconButton('settings', t.settings, 'dots', dialogAttrs);
+function accountButtonHTML(dialogAttrs) {
+  if (!account.id) return '';
   return `<button type="button" class="icon-button" data-action="account.menu" ${dialogAttrs}
-    aria-label="${t.account}" data-tooltip="${t.account}">${accountAvatarHTML()}</button>`;
+    aria-label="${t.account}" data-tooltip="${e(account.email || t.account)}">${accountAvatarHTML()}</button>`;
 }
 
 function categoryNavigationHTML({ categories }, cat) {
@@ -41,6 +40,7 @@ function categoryNavigationHTML({ categories }, cat) {
         <span class="category-pill" data-label="${label}"><span class="category-name">${label}</span></span>
       </span></button>`;
   }).join('');
+  const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   return `<div class="category-navigation">
     <div class="desktop-category-navigation">
@@ -63,7 +63,8 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
-      ${settingsButtonHTML()}
+      ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
+      ${accountButtonHTML(dialogAttrs)}
     </div>
   </div>`;
 }

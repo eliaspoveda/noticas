@@ -144,6 +144,14 @@ a:hover { text-decoration:underline }
 }
 .signin-brand img { flex:none }
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:10px 12px; border-radius:8px; font-size:16px }
+@media(forced-colors:none) {
+  dialog .signin-fields { --signin-autofill-background:var(--panel) }
+  /* The browser's autofill background takes precedence over background-color. */
+  .signin-fields input:is(:autofill,:-webkit-autofill) {
+    box-shadow:inset 0 0 0 100vmax var(--signin-autofill-background,var(--paper));
+    -webkit-text-fill-color:var(--ink)
+  }
+}
 .password-field { position:relative }
 .password-field>input[name="password"] { padding-inline-end:48px }
 .password-field>input::-ms-reveal { display:none }

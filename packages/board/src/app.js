@@ -932,7 +932,7 @@ function animateAccountPanelNavigation(from, direction, outgoing) {
   const to = dialog.getBoundingClientRect();
   const content = dialog.firstElementChild;
   const width = `${content.getBoundingClientRect().width}px`;
-  const slide = direction === 'back' ? -8 : 8;
+  const slide = direction === 'back' ? -24 : 24;
   const timing = { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' };
   // Resize the panel while the new content keeps its final line wrapping and text size.
   dialogMotion = [content.animate({

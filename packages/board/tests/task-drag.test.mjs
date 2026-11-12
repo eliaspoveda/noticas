@@ -357,7 +357,9 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     };
     const y = box.top + 20;
     f.pointer('a2');
-    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 39, clientY: y });
+    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 40, clientY: y });
     assert.equal(child.dataset.parentTask, undefined);
     assert.equal(child.lastElementChild.hasAttribute('hidden'), false);
     assert.equal(f.floating[0].style.width, '268px');
@@ -379,13 +381,20 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     assert.equal(child.dataset.parentTask, 'a1');
     assert.equal(child.lastElementChild, undefined);
 
+    const sibling = f.elements.get('a3');
     f.pointer('a3');
-    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 20, clientY: y });
-    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 20, clientY: y });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 39, clientY: y });
+    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), true);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 40, clientY: y });
+    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), false);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 39, clientY: y });
+    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), true);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 39, clientY: y });
     assert.deepEqual(f.order()[0], ['a1', 'a3', 'a2']);
     assert.deepEqual(f.commits.at(-1), ['a3', 'a', 'a', 1, false, 'a1']);
 
     f.lift('a2');
+    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
     assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
     assert.equal(f.floating[0].style.width, '268px');

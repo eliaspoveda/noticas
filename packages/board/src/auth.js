@@ -167,6 +167,15 @@ async function clearAccountData(id) {
   return notice;
 }
 
+async function deleteVerifiedAccount(client, id) {
+  if (id === account.id) return { error: await account.deleteAccount(client) };
+  const error = await deleteRemoteAccount(id, client);
+  if (error) return { error };
+  const notice = await clearAccountData(id);
+  forgetAccount(id);
+  return { notice: notice === 'deleted' ? t.accountDeleted : t.accountDeletedLocalError };
+}
+
 async function checkSession(id, client) {
   let data, error;
   if (navigator.onLine) {
@@ -244,10 +253,10 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
       return account.id ? error : null;
     } catch (error) { return error; }
   };
-  account.deleteAccount = async () => {
+  account.deleteAccount = async (verifiedClient = client) => {
     deleting = true;
     try {
-      const error = await deleteRemoteAccount(id, client);
+      const error = await deleteRemoteAccount(id, verifiedClient);
       if (error) return error;
 
       account.closeWorkspace?.();
@@ -262,11 +271,13 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
   };
   account.hasOtherAccounts = () => savedAccounts().some(other => other.id !== id);
   account.showSwitcher = ({ dialog, open, back, add }) => {
-    function showAdd(returnTo) {
-      open(compactDialogHTML(t.addAccount, signInFields, signInSubmit, { form: true, headerBack: true }), 'forward');
+    function showAdd(returnTo, details = {}, direction = 'forward') {
+      const fields = signInNotice(details.notice) + signInFields;
+      open(compactDialogHTML(t.addAccount, fields, signInSubmit + signInActions, { form: true, headerBack: true }), direction);
       dialog.querySelector('[data-action="dialog.back"]').onclick = returnTo;
-      bindSignIn(dialog.querySelector('form'), { isOpen: () => dialog.open });
-      dialog.querySelector('#dialog-title').focus();
+      const form = dialog.querySelector('form');
+      bindAuthForm(form, { ...details, dialog, open, showSignIn: options => showAdd(returnTo, options, 'back') });
+      if (details.email === undefined && !details.notice) dialog.querySelector('#dialog-title').focus();
     }
     function showChoices(direction = 'forward') {
       const choices = accountChoices(id);
@@ -360,6 +371,24 @@ const signInFields = `
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
+const signInActions = signupEnabled || passwordResetEnabled ? `<div class="signin-auth-actions">
+  ${signupEnabled ? `<button type="button" class="text-button" data-self-service="create">${t.createAccount}</button>` : ''}
+  ${passwordResetEnabled ? `<button type="button" class="text-button" data-self-service="reset">${t.forgotPassword}</button>` : ''}
+</div>` : '';
+const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
+
+function bindAuthForm(form, { message, email, notice, dialog, open, showSignIn }) {
+  if (email) form.elements.email.value = email;
+  if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
+  if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
+
+  const flows = signInActions ? selfServiceForms({
+    panel: dialog || form.closest('[data-auth-panel]'), dialog, open, createClient, showSignIn, deleteVerifiedAccount,
+  }) : null;
+  if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
+  if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
+  bindSignIn(form, { message, isOpen: () => !dialog || dialog.open, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
+}
 
 function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {}) {
   form.method = 'post';
@@ -367,7 +396,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');
-  const actions = form.closest('.signin-page')?.querySelectorAll('[data-account-id], [data-self-service]') ?? [];
+  const actions = (form.closest('.signin-page') || form).querySelectorAll('[data-account-id], [data-self-service]');
   alert.textContent = message;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -437,21 +466,14 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
 }
 
 function showSignIn(message = '', details) {
-  const { email = '', notice = '' } = details ?? {};
-  const noticeHTML = notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
+  const noticeHTML = signInNotice(details?.notice);
   pinAccount('');
   const choices = accountChoices();
-  const canSignUp = signupEnabled;
-  const canResetPassword = passwordResetEnabled;
-  const actions = canSignUp || canResetPassword ? `<div class="signin-auth-actions">
-    ${canSignUp ? `<button type="button" class="text-button" data-self-service="create">${t.createAccount}</button>` : ''}
-    ${canResetPassword ? `<button type="button" class="text-button" data-self-service="reset">${t.forgotPassword}</button>` : ''}
-  </div>` : '';
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
       ${noticeHTML}
-      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${actions}</form>
+      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
       ${choices}
       ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
@@ -460,7 +482,7 @@ function showSignIn(message = '', details) {
         ${noticeHTML}
         <form class="signin-form" aria-label="${t.signInTitle}">
           ${signInFields}${signInSubmit}
-          ${actions}
+          ${signInActions}
         </form>
         ${choices}
         ${choices ? switchError : ''}
@@ -487,24 +509,7 @@ function showSignIn(message = '', details) {
     back?.click();
     return Boolean(back);
   };
-  const form = app.querySelector('form');
-  form.elements.email.value = email;
-  if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
-  if (details) form.elements[notice ? 'password' : 'email'].focus();
-  const flows = canSignUp || canResetPassword ? selfServiceForms({
-    panel: app.querySelector('[data-auth-panel]'), createClient,
-    showSignIn: options => showSignIn('', options),
-    async deleteVerifiedAccount(client, id) {
-      const error = await deleteRemoteAccount(id, client);
-      if (error) return { error };
-      const notice = await clearAccountData(id);
-      forgetAccount(id);
-      return { notice: notice === 'deleted' ? t.accountDeleted : t.accountDeletedLocalError };
-    },
-  }) : null;
-  if (canSignUp) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
-  if (canResetPassword) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
-  bindSignIn(form, { message, verifyEmail: canSignUp ? flows.verifyEmail : undefined });
+  bindAuthForm(app.querySelector('form'), { message, ...details, showSignIn: options => showSignIn('', options) });
   bindChoices(app);
 }
 

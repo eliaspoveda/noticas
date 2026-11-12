@@ -1,5 +1,6 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { compactDialogHTML } from './view.js';
 import { normalizeAccountEmail } from './core.js';
 import {
   changeAccountCredentials, createAccountCredentials, hasPasswordKey, minimumPasswordLength,
@@ -28,7 +29,7 @@ async function discardSession(auth) {
   finally { await auth.dispose(); }
 }
 
-export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount }) {
+export function selfServiceForms({ panel, dialog, open, createClient, showSignIn, deleteVerifiedAccount }) {
   async function request(action) {
     const { auth } = createClient();
     try { return await action(auth); }
@@ -36,32 +37,43 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   function render({ title, description = '', fields, submit, action, email, resend, back }) {
-    panel.innerHTML = `<form class="signin-form self-service-form" method="post" aria-labelledby="auth-title">
-      <h2 id="auth-title" tabindex="-1">${title}</h2>
+    const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
-      <div class="signin-fields">${fields}</div>
-      <div class="signin-error danger-text" role="alert"></div>
-      <div class="signin-hint" role="status"></div>
-      <button type="submit" class="primary-button">${submit}</button>
-      <div class="signin-auth-actions">
-        <button type="button" class="text-button" data-auth-back>${t.backToSignIn}</button>
-        ${resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : ''}
-      </div>
-    </form>`;
+      <div class="signin-fields">
+        ${fields}
+        <div class="signin-error danger-text" role="alert"></div>
+        <div class="signin-hint" role="status"></div>
+      </div>`;
+    const submitHTML = `<button type="submit" class="primary-button">${submit}</button>`;
+    const resendHTML = resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : '';
+    if (dialog) {
+      open(compactDialogHTML(title, body, resendHTML + submitHTML, { form: true, headerBack: true }), 'forward');
+    } else {
+      panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
+        <h2 id="auth-title" tabindex="-1">${title}</h2>
+        ${body}${submitHTML}
+        <div class="signin-auth-actions">
+          <button type="button" class="text-button" data-auth-back>${t.backToSignIn}</button>
+          ${resendHTML}
+        </div>
+      </form>`;
+    }
     const form = panel.querySelector('form');
+    form.method = 'post';
     bindPasswordVisibility(form);
     const alert = form.querySelector('[role="alert"]');
     const status = form.querySelector('[role="status"]');
     const buttons = form.querySelectorAll('button');
     const submitButton = form.querySelector('[type="submit"]');
+    const isCurrent = () => form.isConnected && (!dialog || dialog.open);
 
     async function run(button, operation) {
-      if (button.disabled) return;
+      if (button.disabled || !isCurrent()) return;
       const label = button.textContent;
       for (const control of buttons) control.disabled = true;
       button.textContent = t.accountWorking;
       alert.textContent = status.textContent = '';
-      try { alert.textContent = await operation(form.elements) || ''; }
+      try { alert.textContent = await operation(form.elements, isCurrent) || ''; }
       catch (error) { alert.textContent = errorMessage(error); }
       finally {
         for (const control of buttons) control.disabled = false;
@@ -73,7 +85,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       event.preventDefault();
       void run(submitButton, action);
     };
-    form.querySelector('[data-auth-back]').onclick = () => {
+    form.querySelector('[data-auth-back], [data-action="dialog.back"]').onclick = () => {
       const address = form.elements.email?.value.trim() || email;
       back?.();
       showSignIn({ email: address });
@@ -86,7 +98,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         status.textContent = t.codeResent;
       });
     }
-    form.querySelector('#auth-title').focus();
+    form.querySelector('h2').focus();
     return form;
   }
 
@@ -94,11 +106,12 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     render({ title: t.createAccount,
       fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
       submit: t.createAccount, email,
-      async action(fields) {
+      async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
         if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
         const credentials = await createAccountCredentials(address, password);
+        if (!isCurrent()) return;
         const error = await request(async auth => {
           const result = await auth.signUp({
             email: address, password: credentials.password, options: { data: credentials.data },
@@ -110,7 +123,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           return result.error;
         });
         if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
-        verifyEmail(address);
+        if (isCurrent()) verifyEmail(address);
       },
     });
   }
@@ -121,11 +134,11 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   function forgotPassword(email) {
     render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, email,
-      async action(fields) {
+      async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const error = await sendResetCode(address);
         if (error) return errorMessage(error);
-        enterCode(address, 'recovery');
+        if (isCurrent()) enterCode(address, 'recovery');
       },
     });
   }
@@ -143,16 +156,19 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         const { error } = await auth.resend({ type: 'signup', email });
         return error?.code === 'user_not_found' ? null : error;
       }),
-      async action(fields) {
+      async action(fields, isCurrent) {
         const client = createClient();
         const { auth } = client;
         let keepSession = false;
         try {
           const { data, error } = await auth.verifyOtp({ email, token: fields.code.value, type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
+          if (!isCurrent()) return;
           if (recovering) {
             if (!hasPasswordKey(data.user)) return t.accountNeedsRecreation;
-            await choosePassword(client, data.user);
+            const trusted = await trustedWorkspaceKey(data.user.id).catch(() => null);
+            if (!isCurrent()) return;
+            choosePassword(client, data.user, trusted);
             keepSession = true;
           } else showSignIn({ email, notice: t.emailVerified });
         } finally {
@@ -162,9 +178,16 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     });
   }
 
-  async function choosePassword(client, user) {
+  function choosePassword(client, user, trusted) {
     const { auth } = client;
-    const trusted = await trustedWorkspaceKey(user.id).catch(() => null);
+    let finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      dialog?.removeEventListener('close', finish);
+      void discardSession(auth);
+    }
+    dialog?.addEventListener('close', finish);
     const recoveryFields = trusted ? '' : `
       <label class="field-label" for="auth-recovery-code">${t.recoveryCode}</label>
       <input id="auth-recovery-code" name="recoveryCode" type="password" autocomplete="off"
@@ -178,8 +201,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
       fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }) + recoveryFields,
       submit: t.savePassword, email: user.email,
-      back: () => { void discardSession(auth); },
-      async action(fields) {
+      back: finish,
+      async action(fields, isCurrent) {
         const password = fields.password.value;
         if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
         let key = trusted;
@@ -191,24 +214,25 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         }
         if (!key && !fields.accountOnly?.checked) return t.recoveryRequired;
         const credentials = await changeAccountCredentials(user.email, password, key);
+        if (!isCurrent()) return;
         const { error } = await auth.updateUser(credentials);
         if (error) {
           const expired = error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code);
           return errorMessage(error, expired ? t.resetSessionExpired : undefined);
         }
-        showSignIn({ email: user.email, notice: key ? t.passwordUpdated : t.passwordUpdatedNotesLocked });
-        void discardSession(auth);
+        if (isCurrent()) showSignIn({ email: user.email, notice: key ? t.passwordUpdated : t.passwordUpdatedNotesLocked });
+        finish();
       },
     });
     if (!trusted) form.querySelector('#start-over').onclick = () => {
       render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
         fields: '', submit: t.deleteAccount, email: user.email,
-        back: () => { void discardSession(auth); },
-        async action() {
+        back: finish,
+        async action(_fields, isCurrent) {
           const { error, notice } = await deleteVerifiedAccount(client, user.id);
           if (error) return error;
-          showSignIn({ email: user.email, notice });
-          void discardSession(auth);
+          if (isCurrent()) showSignIn({ email: user.email, notice });
+          finish();
         },
       });
     };

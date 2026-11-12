@@ -845,6 +845,8 @@ dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { anima
 .compact-dialog>.dialog-actions {
   flex:none; flex-wrap:wrap; margin:0; padding:12px 16px; border-top:1px solid var(--panel-line)
 }
+.compact-dialog>.dialog-actions:has(>.signin-auth-actions) { display:grid; justify-content:stretch }
+.compact-dialog>.dialog-actions>.signin-auth-actions { margin:0 }
 .compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
 .compact-dialog>.dialog-actions>button[hidden] { display:none }
 .compact-dialog-body>:is(#sync-pair,#sync-scan) { justify-self:start }

@@ -377,10 +377,12 @@ const signInActions = signupEnabled || passwordResetEnabled ? `<div class="signi
 </div>` : '';
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
-function bindAuthForm(form, { message, email, notice, dialog, open, showSignIn }) {
+function bindAuthForm(form, { message, email, notice, dialog, open, showSignIn, focusSelector }) {
   if (email) form.elements.email.value = email;
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
-  if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
+  const returnControl = focusSelector && form.querySelector(focusSelector);
+  if (returnControl) returnControl.focus();
+  else if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
 
   const flows = signInActions ? selfServiceForms({
     panel: dialog || form.closest('[data-auth-panel]'), dialog, open, createClient, showSignIn, deleteVerifiedAccount,

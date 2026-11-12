@@ -24,53 +24,35 @@ function reviewChanges(issues) {
   }).join('');
 }
 
-function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBackdrop }) {
-  const confirmation = document.createElement('dialog');
-  const titleId = 'recovery-confirmation-title';
+function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back }) {
   const copy = recovery.side === 'cloud' ? 'Cloud copy' : 'Device copy';
   const savedAt = new Date(recovery.savedAt).toLocaleString();
-  confirmation.id = 'recovery-confirmation';
-  confirmation.setAttribute('aria-labelledby', titleId);
-  confirmation.innerHTML = compactDialogHTML('Remove recovery copy?', `
+  open(compactDialogHTML('Remove recovery copy?', `
     <p class="dialog-description">${e(copy)} · ${e(savedAt)}</p>
     <p class="dialog-description">This removes the recovery copy from this device.</p>
     <p class="danger-text" role="alert" hidden></p>`, `
-    ${button('dialog.close', t.cancel, null, 'secondary-button')}
-    <button type="button" class="danger-button" id="confirm-remove-recovery">Remove</button>`, { titleId });
+    <button type="button" class="secondary-button" id="cancel-remove-recovery">${t.cancel}</button>
+    <button type="button" class="danger-button" id="confirm-remove-recovery">Remove</button>`, { headerBack: true }));
+  const cancel = dialog.querySelector('#cancel-remove-recovery');
+  cancel.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick = back;
+  cancel.focus();
 
-  const cancel = confirmation.querySelector('[data-action="dialog.close"]');
-  const dismiss = () => confirmation.close();
-  cancel.onclick = event => { event.stopPropagation(); dismiss(); };
-  dismissOnBackdrop(confirmation, dismiss);
-  dialog.addEventListener('close', dismiss, { once: true });
-  confirmation.addEventListener('close', () => {
-    dialog.removeEventListener('close', dismiss);
-    confirmation.remove();
-    if (!dialog.open) return;
-    const focus = trigger.isConnected ? trigger
-      : dialog.querySelector('[data-remove-recovery]') || dialog.querySelector('#dialog-title');
-    focus?.focus({ preventScroll: true });
-  }, { once: true });
-
-  confirmation.querySelector('#confirm-remove-recovery').onclick = () => {
+  dialog.querySelector('#confirm-remove-recovery').onclick = () => {
     try {
       sync.removeRecovery(recovery.id);
     } catch {
-      const error = confirmation.querySelector('[role="alert"]');
+      const error = dialog.querySelector('[role="alert"]');
       error.hidden = false;
       error.textContent = 'Couldn’t remove the recovery copy. Try again.';
       return;
     }
     trigger.closest('.sync-copy').remove();
-    dismiss();
+    back();
   };
-  document.body.append(confirmation);
-  confirmation.showModal();
-  cancel.focus();
 }
 
 export function showSyncDialog(options) {
-  const { sync, workspace, dialog, open, close, download, back, restore, pair, scan, dismissOnBackdrop } = options;
+  const { sync, workspace, dialog, open, close, download, back, restore, pair, scan } = options;
   const { label, mode, detail } = sync.status;
   const conflict = sync.conflict;
   const recoveries = sync.recoveries();
@@ -143,18 +125,25 @@ export function showSyncDialog(options) {
     alert.hidden = false;
     alert.textContent = message;
   }
+  function returnToSync(control) {
+    const panel = dialog.firstElementChild;
+    const body = panel.querySelector('.compact-dialog-body');
+    const scrollTop = body.scrollTop;
+    return () => {
+      restore(panel);
+      body.scrollTop = scrollTop;
+      const focus = control.isConnected ? control
+        : panel.querySelector('[data-remove-recovery]') || panel.querySelector('#dialog-title');
+      focus.focus({ preventScroll: true });
+      focus.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    };
+  }
   const form = dialog.querySelector('form');
   if (back) dialog.querySelector('[data-action="dialog.back"]').onclick = back;
   for (const [id, show] of [['sync-pair', pair], ['sync-scan', scan]]) {
     const control = dialog.querySelector(`#${id}`);
     if (!control) continue;
-    control.onclick = () => {
-      const panel = dialog.firstElementChild;
-      show(() => {
-        restore(panel);
-        control.focus({ preventScroll: true });
-      });
-    };
+    control.onclick = () => show(returnToSync(control));
   }
   if (form) dialog.addEventListener('close', () => form.remove(), { once: true });
   const copyKey = dialog.querySelector('#sync-copy-key');
@@ -219,6 +208,6 @@ export function showSyncDialog(options) {
   }
   for (const trigger of dialog.querySelectorAll('[data-remove-recovery]')) {
     const recovery = recoveries[trigger.dataset.removeRecovery];
-    trigger.onclick = () => confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBackdrop });
+    trigger.onclick = () => confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back: returnToSync(trigger) });
   }
 }

@@ -18,7 +18,7 @@ function loadDecoder() {
   return decoder;
 }
 
-export function showPairingScanner({ dialog, open, close, back, approve }) {
+export function showPairingScanner({ dialog, open, back, approve }) {
   const content = `
     <p class="dialog-description">Scan the code displayed on the device you want to add. You can also paste the Noticas pairing link.</p>
     <video class="qr-preview" playsinline muted aria-hidden="true" hidden></video>
@@ -57,9 +57,9 @@ export function showPairingScanner({ dialog, open, close, back, approve }) {
     status.textContent = 'Camera paused. Reopen the scanner to scan, or paste the pairing link.';
   }
   function accept(request) {
+    dialog.removeEventListener('close', stop);
     stop();
-    dialog.addEventListener('close', () => approve(request), { once: true });
-    close(true);
+    approve(request);
   }
   dialog.addEventListener('close', stop, { once: true });
   document.addEventListener('visibilitychange', pauseIfHidden);

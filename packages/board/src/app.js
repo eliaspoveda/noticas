@@ -23,7 +23,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, createColourSettings, positionAccountMenu, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, createColourSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
 import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
@@ -49,7 +49,8 @@ let toast = null;
 let dialogReturn = null;
 let dialogMotion = [];
 let dialogDirty = () => false;
-let deletingAccount = false;
+let settingsScrollTop = 0;
+let accountActionPending = false;
 let dragController;
 let boardNavigation;
 let listNavigation;
@@ -903,26 +904,28 @@ function openDialog(content, returnTo, direction, layout) {
   // Start from the visible bounds if the user reverses direction mid-transition.
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
   cancelDialogMotion();
+  const accountPanel = layout === 'account-menu' || layout === 'account-panel';
   dialog.classList.toggle('dialog-navigating', navigating);
+  dialog.classList.toggle('account-panel-dialog', accountPanel);
   dialog.classList.toggle('account-menu-dialog', layout === 'account-menu');
-  dialog.classList.toggle('settings-dialog', layout === 'settings');
-  if (layout === 'account-menu') positionAccountMenu(dialog, returnTo);
+  if (accountPanel) positionAccountPanel(dialog, returnTo);
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
   if (from) {
     const to = dialog.getBoundingClientRect();
-    const x = from.left - to.left;
+    const x = accountPanel ? from.right - to.right : from.left - to.left;
     const y = from.top - to.top;
     const scaleX = from.width / to.width;
     const scaleY = from.height / to.height;
     const slide = direction === 'back' ? -16 : 16;
     const timing = { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' };
+    const transformOrigin = accountPanel ? 'top right' : 'top left';
     dialogMotion = [
       dialog.animate([
-        { transform: `translate(${x}px,${y}px) scale(${scaleX},${scaleY})`, transformOrigin: 'top left' },
-        { transform: 'none', transformOrigin: 'top left' },
+        { transform: `translate(${x}px,${y}px) scale(${scaleX},${scaleY})`, transformOrigin },
+        { transform: 'none', transformOrigin },
       ], timing),
       dialog.firstElementChild.animate([
         { opacity: 0, translate: `${slide}px 0` },
@@ -933,7 +936,7 @@ function openDialog(content, returnTo, direction, layout) {
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
-  if (deletingAccount) return;
+  if (accountActionPending) return;
   const taskConfirmation = dialog.querySelector('#task-discard-confirmation');
   if (!force && taskConfirmation?.open) return taskConfirmation.close();
   if (!force && dialogDirty()) {
@@ -950,9 +953,10 @@ function closeDialog(force = false) {
   listReorderDrag = null;
   cancelDialogMotion();
   dialog.close();
-  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'settings-dialog');
+  const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
   dialogDirty = () => false;
-  if (dialogReturn?.isConnected && !dialogReturn.closest('[inert],[hidden]')) dialogReturn.focus({ preventScroll: true });
+  if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
 function showTaskSearch(trigger) {
@@ -1026,8 +1030,10 @@ function openSearchResult({ categoryId, id }) {
   });
 }
 function dismissDialog() {
-  if (deletingAccount) return;
-  const content = dialog.classList.contains('account-menu-dialog') ? dialog.firstElementChild
+  if (accountActionPending) return;
+  const cancelRemoval = dialog.querySelector('#cancel-remove-recovery');
+  if (cancelRemoval) return cancelRemoval.click();
+  const content = dialog.classList.contains('account-panel-dialog') ? dialog.firstElementChild
     : dialog.querySelector(':scope > .list-reorder');
   if (!content || reduce.matches) return closeDialog();
   if (dialog.classList.contains('dialog-closing')) return;
@@ -1045,6 +1051,12 @@ function dismissDialog() {
   };
   if (animation) animation.finished.then(finish, finish);
   else finish();
+}
+function goBackInDialog() {
+  const back = dialog.querySelector('[data-action="dialog.back"]');
+  if (!back) return false;
+  back.click();
+  return true;
 }
 function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
   let backdropPointer = null;
@@ -1263,17 +1275,26 @@ function deleteCompletedTasks(listId) {
 function settingsTrigger() {
   return app.querySelector('.topbar :is([data-action="account.menu"],[data-action="settings"])');
 }
+function openAccountPanel(content, direction, layout = 'account-panel') {
+  const settingsPage = dialog.querySelector('.settings-page');
+  if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
+  openDialog(content, settingsTrigger(), direction, layout);
+}
 function focusSettingsRow(returnAction) {
-  const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
-  dialog.querySelector(focus).focus();
+  const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
+  (row || dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
+  if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function showAccountMenu(returnAction) {
-  openDialog(accountMenuHTML(), settingsTrigger(), returnAction ? 'back' : undefined, 'account-menu');
+  openAccountPanel(accountMenuHTML(), returnAction ? 'back' : undefined, 'account-menu');
   focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
-  openDialog(settingsHTML({ syncStatus: sync?.status, haptics: state.haptics }), settingsTrigger(),
-    returnAction ? 'back' : 'forward', 'settings');
+  const fromAvatar = Boolean(account.id);
+  openAccountPanel(settingsHTML({ syncStatus: sync?.status, haptics: state.haptics, fromAvatar }),
+    returnAction ? 'back' : 'forward');
+  if (fromAvatar) dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu('settings.page');
+  if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
@@ -1282,29 +1303,33 @@ function settings(returnAction) {
   };
 }
 function openSettingsPanel(action, content) {
-  openDialog(content, dialogReturn, 'forward');
+  openAccountPanel(content, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
 function confirmSignOut() {
-  const description = `<p class="dialog-description">${t.signOutDetail}</p>`;
+  const description = `<p class="dialog-description">${t.signOutDetail}</p>
+    <p class="danger-text" role="alert" hidden></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
     <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;
-  openDialog(compactDialogHTML(t.signOutTitle, description, actions), dialogReturn, 'forward');
+  openAccountPanel(compactDialogHTML(t.signOutTitle, description, actions, { headerBack: true }), 'forward');
+  const back = dialog.querySelector('[data-action="dialog.back"]');
   const cancel = dialog.querySelector('#cancel-sign-out');
-  cancel.onclick = () => showAccountMenu('account.signOut');
+  const confirm = dialog.querySelector('#confirm-sign-out');
+  const alert = dialog.querySelector('[role="alert"]');
+  cancel.onclick = back.onclick = () => showAccountMenu('account.signOut');
   cancel.focus();
-  dialog.querySelector('#confirm-sign-out').onclick = signOut;
-}
-async function signOut() {
-  activeInlineEdit?.();
-  const returnTo = dialogReturn;
-  closeDialog();
-  const error = await account.signOut();
-  if (error) {
-    const content = `<p class="dialog-description">${t.signOutRetry}</p>`;
-    const done = button('dialog.close', t.done, null, 'primary-button');
-    openDialog(compactDialogHTML(t.signOutFailed, content, done), returnTo);
-  }
+  confirm.onclick = async () => {
+    activeInlineEdit?.();
+    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
+    alert.hidden = true;
+    const error = await account.signOut();
+    accountActionPending = false;
+    if (!error) return;
+    back.disabled = cancel.disabled = confirm.disabled = false;
+    alert.hidden = false;
+    alert.textContent = `${t.signOutFailed}. ${t.signOutRetry}`;
+    confirm.focus();
+  };
 }
 function confirmDeleteAccount() {
   const description = `<p class="dialog-description"><strong>${e(account.email || t.account)}</strong></p>
@@ -1313,21 +1338,21 @@ function confirmDeleteAccount() {
     <p class="danger-text" role="alert"></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
     <button type="button" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
-  openDialog(compactDialogHTML(t.deleteAccountTitle, description, actions), dialogReturn, 'forward');
+  openAccountPanel(compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true }), 'forward');
+  const back = dialog.querySelector('[data-action="dialog.back"]');
   const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
-  cancel.onclick = () => settings('account.delete');
+  cancel.onclick = back.onclick = () => settings('account.delete');
   cancel.focus();
   confirm.onclick = async () => {
-    deletingAccount = true;
-    cancel.disabled = confirm.disabled = true;
+    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
     const error = await account.deleteAccount();
+    accountActionPending = false;
     if (!error) return;
-    deletingAccount = false;
-    cancel.disabled = confirm.disabled = false;
+    back.disabled = cancel.disabled = confirm.disabled = false;
     confirm.textContent = t.deleteAccount;
     alert.textContent = error;
     confirm.focus();
@@ -1564,7 +1589,7 @@ function restoreScreenFromHistory() {
   if (!closedInApp && !window.history.state?.noticasOverlay && hasBoardOverlay()) {
     closeMenu(false);
     closeTaskSearch();
-    if (dialog.open) closeDialog();
+    if (dialog.open && !(dialog.classList.contains('account-panel-dialog') && goBackInDialog())) closeDialog();
     if (!dialog.open && categoryManager.open) categoryManager.close();
   }
   restoreTaskScreen();
@@ -1711,17 +1736,17 @@ document.addEventListener('click', event => {
       break;
     case 'sync': {
       const back = target.closest('.settings-page') ? () => settings('sync') : null;
-      const returnTo = back ? dialogReturn : target;
-      const openPairing = content => openDialog(content, returnTo, 'forward');
+      const openSyncPanel = back ? openAccountPanel : (content, direction) => openDialog(content, target, direction);
+      const open = content => openSyncPanel(content, 'forward');
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, close: closeDialog, download: backups.download, dismissOnBackdrop,
-        open: content => openDialog(content, returnTo, back && target.isConnected ? 'forward' : undefined),
+        sync, workspace: state, dialog, close: closeDialog, download: backups.download, open,
         back,
-        restore: content => openDialog(content, returnTo, 'back'),
-        pair: back => showPairingCode({ client: account.client, sync, dialog, open: openPairing, close: closeDialog, back, announce }),
+        restore: content => openSyncPanel(content, 'back'),
+        pair: back => showPairingCode({ client: account.client, sync, dialog, open, close: closeDialog, back, announce }),
         scan: account.passwordSync ? null : back => showPairingScanner({
-          dialog, open: openPairing, close: closeDialog, back, approve: account.showPairingApproval,
+          dialog, open, back,
+          approve: request => showPairingApproval({ client: account.client, sync, request, dialog, open, back }),
         }),
       });
       break;
@@ -1732,7 +1757,7 @@ document.addEventListener('click', event => {
     case 'account.switch':
       account.showSwitcher({
         dialog,
-        open: (content, direction) => openDialog(content, dialogReturn, direction),
+        open: openAccountPanel,
         back: () => showAccountMenu('account.switch'),
         add: target.hasAttribute('data-add-account'),
       });
@@ -1790,7 +1815,10 @@ document.addEventListener('keydown', event => {
 dismissOnBackdrop(dialog, dismissDialog, () => !dialog.querySelector('#task-discard-confirmation[open]')
   && dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
-dialog.addEventListener('cancel', event => { event.preventDefault(); dismissDialog(); });
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
+});
 categoryManager.addEventListener('close', () => {
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
@@ -1821,8 +1849,13 @@ window.addEventListener('resize', () => {
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
-  if (dialog.open && dialog.classList.contains('account-menu-dialog')) positionAccountMenu(dialog, settingsTrigger());
+  repositionAccountPanel();
 });
+function repositionAccountPanel() {
+  if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
+}
+window.visualViewport?.addEventListener('resize', repositionAccountPanel);
+window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
@@ -1872,15 +1905,11 @@ if (sync) {
 }
 
 if (android) window.noticasBack = () => {
-  const recoveryConfirmation = document.querySelector('#recovery-confirmation[open]');
   if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
-  else if (recoveryConfirmation) recoveryConfirmation.close();
   else if (dialog.open) {
-    const back = dialog.querySelector('[data-action="dialog.back"]');
-    if (back) back.click();
-    else dismissDialog();
+    if (!goBackInDialog()) dismissDialog();
   } else if (categoryManager.open) categoryManager.close();
   else if (menu) closeMenu();
   else if (activeTaskScreen) activeTaskScreen.back();

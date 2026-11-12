@@ -36,7 +36,7 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
     finally { await auth.dispose(); }
   }
 
-  function render({ title, description = '', fields, submit, action, email, resend, back }) {
+  function render({ title, description = '', fields, submit, action, email, resend, back, focusSelector, returnTo }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -86,9 +86,10 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
       void run(submitButton, action);
     };
     form.querySelector('[data-auth-back], [data-action="dialog.back"]').onclick = () => {
+      if (dialog && returnTo) return returnTo();
       const address = form.elements.email?.value.trim() || email;
       back?.();
-      showSignIn({ email: address });
+      showSignIn({ email: address, focusSelector: dialog ? focusSelector : undefined });
     };
     if (resend) {
       const button = form.querySelector('[data-auth-resend]');
@@ -103,9 +104,10 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
   }
 
   function createAccount(email) {
+    const focusSelector = '[data-self-service="create"]';
     render({ title: t.createAccount,
       fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
-      submit: t.createAccount, email,
+      submit: t.createAccount, email, focusSelector,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
@@ -123,7 +125,7 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
           return result.error;
         });
         if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
-        if (isCurrent()) verifyEmail(address);
+        if (isCurrent()) verifyEmail(address, focusSelector);
       },
     });
   }
@@ -133,25 +135,26 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
   }
 
   function forgotPassword(email) {
-    render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, email,
+    const focusSelector = '[data-self-service="reset"]';
+    render({ title: t.resetPassword, fields: emailField(email), submit: t.sendResetCode, email, focusSelector,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const error = await sendResetCode(address);
         if (error) return errorMessage(error);
-        if (isCurrent()) enterCode(address, 'recovery');
+        if (isCurrent()) enterCode(address, 'recovery', focusSelector);
       },
     });
   }
 
-  function verifyEmail(email) {
-    enterCode(email, 'signup');
+  function verifyEmail(email, focusSelector = '[type="submit"]') {
+    enterCode(email, 'signup', focusSelector);
   }
 
-  function enterCode(email, type) {
+  function enterCode(email, type, focusSelector) {
     const recovering = type === 'recovery';
     render({ title: recovering ? t.resetPassword : t.verifyEmail,
       description: recovering ? phrases.resetCodeSent(email) : phrases.verificationCodeSent(email),
-      fields: codeField, submit: t.verifyCode, email,
+      fields: codeField, submit: t.verifyCode, email, focusSelector,
       resend: recovering ? () => sendResetCode(email) : () => request(async auth => {
         const { error } = await auth.resend({ type: 'signup', email });
         return error?.code === 'user_not_found' ? null : error;
@@ -168,7 +171,7 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
             if (!hasPasswordKey(data.user)) return t.accountNeedsRecreation;
             const trusted = await trustedWorkspaceKey(data.user.id).catch(() => null);
             if (!isCurrent()) return;
-            choosePassword(client, data.user, trusted);
+            choosePassword(client, data.user, trusted, focusSelector);
             keepSession = true;
           } else showSignIn({ email, notice: t.emailVerified });
         } finally {
@@ -178,7 +181,7 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
     });
   }
 
-  function choosePassword(client, user, trusted) {
+  function choosePassword(client, user, trusted, focusSelector) {
     const { auth } = client;
     let finished = false;
     function finish() {
@@ -200,7 +203,7 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
         ? 'This device can recover your notes when you reset your password.'
         : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
       fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }) + recoveryFields,
-      submit: t.savePassword, email: user.email,
+      submit: t.savePassword, email: user.email, focusSelector,
       back: finish,
       async action(fields, isCurrent) {
         const password = fields.password.value;
@@ -224,10 +227,12 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
         finish();
       },
     });
-    if (!trusted) form.querySelector('#start-over').onclick = () => {
+    const startOver = form.querySelector('#start-over');
+    if (startOver) startOver.onclick = () => {
       render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
         fields: '', submit: t.deleteAccount, email: user.email,
         back: finish,
+        returnTo: () => { open(form, 'back'); startOver.focus(); },
         async action(_fields, isCurrent) {
           const { error, notice } = await deleteVerifiedAccount(client, user.id);
           if (error) return error;

@@ -648,7 +648,7 @@ input.list-title-input[type="text"] {
 }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
-body:has(#editor.settings-dialog[open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
+body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
   background:var(--hover); color:var(--ink)
 }
 .danger-text { color:var(--danger) }
@@ -657,7 +657,7 @@ dialog {
   max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); color:var(--ink); box-shadow:0 20px 100px #0006
 }
 dialog[open]:not(.dialog-navigating) { animation:dialog-in 180ms var(--ease) }
-dialog.account-menu-dialog[open].dialog-closing {
+dialog.account-panel-dialog[open].dialog-closing {
   animation:none; opacity:0; transition:opacity 140ms var(--ease)
 }
 dialog::backdrop { background:#0008 }
@@ -800,27 +800,34 @@ dialog:has(>.compact-dialog) {
 }
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
 dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
-dialog.account-menu-dialog {
-  --compact-dialog-width:280px;
-  --compact-dialog-height:calc(100dvh - var(--account-menu-top,12px) - 12px);
-  position:fixed; inset:var(--account-menu-top,12px) var(--account-menu-right,12px) auto auto; margin:0;
-  width:min(var(--compact-dialog-width),calc(100vw - var(--account-menu-right,12px) - 12px))
+dialog.account-panel-dialog {
+  position:fixed; inset:var(--account-viewport-top,0px) 0 auto; margin:0;
+  width:100%; height:min(100dvh,var(--account-viewport-height,100dvh)); max-height:none;
+  border:0; border-radius:0; box-shadow:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
-dialog.account-menu-dialog::backdrop { background:transparent }
-dialog.settings-dialog { --compact-dialog-width:480px }
-@media (max-width:720px), (hover:none) and (pointer:coarse) {
-  dialog.settings-dialog {
-    position:fixed; inset:0; width:100%; height:100dvh; max-height:none; margin:0;
-    border:0; border-radius:0; box-shadow:none;
-    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+dialog.account-panel-dialog::backdrop { background:transparent }
+:root[data-platform="android"] dialog.account-panel-dialog { padding:0 }
+.account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
+.account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
+@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
+    --compact-dialog-width:480px;
+    --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
+    inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
+    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
+    height:auto; max-height:var(--compact-dialog-height); padding:0;
+    border:1px solid var(--panel-line); border-radius:14px; box-shadow:0 12px 36px #0005
   }
-  :root[data-platform="android"] dialog.settings-dialog { padding:0 }
-  .settings-dialog>.compact-dialog { height:100%; max-height:none }
+  :where(:root:not([data-platform="android"])) dialog.account-menu-dialog { --compact-dialog-width:280px }
+  :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
+    height:auto; max-height:calc(var(--compact-dialog-height) - 2px)
+  }
 }
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color 210ms var(--ease) }
 }
-dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:settings-in 150ms var(--ease) }
+dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-in 150ms var(--ease) }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
@@ -829,6 +836,7 @@ dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { anima
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px 6px 16px
 }
 .compact-dialog-heading:has(>[data-action="dialog.back"]) { justify-content:flex-start; padding-inline-start:8px }
+.compact-dialog-heading>[data-action="dialog.close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
 .compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:8px }
@@ -923,7 +931,7 @@ dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { anima
 }
 .account-menu-profile .account-avatar { --avatar-size:28px }
 .account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
-.settings-dialog .compact-dialog-body { padding:8px 20px 24px }
+.account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
 .settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }
@@ -1030,7 +1038,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 .drag-active { scroll-behavior:auto }
 .drag-active .list { flex-shrink:0 }
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
-@keyframes settings-in { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:none } }
+@keyframes account-panel-in { from { opacity:0 } to { opacity:1 } }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @media(hover:none) {
   :root { --list-action-width:48px }

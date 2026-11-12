@@ -28,7 +28,7 @@ export function accountMenuHTML() {
     </div>
     ${account.signOut ? `<div class="settings-actions">${button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"')}</div>` : ''}
   </div>`;
-  return compactDialogHTML(t.account, content, null, { hideTitle: true });
+  return compactDialogHTML(t.account, content, null, { headerClose: true });
 }
 
 function colourRow(name, label) {
@@ -38,7 +38,7 @@ function colourRow(name, label) {
   </button>`;
 }
 
-export function settingsHTML({ syncStatus, haptics }) {
+export function settingsHTML({ syncStatus, haptics, fromAvatar }) {
   const content = `<div class="settings-page">
     <section class="settings-actions">
       <h3>${t.appearance}</h3>
@@ -74,7 +74,7 @@ export function settingsHTML({ syncStatus, haptics }) {
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
   </div>`;
-  return compactDialogHTML(t.settings, content, null, { headerClose: true });
+  return compactDialogHTML(t.settings, content, null, { headerBack: fromAvatar, headerClose: true });
 }
 
 export function updateSettingsSync(dialog, { mode, label }) {
@@ -85,11 +85,20 @@ export function updateSettingsSync(dialog, { mode, label }) {
   if (status.textContent !== label) status.textContent = label;
 }
 
-export function positionAccountMenu(dialog, trigger) {
-  if (!trigger) return;
-  const { bottom, right } = trigger.getBoundingClientRect();
-  dialog.style.setProperty('--account-menu-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-  dialog.style.setProperty('--account-menu-right', `${Math.max(12, innerWidth - right)}px`);
+export function positionAccountPanel(dialog, trigger) {
+  if (trigger) {
+    const { bottom, right } = trigger.getBoundingClientRect();
+    dialog.style.setProperty('--account-panel-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
+    dialog.style.setProperty('--account-panel-right', `${Math.max(12, innerWidth - right)}px`);
+  }
+  const viewport = window.visualViewport;
+  if (viewport?.scale === 1) {
+    dialog.style.setProperty('--account-viewport-top', `${viewport.offsetTop}px`);
+    dialog.style.setProperty('--account-viewport-height', `${viewport.height}px`);
+  } else {
+    dialog.style.removeProperty('--account-viewport-top');
+    dialog.style.removeProperty('--account-viewport-height');
+  }
 }
 
 export function showThemeSettings(dialog, openPanel) {

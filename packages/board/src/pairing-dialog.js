@@ -69,7 +69,7 @@ export async function showPairingCode({ client, sync, dialog, open, close, back,
   }
 }
 
-export async function showPairingApproval({ client, sync, request, dialog, open }) {
+export async function showPairingApproval({ client, sync, request, dialog, open, back }) {
   const content = `
     <p id="pairing-status" class="dialog-description" role="status">Checking the pairing code…</p>
     <div id="pairing-approval" hidden>
@@ -80,18 +80,24 @@ export async function showPairingApproval({ client, sync, request, dialog, open 
         <input id="pairing-recovery-key" name="recoveryKey" type="password" spellcheck="false" autocapitalize="off" autocomplete="off">
       </div>
     </div>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+  const dismissAction = back ? 'pairing.back' : 'dialog.close';
+  const actions = `${button(dismissAction, t.cancel, null, 'secondary-button')}
     <button id="pairing-approve" type="submit" class="primary-button" hidden>Approve device</button>`;
-  open(compactDialogHTML('Approve a device', content, actions, { form: true }));
+  open(compactDialogHTML('Approve a device', content, actions, { form: true, headerBack: Boolean(back) }));
   dialog.querySelector('#dialog-title').focus();
-  const { signal } = whileOpen(dialog);
+  const controller = whileOpen(dialog);
+  const { signal } = controller;
   const status = dialog.querySelector('#pairing-status');
   const approval = dialog.querySelector('#pairing-approval');
   const approve = dialog.querySelector('#pairing-approve');
-  const dismiss = dialog.querySelector('[data-action="dialog.close"]');
+  const dismiss = dialog.querySelector(`[data-action="${dismissAction}"]`);
   const form = approve.form;
   const field = form.elements.recoveryKey;
-  dialog.addEventListener('close', () => form.remove(), { once: true });
+  signal.addEventListener('abort', () => { if (!dialog.open) form.remove(); }, { once: true });
+  if (back) dismiss.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick = () => {
+    controller.abort();
+    back();
+  };
 
   form.onsubmit = async event => {
     event.preventDefault();

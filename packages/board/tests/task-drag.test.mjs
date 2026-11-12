@@ -101,12 +101,8 @@ function fixture({ reduced = true, getChildIds, previewChildren, acceptDrop } = 
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
         insertAdjacentHTML() {
-          const attributes = new Set();
           this.lastElementChild = {
             classList: classes(),
-            setAttribute(name) { attributes.add(name); },
-            toggleAttribute(name, value) { if (value) attributes.add(name); else attributes.delete(name); },
-            hasAttribute(name) { return attributes.has(name); },
             remove: () => { delete this.lastElementChild; },
           };
         },
@@ -360,15 +356,15 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     const thresholdX = startX + 40;
     f.pointer('a2');
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
-    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX, clientY: y });
     assert.equal(child.dataset.parentTask, undefined);
-    assert.equal(child.lastElementChild.hasAttribute('hidden'), false);
+    assert.equal(child.lastElementChild.classList.contains('is-visible'), true);
     assert.equal(f.floating[0].style.width, '268px');
     assert.equal(f.floating[0].style.height, '84px');
     assert.equal(f.floating[0].dataset.parentTask, undefined);
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
-    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.key('Escape');
     assert.equal(child.dataset.parentTask, undefined);
     assert.equal(child.lastElementChild, undefined);
@@ -386,19 +382,19 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     const sibling = f.elements.get('a3');
     f.pointer('a3');
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
-    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(sibling.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX, clientY: y });
-    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), false);
+    assert.equal(sibling.lastElementChild.classList.contains('is-visible'), true);
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
-    assert.equal(sibling.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(sibling.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('pointerup', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
     assert.deepEqual(f.order()[0], ['a1', 'a3', 'a2']);
     assert.deepEqual(f.commits.at(-1), ['a3', 'a', 'a', 1, false, 'a1']);
 
     f.lift('a2');
-    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
-    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     assert.equal(f.floating[0].style.width, '268px');
     assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
@@ -442,7 +438,7 @@ test('dragging a parent previews its children in both sections and restores reje
     assert.deepEqual(f.order()[1], ['b-parent', 'b1', 'a1']);
     assert.equal(destination.active.children.at(-1).classList.contains('task-drop-child'), true);
     assert.equal(destination.completed.children[0].classList.contains('task-drop-child'), true);
-    assert.equal(f.elements.get('a1').lastElementChild.hasAttribute('hidden'), true);
+    assert.equal(f.elements.get('a1').lastElementChild.classList.contains('is-visible'), false);
     f.key('ArrowUp');
     assert.deepEqual(f.order()[1], ['a1', 'b-parent', 'b1']);
     f.key('Enter');

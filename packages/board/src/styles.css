@@ -573,11 +573,21 @@ input.list-title-input[type="text"] {
 .task-drop-placeholder + .task-drop-child::after {
   border-start-start-radius:0; border-start-end-radius:0; border-block-start-width:0
 }
-.task-drop-placeholder > .task-drop-nesting-arrow {
+.task-drop-nesting-arrow {
   position:absolute; inset-block-start:7px; inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
-  width:22px; height:22px; color:var(--muted); pointer-events:none
+  width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
-.task-drop-placeholder > .task-drop-nesting-arrow:not([hidden]) { visibility:visible }
+.task-drop-nesting-arrow.is-visible { opacity:1; visibility:visible }
+@media(prefers-reduced-motion:no-preference) {
+  .task-drop-nesting-arrow {
+    translate:-4px 0;
+    transition:opacity 150ms ease,translate 150ms var(--ease),visibility 150ms
+  }
+  .task-drop-nesting-arrow.is-visible { translate:0 }
+  @starting-style {
+    .task-drop-nesting-arrow.is-visible { opacity:0; translate:-4px 0 }
+  }
+}
 .task a,.task-field-edit,.task-check input { cursor:inherit }
 .task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }

@@ -125,7 +125,7 @@ export function attachTaskDrag({
     const parentId = !drag.children.length && root && root !== drag.element.dataset.task &&
       (below?.dataset.parentTask === root || indent > 0 || (indent === 0 && drag.parentId === root)) ? root : null;
     drag.targetParentId = parentId;
-    drag.arrow.toggleAttribute('hidden', indent <= 0 || !parentId);
+    drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
     if (previous.taskGroup === taskGroup && previous.index === index) return;
     const before = positions();
     if (previous.taskGroup !== taskGroup) {
@@ -154,7 +154,7 @@ export function attachTaskDrag({
     drag.valid = Boolean(target);
     if (!target) {
       drag.belowCompleted = null;
-      drag.arrow.setAttribute('hidden', '');
+      drag.arrow.classList.remove('is-visible');
       return;
     }
     const completedGroup = taskGroupFor(target, true);
@@ -269,7 +269,6 @@ export function attachTaskDrag({
     drag.element.insertAdjacentHTML('beforeend', icon('subtask'));
     drag.arrow = drag.element.lastElementChild;
     drag.arrow.classList.add('task-drop-nesting-arrow');
-    drag.arrow.setAttribute('hidden', '');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
@@ -287,7 +286,7 @@ export function attachTaskDrag({
     drag = null;
     input.release();
     if (!previous.active) return;
-    previous.arrow.remove();
+    previous.arrow.classList.remove('is-visible');
     for (const { preview } of previous.children) preview.remove();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
@@ -320,6 +319,7 @@ export function attachTaskDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
+      previous.arrow.remove();
       previous.element.classList.remove('task-drop-placeholder');
       if (!previous.element.isConnected) return;
       const focused = document.activeElement;

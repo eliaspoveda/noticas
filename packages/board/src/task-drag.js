@@ -162,10 +162,13 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.active = true;
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const rect = drag.element.getBoundingClientRect();
+    // The floating copy has no siblings to determine its highlight padding.
+    const highlightPadding = window.getComputedStyle(drag.element).getPropertyValue('--task-highlight-block-padding');
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.ghost = createDragGhost(drag.element, document.body, rect, 'task-drag-ghost');
     drag.ghost.removeAttribute('data-task');
+    drag.ghost.style.setProperty('--task-highlight-block-padding', highlightPadding);
     follow();
     drag.element.classList.add('task-drop-placeholder');
     if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');

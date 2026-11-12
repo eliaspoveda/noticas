@@ -75,8 +75,10 @@ function fixture({ reduced = true } = {}) {
         },
         get nextElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) + 1] || null; },
         closest(selector) { return selector === '.list' ? this.parentElement.list : selector === '[data-task]' ? this : null; },
+        contains(node) { return node === this; },
         querySelector() { return null; },
         focus() { doc.activeElement = this; },
+        blur() { if (doc.activeElement === this) doc.activeElement = body; },
         getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop - this.parentElement.list.scroller.scrollTop, width: 280, height: 90 }; },
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
@@ -139,11 +141,13 @@ test('pointer threshold protects clicks; pointer drop inserts at the target posi
     assert.equal(f.controller.isDragging(), false);
     f.doc.emit('pointerup', { pointerId: 1 }); assert.equal(f.commits.length, 0);
     f.pointer('a1');
+    f.elements.get('a1').focus();
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 185 });
     assert.deepEqual(f.order(), [['a2', 'a3'], ['a1', 'b1'], []]);
     assert.match(f.floating[0].style.transform, /340px, 165px/);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 185 });
     assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false, null]]);
+    assert.equal(f.doc.activeElement, f.doc.body);
     assert.equal(f.board.emit('click').stopped, true);
     assert.equal(f.doc.handlers.get('pointermove').size, 0);
   } finally { f.cleanup(); }

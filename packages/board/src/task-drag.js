@@ -160,7 +160,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     settlePrevious?.();
     onStart();
     drag.active = true;
-    drag.element.focus({ preventScroll: true });
+    if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const rect = drag.element.getBoundingClientRect();
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
@@ -209,7 +209,12 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       previous.ghost.remove();
       previous.element.classList.remove('task-drop-placeholder');
       if (!previous.element.isConnected) return;
-      if (document.activeElement === document.body || document.activeElement === previous.element) previous.element.focus({ preventScroll: true });
+      const focused = document.activeElement;
+      if (previous.keyboard) {
+        if (focused === document.body) previous.element.focus({ preventScroll: true });
+      } else if (previous.element.contains(focused)) {
+        focused.blur();
+      }
     };
     settlePrevious = settle;
     settleDragGhost(previous.ghost, rect, reducedMotion, settle);

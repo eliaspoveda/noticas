@@ -541,6 +541,8 @@ input.list-title-input[type="text"] {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
     --task-hover-opacity:1
   }
+  /* Match the drag preview's highlight before revealing the hovered card. */
+  .task-drop-placeholder:hover { --task-hover-opacity:1 }
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is([data-action="list.menu"],[data-action="task.menu"],.task-highlight),

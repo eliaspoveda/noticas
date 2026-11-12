@@ -829,15 +829,15 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 .account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
-    --compact-dialog-width:480px;
+    --compact-dialog-width:280px;
     --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
     border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:where(.account-menu-dialog,:has(#avatar-picker)) {
-    --compact-dialog-width:280px
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(>form,>.compact-dialog-wide) {
+    --compact-dialog-width:480px
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(.settings-page) {
     --compact-dialog-width:340px

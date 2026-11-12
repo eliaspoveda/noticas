@@ -454,3 +454,22 @@ test('dragging a parent previews its children in both sections and restores reje
     assert.equal(f.pulses(), 0);
   } finally { f.cleanup(); }
 });
+
+test('a dropped group reveals its parent and children before the floating card finishes settling', async () => {
+  const f = fixture({ reduced: false, getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2'] : [] });
+  try {
+    const parent = f.elements.get('a1');
+    const child = f.elements.get('a2');
+    f.lift('a1');
+    assert.equal(parent.classList.contains('task-drop-placeholder'), true);
+    assert.equal(child.hidden, true);
+    f.key('ArrowRight');
+    f.key('Enter');
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false, null]]);
+    assert.equal(f.floating[0].classList.contains('drag-ghost-settling'), true);
+    assert.equal(parent.classList.contains('task-drop-placeholder'), false);
+    assert.equal(child.hidden, false);
+    await Promise.resolve();
+    assert.equal(f.floating.length, 0);
+  } finally { f.cleanup(); }
+});

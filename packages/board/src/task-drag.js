@@ -306,6 +306,8 @@ export function attachTaskDrag({
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
     for (const { element } of previous.children) element.hidden = false;
+    // Reveal the parent with its children while the floating group fades out.
+    if (previous.children.length) previous.element.classList.remove('task-drop-placeholder');
     if (previous.completedSource) {
       previous.completedSource.classList.remove('completed-drag-source');
       if (placed && !tasks(taskGroupFor(previous.list, true)).length) previous.completedSource.open = false;

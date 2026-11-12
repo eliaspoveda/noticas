@@ -295,7 +295,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab-content,.category-picker-label {
   align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px; border-radius:999px
 }
-.category-tab-content { display:grid; grid-template-columns:minmax(0,1fr) }
+.category-tab-content {
+  --category-drop-background:var(--selected);
+  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr)
+}
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
 .category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
 .category-tab-content::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
@@ -310,9 +313,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--hover) }
-.category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {
-  color:var(--ink); background:var(--selected)
+.category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content { color:var(--ink) }
+.category-tab.list-drop-target .category-tab-content { background:var(--category-drop-background) }
+.category-tab-content::after {
+  content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
+  background:var(--category-drop-background); opacity:0; transition:opacity 160ms ease-out
 }
+.category-tab.list-drop-arrival .category-tab-content::after { opacity:1; transition:none }
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:999px }
 .category-name { overflow:hidden; text-overflow:ellipsis }
@@ -488,6 +495,14 @@ input.list-title-input[type="text"] {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
     --task-hover-opacity:1
   }
+}
+:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+  .board :is([data-action="list.menu"],[data-action="task.menu"],.task-highlight),
+:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost)) .board .completed-toggle::after {
+  visibility:hidden
+}
+:where(body:has(>.category-tab.drag-ghost)) .board .list-head>.icon-button:hover {
+  background:none; color:var(--subtle); transition:none
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }
@@ -1288,7 +1303,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
     outline-color:Highlight
   }
-  .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content,
+  .category-tab-content { --category-drop-background:Highlight }
+  .category-tab-content::after { forced-color-adjust:none }
+  .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {
+    forced-color-adjust:none; color:HighlightText
+  }
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight

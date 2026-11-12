@@ -27,12 +27,14 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
         ${icon('details')}
         <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
       </label>
-      <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
-      ${button('task.subtask.add', t.addSubtasks, 'subtask', 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
-      <label class="task-screen-subtask-draft" hidden>
+      <div class="task-screen-subtask-group">
         ${icon('subtask')}
-        <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
-      </label>
+        <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
+        ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
+        <label class="task-screen-subtask-draft" hidden>
+          <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
+        </label>
+      </div>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
     ${storageWarningHTML('task-screen-warning')}

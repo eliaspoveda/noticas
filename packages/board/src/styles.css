@@ -816,19 +816,32 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
 }
 #task-screen textarea::placeholder { color:var(--muted) }
-.task-screen-subtasks { list-style:none; margin:0; padding:0 }
-.task-screen-title,
-.task-screen-subtask,
-.task-screen-subtask-draft:not([hidden]),
-.task-screen-add-subtask:not([hidden]) {
+.task-screen-title,.task-screen-subtask {
   display:grid; grid-template-columns:22px minmax(0,1fr); align-items:start; gap:16px
 }
+.task-screen-subtask-group {
+  --subtask-indent:38px;
+  --subtask-column-gap:10px;
+  --subtask-entry-indent:var(--subtask-indent);
+  position:relative
+}
+.task-screen-subtask-group:has(.task-screen-subtask) {
+  --subtask-entry-indent:calc(var(--subtask-indent) + 22px + var(--subtask-column-gap))
+}
+.task-screen-subtask-group > svg {
+  position:absolute; inset-block-start:13px; inset-inline-start:0; width:22px; height:22px;
+  color:var(--muted); pointer-events:none
+}
+.task-screen-subtask-group:not(:has(.task-screen-subtask,button:not([hidden]),label:not([hidden]))) > svg { display:none }
+.task-screen-subtasks { list-style:none; margin:0; padding:0; padding-inline-start:var(--subtask-indent) }
+.task-screen-subtask { column-gap:var(--subtask-column-gap) }
+.task-screen-add-subtask,.task-screen-subtask-draft { padding-inline-start:var(--subtask-entry-indent) }
 .task-screen-add-subtask:not([hidden]) {
-  align-items:center; width:100%; min-height:48px; padding:0; border-radius:4px; color:var(--muted); font-size:16px; text-align:start
+  justify-content:flex-start; width:100%; min-height:48px; padding-block:0; padding-inline-end:0;
+  border-radius:4px; color:var(--muted); font-size:16px; text-align:start
 }
 .task-screen-add-subtask[hidden] { display:none }
-.task-screen-add-subtask svg,.task-screen-subtask-draft svg { width:22px; height:22px }
-.task-screen-subtask-draft svg { margin-top:13px; color:var(--muted) }
+.task-screen-subtask-draft:not([hidden]) { display:block }
 #task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
   min-height:48px; padding-block:12px; font-size:16px; line-height:24px
 }
@@ -839,6 +852,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-panel .task-check > span { align-self:center; margin-top:0 }
 .task-screen-title .task-check { height:44px }
 .task-screen-title .task-check > span { align-self:start; margin-top:6px }
+.task-screen-subtask .task-check { margin-inline-start:-12px; padding-inline-start:12px }
 .task-screen-subtask:has(input:checked) textarea { color:var(--muted); text-decoration:line-through }
 #task-screen-warning { padding:10px 20px; color:var(--danger); overflow-wrap:anywhere }
 #task-list-picker {

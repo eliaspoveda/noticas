@@ -1,15 +1,19 @@
 const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
-const chevronRepeatDelay = 350;
-const chevronRepeatInterval = 90;
+const repeatDelay = 250;
+const repeatInterval = 25;
+const isEditing = target => target?.isContentEditable || target?.closest('input, textarea, select, #task-search');
+const hasModifier = event => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
-export function attachBoardNavigation(board, controls, reducedMotion) {
+export function attachBoardNavigation(board, controls, reducedMotion, canUseArrowKeys) {
   const [previous, next] = controls.children;
   const keyButtons = new Map([['ArrowLeft', previous], ['ArrowRight', next]]);
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
   let pointerPress;
+  let repeatInput;
+  let repeatTimer;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
   let motion;
@@ -70,13 +74,12 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
 
   function handleKey(event) {
     const button = keyButtons.get(event.key);
-    if (!button || event.defaultPrevented || event.isComposing
-        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || event.target.isContentEditable || event.target.closest('input, textarea, select, #task-search')
+    if (!button || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
         || !controls.clientWidth || board.classList.contains('drag-active')) return;
     event.preventDefault();
-    if (!event.repeat && button.getAttribute('aria-disabled') !== 'true') button.classList.add('key-pressed');
-    move(Number(button.dataset.direction));
+    if (event.repeat || button.getAttribute('aria-disabled') === 'true') return;
+    button.classList.add('key-pressed');
+    startRepeat(button, event.key);
   }
 
   function handleClick(event, button) {
@@ -84,17 +87,46 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     if (!event.detail) move(Number(button.dataset.direction));
   }
 
+  function stopRepeat(input = repeatInput) {
+    if (input !== repeatInput) return;
+    clearTimeout(repeatTimer);
+    repeatInput = undefined;
+  }
+
+  function startRepeat(button, input) {
+    stopRepeat();
+    repeatInput = input;
+    const direction = Number(button.dataset.direction);
+    function repeat() {
+      if (!controls.clientWidth || board.classList.contains('drag-active')
+          || (keyButtons.has(input) && (!canUseArrowKeys() || isEditing(document.activeElement)))) {
+        stopRepeat(input);
+        return;
+      }
+      move(direction);
+      if (button.getAttribute('aria-disabled') === 'true') stopRepeat(input);
+      else repeatTimer = setTimeout(repeat, repeatInterval);
+    }
+    move(direction);
+    repeatTimer = setTimeout(repeat, repeatDelay);
+  }
+
   function releasePointer() {
     if (!pointerPress) return;
-    clearTimeout(pointerPress.timer);
+    stopRepeat(pointerPress.id);
     pointerPress.button.classList.remove('pointer-pressed');
     pointerPress = null;
   }
 
-  function releasePresses() {
-    releasePointer();
+  function releaseKeys() {
+    if (keyButtons.has(repeatInput)) stopRepeat();
     previous.classList.remove('key-pressed');
     next.classList.remove('key-pressed');
+  }
+
+  function releasePresses() {
+    releasePointer();
+    releaseKeys();
   }
 
   controls.addEventListener('pointerdown', event => {
@@ -104,18 +136,9 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     releasePointer();
     if (button.getAttribute('aria-disabled') === 'true') return;
 
-    const direction = Number(button.dataset.direction);
-    function repeat() {
-      if (!controls.clientWidth || board.classList.contains('drag-active')) {
-        releasePointer();
-        return;
-      }
-      move(direction);
-      pointerPress.timer = setTimeout(repeat, chevronRepeatInterval);
-    }
-    pointerPress = { button, id: event.pointerId, timer: setTimeout(repeat, chevronRepeatDelay) };
+    pointerPress = { button, id: event.pointerId };
     button.classList.add('pointer-pressed');
-    move(direction);
+    startRepeat(button, event.pointerId);
   }, { signal });
   for (const type of ['pointerup', 'pointercancel']) {
     window.addEventListener(type, event => {
@@ -123,7 +146,11 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     }, { capture: true, signal });
   }
   window.addEventListener('keyup', event => {
+    stopRepeat(event.key);
     keyButtons.get(event.key)?.classList.remove('key-pressed');
+  }, { capture: true, signal });
+  window.addEventListener('keydown', event => {
+    if (hasModifier(event) || event.isComposing) releaseKeys();
   }, { capture: true, signal });
   window.addEventListener('blur', releasePresses, { signal });
 

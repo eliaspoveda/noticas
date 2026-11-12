@@ -767,7 +767,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     },
   });
   const boardControls = document.querySelector('.board-navigation');
-  boardNavigation = !isAndroid && boardControls ? attachBoardNavigation(board, boardControls, () => reduce.matches) : null;
+  boardNavigation = !isAndroid && boardControls
+    ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
@@ -1990,6 +1991,12 @@ document.addEventListener('click', event => {
     case 'retry': persist(); announce(storageError || t.saved); break;
   }
 });
+function canUseBoardArrowKeys() {
+  return !menu && !dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open
+    && !dragController?.isDragging()
+    && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
+}
+
 document.addEventListener('keydown', event => {
   if (dialog.open) trackOverlayHistory();
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
@@ -2028,7 +2035,7 @@ document.addEventListener('keydown', event => {
     const index = tabs.indexOf(event.target);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     selectCategory(tabs[next].dataset.id);
-  } else if (!dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open && !dragController?.isDragging()) {
+  } else if (canUseBoardArrowKeys()) {
     boardNavigation?.handleKey(event);
   }
 });

@@ -157,7 +157,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.raf = requestAnimationFrame(frame);
   }
   function begin() {
-    settlePrevious?.(false);
+    settlePrevious?.();
     onStart();
     drag.active = true;
     drag.element.focus({ preventScroll: true });
@@ -199,21 +199,20 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (previous.completed || destination.completed) updateCompletedCounts();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
-    // Save immediately, then let the caller play feedback once the card is visible.
-    const onArrival = cancelled ? null
-      : onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
+    if (!cancelled) {
+      onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
+    }
     const rect = previous.element.getBoundingClientRect();
-    const settle = (playFeedback = true) => {
+    const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
       previous.element.classList.remove('task-drop-placeholder');
       if (!previous.element.isConnected) return;
       if (document.activeElement === document.body || document.activeElement === previous.element) previous.element.focus({ preventScroll: true });
-      if (playFeedback) onArrival?.();
     };
     settlePrevious = settle;
-    settleDragGhost(previous.ghost, rect, reducedMotion, () => settle());
+    settleDragGhost(previous.ghost, rect, reducedMotion, settle);
     if (!cancelled) pulse(12);
   }
   function up(event) {

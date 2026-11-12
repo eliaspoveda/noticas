@@ -534,12 +534,16 @@ input.list-title-input[type="text"] {
   inline-size:var(--task-indent); background-color:inherit
 }
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
-.task-drop-placeholder[data-parent-task]::before {
+.task-drop-placeholder::before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:var(--control-hover); border-radius:inherit
+}
+.task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
   border-inline-start:2px solid var(--subtle); border-radius:2px; pointer-events:none
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; background:var(--control-hover); border-radius:8px; box-shadow:none }
+.task.task-drop-placeholder { outline:none; border-radius:8px; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
@@ -619,6 +623,7 @@ input.list-title-input[type="text"] {
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
+:where(body:has(>.task-drag-ghost)) .task-title>.icon-button { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }

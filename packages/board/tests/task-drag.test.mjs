@@ -16,7 +16,7 @@ function fixture({ reduced = true } = {}) {
     },
   });
   const classes = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); }, toggle(name, value) { if (value) this.values.add(name); else this.values.delete(name); } });
-  const floating = [], commits = [], arrivals = [], announcements = [];
+  const floating = [], commits = [], announcements = [];
   let animations = 0, pulses = 0;
   const body = { classList: classes(), append(element) { floating.push(element); } };
   const doc = { ...target(), body, activeElement: body }, win = target();
@@ -89,9 +89,8 @@ function fixture({ reduced = true } = {}) {
   }
   const controller = attachTaskDrag({ board, onDrop(...args) {
     commits.push(args);
-    return () => arrivals.push(args[0]);
   }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
-  return { board, doc, win, controller, commits, arrivals, floating, elements, announcements,
+  return { board, doc, win, controller, commits, floating, elements, announcements,
     order: () => board.lists.map(list => list.active.querySelectorAll().map(element => element.dataset.task)),
     lift(id) { board.emit('keydown', { target: elements.get(id), key: ' ' }); },
     key(key) { doc.emit('keydown', { key }); },
@@ -308,10 +307,9 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
     assert.ok(target.scrollTop > 0);
     f.doc.emit('pointerup', { pointerId: 1 });
     assert.equal(f.commits.length, 1); assert.ok(f.animations() > 0);
-    assert.deepEqual(f.arrivals, []);
+    assert.equal(f.floating.length, 1);
     await Promise.resolve();
     assert.equal(f.floating.length, 0);
-    assert.deepEqual(f.arrivals, ['a1']);
   } finally { f.cleanup(); }
 });
 

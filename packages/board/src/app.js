@@ -524,7 +524,6 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   if (done) toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
   else if (toast?.taskId === taskId) toast = null;
   renderToast();
-  return () => animateTaskStatus(card, done);
 }
 
 function attachBoardDrags(board, tabs) {
@@ -1548,25 +1547,22 @@ function animateCompletion(task, listId, nextId, height) {
   animation.finished.then(() => settle(true), () => settle());
 }
 
-function animateTaskStatus(task, done) {
+function animateTaskReopening(task) {
   if (reduce.matches) return;
   settleTaskStatus?.();
-  const effect = done ? 'task-completing' : 'task-reopening';
-  task.classList.add(effect);
-  const animation = done ? task.getAnimations().find(animation => animation.animationName === 'completion-glow')
-    : task.animate([
-      { opacity: .78, translate: '0 6px' },
-      { opacity: 1, translate: '0 0' },
-    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  task.classList.add('task-reopening');
+  const animation = task.animate([
+    { opacity: .78, translate: '0 6px' },
+    { opacity: 1, translate: '0 0' },
+  ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
   const settle = () => {
     if (settleTaskStatus !== settle) return;
     settleTaskStatus = null;
-    task.classList.remove(effect);
-    animation?.cancel();
+    task.classList.remove('task-reopening');
+    animation.cancel();
   };
   settleTaskStatus = settle;
-  if (animation) animation.finished.then(settle, settle);
-  else settle();
+  animation.finished.then(settle, settle);
 }
 
 function reopenTask(listId, taskId) {
@@ -1581,7 +1577,7 @@ function reopenTask(listId, taskId) {
     if (check) check.checked = true;
     return;
   }
-  animateTaskStatus(app.querySelector(selector), false);
+  animateTaskReopening(app.querySelector(selector));
 }
 
 function toggleTask(task, completed, keyboard) {

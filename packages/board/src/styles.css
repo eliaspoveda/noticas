@@ -489,20 +489,26 @@ input.list-title-input[type="text"] {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px
 }
 @media(hover:hover) {
-  :is(.task:not(.task-drop-placeholder),.completed-toggle) { position:relative; isolation:isolate }
-  :is(.task:not(.task-drop-placeholder),.completed-toggle)::after {
-    content:''; position:absolute; z-index:-1; inset:0 6px; border-radius:8px;
-    background:var(--task-hover); opacity:0; pointer-events:none
+  .task,.completed-toggle { --task-hover-inset:6px; isolation:isolate }
+  .task-text,.completed-toggle { position:relative }
+  .task-text { align-self:start }
+  .task-text::after,.completed-toggle::after {
+    content:''; position:absolute; z-index:-1; border-radius:8px;
+    background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
   }
-  .task:not(.task-drop-placeholder)::after {
-    /* Account for the task border and extend over the subtask indent. */
-    inset-block:-1px; inset-inline:calc(5px - var(--task-indent,0px)) 5px
+  .completed-toggle::after { inset:0 var(--task-hover-inset) }
+  .task-text::after {
+    /* Center the highlight on the text, independent of the completion hit area. */
+    --task-hover-inline-end:calc(var(--task-hover-inset) - var(--list-inset) - 1px);
+    inset-block:calc(-1 * var(--task-hover-block-padding,8px));
+    inset-inline:calc(var(--task-hover-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
+      var(--task-hover-inline-end)
   }
-  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle)::after {
+  :where(body:not(:has(>.task-drag-ghost))) :is(.task-text,.completed-toggle)::after {
     transition:opacity 220ms ease
   }
-  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover::after {
-    opacity:1
+  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
+    --task-hover-opacity:1
   }
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
@@ -537,12 +543,9 @@ input.list-title-input[type="text"] {
   --task-detail-spacing:2px;
   --task-circle-size:20px;
   --task-circle-gap:19px;
-  --task-padding-block:7px;
-  --task-check-height:32px;
-  --task-check-offset:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
-  padding:var(--task-padding-block) var(--list-inset); border:1px solid transparent; background:transparent;
+  padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
@@ -553,7 +556,10 @@ input.list-title-input[type="text"] {
   content:''; position:absolute; inset-block:-1px; inset-inline-end:calc(100% + 1px);
   inline-size:var(--task-indent); background-color:inherit
 }
-.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
+.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
+  --task-hover-block-padding:3px;
+  padding-block-end:2px
+}
 .task-drop-placeholder::before {
   content:""; position:absolute; inset:0; pointer-events:none;
   background:var(--hover); border-radius:inherit
@@ -567,22 +573,10 @@ input.list-title-input[type="text"] {
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
-  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height,32px);
-  margin-top:var(--task-check-offset);
+  --task-check-height:32px;
+  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
+  margin-top:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
   display:grid; place-items:center start; position:relative
-}
-@media(hover:hover) {
-  .task {
-    align-content:center;
-    min-height:calc(var(--task-check-height) + var(--task-check-offset) + 2 * var(--task-padding-block) + 2px)
-  }
-  .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
-    /* Keep the same total padding for grouped tasks. */
-    --task-padding-block:4.5px;
-    padding-block-end:var(--task-padding-block)
-  }
-  /* Let the hit area extend evenly above and below the first title line. */
-  .task>.task-check { margin-bottom:var(--task-check-offset) }
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
 @property --task-ring-color {

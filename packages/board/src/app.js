@@ -901,8 +901,34 @@ function openListReorder(tab) {
 function cancelDialogMotion() {
   for (const animation of dialogMotion) animation.cancel();
   dialogMotion = [];
+  dialog.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
-function animateAccountPanelNavigation(from, direction) {
+function snapshotAccountPanel(from) {
+  const content = dialog.firstElementChild;
+  const bounds = content.getBoundingClientRect();
+  const body = content.querySelector('.compact-dialog-body');
+  const layer = document.createElement('div');
+  layer.className = 'compact-dialog account-panel-outgoing';
+  layer.inert = true;
+  layer.setAttribute('aria-hidden', 'true');
+  layer.append(...content.cloneNode(true).childNodes);
+  // Keep styling attributes on the copy and reserve control identifiers for the live panel.
+  for (const node of layer.querySelectorAll('*')) {
+    for (const name of node.getAttributeNames()) {
+      if (['id', 'name', 'role', 'for'].includes(name)
+          || (name.startsWith('data-') && name !== 'data-highlight' && name !== 'data-dialog-control')) {
+        node.removeAttribute(name);
+      }
+    }
+  }
+  Object.assign(layer.style, {
+    left: `${bounds.left - from.left - dialog.clientLeft}px`,
+    top: `${bounds.top - from.top - dialog.clientTop}px`,
+    width: `${bounds.width}px`, height: `${bounds.height}px`,
+  });
+  return { layer, opacity: Number(getComputedStyle(content).opacity), scrollTop: body.scrollTop, scrollLeft: body.scrollLeft };
+}
+function animateAccountPanelNavigation(from, direction, outgoing) {
   const to = dialog.getBoundingClientRect();
   const content = dialog.firstElementChild;
   const width = `${content.getBoundingClientRect().width}px`;
@@ -910,8 +936,16 @@ function animateAccountPanelNavigation(from, direction) {
   const timing = { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' };
   // Resize the panel while the new content keeps its final line wrapping and text size.
   dialogMotion = [content.animate({
-    width: [width, width], opacity: [.55, 1], translate: [`${slide}px 0`, 'none'],
+    width: [width, width], opacity: [outgoing ? 1 - outgoing.opacity : .55, 1], translate: [`${slide}px 0`, 'none'],
   }, timing)];
+  if (outgoing) {
+    const { layer, opacity, scrollTop, scrollLeft } = outgoing;
+    dialog.append(layer);
+    layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
+    const fade = layer.animate({ opacity: [opacity, 0], translate: ['none', `${-slide}px 0`] }, { ...timing, fill: 'forwards' });
+    fade.onfinish = () => layer.remove();
+    dialogMotion.push(fade);
+  }
   if (from.width === to.width && from.height === to.height && from.right === to.right && from.top === to.top) return;
   dialogMotion.push(dialog.animate({
     width: [`${from.width}px`, `${to.width}px`],
@@ -927,8 +961,9 @@ function openDialog(content, returnTo, direction, layout) {
   const navigating = Boolean(direction && dialog.open);
   // Start from the visible bounds if the user reverses direction mid-transition.
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
-  cancelDialogMotion();
   const accountPanel = layout === 'account-menu' || layout === 'account-panel';
+  const outgoing = from && accountPanel && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(from) : null;
+  cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
   dialog.classList.toggle('account-menu-dialog', layout === 'account-menu');
@@ -940,7 +975,7 @@ function openDialog(content, returnTo, direction, layout) {
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
-  if (from && accountPanel) animateAccountPanelNavigation(from, direction);
+  if (from && accountPanel) animateAccountPanelNavigation(from, direction, outgoing);
   else if (from) {
     const to = dialog.getBoundingClientRect();
     const x = from.left - to.left;

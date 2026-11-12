@@ -223,8 +223,8 @@ export function compactDialogHTML(title, body, actions, {
 } = {}) {
   const tag = form ? 'form' : 'div';
   const heading = `<h2 id="${titleId}" tabindex="-1"${hideTitle ? ' class="sr-only"' : ''}>${e(title)}</h2>`;
-  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', '', null) : '';
-  const close = headerClose ? iconButton('dialog.close', t.close, 'close', '', null) : '';
+  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
+  const close = headerClose ? iconButton('dialog.close', t.close, 'close', 'data-dialog-control="close"', null) : '';
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
     ${back || close ? `<div class="compact-dialog-heading">${back}${heading}${close}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>

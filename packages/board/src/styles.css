@@ -153,7 +153,7 @@ a:hover { text-decoration:underline }
   }
 }
 .password-field { position:relative }
-.password-field>input[name="password"] { padding-inline-end:48px }
+.password-field>input { padding-inline-end:48px }
 .password-field>input::-ms-reveal { display:none }
 .password-field>.password-toggle {
   position:absolute; inset-inline-end:2px; inset-block-start:50%; translate:0 -50%;
@@ -834,7 +834,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 :root[data-platform="android"] dialog.account-panel-dialog { padding:0 }
 .account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
 .account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
-.account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
+.account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:8px 20px 24px }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
     --compact-dialog-width:280px;
@@ -850,16 +850,16 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[data-panel-trigger="settings"] {
     --compact-dialog-width:340px
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-action="dialog.close"]) {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
     position:absolute; clip-path:inset(50%); padding:0
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-action="dialog.close"] {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
     height:auto; max-height:calc(var(--compact-dialog-height) - 2px)
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog:has(.settings-page) .compact-dialog-body {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
     padding-block:20px 6px
   }
 }
@@ -867,6 +867,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   #editor::backdrop { transition:background-color 210ms var(--ease) }
 }
 dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-in 150ms var(--ease) }
+.account-panel-dialog>.account-panel-outgoing { position:absolute; z-index:1; max-height:none; pointer-events:none }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
   font-size:20px; letter-spacing:normal; margin:0; padding:16px 16px 12px; outline:none
@@ -874,8 +875,8 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px 6px 16px
 }
-.compact-dialog-heading:has(>[data-action="dialog.back"]) { justify-content:flex-start; padding-inline-start:8px }
-.compact-dialog-heading>[data-action="dialog.close"] { margin-inline-start:auto }
+.compact-dialog-heading:has(>[data-dialog-control="back"]) { justify-content:flex-start; padding-inline-start:8px }
+.compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
 .compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:8px }
@@ -883,10 +884,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-body {
   display:grid; gap:12px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 16px 16px
 }
-.account-menu-dialog .compact-dialog-body { padding-block:8px }
+.compact-dialog-body:has(>.account-menu) { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
-.compact-dialog-body :is(#category-title,#backup-file,#sync-key,#pairing-recovery-key) {
+.compact-dialog-body :is(#category-title,input[type="file"],#sync-key,#pairing-recovery-key) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .compact-dialog>.dialog-actions {

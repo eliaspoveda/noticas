@@ -76,6 +76,7 @@ const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
+const notificationHome = notification.parentElement;
 const completionToastDuration = 8000;
 let renderedToast = null;
 let renderedToastHTML = '';
@@ -700,6 +701,11 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
 }
 function renderToast() {
   const visibleToast = toast?.arrival ? null : toast;
+  const categoryActions = visibleToast?.inCategoryManager && categoryManager.open
+    ? categoryManager.querySelector('.dialog-actions') : null;
+  if (categoryActions) {
+    if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
+  } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
   if (visibleToast) {
     const html = toastHTML(visibleToast, state.trash.length > 0);
     if (html !== renderedToastHTML) {
@@ -870,6 +876,7 @@ function manageCategories() {
   refreshStatus();
   categoryDialogPosition.prepare();
   categoryManager.showModal();
+  renderToast();
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
 }
@@ -1029,7 +1036,10 @@ function closeDialog(force = false) {
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
   delete dialog.dataset.panelTrigger;
   dialogDirty = () => false;
-  if (categoryManager.contains(returnTo)) categoryManager.showModal();
+  if (categoryManager.contains(returnTo)) {
+    categoryManager.showModal();
+    renderToast();
+  }
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -1334,7 +1344,10 @@ function removeEntity(kind, id, returnTo) {
   if (!entity) return;
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
-    toast = { message: p.deleted(entity.name), undoAction: 'undo' };
+    toast = {
+      message: p.deleted(entity.name), undoAction: 'undo',
+      inCategoryManager: kind === 'category' && categoryManager.open,
+    };
     const index = state.categories.indexOf(cat);
     dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: toast.message });
     if (kind === 'category' && categoryManager.open) {
@@ -1730,12 +1743,20 @@ function undo() {
   const deleted = state.trash.at(-1);
   if (!deleted) return;
   const previousToast = toast;
-  toast = { message: p.restored(deleted.entity.name ?? deleted.entity.title), undoAction: 'undo' };
+  toast = {
+    message: p.restored(deleted.entity.name ?? deleted.entity.title), undoAction: 'undo',
+    inCategoryManager: categoryManager.open,
+  };
   if (!dispatch({ type: 'undo' }, { message: toast.message })) {
     toast = previousToast;
     return;
   }
   pulse();
+  if (categoryManager.open) {
+    if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');
+    else categoryManager.querySelector('[data-action="category.manage-close"]').focus();
+    return;
+  }
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
   const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'list' ? document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`) : null;
@@ -1820,8 +1841,9 @@ document.addEventListener('click', event => {
     case 'undo': undo(); break;
     case 'toast.close':
       toast = toast?.limit ? toast.previous : null;
+      if (categoryManager.contains(target)) categoryManager.querySelector('[data-action="category.manage-close"]').focus();
+      else settingsTrigger()?.focus();
       renderToast();
-      settingsTrigger()?.focus();
       break;
     case 'backup.export':
       activeInlineEdit?.();
@@ -1941,7 +1963,9 @@ dialog.addEventListener('cancel', event => {
   if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
 });
 categoryManager.addEventListener('close', () => {
-  if (categoryManager.open || categoryManager.contains(dialogReturn)) return;
+  if (categoryManager.open) return;
+  renderToast();
+  if (categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
   categoryPickerTrigger()?.focus({ preventScroll: true });

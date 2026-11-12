@@ -1118,6 +1118,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   visibility:visible; opacity:1; translate:0 0; pointer-events:auto; transition-delay:0s
 }
 body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
+#category-manager .toast {
+  position:static; transform:none; align-self:center; flex:none;
+  margin:0 16px 12px; max-width:calc(100% - 32px)
+}
 .toast>span { font-size:13px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .toast>.workspace-limit-message { max-width:min(260px,58vw); white-space:normal }
 .task-composer>[data-workspace-limit],#task-list-picker>[data-workspace-limit] { margin:0 16px 8px; font-size:13px }

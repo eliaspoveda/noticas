@@ -46,7 +46,7 @@ function categoryNavigationHTML({ categories }, cat) {
     <div class="desktop-category-navigation">
       <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
       <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.manage"
-        aria-label="${t.manageCategories}" data-tooltip="${t.manageCategories}" aria-haspopup="dialog">${icon('list-edit')}<span class="category-overflow-label"
+        aria-label="${t.manageCategories}" data-tooltip="${t.manageCategories}" aria-haspopup="dialog">${icon('edit')}<span class="category-overflow-label"
         data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
     </div>
     <div class="category-picker">

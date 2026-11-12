@@ -826,6 +826,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 :root[data-platform="android"] dialog.account-panel-dialog { padding:0 }
 .account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
 .account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
+.account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
     --compact-dialog-width:480px;
@@ -844,6 +845,9 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
     height:auto; max-height:calc(var(--compact-dialog-height) - 2px)
+  }
+  :where(:root:not([data-platform="android"])) .account-panel-dialog:has(.settings-page) .compact-dialog-body {
+    padding-block:20px 6px
   }
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -966,7 +970,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   .account-avatar-edit:not(:hover,:focus-visible) .account-avatar-pencil { visibility:hidden }
 }
 .account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
-.account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
 .settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }

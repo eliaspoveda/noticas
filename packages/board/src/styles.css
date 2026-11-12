@@ -836,12 +836,6 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-menu-dialog { --compact-dialog-width:280px }
-  :where(:root:not([data-platform="android"])) .account-menu-dialog .account-menu-profile .account-avatar {
-    --avatar-size:36px; font-size:18px
-  }
-  :where(:root:not([data-platform="android"])) .account-menu-dialog .account-menu-profile .account-avatar svg {
-    width:1em; height:1em
-  }
   :where(:root:not([data-platform="android"])) .account-menu-dialog .compact-dialog-heading {
     position:absolute; clip-path:inset(50%); padding:0
   }
@@ -957,7 +951,8 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .account-menu-profile {
   display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:2px; padding-block-end:4px
 }
-.account-menu-profile .account-avatar { --avatar-size:28px }
+.account-menu-profile .account-avatar { --avatar-size:36px; font-size:18px }
+.account-menu-profile .account-avatar svg { width:1em; height:1em }
 .account-avatar-edit {
   position:relative; width:44px; height:44px; margin-inline-start:-8px; padding:0; border-radius:50%
 }

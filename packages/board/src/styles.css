@@ -1102,8 +1102,16 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     padding-block-end:calc(var(--board-gutter) + var(--board-navigation-height) + 4px)
   }
   :root:not([data-platform="android"]) .task-fab { display:none }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] { display:inline-flex }
+  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] { margin-inline-end:0 }
+  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] {
+    display:inline-flex; margin-inline-end:calc(-1 * var(--list-menu-overhang))
+  }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
+}
+@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
+  :root:not([data-platform="android"]) .list:not(:hover) .list-head>[data-action="list.menu"]:not(:focus-visible,[aria-expanded="true"]) {
+    opacity:0; pointer-events:none
+  }
 }
 @media(max-width:720px) {
   .task-title { padding-inline-end:0 }

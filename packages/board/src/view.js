@@ -142,8 +142,8 @@ function listHTML(list, expanded) {
     <header class="list-head">
       <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${iconButton('task.add', t.addTask, 'plus', attrs)}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, 'Options')}
+      ${iconButton('task.add', t.addTask, 'plus', attrs)}
     </header>
     <div class="list-body">
       <div class="list-content">

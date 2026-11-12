@@ -70,13 +70,16 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const shifts = new WeakMap();
   const tabs = type === 'tab';
   const lists = type === 'list';
+  const category = type === 'category';
   const managedList = type === 'managed-list';
-  const vertical = type === 'category' || managedList;
+  const vertical = category || managedList;
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab:not([hidden])' : '.list';
-  const kind = type === 'category' ? 'Category' : tabs ? 'Tab' : 'List';
+  const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
+  const liftOffset = category ? 0 : 5;
+  const tilt = category ? '' : ' rotate(1deg)';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs ? itemSelector : '[data-drag]';
@@ -176,7 +179,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       drag.scrollTop = drag.listBody.scrollTop;
       drag.ghost.querySelector('.list-body').scrollTop = drag.scrollTop;
     }
-    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - 5}px, 0) rotate(1deg)`;
+    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - liftOffset}px, 0)${tilt}`;
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
@@ -188,8 +191,14 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const { x, y, offsetX, offsetY, ghost } = drag;
     const left = x - offsetX;
     const top = y - offsetY;
+    if (category) {
+      const bounds = board.getBoundingClientRect();
+      const alignedTop = Math.max(bounds.top, Math.min(top, bounds.bottom - drag.size));
+      ghost.style.transform = `translate3d(${drag.startX - offsetX}px, ${alignedTop}px, 0)`;
+      return;
+    }
     const strip = categoryStrip?.getBoundingClientRect();
-    let transform = `translate3d(${left}px, ${top}px, 0) rotate(1deg)`;
+    let transform = `translate3d(${left}px, ${top}px, 0)${tilt}`;
     if (strip) {
       const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
       const progress = 'var(--list-preview-progress)';
@@ -251,12 +260,12 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
-      previous.element.classList.remove(placeholder, 'list-drop-settling');
+      previous.element.classList.remove(placeholder, 'drop-settling');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
     // Keep the item hidden until its floating preview settles.
-    if (type === 'list') previous.element.classList.add('list-drop-settling');
+    if (lists || category) previous.element.classList.add('drop-settling');
     settleDragGhost(previous.ghost, destination, reducedMotion, settle);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else { onDrop(previous.element.dataset[idKey], index); pulse(12); }
@@ -297,7 +306,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     flip(before);
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const rect = dragRect(drag.element);
-    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - 5}px, 0) rotate(1deg)`;
+    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - liftOffset}px, 0)${tilt}`;
     drag.index = to;
     announce(`Position ${to + 1} of ${list.length}. Enter to place; Escape to cancel.`);
   }

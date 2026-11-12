@@ -136,10 +136,14 @@ test('keyboard moves reorder and cross into an empty list, committing only on dr
   try {
     f.lift('a2'); f.key('ArrowDown');
     assert.deepEqual(f.order(), [['a1', 'a3', 'a2'], ['b1'], []]);
+    const targets = () => f.board.lists.filter(list => list.classList.contains('task-drag-target')).map(list => list.dataset.list);
+    assert.deepEqual(targets(), ['a']);
     f.key('ArrowRight'); f.key('ArrowRight');
     assert.deepEqual(f.order(), [['a1', 'a3'], ['b1'], ['a2']]);
+    assert.deepEqual(targets(), ['c']);
     assert.equal(f.commits.length, 0);
     f.key('Enter');
+    assert.deepEqual(targets(), []);
     assert.deepEqual(f.commits, [['a2', 'a', 'c', 0, false, null]]);
     assert.equal(f.elements.get('a2').dataset.listId, 'c');
     assert.equal(f.doc.activeElement, f.elements.get('a2'));
@@ -340,8 +344,10 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
     f.doc.emit('pointerup', { pointerId: 1 });
     assert.equal(f.commits.length, 1); assert.ok(f.animations() > 0);
     assert.equal(f.floating.length, 1);
+    assert.equal(f.board.lists[2].classList.contains('task-drag-target'), true);
     await Promise.resolve();
     assert.equal(f.floating.length, 0);
+    assert.equal(f.board.lists[2].classList.contains('task-drag-target'), false);
   } finally { f.cleanup(); }
 });
 

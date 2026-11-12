@@ -119,7 +119,14 @@ export function attachTaskDrag({
       anchor.parentElement.insertBefore(preview, anchor);
     }
   }
+  function showTargetList(drag, list) {
+    if (drag.targetList === list) return;
+    drag.targetList?.classList.remove('task-drag-target');
+    drag.targetList = list;
+    list?.classList.add('task-drag-target');
+  }
   function place(list, completed, index, indent = 0, direction = 1) {
+    showTargetList(drag, list);
     const taskGroup = taskGroupFor(list, completed);
     const previous = location();
     const others = peers(taskGroup);
@@ -160,6 +167,7 @@ export function attachTaskDrag({
     const target = insideBoard && listAt(drag.x);
     drag.valid = Boolean(target);
     if (!target) {
+      showTargetList(drag, null);
       drag.belowCompleted = null;
       drag.arrow.classList.remove('is-visible');
       return;
@@ -282,6 +290,7 @@ export function attachTaskDrag({
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.ghost = createTaskGhost(rect);
+    showTargetList(drag, drag.list);
     sizeGhostToHighlight(drag, rect);
     follow();
 
@@ -323,6 +332,7 @@ export function attachTaskDrag({
         destination.completed, previous.targetParentId) !== false;
     }
     if (!placed) {
+      showTargetList(previous, null);
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
       else delete previous.element.dataset.parentTask;
@@ -347,6 +357,7 @@ export function attachTaskDrag({
     const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
+      showTargetList(previous, null);
       previous.ghost.remove();
       previous.element.classList.remove('task-drop-placeholder');
       for (const { ghost } of childLandings) ghost.remove();

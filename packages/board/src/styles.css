@@ -498,7 +498,7 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
-  .list:not(.list-drag-ghost) .list-head>[data-action="list.menu"] { visibility:hidden }
+  .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
 .control-tooltip>span {
@@ -1314,7 +1314,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
 @media (hover:hover) and (not (any-pointer:coarse)) {
-  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
+  :root:not([data-platform="android"]) :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .list-head>[data-action="list.menu"] {
     transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
   }
   :root:not([data-platform="android"]) :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))

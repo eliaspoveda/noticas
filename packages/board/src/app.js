@@ -24,6 +24,7 @@ import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
 import { accountMenuHTML, createColourSettings, positionAccountMenu, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
+import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -1673,6 +1674,10 @@ document.addEventListener('click', event => {
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
+    case 'settings.about':
+      openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
+      focusSettingsRow();
+      break;
     case 'settings.recoveryCode':
       void showRecoveryCodeSettings({
         dialog, client: account.client, owner: account.id,

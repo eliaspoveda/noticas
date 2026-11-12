@@ -1,5 +1,4 @@
 import { account } from './account.js';
-import { aboutDetailsHTML } from './about.js';
 import { icon } from './icons.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
@@ -75,7 +74,9 @@ export function settingsHTML({ syncStatus, haptics }) {
         <span class="settings-switch" aria-hidden="true"></span>
       </label>
     </section>` : ''}
-    <footer><h3>${t.aboutNoticas}</h3>${aboutDetailsHTML()}</footer>
+    <footer class="settings-actions">
+      ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
+    </footer>
   </div>`;
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }

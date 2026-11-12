@@ -929,8 +929,6 @@ dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { anima
 .about-details dt { color:var(--muted); font-size:13px }
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
-.settings-page .about-details { gap:6px; margin-top:10px; font-size:13px }
-.settings-page .about-details div { grid-template-columns:minmax(64px,auto) 1fr; gap:10px }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:13px; overflow-wrap:anywhere; text-align:end }
 .theme-option {
   display:flex; align-items:center; gap:10px; min-height:44px; margin-inline:-6px;

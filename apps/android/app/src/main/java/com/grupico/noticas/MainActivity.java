@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<Bundle> shares = new ArrayList<>();
     private WebView web;
     private WebMessagePort port;
+    private boolean keyboardVisible;
     private boolean boardReady;
     private boolean exportPending;
     private ValueCallback<Uri[]> fileChooser;
@@ -144,7 +145,7 @@ public final class MainActivity extends Activity {
         web.loadUrl(ENTRY);
     }
 
-    private static final class WorkspaceInsets extends WindowInsetsAnimation.Callback
+    private final class WorkspaceInsets extends WindowInsetsAnimation.Callback
             implements View.OnApplyWindowInsetsListener {
         private final View frame;
         private WindowInsets target;
@@ -161,6 +162,7 @@ public final class MainActivity extends Activity {
             target = insets;
             // Android dispatches the final insets before it draws the first animation frame.
             if (keyboard == null) keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            setKeyboardVisible(keyboard != null || insets.isVisible(WindowInsets.Type.ime()));
             apply(insets);
             return WindowInsets.CONSUMED;
         }
@@ -190,6 +192,16 @@ public final class MainActivity extends Activity {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             frame.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboardBottom));
         }
+    }
+
+    private void setKeyboardVisible(boolean visible) {
+        if (keyboardVisible == visible) return;
+        keyboardVisible = visible;
+        sendKeyboardVisibility();
+    }
+
+    private void sendKeyboardVisibility() {
+        if (port != null) port.postMessage(new WebMessage("{\"type\":\"keyboard\",\"visible\":" + keyboardVisible + "}"));
     }
 
     private static boolean localOrigin(Uri uri) {
@@ -247,6 +259,7 @@ public final class MainActivity extends Activity {
                 }
             });
             view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
+            sendKeyboardVisibility();
         }
 
         @Override

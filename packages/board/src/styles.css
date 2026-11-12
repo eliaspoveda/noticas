@@ -375,12 +375,21 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 /* Keep the fade on the app wrapper because saving replaces the button. */
 #app { --task-fab-opacity:1; transition:--task-fab-opacity 180ms var(--ease) }
-#app:has(~#editor[open]>.task-composer) { --task-fab-opacity:0 }
+:root:is([data-keyboard-open],:has(dialog:modal)) #app,
+#app:has(.board.drag-active .task-drop-placeholder) {
+  --task-fab-opacity:0;
+  --task-fab-visibility:hidden;
+  --task-fab-hide-delay:180ms;
+  --task-fab-pointer-events:none;
+  --task-fab-interactivity:inert
+}
 .task-fab {
   position:fixed; z-index:2; right:calc(var(--task-fab-offset) + env(safe-area-inset-right));
   bottom:var(--task-fab-bottom); width:var(--task-fab-size); height:var(--task-fab-size);
   padding:0; border-radius:16px; background:var(--accent-fill); color:var(--accent-ink);
-  opacity:var(--task-fab-opacity); box-shadow:0 3px 8px #0006
+  opacity:var(--task-fab-opacity); box-shadow:0 3px 8px #0006;
+  visibility:var(--task-fab-visibility,visible); transition:visibility 0s var(--task-fab-hide-delay,0s);
+  pointer-events:var(--task-fab-pointer-events,auto); interactivity:var(--task-fab-interactivity,auto)
 }
 .task-fab svg { width:24px; height:24px }
 .task-fab:hover { background:light-dark(var(--accent-fill),var(--accent-dark-hover)); box-shadow:0 5px 12px #0007 }
@@ -1164,6 +1173,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important }
+  .task-fab { transition-delay:0s }
   .board-outgoing { display:none }
   .drag-ghost { will-change:auto }
 }

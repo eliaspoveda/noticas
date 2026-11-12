@@ -8,7 +8,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text } = JSON.parse(data);
+    const { type, id, text, visible } = JSON.parse(data);
+    if (type === 'keyboard') {
+      document.documentElement.toggleAttribute('data-keyboard-open', visible);
+      return;
+    }
     if (type !== 'share' || !shareHandler || id === lastShareId) return;
     lastShareId = id;
     shareHandler(text, () => send({ type: 'shareFinished', id }));

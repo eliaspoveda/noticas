@@ -1938,6 +1938,24 @@ function repositionAccountPanel() {
 }
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
+if (!isAndroid && window.visualViewport) {
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  function updateKeyboardVisibility() {
+    const active = document.activeElement;
+    const editing = active?.isContentEditable || active?.matches(
+      'textarea, input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="password"],[type="tel"],[type="url"],[type="number"])',
+    );
+    // Ignore small browser chrome changes and keep tracking after the field blurs.
+    const obscuredHeight = root.clientHeight - viewport.height * viewport.scale;
+    root.toggleAttribute('data-keyboard-open', narrow.matches && obscuredHeight > 96
+      && (editing || root.hasAttribute('data-keyboard-open')));
+  }
+  viewport.addEventListener('resize', updateKeyboardVisibility);
+  window.addEventListener('resize', updateKeyboardVisibility);
+  document.addEventListener('focusin', updateKeyboardVisibility);
+  updateKeyboardVisibility();
+}
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });

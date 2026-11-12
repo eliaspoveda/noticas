@@ -949,7 +949,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .account-menu { display:grid; gap:5px }
 .account-menu>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
 .account-menu-profile {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:2px; padding-block-end:4px
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; padding-block-end:4px
 }
 .account-menu-profile .account-avatar { --avatar-size:36px; font-size:18px }
 .account-menu-profile .account-avatar svg { width:1em; height:1em }

@@ -543,9 +543,12 @@ input.list-title-input[type="text"] {
   --task-detail-spacing:2px;
   --task-circle-size:20px;
   --task-circle-gap:19px;
+  --task-padding-block:7px;
+  --task-check-height:32px;
+  --task-check-offset:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
-  padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
+  padding:var(--task-padding-block) var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
@@ -570,10 +573,22 @@ input.list-title-input[type="text"] {
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
-  --task-check-height:32px;
-  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
-  margin-top:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
+  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height,32px);
+  margin-top:var(--task-check-offset);
   display:grid; place-items:center start; position:relative
+}
+@media(hover:hover) {
+  .task {
+    align-content:center;
+    min-height:calc(var(--task-check-height) + var(--task-check-offset) + 2 * var(--task-padding-block) + 2px)
+  }
+  .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
+    /* Keep the same total padding for grouped tasks. */
+    --task-padding-block:4.5px;
+    padding-block-end:var(--task-padding-block)
+  }
+  /* Let the hit area extend evenly above and below the first title line. */
+  .task>.task-check { margin-bottom:var(--task-check-offset) }
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
 @property --task-ring-color {

@@ -522,7 +522,7 @@ input.list-title-input[type="text"] {
 }
 .task {
   --task-title-line-height:21px;
-  --task-circle-size:16px;
+  --task-circle-size:20px;
   --task-circle-gap:18px;
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;

@@ -101,10 +101,12 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
         insertAdjacentHTML() {
-          this.lastElementChild = {
+          const child = {
             classList: classes(),
-            remove: () => { delete this.lastElementChild; },
+            animate() { return { finished: Promise.resolve() }; },
+            remove: () => { if (this.lastElementChild === child) delete this.lastElementChild; },
           };
+          this.lastElementChild = child;
         },
         cloneNode() { return copyNode(this.dataset); },
       };
@@ -343,7 +345,7 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
   } finally { f.cleanup(); }
 });
 
-test('rightward drag previews nesting without resizing until drop, and insertion before a child inherits its parent', () => {
+test('rightward drag previews nesting without resizing until drop, and insertion before a child inherits its parent', async () => {
   const f = fixture();
   try {
     const child = f.elements.get('a2');
@@ -378,6 +380,7 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     f.doc.emit('pointerup', { pointerId: 1, clientX: thresholdX, clientY: y });
     assert.deepEqual(f.commits, [['a2', 'a', 'a', 1, false, 'a1']]);
     assert.equal(child.dataset.parentTask, 'a1');
+    await Promise.resolve();
     assert.equal(child.lastElementChild, undefined);
 
     const sibling = f.elements.get('a3');
@@ -403,7 +406,7 @@ test('rightward drag previews nesting without resizing until drop, and insertion
   } finally { f.cleanup(); }
 });
 
-test('the nesting arrow confirms a newly accepted parent during landing', async () => {
+test('the nesting arrow confirms a newly accepted parent after landing', async () => {
   for (const acceptDrop of [true, false]) {
     const f = fixture({ reduced: false, acceptDrop });
     try {
@@ -413,9 +416,12 @@ test('the nesting arrow confirms a newly accepted parent during landing', async 
       const arrow = child.lastElementChild;
       assert.equal(arrow.classList.contains('is-confirmed'), false);
       f.key('Enter');
+      assert.equal(arrow.classList.contains('is-confirmed'), false);
+      assert.equal(child.dataset.parentTask, acceptDrop ? 'a1' : undefined);
+      await Promise.resolve();
+      assert.equal(f.floating.length, 0);
       assert.equal(arrow.classList.contains('is-visible'), false);
       assert.equal(arrow.classList.contains('is-confirmed'), acceptDrop);
-      assert.equal(child.dataset.parentTask, acceptDrop ? 'a1' : undefined);
       await Promise.resolve();
       assert.equal(child.lastElementChild, undefined);
     } finally { f.cleanup(); }

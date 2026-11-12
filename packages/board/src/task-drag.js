@@ -22,6 +22,7 @@ export function attachTaskDrag({
 }) {
   let drag = null;
   let settlePrevious;
+  let confirmedArrow;
   const input = attachDragInput(board, {
     begin, move, up, finish, moveKeyboard, touch: true,
     arrowKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
@@ -269,6 +270,8 @@ export function attachTaskDrag({
   }
   function begin() {
     settlePrevious?.();
+    confirmedArrow?.remove();
+    confirmedArrow = null;
     onStart();
     drag.active = true;
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
@@ -288,9 +291,8 @@ export function attachTaskDrag({
       updateCompletedCounts();
     }
     drag.element.classList.add('task-drop-placeholder');
-    drag.element.insertAdjacentHTML('beforeend', icon('subtask'));
+    drag.element.insertAdjacentHTML('beforeend', `<span class="task-drop-nesting-arrow">${icon('subtask')}${icon('check')}</span>`);
     drag.arrow = drag.element.lastElementChild;
-    drag.arrow.classList.add('task-drop-nesting-arrow');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
@@ -327,9 +329,9 @@ export function attachTaskDrag({
       if (previous.revealed) previous.revealed.open = false;
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
-    previous.arrow.classList.remove('is-visible');
     const parentId = previous.element.dataset.parentTask;
-    if (placed && parentId && parentId !== previous.parentId) previous.arrow.classList.add('is-confirmed');
+    const nested = placed && parentId && parentId !== previous.parentId;
+    if (!nested) previous.arrow.classList.remove('is-visible');
     for (const { element } of previous.children) {
       element.classList.add('task-drop-placeholder', 'task-drop-child');
       element.hidden = false;
@@ -345,10 +347,11 @@ export function attachTaskDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       previous.ghost.remove();
-      previous.arrow.remove();
       previous.element.classList.remove('task-drop-placeholder');
       for (const { ghost } of childLandings) ghost.remove();
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
+      if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
+      else previous.arrow.remove();
       if (!previous.element.isConnected) return;
       const focused = document.activeElement;
       if (previous.keyboard) {
@@ -365,6 +368,21 @@ export function attachTaskDrag({
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding);
     if (placed) pulse(12);
+  }
+  function confirmNesting(arrow) {
+    confirmedArrow = arrow;
+    arrow.classList.remove('is-visible');
+    arrow.classList.add('is-confirmed');
+    const animation = arrow.animate([
+      { opacity: 1 },
+      { opacity: 1, offset: .75 },
+      { opacity: reducedMotion() ? 1 : 0 },
+    ], { duration: 560 });
+    const remove = () => {
+      arrow.remove();
+      if (confirmedArrow === arrow) confirmedArrow = null;
+    };
+    animation.finished.then(remove, remove);
   }
   function up(event) {
     if (drag.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)

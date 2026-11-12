@@ -1091,7 +1091,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .managed-categories li:first-child { border-top:0 }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
 .managed-category-actions { display:flex; flex-shrink:0; gap:8px }
-:where(#category-manager:has(>.category-drag-ghost)) .managed-category-actions { visibility:hidden }
 .managed-categories button:focus-visible { outline-offset:-2px }
 .category-drag-handle { cursor:grab; touch-action:none; user-select:none }
 .category-drag-handle:disabled { background:none }

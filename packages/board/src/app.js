@@ -1358,9 +1358,12 @@ function animateCompletion(task, listId, nextId, height) {
   const destination = list.querySelector(`.completed-task-list [data-task="${task.dataset.task}"]`);
   const section = destination.closest('.completed-section');
   const completedCount = destination.parentElement.childElementCount;
+  const firstCompletion = completedCount === 1;
   const label = section.querySelector('.completed-label');
-  destination.hidden = true;
-  label.textContent = p.completed(completedCount - 1);
+  if (!firstCompletion) {
+    destination.hidden = true;
+    label.textContent = p.completed(completedCount - 1);
+  }
 
   const exit = document.createElement('div');
   exit.className = 'task-completing';
@@ -1371,13 +1374,20 @@ function animateCompletion(task, listId, nextId, height) {
   task.classList.add('completed');
   exit.append(task);
   activeTasks.insertBefore(exit, nextId ? activeTasks.querySelector(`[data-task="${nextId}"]`) : null);
-  const holdDuration = 1200;
-  const duration = holdDuration + 260;
+  const timing = { delay: 1200, duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
   const animation = exit.animate([
     { height: `${height}px`, opacity: 1 },
-    { height: `${height}px`, opacity: 1, offset: holdDuration / duration, easing: 'cubic-bezier(.4,0,.2,1)' },
     { height: '0px', opacity: 0 },
-  ], { duration, fill: 'forwards' });
+  ], timing);
+  // Give the first Completed section space as the outgoing row releases it.
+  const container = section.parentElement;
+  const reveal = firstCompletion ? container.animate({
+    gridTemplateRows: ['minmax(0,0fr)', 'minmax(0,1fr)'],
+    marginTop: ['0px', getComputedStyle(container).marginTop],
+    opacity: [0, 1],
+    visibility: ['hidden', 'visible'],
+    overflow: ['clip', 'clip'],
+  }, timing) : null;
   const settle = (fadeIn = false) => {
     if (settleTaskStatus !== settle) return;
     settleTaskStatus = null;
@@ -1385,7 +1395,8 @@ function animateCompletion(task, listId, nextId, height) {
     destination.hidden = false;
     label.textContent = p.completed(completedCount);
     animation.cancel();
-    if (fadeIn && section.open && !reduce.matches) {
+    reveal?.cancel();
+    if (fadeIn && !firstCompletion && section.open && !reduce.matches) {
       destination.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
     }
   };
@@ -1439,7 +1450,7 @@ function toggleTask(task, completed, keyboard) {
   const index = peers.indexOf(task);
   const nextId = peers[index + 1]?.dataset.task;
   const adjacent = nextId || peers[index - 1]?.dataset.task;
-  const height = reduce.matches ? 0 : task.offsetHeight;
+  const height = reduce.matches ? 0 : task.getBoundingClientRect().height;
   const listSelector = `[data-list="${listId}"]`;
   let fallback = `${listSelector} .completed-toggle`;
   if (height && !list.tasks.some(item => item.done)) {

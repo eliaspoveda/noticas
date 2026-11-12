@@ -451,10 +451,10 @@ input.list-title-input[type="text"] {
 @media(hover:hover) {
   .completed-toggle:hover { background-color:var(--task-hover) }
 }
-.completed-section:not(.completed-drag-source):not(:has(.completed-task-list>[data-task]:not([hidden]))),
+.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }
-.completed-section { margin-top:6px }
-.task-list:has(>[data-task]:not([hidden])) + .completed-section { margin-top:16px }
+.completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); margin-top:6px }
+.task-list:has(>[data-task]:not([hidden])) + .completed-section-container { margin-top:16px }
 .completed-toggle {
   align-items:center; column-gap:6px;
   min-height:40px; padding:6px var(--list-inset); list-style:none;

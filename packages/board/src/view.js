@@ -150,10 +150,12 @@ function listHTML(list, expanded) {
     <div class="list-body">
       <div class="list-content">
         <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
-        <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
-          <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-          <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
-        </details>
+        <div class="completed-section-container">
+          <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
+            <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
+            <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+          </details>
+        </div>
       </div>
     </div>
   </section>`;

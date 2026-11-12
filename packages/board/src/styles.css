@@ -531,10 +531,10 @@ input.list-title-input[type="text"] {
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
 .task-drop-placeholder[data-parent-task]::before {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
-  border-inline-start:2px solid var(--accent); border-radius:2px
+  border-inline-start:2px solid var(--subtle); border-radius:2px; pointer-events:none
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; background:transparent; box-shadow:none }
+.task.task-drop-placeholder { outline:none; background:var(--control-hover); border-radius:8px; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
@@ -1129,12 +1129,11 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:8px 12px; background:var(--hover); color:var(--muted) }
 #sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 #sync-notice button[hidden] { display:none }
-.list::before,.task-drop-placeholder::before {
-  content:""; position:absolute; inset:-1px; pointer-events:none
+.list::before {
+  content:""; position:absolute; inset:-1px; pointer-events:none;
+  border-radius:inherit; opacity:0; transition:opacity 160ms ease
 }
 .list::before,.list-reorder-row.category-drop-placeholder { background:var(--control-hover) }
-.list::before { border-radius:inherit; opacity:0; transition:opacity 160ms ease }
-.task-drop-placeholder::before { background:color-mix(in srgb,var(--accent) 7%,transparent) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
@@ -1264,8 +1263,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
+  .task.task-drop-placeholder { border:1px dashed CanvasText }
   .list-reorder-row.category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
-  .task-drop-placeholder::before,.category-drop-placeholder:not(.list-reorder-row),.category-tab.tab-drop-placeholder .category-tab-content {
+  .category-drop-placeholder:not(.list-reorder-row),.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }
 }

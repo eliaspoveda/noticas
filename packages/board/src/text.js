@@ -17,7 +17,7 @@ export const copy = {
   reorderListsHelp: 'Press Space or Enter on a handle to pick up a list. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   saved: isAndroid ? 'Saved on this device' : 'Saved in this browser',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
-  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details', detailsPlaceholder: 'Add details, or paste a website link…',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', detailsPlaceholder: 'Details (optional)',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',

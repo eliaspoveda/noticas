@@ -1206,7 +1206,7 @@ function editListTitle(listId, { added = false } = {}) {
   input.className = 'list-title-input';
   input.maxLength = LIST_NAME_LIMIT;
   input.value = original === t.newList ? '' : original;
-  input.placeholder = t.newList;
+  input.placeholder = t.listName;
   input.autocapitalize = 'sentences';
   input.autocomplete = 'off';
   input.enterKeyHint = 'done';

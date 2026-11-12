@@ -14,7 +14,7 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
       <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
       <label class="task-screen-details">
         ${icon('details')}
-        <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
+        <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
       </label>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>

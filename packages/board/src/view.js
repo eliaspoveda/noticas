@@ -79,7 +79,7 @@ function listNavigationHTML(lists) {
 
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
-    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
+    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.detailsPlaceholder)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
@@ -129,7 +129,7 @@ export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-check" aria-hidden="true"><span></span></span>
-      <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}</div>
+      <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}</div>
     </article>
   </div>`;
 }

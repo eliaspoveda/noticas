@@ -74,7 +74,8 @@ async function fixture() {
           }));
           function renderDetails(markup) {
             const prompt = markup.includes('class="task-details-prompt"');
-            const input = Object.assign(node(), { value: '', placeholder: 'Details' });
+            const placeholder = markup.match(/name="details"[^>]+placeholder="([^"]+)"/)?.[1];
+            const input = Object.assign(node(), { value: '', placeholder });
             card.details = prompt ? Object.assign(node(), { inert: true, querySelector: () => input }) : null;
             if (prompt) {
               Object.defineProperty(card.details, 'outerHTML', { set(body) {
@@ -186,7 +187,7 @@ test('title and details can be filled in either order before saving', async t =>
       const title = f.add();
       const details = f.list.firstElementChild.querySelector('[name="details"]');
       assert.equal(details.value, '');
-      assert.equal(details.placeholder, 'Details');
+      assert.equal(details.placeholder, 'Details (optional)');
       if (firstField === 'title') title.value = 'Untitled task';
       f.blur(title, details);
       details.value = 'Add some detail';
@@ -276,6 +277,7 @@ test('editing a title reveals an empty details and saves both fields together', 
     const title = f.editTitle(card);
     assert.equal(card.details.inert, false);
     const details = card.details.querySelector('textarea');
+    assert.equal(details.placeholder, 'Details (optional)');
     title.value = 'New title';
     f.blur(title, details);
     details.value = 'Cancelled details';

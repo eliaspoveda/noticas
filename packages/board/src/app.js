@@ -902,6 +902,23 @@ function cancelDialogMotion() {
   for (const animation of dialogMotion) animation.cancel();
   dialogMotion = [];
 }
+function animateAccountPanelNavigation(from, direction) {
+  const to = dialog.getBoundingClientRect();
+  const content = dialog.firstElementChild;
+  const width = `${content.getBoundingClientRect().width}px`;
+  const slide = direction === 'back' ? -8 : 8;
+  const timing = { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' };
+  // Resize the panel while the new content keeps its final line wrapping and text size.
+  dialogMotion = [content.animate({
+    width: [width, width], opacity: [.55, 1], translate: [`${slide}px 0`, 'none'],
+  }, timing)];
+  if (from.width === to.width && from.height === to.height && from.right === to.right && from.top === to.top) return;
+  dialogMotion.push(dialog.animate({
+    width: [`${from.width}px`, `${to.width}px`],
+    height: [`${from.height}px`, `${to.height}px`],
+    translate: [`${from.right - to.right}px ${from.top - to.top}px`, 'none'],
+  }, timing));
+}
 function openDialog(content, returnTo, direction, layout) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
@@ -923,15 +940,16 @@ function openDialog(content, returnTo, direction, layout) {
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
-  if (from) {
+  if (from && accountPanel) animateAccountPanelNavigation(from, direction);
+  else if (from) {
     const to = dialog.getBoundingClientRect();
-    const x = accountPanel ? from.right - to.right : from.left - to.left;
+    const x = from.left - to.left;
     const y = from.top - to.top;
     const scaleX = from.width / to.width;
     const scaleY = from.height / to.height;
     const slide = direction === 'back' ? -16 : 16;
     const timing = { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' };
-    const transformOrigin = accountPanel ? 'top right' : 'top left';
+    const transformOrigin = 'top left';
     dialogMotion = [
       dialog.animate([
         { transform: `translate(${x}px,${y}px) scale(${scaleX},${scaleY})`, transformOrigin },

@@ -104,6 +104,7 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
 
 export function settleDragGhost(ghost, rect, reducedMotion, settle) {
   if (reducedMotion()) return settle();
+  ghost.classList.add('drag-ghost-settling');
   const animation = ghost.animate([
     { transform: ghost.style.transform },
     { transform: `translate3d(${rect.left}px, ${rect.top}px, 0) rotate(0deg)` },

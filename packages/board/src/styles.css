@@ -33,6 +33,7 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --board-gutter:18px;
   --board-surface-radius:10px;
+  --category-pill-height:32px;
   --list-inset:17px;
   --list-action-width:36px;
   --list-menu-overhang:8px;
@@ -202,7 +203,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .pairing-code img { display:block; width:min(100%,240px); height:auto; margin:0 auto; background:white; image-rendering:pixelated }
 .category-navigation { flex:1; min-width:0; display:flex; align-self:stretch; align-items:center; gap:8px }
 .category-actions {
-  --action-gap:8px; --avatar-size:28px;
+  --action-gap:8px; --avatar-size:var(--category-pill-height);
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
@@ -288,7 +289,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-navigation>.icon-button { border-radius:6px }
 .category-tab-content,.category-pill { border-radius:999px }
 .category-tab-content { position:relative; display:flex; align-items:center; min-width:0 }
-.category-pill { align-items:center; min-width:0; min-height:32px; padding:6px 14px }
+.category-pill { align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px }
 .category-tab .category-pill {
   position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr)
 }

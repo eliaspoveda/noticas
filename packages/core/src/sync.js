@@ -17,6 +17,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
   const { legacyKey, storageKey } = workspaceStorageKeys(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let legacy, raw, record, error = '', readOnly = false, blocked = false;
+  let hasWorkspace = false;
   try {
     raw = storage.getItem(storageKey);
     if (raw === null) {
@@ -38,6 +39,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         catch { delete record.base; }
       } else delete record.base;
     }
+    hasWorkspace = raw !== null || !legacy.fresh;
   } catch (failure) {
     error = failure instanceof WorkspaceLimitError
       ? `${failure.message} Your saved data is still in browser storage.`
@@ -87,6 +89,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     }
     record = next;
     raw = result.raw;
+    hasWorkspace = true;
     blocked = false;
     error = '';
     return true;
@@ -384,6 +387,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
 
   return {
     get workspace() { return record.workspace; },
+    get hasWorkspace() { return hasWorkspace; },
     get hasPendingChanges() { return Boolean(record.pending); },
     get status() { return status; },
     get error() { return error; },

@@ -50,6 +50,7 @@ export const copy = {
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
   restoreDetail: 'Restoring replaces this workspace and its undo history. Export a backup first if you want to keep a copy.',
   backupUnreadable: 'The backup file could not be read. Choose it again or try another backup.',
+  backupExportUnavailable: 'The saved workspace is unavailable. No backup was exported.',
   restoreFailed: `The backup could not be saved ${isAndroid ? 'on this device' : 'in this browser'}. Your current workspace is still open.`,
   backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
   signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to access this workspace.',

@@ -1,8 +1,8 @@
-import { MAX_WORKSPACE_BYTES, parseBackup } from './core.js';
+import { MAX_WORKSPACE_BYTES, parseBackup, serializeBackup } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 
-export function createBackups({ dialog, openPanel, restore, exportToFiles, announce }) {
+export function createBackups({ dialog, openPanel, restore, exportToFiles, announce, canExport }) {
   function download(backup, suffix = '') {
     const date = new Date().toISOString().slice(0, 10);
     const filename = `noticas-backup-${date}${suffix ? '-' + suffix : ''}.json`;
@@ -16,6 +16,14 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     announce(t.backupDownloaded);
+  }
+
+  function exportWorkspace(workspace) {
+    const error = dialog.querySelector('#backup-export-error');
+    const available = canExport();
+    error.hidden = available;
+    error.textContent = available ? '' : t.backupExportUnavailable;
+    if (available) download(serializeBackup(workspace));
   }
 
   function showRestore(email) {
@@ -58,5 +66,5 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     };
   }
 
-  return { download, showRestore };
+  return { download, exportWorkspace, showRestore };
 }

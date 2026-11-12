@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, serializeBackup, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -84,7 +84,10 @@ let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const colours = createColourSettings(dialog, storage);
-const backups = createBackups({ dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce });
+const backups = createBackups({
+  dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
+  canExport: () => sync?.hasWorkspace ?? !loaded.error,
+});
 const categoryManager = document.querySelector('#category-manager');
 const taskScreen = document.querySelector('#task-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
@@ -1733,7 +1736,7 @@ document.addEventListener('click', event => {
       break;
     case 'backup.export':
       activeInlineEdit?.();
-      backups.download(serializeBackup(state));
+      backups.exportWorkspace(state);
       break;
     case 'backup.restore':
       activeInlineEdit?.();

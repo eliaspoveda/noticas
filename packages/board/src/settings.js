@@ -48,6 +48,7 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
     <section class="settings-actions">
       <h3>${t.backups}</h3>
       ${button('backup.export', t.exportBackup)}
+      <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
       ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
     </section>

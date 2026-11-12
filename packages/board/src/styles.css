@@ -491,13 +491,24 @@ input.list-title-input[type="text"] {
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
 .task,.completed-toggle {
-  display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
-  transition:background-color 220ms ease,border-color 140ms
+  display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px
 }
-:where(body:not(:has(>.task-drag-ghost))) .task:hover { background-color:var(--task-hover) }
 @media(hover:hover) {
-  :where(body:not(:has(>.task-drag-ghost))) .completed-toggle:hover { background-color:var(--task-hover) }
-  :where(body:has(>.task-drag-ghost)) .completed-toggle { transition:none }
+  :is(.task:not(.task-drop-placeholder),.completed-toggle) { position:relative; isolation:isolate }
+  :is(.task:not(.task-drop-placeholder),.completed-toggle)::after {
+    content:''; position:absolute; z-index:-1; inset:0 6px; border-radius:8px;
+    background:var(--task-hover); opacity:0; pointer-events:none
+  }
+  .task:not(.task-drop-placeholder)::after {
+    /* Account for the task border and extend over the subtask indent. */
+    inset-block:-1px; inset-inline:calc(5px - var(--task-indent,0px)) 5px
+  }
+  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle)::after {
+    transition:opacity 220ms ease
+  }
+  :where(body:not(:has(>.task-drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover::after {
+    opacity:1
+  }
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }
@@ -540,7 +551,7 @@ input.list-title-input[type="text"] {
   --task-indent:34px;
   margin-inline-start:var(--task-indent)
 }
-.task[data-task][data-parent-task]:not(.task-drop-placeholder)::after {
+.task[data-task][data-parent-task]:not(.task-drop-placeholder)::before {
   content:''; position:absolute; inset-block:-1px; inset-inline-end:calc(100% + 1px);
   inline-size:var(--task-indent); background-color:inherit
 }

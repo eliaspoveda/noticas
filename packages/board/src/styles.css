@@ -305,10 +305,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-name { contain:inline-size }
 .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
-.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
+.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content,
+.category-picker-label {
   outline:1px solid var(--field-line)
 }
-.category-picker-label { color:var(--ink); background:var(--selected); font-weight:600 }
+.category-picker-label { color:var(--ink); font-weight:600 }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
@@ -1300,7 +1301,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
+  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content,
+  .category-picker-label {
     outline-color:Highlight
   }
   .category-tab-content { --category-drop-background:Highlight }
@@ -1308,7 +1310,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {
     forced-color-adjust:none; color:HighlightText
   }
-  .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }

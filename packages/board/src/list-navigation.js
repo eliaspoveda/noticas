@@ -10,7 +10,6 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
   let pointerPress;
-  let repeatedButton;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
   let motion;
@@ -81,12 +80,8 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   }
 
   function handleClick(event, button) {
-    // The browser still dispatches a click on release after a pointer hold.
-    if (event.detail && button === repeatedButton) {
-      repeatedButton = null;
-      return;
-    }
-    move(Number(button.dataset.direction));
+    // Pointer presses already scroll on pointerdown. Keep keyboard and assistive activation.
+    if (!event.detail) move(Number(button.dataset.direction));
   }
 
   function releasePointer() {
@@ -104,9 +99,9 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
 
   controls.addEventListener('pointerdown', event => {
     const button = event.target.closest('[data-direction]');
-    if (!event.isPrimary || event.button !== 0 || !button) return;
+    if (!event.isPrimary || event.button !== 0 || !button
+        || board.classList.contains('drag-active')) return;
     releasePointer();
-    repeatedButton = null;
     if (button.getAttribute('aria-disabled') === 'true') return;
 
     const direction = Number(button.dataset.direction);
@@ -115,12 +110,12 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
         releasePointer();
         return;
       }
-      repeatedButton = button;
       move(direction);
       pointerPress.timer = setTimeout(repeat, chevronRepeatInterval);
     }
     pointerPress = { button, id: event.pointerId, timer: setTimeout(repeat, chevronRepeatDelay) };
     button.classList.add('pointer-pressed');
+    move(direction);
   }, { signal });
   for (const type of ['pointerup', 'pointercancel']) {
     window.addEventListener(type, event => {

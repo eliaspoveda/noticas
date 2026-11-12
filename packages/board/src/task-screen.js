@@ -48,6 +48,7 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
   details.value = task.details;
   let saved = { title: task.title, details: task.details };
   let edited = false;
+  let restoreSubtaskFocus = false;
   const events = new AbortController();
   const { signal } = events;
 
@@ -156,7 +157,8 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
   }, { signal });
   title.addEventListener('change', commitTask, { signal });
   details.addEventListener('change', commitTask, { signal });
-  addSubtask.addEventListener('click', () => {
+  addSubtask.addEventListener('click', event => {
+    restoreSubtaskFocus = event.detail === 0;
     addSubtask.hidden = true;
     draftRow.hidden = false;
     if (!autoSize) resizeTaskInput(draft);
@@ -167,7 +169,9 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     if (event.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (commitDraft()) addSubtask.focus();
+      if (!commitDraft()) return;
+      if (restoreSubtaskFocus) addSubtask.focus();
+      else draft.blur();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       closeDraft();

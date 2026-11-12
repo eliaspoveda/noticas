@@ -959,6 +959,7 @@ function openDialog(content, returnTo, direction, layout) {
   closeTaskSearch();
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
+  if (categoryManager.open && categoryManager.contains(dialogReturn)) categoryManager.close();
   dialog.classList.remove('dialog-closing');
   const navigating = Boolean(direction && dialog.open);
   // Start from the visible bounds if the user reverses direction mid-transition.
@@ -1019,9 +1020,11 @@ function closeDialog(force = false) {
   cancelDialogMotion();
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? panelTrigger() : dialogReturn;
+  dialogReturn = null;
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
   delete dialog.dataset.panelTrigger;
   dialogDirty = () => false;
+  if (categoryManager.contains(returnTo)) categoryManager.showModal();
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -1683,8 +1686,9 @@ function restoreScreenFromHistory() {
   if (!closedInApp && !window.history.state?.noticasOverlay && hasBoardOverlay()) {
     closeMenu(false);
     closeTaskSearch();
-    if (dialog.open && !(dialog.classList.contains('account-panel-dialog') && goBackInDialog())) closeDialog();
-    if (!dialog.open && categoryManager.open) categoryManager.close();
+    if (dialog.open) {
+      if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) closeDialog();
+    } else if (categoryManager.open) categoryManager.close();
   }
   restoreTaskScreen();
   if (hasBoardOverlay()) trackOverlayHistory();
@@ -1926,6 +1930,7 @@ dialog.addEventListener('cancel', event => {
   if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
 });
 categoryManager.addEventListener('close', () => {
+  if (categoryManager.open || categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
   categoryPickerTrigger()?.focus({ preventScroll: true });

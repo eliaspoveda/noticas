@@ -86,6 +86,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   let transformedIndicator;
   let press;
   let reorderedTab;
+  let stripWidth = strip.clientWidth;
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
@@ -105,10 +106,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (indicator) indicator.style.transform = `translateX(${shift}px) scaleX(${scale})`;
   }
 
-  function revealPosition(left, right) {
+  function centeredPosition(left, right) {
     const bounds = strip.getBoundingClientRect();
-    const shift = left < bounds.left ? left - bounds.left : Math.max(0, right - bounds.right);
+    const shift = (left + right) / 2 - (bounds.left + strip.clientWidth / 2);
     return Math.max(0, Math.min(strip.scrollLeft + shift, strip.scrollWidth - strip.clientWidth));
+  }
+
+  function centeredTabPosition(tab) {
+    const { left, right } = tab.getBoundingClientRect();
+    return centeredPosition(left, right);
   }
 
   function sync() {
@@ -145,15 +151,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const secondWidth = second.offsetWidth;
       const left = mix(firstLeft, secondLeft, progress);
       const width = mix(firstWidth, secondWidth, progress);
-      const reveal = revealPosition(mix(from.left, to.left, progress), mix(from.right, to.right, progress));
+      const center = centeredPosition(mix(from.left, to.left, progress), mix(from.right, to.right, progress));
       markCurrent(nearest);
       if (nearest === before) transformIndicator(first, left - firstLeft, width / firstWidth);
       else transformIndicator(second, left - secondLeft, width / secondWidth);
-      if (strip.scrollLeft !== reveal) strip.scrollLeft = reveal;
+      if (strip.scrollLeft !== center) strip.scrollLeft = center;
     } else {
       transformIndicator();
       markCurrent(nearest);
-      if (nearest !== previous) nearest.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      if (nearest !== previous) strip.scrollLeft = centeredTabPosition(nearest);
     }
   }
 
@@ -173,7 +179,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function show(tab, { animate = false, reveal = true, remember = true, scroll = true } = {}) {
-    if (!strip.clientWidth) return;
+    const width = strip.clientWidth;
+    const center = reveal || width !== stripWidth;
+    stripWidth = width;
+    if (!width) return;
     if (!scroll) {
       markCurrent(tab, remember);
       return;
@@ -187,7 +196,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       board.classList.remove('list-switching');
       board.scrollTo({ left: offset(tab), behavior: 'instant' });
       markCurrent(tab, remember);
-      if (reveal) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      if (center) strip.scrollLeft = centeredTabPosition(tab);
       return;
     }
 
@@ -197,8 +206,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const boardStart = board.scrollLeft;
     const boardEnd = Math.min(offset(tab), scrollLimit());
     const stripStart = strip.scrollLeft;
-    const tabBounds = tab.getBoundingClientRect();
-    const stripEnd = revealPosition(tabBounds.left, tabBounds.right);
+    const stripEnd = centeredTabPosition(tab);
     markCurrent(tab, remember);
     const indicator = indicatorFor(tab);
     const to = indicator.getBoundingClientRect();
@@ -210,7 +218,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / duration));
       const progress = 1 - (1 - time) ** 3;
       board.scrollLeft = mix(boardStart, boardEnd, progress);
-      if (reveal) strip.scrollLeft = mix(stripStart, stripEnd, progress);
+      if (center) strip.scrollLeft = mix(stripStart, stripEnd, progress);
       const shift = mix(from.left - to.left, 0, progress);
       const scale = mix(from.width / to.width, 1, progress);
       transformIndicator(indicator, shift, scale);

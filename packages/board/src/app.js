@@ -509,6 +509,12 @@ function placeChildCards(list, children, preview = false) {
       const child = children.get(task.id);
       if (child) {
         child.dataset.listId = list.id;
+        const checkbox = child.querySelector('[data-action="task.toggle"]');
+        if (!preview && checkbox.checked !== task.done) {
+          checkbox.checked = task.done;
+          child.classList.toggle('completed', task.done);
+          checkbox.setAttribute('aria-label', taskToggleLabel(task));
+        }
         if (parents) {
           const parentId = parents.get(task.id);
           if (parentId) child.dataset.parentTask = parentId;
@@ -584,8 +590,10 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   card.classList.toggle('completed', done);
   card.querySelector('[data-action="task.toggle"]').checked = done;
   updateTaskLabels(card, { ...task, done });
-  if (done) toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
-  else if (toast?.taskId === taskId) toast = null;
+  if (done) {
+    const reopenSubtaskIds = taskChildren(drop.source.tasks, taskId).filter(child => !child.done).map(child => child.id);
+    toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId, reopenSubtaskIds };
+  } else if (toast?.taskId === taskId) toast = null;
   renderToast();
   return true;
 }
@@ -1583,27 +1591,32 @@ function restoreWorkspace(workspace) {
   focusCategory();
   announce(t.backupRestored);
 }
-function animateCompletion(task, listId, nextId, height) {
+function animateCompletion(cards, listId, nextId, height) {
   const list = app.querySelector(`[data-list="${listId}"]`);
   const activeTasks = list.querySelector('.task-list');
-  const destination = list.querySelector(`.completed-task-list [data-task="${task.dataset.task}"]`);
-  const section = destination.closest('.completed-section');
-  const completedCount = destination.parentElement.childElementCount;
-  const firstCompletion = completedCount === 1;
+  const section = list.querySelector('.completed-section');
+  const completedList = section.querySelector('.completed-task-list');
+  const destinations = cards.map(card => completedList.querySelector(`[data-task="${card.dataset.task}"]`));
+  const completedCount = completedList.childElementCount;
+  const previousCount = completedCount - destinations.length;
+  const firstCompletion = previousCount === 0;
   const label = section.querySelector('.completed-label');
   if (!firstCompletion) {
-    destination.hidden = true;
-    label.textContent = p.completed(completedCount - 1);
+    for (const destination of destinations) destination.hidden = true;
+    label.textContent = p.completed(previousCount);
   }
 
   const exit = document.createElement('div');
   exit.className = 'task-completing';
   exit.inert = true;
   exit.setAttribute('aria-hidden', 'true');
-  task.removeAttribute('data-task');
-  task.classList.remove('task-reopening');
-  task.classList.add('completed');
-  exit.append(task);
+  for (const card of cards) {
+    card.removeAttribute('data-task');
+    card.classList.remove('task-reopening');
+    card.classList.add('completed');
+    card.querySelector('[data-action="task.toggle"]').checked = true;
+    exit.append(card);
+  }
   activeTasks.insertBefore(exit, nextId ? activeTasks.querySelector(`[data-task="${nextId}"]`) : null);
   const timing = { delay: 1200, duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
   const animation = exit.animate([
@@ -1623,12 +1636,14 @@ function animateCompletion(task, listId, nextId, height) {
     if (settleTaskStatus !== settle) return;
     settleTaskStatus = null;
     exit.remove();
-    destination.hidden = false;
+    for (const destination of destinations) destination.hidden = false;
     label.textContent = p.completed(completedCount);
     animation.cancel();
     reveal?.cancel();
     if (fadeIn && !firstCompletion && section.open && !reduce.matches) {
-      destination.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+      for (const destination of destinations) {
+        destination.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
+      }
     }
   };
   settleTaskStatus = settle;
@@ -1653,13 +1668,13 @@ function animateTaskReopening(task) {
   animation.finished.then(settle, settle);
 }
 
-function reopenTask(listId, taskId) {
+function reopenTask(listId, taskId, reopenSubtaskIds) {
   const selector = `[data-task="${taskId}"]`;
   const focus = `${selector} input`;
   const previousToast = toast;
   if (toast?.taskId === taskId) toast = null;
 
-  if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskReopened })) {
+  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, { focus, message: t.taskReopened })) {
     toast = previousToast;
     const check = app.querySelector(focus);
     if (check) check.checked = true;
@@ -1674,11 +1689,16 @@ function toggleTask(task, completed, keyboard) {
   if (!list?.tasks.some(item => item.id === taskId)) return;
   if (!completed) return reopenTask(listId, taskId);
 
+  const reopenSubtaskIds = taskChildren(list.tasks, taskId).filter(child => !child.done).map(child => child.id);
   const peers = [...task.parentElement.querySelectorAll('[data-task]')];
   const index = peers.indexOf(task);
-  const nextId = peers[index + 1]?.dataset.task;
-  const adjacent = nextId || peers[index - 1]?.dataset.task;
-  const height = reduce.matches ? 0 : task.getBoundingClientRect().height;
+  const cards = peers.filter(peer => peer === task || reopenSubtaskIds.includes(peer.dataset.task));
+  const staysActive = peer => !cards.includes(peer);
+  const nextId = peers.slice(index + 1).find(staysActive)?.dataset.task;
+  const adjacent = nextId || peers.slice(0, index).findLast(staysActive)?.dataset.task;
+  const contiguous = cards.every((card, offset) => card === peers[index + offset]);
+  const height = reduce.matches || !contiguous ? 0
+    : cards.at(-1).getBoundingClientRect().bottom - task.getBoundingClientRect().top;
   const listSelector = `[data-list="${listId}"]`;
   let fallback = `${listSelector} .completed-toggle`;
   if (height && !list.tasks.some(item => item.done)) {
@@ -1688,14 +1708,14 @@ function toggleTask(task, completed, keyboard) {
     : adjacent ? `[data-task="${adjacent}"] input` : fallback;
 
   const previousToast = toast;
-  toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
+  toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId, reopenSubtaskIds };
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskCompletedWithUndo })) {
     toast = previousToast;
     task.querySelector('input').checked = false;
     return;
   }
   pulse();
-  if (height) animateCompletion(task, listId, nextId, height);
+  if (height) animateCompletion(cards, listId, nextId, height);
 }
 
 function trackOverlayHistory() {
@@ -1815,10 +1835,10 @@ function deleteTask(card) {
 }
 
 function undoCompletion() {
-  const taskId = toast?.taskId;
-  if (!taskId) return;
+  if (!toast?.taskId) return;
+  const { taskId, reopenSubtaskIds } = toast;
   const list = current()?.lists.find(list => list.tasks.some(task => task.id === taskId && task.done));
-  if (list) return reopenTask(list.id, taskId);
+  if (list) return reopenTask(list.id, taskId, reopenSubtaskIds);
   toast = null;
   renderApp();
 }

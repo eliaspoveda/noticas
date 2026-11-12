@@ -423,7 +423,7 @@ test('invalid blank names/titles cannot corrupt state', () => {
   assert.ok(validateState(s));
 });
 
-test('child links survive backups and return when a completed parent reopens', () => {
+test('completing a parent completes and groups its subtasks, and Undo restores their prior status', () => {
   let workspace = initialState();
   const list = workspace.categories[0].lists[0];
   const parentId = list.tasks[0].id;
@@ -431,12 +431,23 @@ test('child links survive backups and return when a completed parent reopens', (
   workspace = act(workspace, { type: 'task.add', listId: list.id, id: 'child', title: 'Child' });
   workspace = act(workspace, { ...location, type: 'task.move', toListId: list.id, index: 1, parentId });
   workspace = parseBackup(serializeBackup(workspace));
-  const parents = () => taskParents(workspace.categories[0].lists[0].tasks);
+  workspace = act(workspace, { type: 'task.subtask.add', listId: list.id, taskId: parentId, id: 'finished', title: 'Already done' });
+  workspace = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'finished' });
+  workspace = act(workspace, { type: 'task.add', listId: list.id, id: 'other', title: 'Unrelated task' });
+  const tasks = state => state.categories[0].lists[0].tasks;
+  const parents = () => taskParents(tasks(workspace));
   assert.equal(parents().get('child'), parentId);
   const toggle = { type: 'task.toggle', listId: list.id, taskId: parentId };
   workspace = act(workspace, toggle);
-  assert.equal(parents().has('child'), false);
-  workspace = act(workspace, toggle);
+  assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), [parentId, 'child', 'finished']);
+  assert.equal(parents().get('child'), parentId);
+  assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other']);
+  assert.deepEqual(completedTasks(tasks(act(workspace, toggle))).map(task => task.id), ['child', 'finished']);
+
+  workspace = parseBackup(serializeBackup(workspace));
+  workspace = act(workspace, { ...toggle, reopenSubtaskIds: ['child', 'other'] });
+  assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other', parentId, 'child']);
+  assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), ['finished']);
   assert.equal(parents().get('child'), parentId);
 });
 
@@ -490,7 +501,7 @@ test('reordering a parent moves its active children as a block and keeps complet
   assert.equal(tasks.find(task => task.id === 'done-child').parentId, 'draft');
 });
 
-test('dropping a parent into Completed places its completed children at the drop slot and preserves active children', () => {
+test('dropping a parent into Completed completes its children and keeps the group at the drop slot', () => {
   const workspace = exampleWorkspace();
   const [source, destination] = workspace.categories[0].lists;
   source.tasks.push(
@@ -511,9 +522,9 @@ test('dropping a parent into Completed places its completed children at the drop
   const [oldList, newList] = moved.categories[0].lists;
   assert.deepEqual(preview, newList);
   assert.deepEqual(oldList.tasks.map(task => task.id), ['review']);
-  assert.deepEqual(completedTasks(newList.tasks).map(task => task.id), ['first', 'draft', 'newer', 'older', 'last']);
-  assert.deepEqual([...taskParents(newList.tasks)], [['newer', 'draft'], ['older', 'draft']]);
-  assert.deepEqual(newList.tasks.filter(task => !task.done).map(task => task.id), ['active-child', 'sketch']);
-  const reopened = act(moved, { type: 'task.toggle', listId: destination.id, taskId: 'draft' });
+  assert.deepEqual(completedTasks(newList.tasks).map(task => task.id), ['first', 'draft', 'active-child', 'older', 'newer', 'last']);
+  assert.deepEqual([...taskParents(newList.tasks)], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
+  assert.deepEqual(newList.tasks.filter(task => !task.done).map(task => task.id), ['sketch']);
+  const reopened = act(moved, { type: 'task.toggle', listId: destination.id, taskId: 'draft', reopenSubtaskIds: ['active-child'] });
   assert.equal(taskParents(reopened.categories[0].lists[1].tasks).get('active-child'), 'draft');
 });

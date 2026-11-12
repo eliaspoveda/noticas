@@ -161,6 +161,7 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   const moving = new Set([item, ...children]);
   const sameList = source === destination;
   const done = typeof targetDone === 'boolean' ? targetDone : item.done;
+  const completingGroup = done && !item.done;
   if (done && children.some(child => !child.done)) {
     // Keep the active children together at their old position, or at the top of the new list.
     // The parent's saved position is also where it will return if it reopens.
@@ -169,11 +170,14 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   }
   source.tasks = source.tasks.filter(task => !moving.has(task));
   destination.tasks.splice(Math.max(0, Math.min(destination.tasks.length, index)), 0, item, ...children);
+  if (completingGroup) {
+    for (const child of children) child.done = true;
+  }
   item.done = done;
   delete item.parentId;
   if (!done) delete item.completedOrder;
 
-  const completedChildren = completedTasks(children);
+  const completedChildren = completingGroup ? children : completedTasks(children);
   if (done || (!sameList && completedChildren.length)) {
     const completed = completedTasks(destination.tasks).filter(task => !moving.has(task));
     const position = done && Number.isInteger(completedIndex) ? Math.max(0, Math.min(completed.length, completedIndex)) : 0;
@@ -259,14 +263,20 @@ export function transition(current, action) {
       if (item.done) {
         item.done = false;
         delete item.completedOrder;
+        for (const child of taskChildren(list.tasks, item.id)) {
+          if (!action.reopenSubtaskIds?.includes(child.id)) continue;
+          child.done = false;
+          delete child.completedOrder;
+        }
         break;
       }
       // Keep the saved task position so reopening also restores child placement.
-      const completed = completedTasks(list.tasks);
-      item.done = true;
+      const group = [item, ...taskChildren(list.tasks, item.id)];
+      const completed = completedTasks(list.tasks).filter(task => !group.includes(task));
       const firstOrder = completed[0]?.completedOrder ?? 0;
-      if (firstOrder === Number.MAX_SAFE_INTEGER) setCompletedOrder([item, ...completed]);
-      else item.completedOrder = firstOrder + 1;
+      for (const task of group) task.done = true;
+      if (firstOrder > Number.MAX_SAFE_INTEGER - group.length) setCompletedOrder([...group, ...completed]);
+      else group.forEach((task, index) => { task.completedOrder = firstOrder + group.length - index; });
       break;
     }
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;

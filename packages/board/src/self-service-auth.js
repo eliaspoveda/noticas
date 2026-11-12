@@ -91,7 +91,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   function createAccount(email) {
-    render({ title: t.createAccount, description: 'Your password unlocks your encrypted notes on each device.',
+    render({ title: t.createAccount,
       fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
       submit: t.createAccount, email,
       async action(fields) {

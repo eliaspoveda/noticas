@@ -559,6 +559,20 @@ input.list-title-input[type="text"] {
   padding-block-end:2px
 }
 .task-drop-placeholder .task-highlight { background:var(--hover); opacity:1; visibility:visible }
+.task-drop-placeholder:where(:has(+ .task-drop-child),.task-drop-placeholder + .task-drop-child) .task-highlight { opacity:0 }
+.task-drop-placeholder:where(:has(+ .task-drop-child),.task-drop-placeholder + .task-drop-child)::after {
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  /* Extend the indented rows to the group's leading edge without changing their layout. */
+  inset-block:-1px;
+  inset-inline:calc(var(--task-highlight-inset) - 1px - var(--task-indent,0px)) calc(var(--task-highlight-inset) - 1px);
+  border-width:1px; border-radius:8px; background:var(--hover)
+}
+.task-drop-placeholder:has(+ .task-drop-child)::after {
+  inset-block-end:-2px; border-end-start-radius:0; border-end-end-radius:0; border-block-end-width:0
+}
+.task-drop-placeholder + .task-drop-child::after {
+  border-start-start-radius:0; border-start-end-radius:0; border-block-start-width:0
+}
 .task-drop-placeholder > .task-drop-nesting-arrow {
   position:absolute; inset-block-start:7px; inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
   width:22px; height:22px; color:var(--muted); pointer-events:none
@@ -1330,6 +1344,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
   .task-drop-placeholder .task-highlight { outline:1px dashed CanvasText; outline-offset:-1px }
+  .task-drop-placeholder:where(:has(+ .task-drop-child),.task-drop-placeholder + .task-drop-child)::after {
+    border-style:dashed; border-color:CanvasText
+  }
   .category-tab.tab-drop-placeholder .category-tab-content,
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
 }

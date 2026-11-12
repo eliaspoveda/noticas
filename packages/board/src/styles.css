@@ -978,6 +978,19 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
 #category-manager[open] { animation-name:category-manager-in }
+:is(#category-manager[data-category-positioned],#editor:has([data-category-rename])) {
+  --category-dialog-bottom:max(0px,calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height)));
+  --compact-dialog-height:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-bottom) - 24px);
+  position:fixed; inset:var(--category-dialog-top) 0 var(--category-dialog-bottom); height:max-content; margin:auto
+}
+#category-manager[data-category-positioned] .compact-dialog-body,
+#category-manager[data-category-positioned] .category-manager-categories {
+  display:flex; flex-direction:column
+}
+#category-manager[data-category-positioned] .compact-dialog-body > :not(.category-manager-categories) { flex:none }
+#category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
+#editor[open]:has([data-category-rename]) { animation-name:category-manager-in }
+#editor[open]:has([data-category-rename="waiting"]) { animation:none; opacity:0; pointer-events:none }
 .managed-categories {
   position:relative; margin:0; padding:0; list-style:none; max-height:min(420px,55dvh);
   overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin

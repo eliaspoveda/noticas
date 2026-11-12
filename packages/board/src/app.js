@@ -11,6 +11,7 @@ import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachCategoryOverflow } from './category-overflow.js';
+import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
@@ -89,6 +90,7 @@ const backups = createBackups({
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
 });
 const categoryManager = document.querySelector('#category-manager');
+const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories);
 const taskScreen = document.querySelector('#task-screen');
 const searchScreen = document.querySelector('#task-search-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
@@ -864,6 +866,7 @@ function editCategories() {
   button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
   renderCategoryManager();
   refreshStatus();
+  categoryDialogPosition.prepare();
   categoryManager.showModal();
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
@@ -1177,13 +1180,18 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
+  const revealRename = entity && categoryDialogPosition.prepareRename();
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
+    ${revealRename ? 'data-category-rename="waiting"' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
-  const input = dialog.querySelector('#category-title'); input.focus(); input.select();
+  const input = dialog.querySelector('#category-title');
+  revealRename?.(input);
+  input.focus({ preventScroll: Boolean(revealRename) });
+  input.select();
   if (!entity) dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
     event.preventDefault();

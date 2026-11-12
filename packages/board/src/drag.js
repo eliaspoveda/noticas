@@ -76,6 +76,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab:not([hidden])' : '.list';
   const kind = type === 'category' ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
+  const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs ? itemSelector : '[data-drag]';
@@ -169,7 +170,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    drag.ghost = createDragGhost(drag.element, ghostHost, rect, vertical ? 'category-drag-ghost' : '', true);
+    drag.ghost = createDragGhost(drag.element, ghostHost, rect, ghostClass, true);
     if (type === 'list') {
       drag.listBody = drag.element.querySelector('.list-body');
       drag.scrollTop = drag.listBody.scrollTop;

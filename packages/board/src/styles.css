@@ -476,6 +476,7 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+:where(body:has(>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="list.menu"] { visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-top:8px }
 .control-tooltip.above { padding:0 0 8px }
 .control-tooltip>span {
@@ -1253,7 +1254,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
-@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
+@media (hover:hover) and (not (any-pointer:coarse)) {
   :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
     transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
   }

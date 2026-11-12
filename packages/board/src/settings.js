@@ -9,11 +9,7 @@ export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
   const content = `<div class="account-menu">
     <div class="account-menu-profile">
-      <button type="button" class="account-avatar-edit" data-action="account.avatar"
-        aria-label="${t.changeAvatarColour}" aria-haspopup="dialog" aria-controls="editor">
-        ${accountAvatarHTML()}
-        <span class="account-avatar-pencil" aria-hidden="true">${icon('edit')}</span>
-      </button>
+      ${accountAvatarHTML()}
       <strong>${e(account.email || t.account)}</strong>
     </div>
     ${account.showSwitcher || account.passwordSync ? `<div class="settings-actions">
@@ -28,8 +24,6 @@ export function accountMenuHTML() {
   </div>`;
   return compactDialogHTML(t.account, content, null, { headerClose: true });
 }
-
-const colourAction = name => name === 'avatar' ? 'account.avatar' : 'settings.highlight';
 
 export function settingsHTML({ hasRecoveryCopies, haptics }) {
   const highlight = document.documentElement.dataset.highlight;
@@ -109,61 +103,51 @@ export function updateSettingsTheme(dialog) {
   if (input) input.checked = true;
 }
 
-function colourPickerHTML(name, selected) {
+function highlightPickerHTML(selected) {
   const options = Object.entries(t.colours).map(([colour, colourLabel]) => `<label class="colour-option" data-highlight="${colour}">
-    <input type="radio" class="sr-only" name="${name}-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
+    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
     <span class="colour-swatch" aria-hidden="true">${icon('check')}</span>
     <span class="colour-name">${e(colourLabel)}</span>
   </label>`).join('');
-  return `<div id="${name}-picker">
+  return `<div id="highlight-picker">
     <div class="colour-options" role="radiogroup" aria-labelledby="dialog-title">${options}</div>
     <p class="colour-status danger-text" role="status"></p>
   </div>`;
 }
 
-export function createColourSettings(dialog, storage) {
-  const preferences = {
-    highlight: { key: 'noticas.highlight.v1', label: t.highlightColour, saveFailed: t.highlightSaveFailed },
-  };
-  if (account.id) {
-    preferences.avatar = {
-      key: `noticas.account.${account.id}.avatar-colour`, label: t.avatarColour, saveFailed: t.avatarSaveFailed,
-    };
-  }
+export function createHighlightSettings(dialog, storage) {
+  const key = 'noticas.highlight.v1';
   const root = document.documentElement;
 
-  function apply(name, colour) {
-    if (root.dataset[name] !== colour) root.dataset[name] = colour;
+  function apply(colour) {
+    if (root.dataset.highlight !== colour) root.dataset.highlight = colour;
     if (!dialog.open) return;
-    const value = dialog.querySelector(`[data-settings-colour="${name}"]`);
+    const value = dialog.querySelector('[data-settings-colour="highlight"]');
     if (value) value.textContent = t.colours[colour];
-    const input = dialog.querySelector(`[name="${name}-colour"][value="${colour}"]`);
+    const input = dialog.querySelector(`[name="highlight-colour"][value="${colour}"]`);
     if (input) input.checked = true;
   }
 
   function restore(changedKey = null) {
-    for (const [name, { key }] of Object.entries(preferences)) {
-      if (changedKey !== null && changedKey !== key) continue;
-      let colour;
-      try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
-      apply(name, Object.hasOwn(t.colours, colour) ? colour : 'yellow');
-    }
+    if (changedKey !== null && changedKey !== key) return;
+    let colour;
+    try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
+    apply(Object.hasOwn(t.colours, colour) ? colour : 'yellow');
   }
 
-  function show(name, openPanel) {
-    const { key, label, saveFailed } = preferences[name];
-    const content = `<div class="settings-content">${colourPickerHTML(name, root.dataset[name])}</div>`;
-    openPanel(colourAction(name), compactDialogHTML(label, content, null, { headerBack: true }));
+  function show(openPanel) {
+    const content = `<div class="settings-content">${highlightPickerHTML(root.dataset.highlight)}</div>`;
+    openPanel('settings.highlight', compactDialogHTML(t.highlightColour, content, null, { headerBack: true }));
     dialog.querySelector('#dialog-title').focus();
-    const picker = dialog.querySelector(`#${name}-picker`);
+    const picker = dialog.querySelector('#highlight-picker');
     const status = picker.querySelector('.colour-status');
     picker.onchange = ({ target }) => {
-      apply(name, target.value);
+      apply(target.value);
       try {
         storage.setItem(key, target.value);
         status.textContent = '';
       } catch {
-        status.textContent = saveFailed;
+        status.textContent = t.highlightSaveFailed;
       }
     };
   }

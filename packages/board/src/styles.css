@@ -56,37 +56,37 @@
   from { clip-path:circle(0px at var(--theme-reveal-x) var(--theme-reveal-y)) }
   to { clip-path:circle(var(--theme-reveal-radius) at var(--theme-reveal-x) var(--theme-reveal-y)) }
 }
-:root,[data-highlight="yellow"],:root[data-avatar="yellow"] .account-avatar {
+:root,[data-highlight="yellow"] {
   --accent-dark:#ceb57d;
   --accent:light-dark(#79510d,var(--accent-dark)); --accent-soft:light-dark(#fcf1d5,#3d3525);
   --accent-fill:light-dark(#f3d68c,var(--accent-dark)); --accent-dark-hover:#dbc592;
   --accent-ink:light-dark(#493006,#3b2c00)
 }
-[data-highlight="blue"],:root[data-avatar="blue"] .account-avatar {
+[data-highlight="blue"] {
   --accent-dark:#a8c7fa;
   --accent:light-dark(#235b94,var(--accent-dark)); --accent-soft:light-dark(#e9f3fe,#283549);
   --accent-fill:light-dark(#b9d9f8,var(--accent-dark)); --accent-dark-hover:#c2d7fb;
   --accent-ink:light-dark(#143e68,#062e6f)
 }
-[data-highlight="green"],:root[data-avatar="green"] .account-avatar {
+[data-highlight="green"] {
   --accent-dark:#a8dab5;
   --accent:light-dark(#226347,var(--accent-dark)); --accent-soft:light-dark(#e6f6ed,#293d31);
   --accent-fill:light-dark(#b4e5cc,var(--accent-dark)); --accent-dark-hover:#c1ebcd;
   --accent-ink:light-dark(#174933,#10351e)
 }
-[data-highlight="purple"],:root[data-avatar="purple"] .account-avatar {
+[data-highlight="purple"] {
   --accent-dark:#d7bafa;
   --accent:light-dark(#674999,var(--accent-dark)); --accent-soft:light-dark(#f0ebfc,#3c304b);
   --accent-fill:light-dark(#d9cdf8,var(--accent-dark)); --accent-dark-hover:#e5d0fc;
   --accent-ink:light-dark(#48336f,#351953)
 }
-[data-highlight="rose"],:root[data-avatar="rose"] .account-avatar {
+[data-highlight="rose"] {
   --accent-dark:#f4b7cb;
   --accent:light-dark(#8d3d5c,var(--accent-dark)); --accent-soft:light-dark(#fbeaf0,#49303a);
   --accent-fill:light-dark(#f4c6d4,var(--accent-dark)); --accent-dark-hover:#f9c9d7;
   --accent-ink:light-dark(#652742,#4d1730)
 }
-[data-highlight="slate"],:root[data-avatar="slate"] .account-avatar {
+[data-highlight="slate"] {
   --accent-dark:#c1d1e3;
   --accent:light-dark(#475d74,var(--accent-dark)); --accent-soft:light-dark(#ecf2f8,#303944);
   --accent-fill:light-dark(#cedbe9,var(--accent-dark)); --accent-dark-hover:#d6e3ef;
@@ -177,7 +177,8 @@ a:hover { text-decoration:underline }
 .account-switch-error { margin:0 }
 .account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
-.icon-button:hover:where(:not(:has(>.account-avatar),[data-action="search"])) { background:var(--control-hover); color:var(--ink) }
+.icon-button:hover:where(:not([data-action="account.menu"],[data-action="search"])) { background:var(--control-hover); color:var(--ink) }
+.icon-button[data-action="account.menu"]:hover { color:var(--ink) }
 #app { height:100dvh }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
 .topbar {
@@ -203,7 +204,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .pairing-code img { display:block; width:min(100%,240px); height:auto; margin:0 auto; background:white; image-rendering:pixelated }
 .category-navigation { flex:1; min-width:0; display:flex; align-self:stretch; align-items:center; gap:8px }
 .category-actions {
-  --action-gap:8px; --avatar-size:var(--category-pill-height);
+  --action-gap:8px;
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
@@ -212,7 +213,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-actions>[data-action="search"]::before {
   content:''; position:absolute; z-index:-1; inset:0; margin:auto;
-  width:var(--avatar-size); height:var(--avatar-size); border-radius:50%;
+  width:var(--category-pill-height); height:var(--category-pill-height); border-radius:50%;
   background:var(--search-highlight,transparent); transition:background 140ms
 }
 @media (hover:hover) {
@@ -221,13 +222,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --search-highlight:var(--hover); color:var(--ink)
 }
-.category-actions>button:has(>.account-avatar) { justify-content:flex-end; padding-inline:0 }
-.account-avatar {
-  display:grid; place-items:center; flex:none; width:var(--avatar-size); height:var(--avatar-size); border-radius:50%;
-  font-size:14px; font-weight:600; line-height:1; text-transform:uppercase;
-  background:var(--accent-fill); color:var(--accent-ink)
-}
-.account-avatar svg { width:15px; height:15px }
+.account-avatar { font-size:14px; font-weight:600; line-height:1; text-transform:uppercase }
+.account-avatar svg { display:block; width:15px; height:15px }
 .task-search {
   --search-width:min(30vw,240px);
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
@@ -688,8 +684,8 @@ input.list-title-input[type="text"] {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
 .menu-divider { height:1px; background:var(--panel-line); margin:5px 6px }
-.category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
-body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
+.category-actions>[aria-expanded="true"]:where(:not([data-action="account.menu"],[data-action="search"])),
+body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"] {
   background:var(--hover); color:var(--ink)
 }
 .danger-text { color:var(--danger) }
@@ -1047,20 +1043,8 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .account-menu-profile {
   display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; padding-block-end:4px
 }
-.account-menu-profile .account-avatar { --avatar-size:36px; font-size:18px }
+.account-menu-profile .account-avatar { color:var(--muted); font-size:18px }
 .account-menu-profile .account-avatar svg { width:1em; height:1em }
-.account-avatar-edit {
-  position:relative; width:44px; height:44px; margin-inline-start:-8px; padding:0; border-radius:50%
-}
-.account-avatar-pencil {
-  position:absolute; inset-inline-end:0; inset-block-end:0;
-  display:grid; place-items:center; width:18px; height:18px; border-radius:50%;
-  background:var(--ink); color:var(--panel); border:2px solid var(--panel)
-}
-.account-avatar-pencil svg { width:10px; height:10px; stroke-width:2 }
-@media (hover:hover) {
-  .account-avatar-edit:not(:hover,:focus-visible) .account-avatar-pencil { visibility:hidden }
-}
 .account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
@@ -1255,7 +1239,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
   .colour-option:has(input:checked) { border-color:Highlight }
-  .colour-swatch,.account-avatar,.settings-switch::before { border:1px solid ButtonText }
+  .colour-swatch,.settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; border-color:ButtonText }

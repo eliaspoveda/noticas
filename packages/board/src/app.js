@@ -24,7 +24,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, createColourSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, createHighlightSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
 import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
@@ -85,7 +85,7 @@ let completionToastDeadline;
 let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
-const colours = createColourSettings(dialog, storage);
+const highlightSettings = createHighlightSettings(dialog, storage);
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
@@ -1853,9 +1853,8 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showRestore(account.email);
       break;
-    case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
+    case 'settings.highlight': highlightSettings.show(openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
-    case 'account.avatar': colours.show('avatar', openAccountDetails); break;
     case 'settings.about':
       openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
       focusSettingsRow();
@@ -2049,7 +2048,7 @@ document.addEventListener('scroll', event => {
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
-  colours.restore(event.key);
+  highlightSettings.restore(event.key);
   const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
   if (event.key !== null && !keys.includes(event.key)) return;
   if (sync) sync.stale();
@@ -2058,7 +2057,7 @@ window.addEventListener('storage', event => {
   refreshStatus();
   announce(storageError);
 });
-colours.restore();
+highlightSettings.restore();
 renderApp();
 if (loaded?.fresh) persist();
 if (!android) {

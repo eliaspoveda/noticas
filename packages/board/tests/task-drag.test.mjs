@@ -20,6 +20,7 @@ function fixture({ reduced = true } = {}) {
   let animations = 0, pulses = 0;
   const body = { classList: classes(), append(element) { floating.push(element); } };
   const doc = { ...target(), body, activeElement: body }, win = target();
+  win.getComputedStyle = element => ({ getPropertyValue: property => element.computedStyle?.[property] ?? '' });
   const ticks = new Map(); let tickId = 0;
   globalThis.document = doc; globalThis.window = win;
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
@@ -83,7 +84,14 @@ function fixture({ reduced = true } = {}) {
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
-        cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
+        cloneNode() {
+          const style = { setProperty(property, value) { this[property] = value; } };
+          return {
+            classList: classes(), style, setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; },
+            animate() { animations++; return { finished: Promise.resolve() }; },
+            remove() { floating.splice(floating.indexOf(this), 1); },
+          };
+        },
       };
       elements.set(taskId, element);
       active.children.push(element);
@@ -106,7 +114,10 @@ function fixture({ reduced = true } = {}) {
 test('keyboard moves reorder and cross into an empty list, committing only on drop', () => {
   const f = fixture();
   try {
-    f.lift('a2'); f.key('ArrowDown');
+    f.elements.get('a2').computedStyle = { '--task-highlight-block-padding': '3px' };
+    f.lift('a2');
+    assert.equal(f.floating[0].style['--task-highlight-block-padding'], '3px');
+    f.key('ArrowDown');
     assert.deepEqual(f.order(), [['a1', 'a3', 'a2'], ['b1'], []]);
     f.key('ArrowRight'); f.key('ArrowRight');
     assert.deepEqual(f.order(), [['a1', 'a3'], ['b1'], ['a2']]);

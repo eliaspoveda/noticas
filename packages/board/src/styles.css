@@ -576,7 +576,11 @@ input.list-title-input[type="text"] {
 .task a,.task-field-edit,.task-check input { cursor:inherit }
 .task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-.task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
+.task.task-drag-ghost {
+  --task-indent:0px;
+  --task-hover-opacity:1;
+  border-radius:8px; opacity:.97; background:var(--surface)
+}
 .task-check {
   --task-check-height:32px;
   width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);

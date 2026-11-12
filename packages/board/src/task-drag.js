@@ -77,6 +77,12 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
+  function sizeGhostToPlaceholder({ element, ghost }) {
+    const rect = element.getBoundingClientRect();
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    return rect;
+  }
   function place(list, completed, index, indent = 0) {
     const taskGroup = taskGroupFor(list, completed);
     const previous = location();
@@ -99,6 +105,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       if (drag.revealed) drag.revealed.open = true;
     }
     movePlaceholder(drag.element, taskGroup, others[index] ?? null);
+    sizeGhostToPlaceholder(drag);
     if (completed || previous.completed) updateCompletedCounts();
     flip(before);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
@@ -164,7 +171,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const rect = drag.element.getBoundingClientRect();
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    drag.ghost = createDragGhost(drag.element, document.body, rect, 'task-drag-ghost');
+    drag.ghost = createDragGhost(drag.element, document.body, rect, 'task-drag-ghost', true);
     drag.ghost.removeAttribute('data-task');
     follow();
     drag.element.classList.add('task-drop-placeholder');
@@ -202,7 +209,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (!cancelled) {
       onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
     }
-    const rect = previous.element.getBoundingClientRect();
+    const rect = sizeGhostToPlaceholder(previous);
     const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;

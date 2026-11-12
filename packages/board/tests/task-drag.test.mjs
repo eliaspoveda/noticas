@@ -322,10 +322,17 @@ test('rightward drag indents in place and insertion before a child inherits its 
   try {
     const child = f.elements.get('a2');
     const box = child.getBoundingClientRect();
+    const getRect = child.getBoundingClientRect.bind(child);
+    child.getBoundingClientRect = () => {
+      const rect = getRect();
+      return child.dataset.parentTask ? { ...rect, width: 246, height: 110 } : rect;
+    };
     const y = box.top + 20;
     f.pointer('a2');
     f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
     assert.equal(child.dataset.parentTask, 'a1');
+    assert.equal(f.floating[0].style.width, '246px');
+    assert.equal(f.floating[0].style.height, '110px');
     f.key('Escape');
     assert.equal(child.dataset.parentTask, undefined);
 
@@ -345,6 +352,8 @@ test('rightward drag indents in place and insertion before a child inherits its 
 
     f.lift('a2');
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
+    assert.equal(f.floating[0].style.width, `${box.width}px`);
+    assert.equal(f.floating[0].style.height, `${box.height}px`);
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
   } finally { f.cleanup(); }

@@ -475,7 +475,9 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
-:where(body:has(>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="list.menu"] { visibility:hidden }
+:where(body:has(>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list:not(.list-drag-ghost) .list-head>[data-action="list.menu"] {
+  visibility:hidden
+}
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
 .control-tooltip>span {
@@ -566,20 +568,15 @@ input.list-title-input[type="text"] {
   --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
-.task-drop-placeholder>.task-text::after {
-  background:var(--hover); opacity:1; visibility:visible
-}
+.task-drop-placeholder,.task-drag-ghost { border-radius:8px }
 .task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
   border-inline-start:2px solid var(--subtle); border-radius:2px; pointer-events:none
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; box-shadow:none }
+.task.task-drop-placeholder { outline:none; box-shadow:none; background:var(--hover); overflow:clip }
 .task-drop-placeholder>* { visibility:hidden }
-.task-drag-ghost {
-  border-radius:8px;
-  background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)
-}
+.task-drag-ghost { background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface) }
 .task-check {
   --task-check-height:32px;
   width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
@@ -669,9 +666,11 @@ input.list-title-input[type="text"] {
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-title>.icon-button { visibility:hidden }
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task:not(.task-drag-ghost) .task-title>.icon-button {
+  visibility:hidden
+}
 @media (hover:hover) and (not (any-pointer:coarse)) {
-  .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+  .task:not(.task-drag-ghost,:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }
@@ -1199,11 +1198,12 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
+.drag-ghost,.task-drop-placeholder { max-height:calc(100dvh - 50px) }
 .drag-ghost {
   --drag-shadow-transition:box-shadow 140ms var(--ease);
   position:fixed!important; z-index:100; pointer-events:none; opacity:1;
   box-shadow:0 16px 35px var(--drag-shadow-color,#0006);
-  max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
+  overflow:hidden; will-change:transform; margin:0!important
 }
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
 :is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
@@ -1241,10 +1241,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
   .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
-  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) {
-    --task-highlight-block-padding:1px;
-    padding-block-end:0
-  }
+  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) { padding-block-end:0 }
   .completed-toggle { min-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
@@ -1283,7 +1280,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
     transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
   }
-  :root:not([data-platform="android"]) .list:not(:hover) .list-head>[data-action="list.menu"]:not(:focus-visible,[aria-expanded="true"]) {
+  :root:not([data-platform="android"]) .list:not(.list-drag-ghost,:hover) .list-head>[data-action="list.menu"]:not(:focus-visible,[aria-expanded="true"]) {
     opacity:0; pointer-events:none
   }
 }
@@ -1340,7 +1337,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
-  .task-drop-placeholder>.task-text::after { outline:1px dashed CanvasText; outline-offset:-1px }
+  .task.task-drop-placeholder { border:1px dashed CanvasText }
   .category-tab.tab-drop-placeholder .category-tab-content,
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
 }

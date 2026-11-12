@@ -933,9 +933,21 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .account-menu { display:grid; gap:5px }
 .account-menu>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
 .account-menu-profile {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:10px; padding-block:8px 4px
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:2px; padding-block-end:4px
 }
 .account-menu-profile .account-avatar { --avatar-size:28px }
+.account-avatar-edit {
+  position:relative; width:44px; height:44px; margin-inline-start:-8px; padding:0; border-radius:50%
+}
+.account-avatar-pencil {
+  position:absolute; inset-inline-end:0; inset-block-end:0;
+  display:grid; place-items:center; width:18px; height:18px; border-radius:50%;
+  background:var(--ink); color:var(--panel); border:2px solid var(--panel)
+}
+.account-avatar-pencil svg { width:10px; height:10px; stroke-width:2 }
+@media (hover:hover) {
+  .account-avatar-edit:not(:hover,:focus-visible) .account-avatar-pencil { visibility:hidden }
+}
 .account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
 .account-panel-dialog:has(.settings-page) .compact-dialog-body { padding:8px 20px 24px }
 .settings-page { display:grid; gap:18px }

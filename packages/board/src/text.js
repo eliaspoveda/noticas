@@ -39,6 +39,7 @@ export const copy = {
   theme: 'Theme', themes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   avatarColour: 'Avatar colour',
+  changeAvatarColour: 'Change avatar colour',
   avatarSaveFailed: 'The avatar colour could not be saved. It applies until you close or reload Noticas.',
   highlightColour: 'Highlight colour',
   colours: { yellow: 'Honey', blue: 'Sky', green: 'Mint', purple: 'Lavender', rose: 'Rose', slate: 'Slate' },

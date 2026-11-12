@@ -9,15 +9,18 @@ export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
   const content = `<div class="account-menu">
     <div class="account-menu-profile">
-      ${accountAvatarHTML()}
+      <button type="button" class="account-avatar-edit" data-action="account.avatar"
+        aria-label="${t.changeAvatarColour}" aria-haspopup="dialog" aria-controls="editor">
+        ${accountAvatarHTML()}
+        <span class="account-avatar-pencil" aria-hidden="true">${icon('edit')}</span>
+      </button>
       <strong>${e(account.email || t.account)}</strong>
     </div>
-    <div class="settings-actions">
+    ${account.showSwitcher || account.passwordSync ? `<div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
         `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
-      ${colourRow('avatar', t.avatarColour)}
       ${account.passwordSync ? button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
-    </div>
+    </div>` : ''}
     ${account.signOut || account.deleteAccount ? `<div class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
@@ -28,14 +31,8 @@ export function accountMenuHTML() {
 
 const colourAction = name => name === 'avatar' ? 'account.avatar' : 'settings.highlight';
 
-function colourRow(name, label) {
-  const colour = document.documentElement.dataset[name];
-  return `<button type="button" data-action="${colourAction(name)}" aria-haspopup="dialog">
-    <span>${label}</span><span class="settings-value" data-settings-colour="${name}">${t.colours[colour] || t.colours.yellow}</span>
-  </button>`;
-}
-
 export function settingsHTML({ hasRecoveryCopies, haptics }) {
+  const highlight = document.documentElement.dataset.highlight;
   const content = `<div class="settings-page">
     <section class="settings-actions">
       <h3>${t.appearance}</h3>
@@ -43,7 +40,10 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
         <span>${t.theme}</span>
         <span class="settings-value" id="settings-theme-value">${t.themes[currentTheme()]}</span>
       </button>
-      ${colourRow('highlight', t.highlightColour)}
+      <button type="button" data-action="settings.highlight" aria-haspopup="dialog">
+        <span>${t.highlightColour}</span>
+        <span class="settings-value" data-settings-colour="highlight">${t.colours[highlight] || t.colours.yellow}</span>
+      </button>
     </section>
     <section class="settings-actions">
       <h3>${t.backups}</h3>

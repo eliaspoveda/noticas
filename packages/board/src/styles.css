@@ -483,7 +483,7 @@ input.list-title-input[type="text"] {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
   transition:background-color 220ms ease,border-color 140ms
 }
-.task:hover { background-color:var(--task-hover) }
+:where(body:not(:has(>.task-drag-ghost))) .task:hover { background-color:var(--task-hover) }
 @media(hover:hover) {
   .completed-toggle:hover { background-color:var(--task-hover) }
 }

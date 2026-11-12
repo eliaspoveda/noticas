@@ -472,8 +472,8 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 :where(body:has(>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="list.menu"] { visibility:hidden }
-.control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-top:8px }
-.control-tooltip.above { padding:0 0 8px }
+.control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
+.control-tooltip.above { padding-block:0 12px }
 .control-tooltip>span {
   display:block; padding:6px 10px; border:1px solid color-mix(in srgb,var(--line) 50%,var(--hover));
   border-radius:8px; background:var(--hover); color:var(--ink); box-shadow:0 3px 8px #0005;
@@ -575,7 +575,7 @@ input.list-title-input[type="text"] {
 .task.task-drag-ghost {
   --task-indent:0px;
   --task-hover-opacity:1;
-  border-radius:8px; opacity:.97; background:var(--surface)
+  border-radius:8px; background:var(--surface)
 }
 .task-check {
   --task-check-height:32px;

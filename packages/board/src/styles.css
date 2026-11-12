@@ -496,7 +496,8 @@ input.list-title-input[type="text"] {
 }
 :where(body:not(:has(>.task-drag-ghost))) .task:hover { background-color:var(--task-hover) }
 @media(hover:hover) {
-  .completed-toggle:hover { background-color:var(--task-hover) }
+  :where(body:not(:has(>.task-drag-ghost))) .completed-toggle:hover { background-color:var(--task-hover) }
+  :where(body:has(>.task-drag-ghost)) .completed-toggle { transition:none }
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
 .completed-task-list>[hidden] { display:none }

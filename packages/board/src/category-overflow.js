@@ -51,8 +51,13 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
     picker.dataset.action = label.hidden ? 'category.manage' : 'category.picker';
     picker.setAttribute('aria-label', label.hidden ? manageLabel : label.dataset.menuLabel);
     picker.setAttribute('aria-haspopup', label.hidden ? 'dialog' : 'menu');
-    if (label.hidden) picker.removeAttribute('aria-expanded');
-    else picker.setAttribute('aria-expanded', 'false');
+    if (label.hidden) {
+      picker.removeAttribute('aria-expanded');
+      picker.dataset.tooltip = manageLabel;
+    } else {
+      picker.setAttribute('aria-expanded', 'false');
+      delete picker.dataset.tooltip;
+    }
     for (const [index, tab] of [...visible, ...overflow].entries()) {
       if (strip.children[index] !== tab) strip.insertBefore(tab, strip.children[index] ?? null);
       tab.hidden = !shown.has(tab);

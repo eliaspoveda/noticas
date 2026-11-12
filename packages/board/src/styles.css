@@ -338,7 +338,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #desktop-category-picker { flex:none; min-width:44px; border-radius:8px; color:var(--muted) }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:10px }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) > svg { display:none }
-#desktop-category-picker > svg { transform:rotate(90deg) }
 .category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:4px }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 #desktop-category-picker[aria-expanded="true"],
@@ -1057,6 +1056,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   display:flex; align-items:center; gap:8px;
   min-height:52px; padding:6px 0; border-top:1px solid var(--line)
 }
+.managed-categories li:first-child { border-top:0 }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
 .managed-category-actions { display:flex; flex-shrink:0 }
 :where(#category-manager:has(>.category-drag-ghost)) .managed-category-actions { visibility:hidden }

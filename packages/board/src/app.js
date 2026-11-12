@@ -900,7 +900,6 @@ function renderCategoryManager(focusId, action) {
 function manageCategories() {
   closeMenu();
   categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
-    <p class="dialog-description">${t.manageCategoriesHelp}</p>
     ${storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>

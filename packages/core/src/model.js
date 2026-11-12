@@ -182,6 +182,15 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   }
 }
 
+export function previewTaskGroupMove(source, destination, action) {
+  const copy = list => ({ ...list, tasks: list.tasks.map(task => ({ ...task })) });
+  const from = copy(source);
+  const to = source === destination ? from : copy(destination);
+  const parent = from.tasks.find(task => task.id === action.taskId);
+  moveTaskWithChildren(from, to, parent, taskChildren(from.tasks, parent.id), action);
+  return to;
+}
+
 export function transition(current, action) {
   const state = structuredClone(current);
   const { categories, trash } = state;

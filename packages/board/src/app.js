@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, taskParents, taskChildren, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, taskParents, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -495,9 +495,10 @@ function undoListMove() {
   });
 }
 
-function placeChildCards(list, childIds) {
+function placeChildCards(list, children, preview = false) {
   const listElement = app.querySelector(`[data-list="${list.id}"]`);
-  const cards = new Map([...app.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
+  const cards = new Map([...listElement.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
+  const parents = preview ? taskParents(list.tasks) : null;
   for (const [selector, orderedTasks] of [
     ['.task-list', list.tasks.filter(task => !task.done)],
     ['.completed-task-list', completedTasks(list.tasks)],
@@ -505,27 +506,32 @@ function placeChildCards(list, childIds) {
     const group = listElement.querySelector(selector);
     let next = null;
     for (const task of orderedTasks.reverse()) {
-      const card = cards.get(task.id);
-      if (childIds.has(task.id)) {
-        card.dataset.listId = list.id;
-        if (card.parentElement !== group || card.nextElementSibling !== next) group.insertBefore(card, next);
+      const child = children.get(task.id);
+      if (child) {
+        child.dataset.listId = list.id;
+        if (parents) {
+          const parentId = parents.get(task.id);
+          if (parentId) child.dataset.parentTask = parentId;
+          else delete child.dataset.parentTask;
+        }
+        if (child.parentElement !== group || child.nextElementSibling !== next) group.insertBefore(child, next);
       }
-      next = card;
+      next = child ?? cards.get(task.id);
     }
   }
 }
 
-function moveTask(taskId, listId, toListId, index, done, parentId) {
+function taskDrop(taskId, listId, toListId, index, done, parentId) {
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
-  if (!destination || !task) return false;
+  if (!destination || !task) return null;
   const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
   const changesStatus = task.done !== done;
   const destinationGroup = (done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done))
     .filter(peer => !childIds.has(peer.id));
-  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return false;
+  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return null;
 
   // The drag index is relative to the visible group. The saved array interleaves both groups.
   const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
@@ -533,20 +539,38 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   const before = peers[index];
   const after = peers[index - 1];
   const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
+  const action = {
+    type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId,
+    completedIndex: done ? index : undefined, withSubtasks: childIds.size > 0,
+  };
+  return { source, destination, task, action, changesStatus, peers, childIds };
+}
+
+function previewTaskChildren(taskId, listId, toListId, index, done, children) {
+  const drop = taskDrop(taskId, listId, toListId, index, done, null);
+  if (!drop) return false;
+  placeChildCards(previewTaskGroupMove(drop.source, drop.destination, drop.action), children, true);
+  return true;
+}
+
+function moveTask(taskId, listId, toListId, index, done, parentId) {
+  const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
+  if (!drop) return false;
+  const { destination, task, action, changesStatus, peers, childIds } = drop;
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
-  if (!dispatch({
-    type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId,
-    completedIndex: done ? index : undefined, withSubtasks: childIds.size > 0,
-  }, {
+  if (!dispatch(action, {
     render: false,
     message,
   })) return false;
 
   for (const list of current().lists) {
     if (list.id !== listId && list.id !== toListId) continue;
-    if (list.id === toListId && childIds.size) placeChildCards(list, childIds);
+    if (list.id === toListId && childIds.size) {
+      const children = new Map([...childIds].map(id => [id, app.querySelector(`[data-task="${id}"]`)]));
+      placeChildCards(list, children);
+    }
     const parents = taskParents(list.tasks);
     for (const card of app.querySelectorAll(`[data-list="${list.id}"] [data-task]`)) {
       const parent = parents.get(card.dataset.task);
@@ -581,7 +605,7 @@ function attachBoardDrags(board, tabs, keepNavigation) {
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
   const drags = [
     attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory }),
-    attachTaskDrag({ ...options, board, onDrop: moveTask, getChildIds(listId, taskId) {
+    attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
     } }),

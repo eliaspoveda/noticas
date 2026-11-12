@@ -512,10 +512,10 @@ input.list-title-input[type="text"] {
 :where(body:has(>.category-tab.drag-ghost)) .board .list-head>.icon-button:hover {
   background:none; color:var(--subtle); transition:none
 }
-.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
+.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child))),
 .task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); margin-top:6px }
-.task-list:has(>[data-task]:not([hidden])) + .completed-section-container { margin-top:16px }
+.task-list:has(>:is([data-task]:not([hidden]),.task-drop-child)) + .completed-section-container { margin-top:16px }
 .completed-toggle {
   align-items:center; column-gap:6px;
   min-height:40px; padding:6px var(--list-inset); list-style:none;
@@ -569,17 +569,13 @@ input.list-title-input[type="text"] {
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) - var(--task-highlight-inset));
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
-  min-height:0;
-  background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)
+  min-height:0
 }
-.task-drag-ghost[data-child-count] { overflow:visible }
-.task-drag-ghost[data-child-count] .task-title>.icon-button { visibility:hidden }
-.task-drag-ghost[data-child-count]::after {
-  content:'+' attr(data-child-count);
-  position:absolute; inset-block-start:-12px; inset-inline-end:12px; z-index:1;
-  display:grid; place-items:center; box-sizing:border-box; min-inline-size:24px; block-size:24px; padding-inline:4px;
-  border-radius:999px; background:light-dark(#0b57d0,#a8c7fa); color:light-dark(#fff,#062e6f);
-  font-size:12px; font-weight:600; line-height:1; white-space:nowrap
+.task-drag-ghost { background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface) }
+.task-drag-group { display:flex; flex-direction:column }
+.task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
+.task-drag-group>.task:first-child {
+  padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 2px
 }
 .task-check {
   --task-check-height:32px;
@@ -1193,6 +1189,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   overflow:hidden; will-change:transform; margin:0!important
 }
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
+.task-drag-group.drag-ghost-settling { opacity:0; transition:opacity 160ms ease,var(--drag-shadow-transition) }
 :is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
 @starting-style {
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }

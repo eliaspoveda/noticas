@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, completedTasks, taskParents, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, completedTasks, taskParents, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -504,8 +504,12 @@ test('dropping a parent into Completed places its completed children at the drop
   );
   const move = { type: 'task.move', listId: source.id, taskId: 'draft', toListId: destination.id,
     index: 2, done: true, completedIndex: 1, withSubtasks: true };
+  const original = structuredClone(workspace);
+  const preview = previewTaskGroupMove(source, destination, move);
+  assert.deepEqual(workspace, original);
   const moved = act(workspace, move);
   const [oldList, newList] = moved.categories[0].lists;
+  assert.deepEqual(preview, newList);
   assert.deepEqual(oldList.tasks.map(task => task.id), ['review']);
   assert.deepEqual(completedTasks(newList.tasks).map(task => task.id), ['first', 'draft', 'newer', 'older', 'last']);
   assert.deepEqual([...taskParents(newList.tasks)], [['newer', 'draft'], ['older', 'draft']]);

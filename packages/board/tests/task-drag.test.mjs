@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attachTaskDrag } from '../src/task-drag.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
-function fixture({ reduced = true, getChildIds, acceptDrop } = {}) {
+function fixture({ reduced = true, getChildIds, previewChildren, acceptDrop } = {}) {
   const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]));
   const target = () => ({
     handlers: new Map(),
@@ -18,8 +18,25 @@ function fixture({ reduced = true, getChildIds, acceptDrop } = {}) {
   const classes = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); }, toggle(name, value) { if (value) this.values.add(name); else this.values.delete(name); } });
   const floating = [], commits = [], announcements = [];
   let animations = 0, pulses = 0;
+  const copyNode = (dataset = {}, classNames = []) => {
+    const classList = classes();
+    classList.add(...classNames);
+    return {
+      classList, dataset: { ...dataset }, children: [], style: { setProperty(name, value) { this[name] = value; } },
+      setAttribute() {}, removeAttribute(name) { if (name === 'data-task') delete this.dataset.task; }, querySelectorAll() { return []; },
+      append(element) { this.children.push(element); },
+      cloneNode() { return copyNode(this.dataset, this.classList.values); },
+      animate() { animations++; return { finished: Promise.resolve() }; },
+      remove() {
+        const children = this.parentElement?.children ?? floating;
+        const index = children.indexOf(this);
+        if (index >= 0) children.splice(index, 1);
+        this.parentElement = null;
+      },
+    };
+  };
   const body = { classList: classes(), append(element) { floating.push(element); } };
-  const doc = { ...target(), body, activeElement: body }, win = target();
+  const doc = { ...target(), body, activeElement: body, createElement: () => copyNode() }, win = target();
   const ticks = new Map(); let tickId = 0;
   globalThis.document = doc; globalThis.window = win;
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
@@ -30,14 +47,14 @@ function fixture({ reduced = true, getChildIds, acceptDrop } = {}) {
   };
   const elements = new Map();
   for (const [id, ids] of [['a', ['a1', 'a2', 'a3']], ['b', ['b1']], ['c', []]]) {
-    const makeList = () => ({ children: [], querySelectorAll() { return this.children; },
+    const makeList = () => ({ children: [], querySelectorAll() { return this.children.filter(element => element.dataset.task); },
       get childElementCount() { return this.children.length; },
       get offsetHeight() { return this.children.length * 100; },
       matches(selector) { return selector === '.task-list' && this === active; },
       getAnimations() { return []; },
       animate() { animations++; },
       insertBefore(element, next) {
-        element.parentElement.children.splice(element.parentElement.children.indexOf(element), 1);
+        if (element.parentElement) element.parentElement.children.splice(element.parentElement.children.indexOf(element), 1);
         const index = this.children.indexOf(next);
         this.children.splice(index < 0 ? this.children.length : index, 0, element);
         element.parentElement = this;
@@ -93,21 +110,14 @@ function fixture({ reduced = true, getChildIds, acceptDrop } = {}) {
             remove: () => { delete this.lastElementChild; },
           };
         },
-        cloneNode() {
-          return {
-            classList: classes(), dataset: { ...this.dataset }, style: { setProperty(name, value) { this[name] = value; } },
-            setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; },
-            animate() { animations++; return { finished: Promise.resolve() }; },
-            remove() { floating.splice(floating.indexOf(this), 1); },
-          };
-        },
+        cloneNode() { return copyNode(this.dataset); },
       };
       element.highlight = { offsetTop: -8, getBoundingClientRect: () => element.getBoundingClientRect() };
       elements.set(taskId, element);
       active.children.push(element);
     }
   }
-  const controller = attachTaskDrag({ board, getChildIds, onDrop(...args) {
+  const controller = attachTaskDrag({ board, getChildIds, previewChildren, onDrop(...args) {
     commits.push(args);
     return acceptDrop;
   }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
@@ -385,8 +395,17 @@ test('rightward drag previews nesting without resizing until drop, and insertion
   } finally { f.cleanup(); }
 });
 
-test('dragging a parent counts children across both sections, skips nesting slots and restores rejected drops', () => {
-  const f = fixture({ getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2', 'a3'] : [], acceptDrop: false });
+test('dragging a parent previews its children in both sections and restores rejected drops', () => {
+  const f = fixture({
+    getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2', 'a3'] : [],
+    previewChildren(taskId, from, to, index, done, children) {
+      const destination = f.board.lists.find(list => list.dataset.list === to);
+      destination.active.insertBefore(children.get('a2'), f.elements.get(taskId).nextElementSibling);
+      destination.completed.insertBefore(children.get('a3'), null);
+      return true;
+    },
+    acceptDrop: false,
+  });
   try {
     const [source, destination] = f.board.lists;
     const activeChild = f.elements.get('a2');
@@ -399,13 +418,19 @@ test('dragging a parent counts children across both sections, skips nesting slot
     destination.active.children.unshift(root);
 
     f.lift('a1');
-    assert.equal(f.floating[0].dataset.childCount, 2);
+    assert.equal(f.floating[0].classList.contains('task-drag-group'), true);
+    assert.equal(f.floating[0].children.length, 3);
+    assert.equal(f.floating[0].children[1].dataset.parentTask, 'a1');
+    assert.equal(source.active.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
+    assert.equal(source.completed.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
     assert.equal(activeChild.hidden, true);
     assert.equal(completedChild.hidden, true);
     assert.match(f.announcements.at(-1), /2 child tasks/);
     f.key('ArrowRight');
     f.key('ArrowDown');
     assert.deepEqual(f.order()[1], ['b-parent', 'b1', 'a1']);
+    assert.equal(destination.active.children.at(-1).classList.contains('task-drop-child'), true);
+    assert.equal(destination.completed.children[0].classList.contains('task-drop-child'), true);
     assert.equal(f.elements.get('a1').lastElementChild.hasAttribute('hidden'), true);
     f.key('ArrowUp');
     assert.deepEqual(f.order()[1], ['a1', 'b-parent', 'b1']);
@@ -416,6 +441,7 @@ test('dragging a parent counts children across both sections, skips nesting slot
     assert.equal(activeChild.hidden, false);
     assert.equal(completedChild.hidden, false);
     assert.deepEqual(source.completed.children, [completedChild]);
+    assert.deepEqual(destination.completed.children, []);
     assert.equal(f.pulses(), 0);
   } finally { f.cleanup(); }
 });

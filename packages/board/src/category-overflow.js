@@ -27,9 +27,8 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
       for (const tab of tabs) tab.hidden = false;
       widths = new Map(tabs.map(tab => [tab, tab.getBoundingClientRect().width]));
     }
-    const { columnGap } = getComputedStyle(navigation);
     const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(strip);
-    const budget = available - parseFloat(columnGap) - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd);
+    const budget = available - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd);
     label.hidden = true;
     let next = fittingTabs(tabs, budget - actions.getBoundingClientRect().width, widths);
     if (next.length < tabs.length) {

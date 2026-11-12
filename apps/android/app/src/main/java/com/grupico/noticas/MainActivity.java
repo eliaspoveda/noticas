@@ -219,6 +219,7 @@ public final class MainActivity extends Activity {
                 try {
                     String mime = path.endsWith(".js") ? "text/javascript"
                             : path.endsWith(".css") ? "text/css"
+                            : path.endsWith(".woff2") ? "font/woff2"
                             : path.endsWith(".svg") ? "image/svg+xml"
                             : path.endsWith(".html") ? "text/html" : "text/plain";
                     return new WebResourceResponse(mime, "UTF-8", 200, "OK",

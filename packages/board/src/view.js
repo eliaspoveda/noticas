@@ -104,7 +104,7 @@ export function taskHTML(task, listId, parentId) {
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
     <label class="task-check">
       <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${e(taskToggleLabel(task))}">
-      <span>${icon('check')}</span>
+      <span>${icon('task-check')}</span>
     </label>
     <div class="task-text">
       <div class="task-title">
@@ -128,7 +128,7 @@ function taskPromptFieldHTML(field, hint) {
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
-      <span class="task-check" aria-hidden="true"><span></span></span>
+      <span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>
       <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}</div>
     </article>
   </div>`;

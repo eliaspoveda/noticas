@@ -6,7 +6,7 @@ import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabe
 function taskCheckHTML(task) {
   return `<label class="task-check">
     <input type="checkbox" aria-label="${e(taskToggleLabel(task))}" ${task.done ? 'checked' : ''}>
-    <span>${icon('check')}</span>
+    <span>${icon('task-check')}</span>
   </label>`;
 }
 

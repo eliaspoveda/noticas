@@ -27,9 +27,9 @@ if (hosted) {
     passwordResetEnabled: true,
   });
   const worker = await readFile('scripts/sw.js', 'utf8');
-  const scripts = (await readdir(`${output}/src`)).filter(file => /\.(js|css)$/.test(file)).sort();
+  const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets];
-  const shell = [...staticAssets, ...scripts.map(file => `src/${file}`)];
+  const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
   const hash = createHash('sha256').update(worker).update(html);
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
   const version = hash.digest('hex').slice(0, 24);
@@ -47,7 +47,7 @@ if (hosted) {
   await cp(`${output}/${release}/src/auth-config.js`, `${output}/src/auth-config.js`);
   await writeFile(`${output}/sw.js`, [
     `const VERSION = ${JSON.stringify(version)};`,
-    `const SHELL = ${JSON.stringify([`${release}/`, releaseFavicon, ...staticAssets, ...scripts.map(file => `${release}/src/${file}`)])};`,
+    `const SHELL = ${JSON.stringify([`${release}/`, releaseFavicon, ...staticAssets, ...sourceAssets.map(file => `${release}/src/${file}`)])};`,
     worker,
   ].join('\n'));
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);

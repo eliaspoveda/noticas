@@ -1,3 +1,9 @@
+@font-face {
+  font-family:"Google Sans";
+  src:url("./google-sans-regular.woff2") format("woff2");
+  font-weight:400;
+  font-display:swap
+}
 :root {
   color-scheme:light dark;
   --paper-light:#f4f5f6;
@@ -517,16 +523,20 @@ input.list-title-input[type="text"] {
   .completed-section[open]::details-content { grid-template-rows:minmax(0,1fr); opacity:1 }
 }
 .task {
-  --task-title-line-height:21px;
+  --task-title-size:16px;
+  --task-title-line-height:24px;
+  --task-detail-size:14px;
+  --task-detail-line-height:20px;
+  --task-detail-spacing:2px;
   --task-circle-size:20px;
-  --task-circle-gap:18px;
+  --task-circle-gap:19px;
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
-  --task-indent:32px;
+  --task-indent:34px;
   margin-inline-start:var(--task-indent)
 }
 .task[data-task][data-parent-task]:not(.task-drop-placeholder)::after {
@@ -553,22 +563,35 @@ input.list-title-input[type="text"] {
   display:grid; place-items:center start; position:relative
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
+@property --task-ring-color {
+  syntax:"<color>";
+  inherits:true;
+  initial-value:transparent
+}
 .task-check>span {
   --task-ring-size:var(--task-circle-size);
-  color:var(--task-ink); border:1.8px solid currentColor; width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
-  place-content:center; pointer-events:none; transition:background 150ms,border-color 150ms
+  --task-ring-stroke:1.9px;
+  --task-ring-color:currentColor;
+  color:light-dark(#444746,#c4c7c5); width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
+  place-content:center; pointer-events:none; transition:background-color 150ms,--task-ring-color 150ms
 }
-.task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2; opacity:0 }
+.task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2 }
+.task-check circle {
+  r:calc(12px - var(--task-ring-stroke) / 2);
+  stroke-width:var(--task-ring-stroke);
+  stroke:var(--task-ring-color)
+}
+.task-check path { opacity:0 }
 :where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
-.task-check input:checked+span { border-color:transparent }
-.task-check input:checked+span svg { opacity:1 }
+.task-check input:checked+span { --task-ring-color:transparent }
+.task-check input:checked+span path { opacity:1 }
 .task-completing:not(.task) { overflow:hidden; pointer-events:none }
 .task-completing .task,.task.task-completing { background-color:transparent; animation:completion-glow 540ms ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--ease)
 }
 .task-completing .task-check>span::after {
-  content:""; position:absolute; inset:-2px; border:1px solid currentColor; border-radius:50%;
+  content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:50%;
   animation:check-ripple 400ms 45ms var(--ease) both
 }
 .task-completing .task-check>span::before {
@@ -584,24 +607,23 @@ input.list-title-input[type="text"] {
   stroke-dasharray:1; animation:check-draw 210ms 25ms ease-out both
 }
 .task-reopening .task-check>span { animation:check-return 340ms var(--ease) both }
-.task-reopening .task-check svg { opacity:1 }
 .task-reopening .task-check path {
-  stroke-dasharray:1; animation:check-draw 210ms ease-out reverse both
+  opacity:1; stroke-dasharray:1; animation:check-draw 210ms ease-out reverse both
 }
 @keyframes check-return {
-  0% { border-color:transparent; transform:scale(1.04) }
-  58% { border-color:currentColor; transform:scale(.94) }
-  100% { border-color:currentColor; transform:scale(1) }
+  0% { --task-ring-color:transparent; transform:scale(1.04) }
+  58% { --task-ring-color:currentColor; transform:scale(.94) }
+  100% { --task-ring-color:currentColor; transform:scale(1) }
 }
 @keyframes completion-glow {
   0%,100% { background-color:transparent }
   27% { background-color:color-mix(in srgb,var(--accent) 5%,transparent) }
 }
 @keyframes check-pop {
-  0% { transform:scale(.86); background-color:transparent; border-color:currentColor }
-  34% { transform:scale(1.13); background-color:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 40%,transparent) }
-  64% { transform:scale(.98); background-color:var(--accent-soft); border-color:color-mix(in srgb,var(--accent) 15%,transparent) }
-  100% { transform:scale(1); background-color:transparent; border-color:transparent }
+  0% { transform:scale(.86); background-color:transparent; --task-ring-color:currentColor }
+  34% { transform:scale(1.13); background-color:var(--accent-soft); --task-ring-color:color-mix(in srgb,var(--accent) 40%,transparent) }
+  64% { transform:scale(.98); background-color:var(--accent-soft); --task-ring-color:color-mix(in srgb,var(--accent) 15%,transparent) }
+  100% { transform:scale(1); background-color:transparent; --task-ring-color:transparent }
 }
 @keyframes check-ripple {
   from { opacity:.55; transform:scale(.85) }
@@ -654,8 +676,10 @@ input.list-title-input[type="text"] {
 .task-details-prompt>div { min-height:0; overflow:hidden }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
-.task h3 { font-size:15px; line-height:var(--task-title-line-height); font-weight:400; color:var(--task-ink); margin:0; white-space:pre-wrap }
-.task p { font-size:13px; color:var(--muted); line-height:1.4; white-space:pre-wrap; margin:2px 0 0 }
+.task-text,#task-screen textarea { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
+.task h3 { font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink); margin:0; white-space:pre-wrap }
+.task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
+.task p a { color:var(--ink); text-decoration:underline }
 .completed h3 { text-decoration:line-through; text-decoration-color:var(--subtle); color:var(--muted) }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
   .task-completing h3 { text-decoration:none }
@@ -1187,12 +1211,22 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+  :root:not([data-platform="android"]) .task {
+    --task-title-size:14px;
+    --task-title-line-height:20px;
+    --task-detail-size:12px;
+    --task-detail-line-height:16px;
+    --task-detail-spacing:0px;
+    --task-circle-gap:18px
+  }
   :root:not([data-platform="android"]) .task .task-check>span {
     --task-ring-size:17px;
-    border-width:2px;
+    --task-ring-stroke:2.35px;
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
+  :root:not([data-platform="android"]) .task p a { color:light-dark(#0b57d0,#a8c7fa); text-decoration:none }
+  :root:not([data-platform="android"]) .task p a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --task-fab-clearance:0px }
@@ -1233,8 +1267,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-picker { display:flex }
   .board { padding-bottom:20px }
   .list-head h2 { font-size:18px }
-  .task h3 { font-size:15px }
-  .task p { font-size:13px }
   .toast { gap:7px; width:max-content }
   .toast>span { max-width:160px }
   .toast .icon-button { width:36px; min-width:36px; height:40px }
@@ -1257,8 +1289,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .colour-swatch,.settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
-  .task-check>span { color:ButtonText; border-color:ButtonText }
-  .task-check input:checked+span { forced-color-adjust:none; border-color:transparent }
+  .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
   .category-tab-indicator { display:none }
   .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-pill,

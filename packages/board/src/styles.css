@@ -1198,7 +1198,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .list.drop-placeholder.list-gap-closed { display:none }
 .drag-ghost {
   --drag-shadow-transition:box-shadow 140ms var(--ease);
-  position:fixed!important; z-index:100; pointer-events:none;
+  position:fixed!important; z-index:100; pointer-events:none; opacity:1;
   box-shadow:0 16px 35px var(--drag-shadow-color,#0006);
   max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
 }

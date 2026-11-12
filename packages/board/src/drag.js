@@ -209,7 +209,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   function flyIntoCategory(ghost, target) {
     const remove = () => ghost.remove();
     if (reducedMotion()) return remove();
-    const animation = animateListFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1, 0]);
+    const animation = animateListFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1]);
     return animation.finished.then(remove, remove);
   }
   function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {

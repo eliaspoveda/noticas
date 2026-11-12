@@ -579,7 +579,7 @@ input.list-title-input[type="text"] {
 .task.task-drag-ghost {
   --task-indent:0px;
   --task-hover-opacity:1;
-  border-radius:8px; opacity:.97; background:var(--surface)
+  border-radius:8px; background:var(--surface)
 }
 .task-check {
   --task-check-height:32px;

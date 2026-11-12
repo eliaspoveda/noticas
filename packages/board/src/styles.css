@@ -1191,7 +1191,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .task .task-check>span {
     --task-ring-size:17px;
     border-width:2px;
-    margin-inline-start:calc((var(--task-circle-size) - var(--task-ring-size)) / 2)
+    /* Align the ring with the end of its column so the grid gap starts at the ring. */
+    margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
 }
 @media(width > 720px) {

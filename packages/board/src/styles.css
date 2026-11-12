@@ -434,6 +434,12 @@ input.list-title-input[type="text"] {
   font-size:13px; line-height:1.2; overflow-wrap:anywhere
 }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
+.task-draft {
+  display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
+  transition:grid-template-rows 220ms var(--ease),opacity 160ms ease
+}
+.task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
+.task-draft>.task { align-self:start }
 .task,.completed-toggle {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
   transition:background-color 220ms ease,border-color 140ms

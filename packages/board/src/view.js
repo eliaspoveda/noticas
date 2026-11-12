@@ -125,10 +125,12 @@ function taskPromptFieldHTML(field, hint) {
 }
 
 export function taskDraftHTML() {
-  return `<article class="task task-draft" aria-label="New task">
-    <span class="task-check" aria-hidden="true"><span></span></span>
-    <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}</div>
-  </article>`;
+  return `<div class="task-draft" inert>
+    <article class="task" aria-label="New task">
+      <span class="task-check" aria-hidden="true"><span></span></span>
+      <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}</div>
+    </article>
+  </div>`;
 }
 
 function listHTML(list, expanded) {

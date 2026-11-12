@@ -52,6 +52,7 @@ async function fixture() {
         insertAdjacentHTML(position, html) {
           assert.equal(position, 'afterbegin');
           const list = this, card = node();
+          card.firstElementChild = node();
           card.dataset = { listId: id };
           const fields = Object.fromEntries(['title', 'details'].map(field => {
             const container = node(), trigger = control('task.inline');

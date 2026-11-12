@@ -1173,10 +1173,11 @@ function addTask(listId) {
   closeMenu(false);
   const id = uid(), categoryId = state.selectedId;
   const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
-  activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
-  const card = activeTasks.firstElementChild;
-  const titleInput = card.querySelector('[name="title"]');
-  const detailsInput = card.querySelector('[name="details"]');
+  // Reopen a collapsing draft in place when Add task is clicked again.
+  if (!activeTasks.firstElementChild?.inert) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
+  const draft = activeTasks.firstElementChild;
+  const titleInput = draft.querySelector('[name="title"]');
+  const detailsInput = draft.querySelector('[name="details"]');
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
@@ -1186,10 +1187,13 @@ function addTask(listId) {
     events.abort();
     if (saveDraft) {
       const [task] = current().lists.find(list => list.id === listId).tasks;
-      card.outerHTML = taskHTML(task, listId);
+      draft.outerHTML = taskHTML(task, listId);
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
-      card.remove();
+      draft.inert = true;
+      const collapse = !reduce.matches && draft.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');
+      if (collapse) collapse.finished.then(() => { if (draft.inert) draft.remove(); }, () => {});
+      else draft.remove();
       if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
@@ -1197,10 +1201,14 @@ function addTask(listId) {
   activeInlineEdit = finish;
   const events = watchInlineEdit([titleInput, detailsInput], finish);
   for (const input of [titleInput, detailsInput]) {
+    input.value = '';
     resizeTaskInput(input);
-    input.addEventListener('input', () => resizeTaskInput(input));
+    input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
-  card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  // Measure the collapsed layout before starting the first transition.
+  if (!reduce.matches) draft.getBoundingClientRect();
+  draft.inert = false;
+  draft.firstElementChild.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   titleInput.focus({ preventScroll: true });
 }
 function removeEntity(kind, id, returnTo) {

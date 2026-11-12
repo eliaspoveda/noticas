@@ -334,11 +334,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
 .category-tab .category-name { contain:inline-size }
 .category-tab-indicator {
-  position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit; pointer-events:none
+  position:absolute; inset:auto 14px 0; height:2px;
+  border-radius:2px; background:var(--accent); pointer-events:none
 }
-.category-tab-indicator,.category-picker-label { background:var(--accent-fill) }
-.category-tab:hover { color:var(--ink) }
-.category-tab[aria-selected="true"],.category-picker-label { color:var(--accent-ink); font-weight:600 }
+.category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
+.category-tab[aria-selected="true"] { font-weight:600 }
+.category-picker-label { color:var(--accent-ink); background:var(--accent-fill); font-weight:600 }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
@@ -1292,8 +1293,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab-indicator { display:none }
-  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-pill,
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight
@@ -1303,7 +1302,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
-  .list-tab-indicator { forced-color-adjust:none; background:Highlight }
+  .category-tab-indicator,.list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
   .task.task-drop-placeholder { border:1px dashed CanvasText }
   .list-reorder-row.category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }

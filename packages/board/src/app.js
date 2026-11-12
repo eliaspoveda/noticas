@@ -681,8 +681,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   dragController = attachBoardDrags(board, tabs);
   if (!compactCategories() && switchingCategory && state.selectedId !== previousCategory && !reduce.matches) {
     const selected = document.querySelector(`#category-tab-${state.selectedId}`);
-    // Keep the fill behind the selected label throughout the transition.
-    selected?.querySelector('.category-tab-indicator')?.animate({ scale: ['.96 .9', '1 1'] }, {
+    selected?.querySelector('.category-tab-indicator')?.animate({ scale: ['.75 1', '1 1'] }, {
       duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)',
     });
   }

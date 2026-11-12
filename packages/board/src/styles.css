@@ -1126,9 +1126,11 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 #sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 #sync-notice button[hidden] { display:none }
 .list::before,.task-drop-placeholder::before {
-  content:""; position:absolute; inset:-1px; pointer-events:none; background:color-mix(in srgb,var(--accent) 7%,transparent)
+  content:""; position:absolute; inset:-1px; pointer-events:none
 }
+.list::before,.list-reorder-row.category-drop-placeholder { background:var(--control-hover) }
 .list::before { border-radius:inherit; opacity:0; transition:opacity 160ms ease }
+.task-drop-placeholder::before { background:color-mix(in srgb,var(--accent) 7%,transparent) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
@@ -1257,7 +1259,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
-  .list::before,.task-drop-placeholder::before,.category-drop-placeholder,.category-tab.tab-drop-placeholder .category-tab-content {
+  .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
+  .list-reorder-row.category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
+  .task-drop-placeholder::before,.category-drop-placeholder:not(.list-reorder-row),.category-tab.tab-drop-placeholder .category-tab-content {
     forced-color-adjust:none; background:Highlight; border-color:transparent
   }
 }

@@ -112,7 +112,7 @@ async function fixture() {
   const app = node(), board = node(), tabs = node(), dialog = node();
   Object.defineProperty(app, 'innerHTML', { set() { for (const list of lists.values()) list.cards.length = 0; } });
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['toast', 'category-manager', 'task-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'task-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer'].map(id => [`#${id}`, node()])]);
   doc.createElement = () => node();
   doc.querySelectorAll = () => [];
   doc.querySelector = selector => {

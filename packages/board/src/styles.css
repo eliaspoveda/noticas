@@ -230,7 +230,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .account-avatar svg { width:15px; height:15px }
 .task-search {
   --search-width:min(30vw,240px);
-  --search-panel-gap:6px;
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
   transition:width 220ms var(--ease),margin-inline-end 220ms var(--ease),opacity 160ms ease
 }
@@ -242,25 +241,33 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-cancel { display:none }
 .search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
-  position:absolute; inset:calc(100% + var(--search-panel-gap)) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
+  position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:8px 10px;
   border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
-.category-navigation:has(.task-search[data-search-row]:not([inert])) {
-  --search-row-height:56px;
-  position:relative; padding-block-end:var(--search-row-height);
-  min-height:calc(var(--search-toolbar-height,68px) + var(--search-row-height))
+#task-search-screen {
+  --search-result-highlight:var(--hover);
+  position:fixed; inset:var(--search-viewport-top,0px) auto auto var(--search-viewport-left,0px);
+  width:var(--search-viewport-width,100%); height:var(--search-viewport-height,100dvh);
+  max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
+  background:var(--paper); box-shadow:none; overflow:hidden
 }
-.task-search[data-search-row][inert] { display:none }
-.task-search[data-search-row]:not([inert]) {
-  position:absolute; inset:auto 0 8px; width:auto; z-index:3; transition:none
+#task-search-screen[open] { animation:none }
+#task-search-screen::backdrop { background:var(--paper) }
+#task-search-screen .task-search {
+  display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--board-gutter) 0; transition:none
 }
-.task-search[data-search-row] .search-field { display:flex; gap:8px }
-.task-search[data-search-row] input[type="search"] { min-height:48px; font-size:16px }
-.task-search[data-search-row] .search-cancel { display:inline-flex; flex:none; min-height:48px; padding-inline:10px; border-radius:8px }
-.task-search[data-search-row] .search-panel:not([hidden]) {
-  inset-inline:0; width:auto; max-height:min(480px,max(0px,calc(var(--search-space) - var(--search-panel-gap) - 8px)))
+:root:not([data-platform="android"]) #task-search-screen {
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
+#task-search-screen .search-field { display:flex; flex:none; gap:8px }
+#task-search-screen input[type="search"] { min-height:48px; font-size:16px }
+#task-search-screen .search-cancel { display:inline-flex; flex:none; min-height:48px; padding-inline:10px; border-radius:8px }
+#task-search-screen .search-panel:not([hidden]) {
+  position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
+  border:0; border-radius:0; background:none; box-shadow:none
+}
+#task-search-screen .search-results { flex:1; padding-block-end:8px }
 .search-status { margin:0; padding:8px 10px; color:var(--muted); line-height:1.45 }
 .search-results {
   list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
@@ -276,10 +283,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .search-result:active,
 :where(:root:not(.pointer-focus)) .search-result:focus-visible {
-  background:var(--paper)
+  background:var(--search-result-highlight,var(--paper))
 }
 @media (hover:hover) {
-  .search-result:hover { background:var(--paper) }
+  .search-result:hover { background:var(--search-result-highlight,var(--paper)) }
 }
 .search-result:focus-visible { outline-offset:-2px }
 .search-result-title { font-weight:600; line-height:1.4 }
@@ -1165,7 +1172,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     --list-width:100%; --list-header-touch:pan-x
   }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
-  .category-navigation { --search-toolbar-height:52px; order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
+  .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
   main:has(.list-tabs) .category-navigation { margin-bottom:0 }
   .list-tabs { display:flex }
   .desktop-category-navigation { display:none }

@@ -90,6 +90,7 @@ const backups = createBackups({
 });
 const categoryManager = document.querySelector('#category-manager');
 const taskScreen = document.querySelector('#task-screen');
+const searchScreen = document.querySelector('#task-search-screen');
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
@@ -620,6 +621,7 @@ function labelCategoryPanel() {
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false } = {}) {
+  if (searchScreen.open) closeTaskSearch(false);
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
@@ -1024,14 +1026,12 @@ function closeDialog(force = false) {
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
 function positionTaskSearch() {
-  const form = activeSearch();
-  if (!form) return;
-  const fullWidth = isAndroid || narrow.matches;
-  form.toggleAttribute('data-search-row', fullWidth);
-  if (!fullWidth) return;
   const viewport = window.visualViewport;
-  const bottom = viewport ? viewport.offsetTop + viewport.height : innerHeight;
-  form.style.setProperty('--search-space', `${bottom - form.getBoundingClientRect().bottom}px`);
+  if (!searchScreen.open || !viewport) return;
+  searchScreen.style.setProperty('--search-viewport-top', `${viewport.offsetTop}px`);
+  searchScreen.style.setProperty('--search-viewport-left', `${viewport.offsetLeft}px`);
+  searchScreen.style.setProperty('--search-viewport-width', `${viewport.width}px`);
+  searchScreen.style.setProperty('--search-viewport-height', `${viewport.height}px`);
 }
 function showTaskSearch(trigger) {
   activeInlineEdit?.();
@@ -1069,7 +1069,11 @@ function showTaskSearch(trigger) {
   form.reset();
   form.inert = false;
   trigger.setAttribute('aria-expanded', 'true');
-  positionTaskSearch();
+  if (isAndroid || narrow.matches) {
+    searchScreen.append(form);
+    searchScreen.showModal();
+    positionTaskSearch();
+  }
   input.focus({ preventScroll: true });
   trackOverlayHistory();
 }
@@ -1080,6 +1084,10 @@ function closeTaskSearch(restoreFocus = true) {
   form.querySelector('.search-panel').hidden = true;
   form.querySelector('.search-results').replaceChildren();
   const trigger = document.querySelector('[data-action="search"]');
+  if (searchScreen.open) {
+    searchScreen.close();
+    trigger.after(form);
+  }
   trigger.setAttribute('aria-expanded', 'false');
   if (restoreFocus) trigger.focus({ preventScroll: true });
   releaseOverlayHistory();
@@ -1741,7 +1749,7 @@ document.addEventListener('contextmenu', event => {
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (dialog.open) trackOverlayHistory();
-  if (!event.target.closest('.task-search,[data-action="search"]')) closeTaskSearch(false);
+  if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
     if (narrow.matches && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
@@ -1902,13 +1910,17 @@ document.addEventListener('keydown', event => {
     const index = tabs.indexOf(event.target);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     selectCategory(tabs[next].dataset.id);
-  } else if (!dialog.open && !categoryManager.open && !taskScreen.open && !dragController?.isDragging()) {
+  } else if (!dialog.open && !categoryManager.open && !taskScreen.open && !searchScreen.open && !dragController?.isDragging()) {
     boardNavigation?.handleKey(event);
   }
 });
 dismissOnBackdrop(dialog, dismissDialog, () => !dialog.querySelector('#task-discard-confirmation[open]')
   && dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
+searchScreen.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeTaskSearch();
+});
 dialog.addEventListener('cancel', event => {
   event.preventDefault();
   if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) dismissDialog();
@@ -2004,7 +2016,7 @@ if (sync) {
   account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
   account.showPairingApproval = request => {
-    const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface?.open);
+    const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
     if (activeDialog) {
       activeDialog.addEventListener('close', () => account.showPairingApproval(request), { once: true });
     } else if (account.id) {
@@ -2051,7 +2063,7 @@ if (!android && account.id && 'caches' in window && 'locks' in navigator) {
 }
 
 function showSharedTask(text, finishShare) {
-  const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface?.open);
+  const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
   if (activeDialog) {
     activeDialog.addEventListener('close', () => showSharedTask(text, finishShare), { once: true });
     return;

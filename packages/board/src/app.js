@@ -1023,6 +1023,16 @@ function closeDialog(force = false) {
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
+function positionTaskSearch() {
+  const form = activeSearch();
+  if (!form) return;
+  const fullWidth = isAndroid || narrow.matches;
+  form.toggleAttribute('data-search-row', fullWidth);
+  if (!fullWidth) return;
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : innerHeight;
+  form.style.setProperty('--search-space', `${bottom - form.getBoundingClientRect().bottom}px`);
+}
 function showTaskSearch(trigger) {
   activeInlineEdit?.();
   closeMenu(false);
@@ -1059,6 +1069,7 @@ function showTaskSearch(trigger) {
   form.reset();
   form.inert = false;
   trigger.setAttribute('aria-expanded', 'true');
+  positionTaskSearch();
   input.focus({ preventScroll: true });
   trackOverlayHistory();
 }
@@ -1744,6 +1755,7 @@ document.addEventListener('click', event => {
     case 'search':
       if (!closeTaskSearch()) showTaskSearch(target);
       break;
+    case 'search.close': closeTaskSearch(); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'category.picker': showMenu('category-picker', null, target); break;
     case 'category.select': selectCategory(id, undefined, {
@@ -1936,6 +1948,9 @@ window.addEventListener('resize', () => {
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, panelTrigger());
 }
+window.addEventListener('resize', positionTaskSearch);
+window.visualViewport?.addEventListener('resize', positionTaskSearch);
+window.visualViewport?.addEventListener('scroll', positionTaskSearch);
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 if (!isAndroid && window.visualViewport) {

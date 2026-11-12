@@ -57,6 +57,7 @@ function categoryNavigationHTML({ categories }, cat) {
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
+          ${button('search.close', t.cancel, null, 'search-cancel')}
         </div>
         <div class="search-panel" hidden>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>

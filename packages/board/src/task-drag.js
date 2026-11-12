@@ -308,7 +308,6 @@ export function attachTaskDrag({
     drag = null;
     input.release();
     if (!previous.active) return;
-    previous.arrow.classList.remove('is-visible');
     for (const { preview } of previous.children) preview.remove();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
@@ -328,6 +327,9 @@ export function attachTaskDrag({
       if (previous.revealed) previous.revealed.open = false;
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
+    previous.arrow.classList.remove('is-visible');
+    const parentId = previous.element.dataset.parentTask;
+    if (placed && parentId && parentId !== previous.parentId) previous.arrow.classList.add('is-confirmed');
     for (const { element } of previous.children) {
       element.classList.add('task-drop-placeholder', 'task-drop-child');
       element.hidden = false;

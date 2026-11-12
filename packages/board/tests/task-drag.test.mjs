@@ -403,6 +403,25 @@ test('rightward drag previews nesting without resizing until drop, and insertion
   } finally { f.cleanup(); }
 });
 
+test('the nesting arrow confirms a newly accepted parent during landing', async () => {
+  for (const acceptDrop of [true, false]) {
+    const f = fixture({ reduced: false, acceptDrop });
+    try {
+      const child = f.elements.get('a2');
+      f.lift('a2');
+      f.doc.emit('keydown', { key: 'ArrowRight', shiftKey: true });
+      const arrow = child.lastElementChild;
+      assert.equal(arrow.classList.contains('is-confirmed'), false);
+      f.key('Enter');
+      assert.equal(arrow.classList.contains('is-visible'), false);
+      assert.equal(arrow.classList.contains('is-confirmed'), acceptDrop);
+      assert.equal(child.dataset.parentTask, acceptDrop ? 'a1' : undefined);
+      await Promise.resolve();
+      assert.equal(child.lastElementChild, undefined);
+    } finally { f.cleanup(); }
+  }
+});
+
 test('dragging a parent previews its children in both sections and restores rejected drops', () => {
   const f = fixture({
     getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2', 'a3'] : [],

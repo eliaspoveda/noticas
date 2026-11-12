@@ -584,6 +584,17 @@ input.list-title-input[type="text"] {
     transition:opacity 150ms ease,translate 150ms var(--ease),visibility 150ms
   }
   .task-drop-nesting-arrow.is-visible { translate:0 }
+  .task-drop-nesting-arrow.is-confirmed {
+    visibility:visible; color:var(--ink); transition:none;
+    animation:task-nesting-confirmed 150ms ease-out both
+  }
+  @keyframes task-nesting-confirmed {
+    0% { opacity:1; translate:0; scale:1 }
+    20% { opacity:1; translate:-1px -1px; scale:.88 }
+    48% { opacity:1; translate:4px 1px; scale:1.14 }
+    68% { opacity:.85; translate:2px 0; scale:1 }
+    100% { opacity:0; translate:2px 0; scale:1 }
+  }
   @starting-style {
     .task-drop-nesting-arrow.is-visible { opacity:0; translate:-4px 0 }
   }

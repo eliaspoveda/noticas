@@ -83,6 +83,16 @@ function fixture({ reduced = true } = {}) {
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
+        insertAdjacentHTML() {
+          const attributes = new Set();
+          this.lastElementChild = {
+            classList: classes(),
+            setAttribute(name) { attributes.add(name); },
+            toggleAttribute(name, value) { if (value) attributes.add(name); else attributes.delete(name); },
+            hasAttribute(name) { return attributes.has(name); },
+            remove: () => { delete this.lastElementChild; },
+          };
+        },
         cloneNode() {
           return {
             classList: classes(), dataset: { ...this.dataset }, style: { setProperty(name, value) { this[name] = value; } },
@@ -325,7 +335,7 @@ test('mouse card dragging, both scrolling axes and normal settling motion are su
   } finally { f.cleanup(); }
 });
 
-test('rightward drag indents in place and insertion before a child inherits its parent', () => {
+test('rightward drag previews nesting without resizing until drop, and insertion before a child inherits its parent', () => {
   const f = fixture();
   try {
     const child = f.elements.get('a2');
@@ -337,12 +347,16 @@ test('rightward drag indents in place and insertion before a child inherits its 
     const y = box.top + 20;
     f.pointer('a2');
     f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
-    assert.equal(child.dataset.parentTask, 'a1');
+    assert.equal(child.dataset.parentTask, undefined);
+    assert.equal(child.lastElementChild.hasAttribute('hidden'), false);
     assert.equal(f.floating[0].style.width, '268px');
-    assert.equal(f.floating[0].style.height, '104px');
-    assert.equal(f.floating[0].dataset.parentTask, 'a1');
+    assert.equal(f.floating[0].style.height, '84px');
+    assert.equal(f.floating[0].dataset.parentTask, undefined);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 30, clientY: y });
+    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
     f.key('Escape');
     assert.equal(child.dataset.parentTask, undefined);
+    assert.equal(child.lastElementChild, undefined);
 
     f.pointer('a2');
     f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 45, clientY: y });
@@ -351,6 +365,8 @@ test('rightward drag indents in place and insertion before a child inherits its 
     f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
     f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 45, clientY: y });
     assert.deepEqual(f.commits, [['a2', 'a', 'a', 1, false, 'a1']]);
+    assert.equal(child.dataset.parentTask, 'a1');
+    assert.equal(child.lastElementChild, undefined);
 
     f.pointer('a3');
     f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 20, clientY: y });
@@ -360,8 +376,9 @@ test('rightward drag indents in place and insertion before a child inherits its 
 
     f.lift('a2');
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
+    assert.equal(child.lastElementChild.hasAttribute('hidden'), true);
     assert.equal(f.floating[0].style.width, '268px');
-    assert.equal(f.floating[0].style.height, '84px');
+    assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
   } finally { f.cleanup(); }

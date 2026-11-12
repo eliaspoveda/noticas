@@ -1,4 +1,5 @@
 import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
+import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
 const INDENT_DISTANCE = 20;
@@ -95,10 +96,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const root = above?.dataset.parentTask ?? above?.dataset.task;
     const parentId = root && root !== drag.element.dataset.task &&
       (below?.dataset.parentTask === root || indent > 0 || (indent === 0 && drag.parentId === root)) ? root : null;
-    if (previous.taskGroup === taskGroup && previous.index === index &&
-        (drag.element.dataset.parentTask ?? null) === parentId) return;
-    if (parentId) drag.element.dataset.parentTask = parentId;
-    else delete drag.element.dataset.parentTask;
+    drag.targetParentId = parentId;
+    drag.arrow.toggleAttribute('hidden', !parentId);
+    if (previous.taskGroup === taskGroup && previous.index === index) return;
     const before = positions();
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
@@ -121,6 +121,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag.valid = Boolean(target);
     if (!target) {
       drag.belowCompleted = null;
+      drag.arrow.setAttribute('hidden', '');
       return;
     }
     const section = taskGroupFor(target, true).parentElement;
@@ -178,6 +179,10 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     sizeGhostToHighlight(drag, rect);
     follow();
     drag.element.classList.add('task-drop-placeholder');
+    drag.element.insertAdjacentHTML('beforeend', icon('subtask'));
+    drag.arrow = drag.element.lastElementChild;
+    drag.arrow.classList.add('task-drop-nesting-arrow');
+    drag.arrow.toggleAttribute('hidden', !drag.targetParentId);
     if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
@@ -195,14 +200,15 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     drag = null;
     input.release();
     if (!previous.active) return;
+    previous.arrow.remove();
     if (cancelled) {
-      if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
-      else delete previous.element.dataset.parentTask;
       movePlaceholder(previous.element, previous.source, previous.next);
       if (previous.revealed) previous.revealed.open = false;
       announce('Task move cancelled. Position unchanged.');
     } else {
       previous.element.dataset.listId = destination.list.dataset.list;
+      if (previous.targetParentId) previous.element.dataset.parentTask = previous.targetParentId;
+      else delete previous.element.dataset.parentTask;
       if (previous.completed && !tasks(previous.source).length) previous.source.parentElement.open = false;
     }
     if (previous.completed) previous.source.parentElement.classList.remove('completed-drag-source');
@@ -210,7 +216,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
     if (!cancelled) {
-      onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
+      onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.targetParentId);
     }
     const rect = sizeGhostToHighlight(previous);
     const settle = () => {
@@ -259,8 +265,9 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const peers = tasks(source);
     const next = peers[peers.indexOf(element) + 1] ?? null;
     const list = listFor(element);
-    drag = { element, highlight: element.querySelector('.task-highlight'), source, next, list, listId: element.dataset.listId, parentId: element.dataset.parentTask,
-      completed: source === taskGroupFor(list, true), ...extra };
+    const parentId = element.dataset.parentTask ?? null;
+    drag = { element, highlight: element.querySelector('.task-highlight'), source, next, list, listId: element.dataset.listId,
+      parentId, targetParentId: parentId, completed: source === taskGroupFor(list, true), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

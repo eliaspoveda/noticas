@@ -1194,14 +1194,14 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .list.drop-placeholder.list-gap-closed { display:none }
 .drag-ghost {
   --drag-shadow-transition:box-shadow 140ms var(--ease);
-  position:fixed!important; z-index:100; pointer-events:none;
+  position:fixed!important; z-index:100; pointer-events:none; opacity:1;
   box-shadow:0 16px 35px var(--drag-shadow-color,#0006);
   max-height:calc(100dvh - 50px); overflow:hidden; will-change:transform; margin:0!important
 }
-.task-drag-ghost,.list-reorder-row.drag-ghost { transition:var(--drag-shadow-transition) }
-:is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
+.task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
+:is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
 @starting-style {
-  .task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost { --drag-shadow-color:transparent }
+  .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
 }
 @property --list-preview-progress {
   syntax:"<number>";

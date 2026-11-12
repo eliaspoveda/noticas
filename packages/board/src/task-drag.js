@@ -2,7 +2,8 @@ import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
-const INDENT_DISTANCE = 20;
+const INDENT_DISTANCE = 40;
+const OUTDENT_DISTANCE = 20;
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -174,7 +175,8 @@ export function attachTaskDrag({
     const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
     const dx = drag.x - drag.startX;
-    const indent = target !== drag.list || Math.abs(dx) < INDENT_DISTANCE ? 0 : Math.sign(dx);
+    const distance = dx > 0 ? INDENT_DISTANCE : OUTDENT_DISTANCE;
+    const indent = target !== drag.list || Math.abs(dx) < distance ? 0 : Math.sign(dx);
     place(target, completed, next < 0 ? others.length : next, indent);
   }
   function follow() {

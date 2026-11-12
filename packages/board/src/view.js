@@ -48,7 +48,7 @@ function categoryNavigationHTML({ categories }, cat) {
       <button type="button" id="desktop-category-picker" ${pickerAttrs} aria-label="${t.categories}"><span class="category-overflow-label" data-menu-label="${t.moreCategories}" hidden>${t.more}</span>${icon('chevron-down')}</button>
     </div>
     <div class="category-picker">
-      <button type="button" id="active-category" ${pickerAttrs}><span class="category-pill">
+      <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         <span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
     </div>

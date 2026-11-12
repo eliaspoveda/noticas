@@ -1179,6 +1179,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-circle-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
   .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
+  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) { padding-block-end:0 }
   .completed-toggle { min-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }

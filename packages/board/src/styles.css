@@ -322,24 +322,20 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab[hidden] { display:none }
 .board-navigation>.icon-button { border-radius:6px }
-.category-tab-content,.category-pill,.category-picker-label { border-radius:999px }
-.category-tab-content { position:relative; display:flex; align-items:center; min-width:0 }
-.category-pill,.category-picker-label {
-  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px
+.category-tab-content,.category-picker-label {
+  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px; border-radius:999px
 }
-.category-tab .category-pill {
-  position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr)
-}
+.category-tab-content { display:grid; grid-template-columns:minmax(0,1fr) }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
-.category-tab .category-pill::before,.category-tab .category-name { grid-area:1/1 }
-.category-tab .category-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
+.category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
+.category-tab-content::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
 .category-tab .category-name { contain:inline-size }
-.category-tab-indicator {
-  position:absolute; inset-block:0; left:0; width:100%; border-radius:inherit; pointer-events:none
+.category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
+.category-tab[aria-selected="true"] { font-weight:600 }
+.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.drag-ghost)) .category-tab-content {
+  outline:1px solid var(--accent)
 }
-.category-tab-indicator,.category-picker-label { background:var(--accent-fill) }
-.category-tab:hover { color:var(--ink) }
-.category-tab[aria-selected="true"],.category-picker-label { color:var(--accent-ink); font-weight:600 }
+.category-picker-label { color:var(--accent-ink); background:var(--accent-fill); font-weight:600 }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
@@ -1314,8 +1310,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab-indicator { display:none }
-  .category-tab[aria-selected="true"]:not(.tab-drop-placeholder) .category-pill,
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight

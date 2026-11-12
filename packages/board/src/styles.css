@@ -599,9 +599,7 @@ input.list-title-input[type="text"] {
 .task-drag-ghost { background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface) }
 .task-drag-group { display:flex; flex-direction:column }
 .task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
-.task-drag-group>.task:first-child {
-  padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 2px
-}
+.task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }
 .task-check {
   --task-check-height:32px;
   width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
@@ -1218,7 +1216,6 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   overflow:hidden; will-change:transform; margin:0!important
 }
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
-.task-drag-group.drag-ghost-settling { opacity:0; transition:opacity 160ms ease,var(--drag-shadow-transition) }
 :is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
 @starting-style {
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
@@ -1253,7 +1250,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
-  .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
+  :is(.task[data-task]:not([data-parent-task]),.task-drag-group>.task:first-child):has(+ .task[data-parent-task]) .task-check {
+    margin-block-end:-4px
+  }
   .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) {
     --task-highlight-block-padding:1px;
     padding-block-end:0

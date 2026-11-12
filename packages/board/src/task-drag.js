@@ -94,10 +94,16 @@ export function attachTaskDrag({
       ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
-  function sizeGhostToHighlight({ element, ghost, highlight, children }, rect = highlight.getBoundingClientRect()) {
+  function ghostRect({ element, highlight, children }) {
+    const rect = highlight.getBoundingClientRect();
+    // The joined placeholder starts at the row edge, above the individual text highlight.
+    return children.length ? { left: rect.left, top: element.getBoundingClientRect().top, width: rect.width } : rect;
+  }
+  function sizeGhostToHighlight(task, rect = ghostRect(task)) {
+    const { element, ghost, highlight, children } = task;
     ghost.style.width = `${rect.width}px`;
-    ghost.style.setProperty('--task-highlight-block-padding', `${-highlight.offsetTop}px`);
     if (!children.length) {
+      ghost.style.setProperty('--task-highlight-block-padding', `${-highlight.offsetTop}px`);
       ghost.style.height = `${rect.height}px`;
       if (element.dataset.parentTask) ghost.dataset.parentTask = element.dataset.parentTask;
       else delete ghost.dataset.parentTask;
@@ -238,24 +244,40 @@ export function attachTaskDrag({
     const parent = copyTaskCard(drag.element);
     delete parent.dataset.parentTask;
     ghost.append(parent);
-    for (const { element } of drag.children) {
-      const child = copyTaskCard(element);
-      child.dataset.parentTask = drag.element.dataset.task;
-      ghost.append(child);
+    for (const child of drag.children) {
+      child.ghost = copyTaskCard(child.element);
+      child.ghost.dataset.parentTask = drag.element.dataset.task;
+      ghost.append(child.ghost);
     }
     return ghost;
+  }
+  function separateChildLandings({ element: parent, children }) {
+    // Capture the starting positions before taking any rows out of the floating group.
+    const separate = children
+      .filter(({ element }) => element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task)
+      .map(({ element, ghost }) => ({ element, row: ghost, origin: ghost.querySelector('.task-highlight').getBoundingClientRect() }));
+    return separate.flatMap(({ element, row, origin }) => {
+      row.remove();
+      if (element.closest('.completed-section:not([open])')) return [];
+      const highlight = element.querySelector('.task-highlight');
+      const target = highlight.getBoundingClientRect();
+      const ghost = createDragGhost(row, document.body, target, 'task-drag-ghost', true);
+      ghost.style.transform = `translate3d(${origin.left}px, ${origin.top}px, 0)`;
+      sizeGhostToHighlight({ element, ghost, highlight, children: [] }, target);
+      return [{ ghost, target }];
+    });
   }
   function begin() {
     settlePrevious?.();
     onStart();
     drag.active = true;
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
-    const rect = drag.highlight.getBoundingClientRect();
-    drag.offsetX = drag.startX - rect.left;
-    drag.offsetY = drag.startY - rect.top;
     const sourceTasks = tasks(drag.source);
     drag.next = sourceTasks[sourceTasks.indexOf(drag.element) + 1] ?? null;
     prepareChildren();
+    const rect = ghostRect(drag);
+    drag.offsetX = drag.startX - rect.left;
+    drag.offsetY = drag.startY - rect.top;
     drag.ghost = createTaskGhost(rect);
     sizeGhostToHighlight(drag, rect);
     follow();
@@ -306,14 +328,16 @@ export function attachTaskDrag({
       if (previous.revealed) previous.revealed.open = false;
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
-    for (const { element } of previous.children) element.hidden = false;
-    // Reveal the parent with its children while the floating group fades out.
-    if (previous.children.length) previous.element.classList.remove('task-drop-placeholder');
+    for (const { element } of previous.children) {
+      element.classList.add('task-drop-placeholder', 'task-drop-child');
+      element.hidden = false;
+    }
     if (previous.completedSource) {
       previous.completedSource.classList.remove('completed-drag-source');
       if (placed && !tasks(taskGroupFor(previous.list, true)).length) previous.completedSource.open = false;
     }
     if (previous.completedSource || destination.completed || previous.children.length) updateCompletedCounts();
+    const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
     const settle = () => {
       if (settlePrevious !== settle) return;
@@ -321,6 +345,8 @@ export function attachTaskDrag({
       previous.ghost.remove();
       previous.arrow.remove();
       previous.element.classList.remove('task-drop-placeholder');
+      for (const { ghost } of childLandings) ghost.remove();
+      for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
       if (!previous.element.isConnected) return;
       const focused = document.activeElement;
       if (previous.keyboard) {
@@ -330,7 +356,12 @@ export function attachTaskDrag({
       }
     };
     settlePrevious = settle;
-    settleDragGhost(previous.ghost, rect, reducedMotion, settle);
+    let remaining = childLandings.length + 1;
+    const finishLanding = () => {
+      if (--remaining === 0) settle();
+    };
+    for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding);
+    settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding);
     if (placed) pulse(12);
   }
   function up(event) {
@@ -356,7 +387,7 @@ export function attachTaskDrag({
       }
     }
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const rect = drag.highlight.getBoundingClientRect();
+    const rect = ghostRect(drag);
     drag.x = rect.left + drag.offsetX; drag.y = rect.top + drag.offsetY;
     follow();
   }

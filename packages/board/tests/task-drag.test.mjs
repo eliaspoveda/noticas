@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attachTaskDrag } from '../src/task-drag.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
-function fixture({ reduced = true, getChildIds, previewChildren, acceptDrop } = {}) {
+function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acceptDrop } = {}) {
   const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]));
   const target = () => ({
     handlers: new Map(),
@@ -115,6 +115,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, acceptDrop } = 
   }
   const controller = attachTaskDrag({ board, getChildIds, previewChildren, onDrop(...args) {
     commits.push(args);
+    commitDrop?.(...args);
     return acceptDrop;
   }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
   return { board, doc, win, controller, commits, floating, elements, announcements,
@@ -453,11 +454,20 @@ test('dragging a parent previews its children in both sections and restores reje
   } finally { f.cleanup(); }
 });
 
-test('a dropped group reveals its parent and children before the floating card finishes settling', async () => {
-  const f = fixture({ reduced: false, getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2'] : [] });
+test('a dropped group keeps its slot highlighted and reveals all rows together after settling', async () => {
+  const f = fixture({
+    reduced: false,
+    getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2'] : [],
+    commitDrop() {
+      const parent = f.elements.get('a1');
+      const child = f.elements.get('a2');
+      parent.parentElement.insertBefore(child, parent.nextElementSibling);
+    },
+  });
   try {
     const parent = f.elements.get('a1');
     const child = f.elements.get('a2');
+    child.dataset.parentTask = 'a1';
     f.lift('a1');
     assert.equal(parent.classList.contains('task-drop-placeholder'), true);
     assert.equal(child.hidden, true);
@@ -465,9 +475,14 @@ test('a dropped group reveals its parent and children before the floating card f
     f.key('Enter');
     assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false, null]]);
     assert.equal(f.floating[0].classList.contains('drag-ghost-settling'), true);
-    assert.equal(parent.classList.contains('task-drop-placeholder'), false);
+    assert.equal(parent.classList.contains('task-drop-placeholder'), true);
+    assert.equal(child.classList.contains('task-drop-child'), true);
+    assert.equal(child.classList.contains('task-drop-placeholder'), true);
     assert.equal(child.hidden, false);
     await Promise.resolve();
     assert.equal(f.floating.length, 0);
+    assert.equal(parent.classList.contains('task-drop-placeholder'), false);
+    assert.equal(child.classList.contains('task-drop-placeholder'), false);
+    assert.equal(child.classList.contains('task-drop-child'), false);
   } finally { f.cleanup(); }
 });

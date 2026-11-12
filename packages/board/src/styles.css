@@ -572,10 +572,9 @@ input.list-title-input[type="text"] {
 .task a,.task-field-edit,.task-check input { cursor:inherit }
 .task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-.task.task-drag-ghost {
-  --task-indent:0px;
-  --task-hover-opacity:1;
-  border-radius:8px; background:var(--surface)
+.task-drag-ghost {
+  border-radius:8px;
+  background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)
 }
 .task-check {
   --task-check-height:32px;

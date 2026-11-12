@@ -3,6 +3,13 @@ import { canAddSubtasks, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
+function taskCheckHTML(task) {
+  return `<label class="task-check">
+    <input type="checkbox" aria-label="${e(taskToggleLabel(task))}" ${task.done ? 'checked' : ''}>
+    <span>${icon('check')}</span>
+  </label>`;
+}
+
 export function showTaskScreen({ dialog, list, task, lists, update, move, onClose, dismissOnBackdrop }) {
   dialog.setAttribute('aria-label', task.title);
   dialog.innerHTML = `
@@ -12,7 +19,10 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
         ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
       </header>
       ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
-      <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
+      <div class="task-screen-title">
+        ${taskCheckHTML(task)}
+        <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
+      </div>
       <label class="task-screen-details">
         ${icon('details')}
         <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
@@ -26,7 +36,6 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
     ${storageWarningHTML('task-screen-warning')}
-    <footer>${button('task.screen-toggle', task.done ? t.reopenTask : t.markCompleted, null, 'primary-button')}</footer>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${t.moveTaskTo}</h2>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
@@ -34,6 +43,7 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     </dialog>`;
 
   const title = dialog.querySelector('[name="title"]');
+  const completion = dialog.querySelector('.task-screen-title input');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
@@ -64,17 +74,15 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     if (!apply({ type: 'task.edit', taskId: task.id, ...next })) return false;
     saved = next;
     dialog.setAttribute('aria-label', next.title);
+    completion.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
     return true;
   }
 
   function addSubtaskRow(subtask) {
     const row = document.createElement('li');
     row.className = 'task-screen-subtask';
-    row.innerHTML = `<label class="task-check">
-      <input type="checkbox" aria-label="${e(taskToggleLabel(subtask))}" ${subtask.done ? 'checked' : ''}>
-      <span>${icon('check')}</span>
-    </label>
-    <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>`;
+    row.innerHTML = `${taskCheckHTML(subtask)}
+      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');
     field.value = subtask.title;
@@ -139,12 +147,13 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
   }
 
   function close(action) {
-    if (!commit()) return;
+    if (!commit()) return false;
     events.abort();
     if (picker.open) picker.close();
     dialog.close();
     dialog.replaceChildren();
     onClose({ edited, action });
+    return true;
   }
   const back = () => picker.open ? picker.close() : close();
 
@@ -180,7 +189,9 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
   }, { signal });
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
-  dialog.querySelector('[data-action="task.screen-toggle"]').addEventListener('click', () => close('toggle'), { signal });
+  completion.addEventListener('change', () => {
+    if (!close('toggle')) completion.checked = task.done;
+  }, { signal });
   trigger.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
     choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',

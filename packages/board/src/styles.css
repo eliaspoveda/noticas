@@ -234,6 +234,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transition:background-color 140ms
 }
 .account-avatar svg { display:block; width:15px; height:15px }
+.icon-button>.account-avatar { width:24px; height:24px }
 @media (hover:hover) {
   .icon-button[data-action="account.menu"]:hover>.account-avatar {
     background-color:color-mix(in srgb,light-dark(var(--surface),var(--control-hover)) 50%,transparent)

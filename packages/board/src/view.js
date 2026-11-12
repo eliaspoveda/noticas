@@ -25,7 +25,7 @@ export function accountAvatarHTML() {
 function accountButtonHTML(dialogAttrs) {
   if (!account.id) return '';
   return `<button type="button" class="icon-button" data-action="account.menu" ${dialogAttrs}
-    aria-label="${t.account}" data-tooltip="${t.account}">${accountAvatarHTML()}</button>`;
+    aria-label="${t.account}" data-tooltip="${e(account.email || t.account)}">${accountAvatarHTML()}</button>`;
 }
 
 function categoryNavigationHTML({ categories }, cat) {

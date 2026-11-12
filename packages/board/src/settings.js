@@ -5,15 +5,6 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { currentTheme, selectTheme } from './theme.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
-function syncButton(status) {
-  if (!status) return '';
-  return `<button type="button" data-action="sync" data-mode="${e(status.mode)}" aria-haspopup="dialog"
-    aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
-    <span id="settings-sync-label">${t.syncStatus}</span>
-    <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status">${e(status.label)}</span></span>
-  </button>`;
-}
-
 export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
   const content = `<div class="account-menu">
@@ -24,21 +15,27 @@ export function accountMenuHTML() {
     <div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
         `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
-      ${button('settings.page', t.settings, null, '', 'aria-haspopup="dialog"')}
+      ${colourRow('avatar', t.avatarColour)}
+      ${account.passwordSync ? button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
     </div>
-    ${account.signOut ? `<div class="settings-actions">${button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"')}</div>` : ''}
+    ${account.signOut || account.deleteAccount ? `<div class="settings-actions">
+      ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
+      ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
+    </div>` : ''}
   </div>`;
   return compactDialogHTML(t.account, content, null, { hideTitle: true });
 }
 
+const colourAction = name => name === 'avatar' ? 'account.avatar' : 'settings.highlight';
+
 function colourRow(name, label) {
   const colour = document.documentElement.dataset[name];
-  return `<button type="button" data-action="settings.${name}" aria-haspopup="dialog">
+  return `<button type="button" data-action="${colourAction(name)}" aria-haspopup="dialog">
     <span>${label}</span><span class="settings-value" data-settings-colour="${name}">${t.colours[colour] || t.colours.yellow}</span>
   </button>`;
 }
 
-export function settingsHTML({ syncStatus, haptics }) {
+export function settingsHTML({ hasRecoveryCopies, haptics }) {
   const content = `<div class="settings-page">
     <section class="settings-actions">
       <h3>${t.appearance}</h3>
@@ -52,15 +49,8 @@ export function settingsHTML({ syncStatus, haptics }) {
       <h3>${t.backups}</h3>
       ${button('backup.export', t.exportBackup)}
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
+      ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
     </section>
-    ${account.id ? `<section class="settings-actions">
-      <h3>${t.accountSettings}</h3>
-      <div class="settings-account-email"><span>${t.email}</span><span class="settings-value">${e(account.email || t.account)}</span></div>
-      ${colourRow('avatar', t.avatarColour)}
-      ${syncButton(syncStatus)}
-      ${account.passwordSync ? button('settings.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
-      ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
-    </section>` : ''}
     ${isAndroid ? `<section class="settings-actions">
       <h3>${t.deviceSettings}</h3>
       <label class="settings-haptics">
@@ -75,14 +65,6 @@ export function settingsHTML({ syncStatus, haptics }) {
     </footer>
   </div>`;
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
-}
-
-export function updateSettingsSync(dialog, { mode, label }) {
-  const control = dialog.open && dialog.querySelector('[data-action="sync"][data-mode]');
-  if (!control) return;
-  if (control.dataset.mode !== mode) control.dataset.mode = mode;
-  const status = control.querySelector('[role="status"]');
-  if (status.textContent !== label) status.textContent = label;
 }
 
 export function positionAccountMenu(dialog, trigger) {
@@ -161,7 +143,7 @@ export function createColourSettings(dialog, storage) {
   function show(name, openPanel) {
     const { key, label, saveFailed } = preferences[name];
     const content = `<div class="settings-content">${colourPickerHTML(name, root.dataset[name])}</div>`;
-    openPanel(`settings.${name}`, compactDialogHTML(label, content, null, { headerBack: true }));
+    openPanel(colourAction(name), compactDialogHTML(label, content, null, { headerBack: true }));
     dialog.querySelector('#dialog-title').focus();
     const picker = dialog.querySelector(`#${name}-picker`);
     const status = picker.querySelector('.colour-status');

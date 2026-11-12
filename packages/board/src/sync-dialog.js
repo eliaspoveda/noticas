@@ -25,6 +25,7 @@ function reviewChanges(issues) {
 }
 
 function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBackdrop }) {
+  const panel = dialog.firstElementChild;
   const confirmation = document.createElement('dialog');
   const titleId = 'recovery-confirmation-title';
   const copy = recovery.side === 'cloud' ? 'Cloud copy' : 'Device copy';
@@ -46,7 +47,7 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, dismissOnBack
   confirmation.addEventListener('close', () => {
     dialog.removeEventListener('close', dismiss);
     confirmation.remove();
-    if (!dialog.open) return;
+    if (!dialog.open || !panel.isConnected) return;
     const focus = trigger.isConnected ? trigger
       : dialog.querySelector('[data-remove-recovery]') || dialog.querySelector('#dialog-title');
     focus?.focus({ preventScroll: true });
@@ -73,7 +74,6 @@ export function showSyncDialog(options) {
   const { sync, workspace, dialog, open, close, download, back, restore, pair, scan, dismissOnBackdrop } = options;
   const { label, mode, detail } = sync.status;
   const conflict = sync.conflict;
-  const recoveries = sync.recoveries();
   const recoveryKey = mode === 'setup' ? newRecoveryKey() : '';
   const usesRecoveryKey = Boolean(recoveryKey) || mode === 'unlock';
   const review = conflict?.issues;
@@ -119,17 +119,7 @@ export function showSyncDialog(options) {
     ${detail ? `<p class="dialog-description">${e(detail)}</p>` : ''}
     ${controls}
     <p class="danger-text" id="sync-error" role="alert" hidden></p>
-    ${scan ? `<button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>` : ''}
-    ${recoveries.length ? `<section class="sync-recoveries" aria-label="Recovery copies">
-      <h3>Recovery copies</h3>
-      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} in Settings. Backup files are plain text.</p>
-      ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
-        <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
-        <small>${e(new Date(savedAt).toLocaleString())}</small></div>
-        <button type="button" class="text-button" data-recovery="${i}">Download</button>
-        <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
-      </div>`).join('')}
-    </section>` : ''}`;
+    ${scan ? `<button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>` : ''}`;
   const dismiss = back ? '' : button('dialog.close', t.cancel, null, 'secondary-button');
   const actions = dismiss + primary;
   const title = review ? t.reviewChanges : conflict ? 'Choose a workspace' : label;
@@ -214,6 +204,22 @@ export function showSyncDialog(options) {
       };
     }
   }
+}
+
+export function showRecoveryCopies({ sync, dialog, open, download, dismissOnBackdrop }) {
+  const recoveries = sync.recoveries();
+  const content = recoveries.length ? `<section class="sync-recoveries" aria-label="${t.recoveryCopies}">
+      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} in Settings. Backup files are plain text.</p>
+      ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
+        <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
+        <small>${e(new Date(savedAt).toLocaleString())}</small></div>
+        <button type="button" class="text-button" data-recovery="${i}">Download</button>
+        <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
+      </div>`).join('')}
+    </section>`
+    : '<p class="dialog-description">There are no recovery copies on this device.</p>';
+  open(compactDialogHTML(t.recoveryCopies, content, null, { wide: true, headerBack: true }));
+  dialog.querySelector('#dialog-title').focus();
   for (const button of dialog.querySelectorAll('[data-recovery]')) {
     button.onclick = () => download(recoveries[button.dataset.recovery].backup, 'recovery');
   }

@@ -7,8 +7,8 @@ Open [Noticas on the web](https://noticas.grupico.com) or install the personal A
 ## Backups and recovery
 
 - In **Settings → Backups**, export or restore a JSON backup. Restoring replaces the current workspace and syncs the replacement when online. Local workspace copies and exported backups are plain text.
-- If edits from different devices conflict, open the board notice or **Settings → Account → Sync status** to review them. After you resolve a conflict, you can download the preserved versions under **Recovery copies**.
-- Save a **Recovery code** from **Settings → Account** to recover your workspace if you forget your password and have no device that can still open it. Email verification alone resets access to the account, leaving the encrypted workspace locked.
+- If edits from different devices conflict, choose **Review changes** in the board notice. After you resolve a conflict, download the preserved versions under **Settings → Backups → Recovery copies**.
+- Save a **Recovery code** from the avatar menu to recover your workspace if you forget your password and have no device that can still open it. Email verification alone resets access to the account, leaving the encrypted workspace locked.
 
 ## Web development
 

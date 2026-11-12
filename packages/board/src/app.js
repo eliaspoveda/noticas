@@ -16,14 +16,14 @@ import { keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
-import { showSyncDialog } from './sync-dialog.js';
+import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
 import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, createColourSettings, positionAccountMenu, settingsHTML, showThemeSettings, updateSettingsSync, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, createColourSettings, positionAccountMenu, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
 import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
@@ -184,23 +184,27 @@ function refreshStatus() {
 }
 function refreshSyncStatus() {
   if (!sync) return;
-  const status = sync.status;
-  const needsReview = status.mode === 'conflict';
+  const { mode, label, detail } = sync.status;
+  const needsReview = mode === 'conflict';
+  const needsAttention = ['setup', 'unlock', 'password', 'error'].includes(mode) && !storageError && !sync.error;
+  const canPair = !account.passwordSync && mode === 'synced';
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
-  const message = needsReview ? t.syncReviewNotice : offline ? t.syncOfflineNotice : '';
+  const message = needsReview ? t.syncReviewNotice : needsAttention ? detail || label
+    : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {
-    const [text, review] = notice.children;
+    const [text, action] = notice.children;
     if (text.textContent !== message) text.textContent = message;
-    notice.dataset.mode = needsReview ? 'conflict' : 'offline';
-    notice.hidden = !message;
-    review.hidden = !needsReview;
+    text.hidden = !message;
+    notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
+    notice.hidden = !message && !canPair;
+    action.hidden = !needsReview && !needsAttention && !canPair;
+    const actionLabel = needsReview ? t.reviewChanges : canPair ? t.scanPairingCode : t.details;
+    if (action.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
   const live = document.querySelector('#sync-announcer');
   const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
   if (live.textContent !== announcement) live.textContent = announcement;
-
-  updateSettingsSync(dialog, status);
 }
 function categoryPickerTrigger() {
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
@@ -1261,18 +1265,21 @@ function deleteCompletedTasks(listId) {
   };
 }
 function settingsTrigger() {
-  return app.querySelector('.topbar :is([data-action="account.menu"],[data-action="settings"])');
+  return app.querySelector('.topbar [data-action="settings"]');
+}
+function accountTrigger() {
+  return app.querySelector('.topbar [data-action="account.menu"]');
 }
 function focusSettingsRow(returnAction) {
-  const focus = returnAction ? `[data-action="${returnAction}"]` : '#dialog-title';
-  dialog.querySelector(focus).focus();
+  const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
+  (row || dialog.querySelector('#dialog-title')).focus();
 }
 function showAccountMenu(returnAction) {
-  openDialog(accountMenuHTML(), settingsTrigger(), returnAction ? 'back' : undefined, 'account-menu');
+  openDialog(accountMenuHTML(), accountTrigger(), returnAction ? 'back' : undefined, 'account-menu');
   focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
-  openDialog(settingsHTML({ syncStatus: sync?.status, haptics: state.haptics }), settingsTrigger(),
+  openDialog(settingsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), haptics: state.haptics }), settingsTrigger(),
     returnAction ? 'back' : 'forward', 'settings');
   focusSettingsRow(returnAction);
   if (!android) return;
@@ -1284,6 +1291,10 @@ function settings(returnAction) {
 function openSettingsPanel(action, content) {
   openDialog(content, dialogReturn, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
+}
+function openAccountDetails(action, content) {
+  openDialog(content, accountTrigger(), 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function confirmSignOut() {
   const description = `<p class="dialog-description">${t.signOutDetail}</p>`;
@@ -1313,11 +1324,11 @@ function confirmDeleteAccount() {
     <p class="danger-text" role="alert"></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
     <button type="button" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
-  openDialog(compactDialogHTML(t.deleteAccountTitle, description, actions), dialogReturn, 'forward');
+  openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true }));
   const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
-  cancel.onclick = () => settings('account.delete');
+  cancel.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick;
   cancel.focus();
   confirm.onclick = async () => {
     deletingAccount = true;
@@ -1698,37 +1709,42 @@ document.addEventListener('click', event => {
       break;
     case 'settings.highlight': colours.show('highlight', openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
-    case 'settings.avatar': colours.show('avatar', openSettingsPanel); break;
+    case 'account.avatar': colours.show('avatar', openAccountDetails); break;
     case 'settings.about':
       openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
       focusSettingsRow();
       break;
-    case 'settings.recoveryCode':
+    case 'account.recoveryCode':
       void showRecoveryCodeSettings({
         dialog, client: account.client, owner: account.id,
+        open: content => openAccountDetails(action, content),
+      });
+      break;
+    case 'backup.recovery':
+      showRecoveryCopies({ sync, dialog, download: backups.download, dismissOnBackdrop,
         open: content => openSettingsPanel(action, content),
       });
       break;
     case 'sync': {
-      const back = target.closest('.settings-page') ? () => settings('sync') : null;
-      const returnTo = back ? dialogReturn : target;
-      const openPairing = content => openDialog(content, returnTo, 'forward');
+      const open = content => openDialog(content, target, 'forward');
+      const scan = back => showPairingScanner({
+        dialog, open, close: closeDialog, back, approve: account.showPairingApproval,
+      });
       activeInlineEdit?.();
+      if (!account.passwordSync && sync.status.mode === 'synced') {
+        scan(closeDialog);
+        break;
+      }
       showSyncDialog({
-        sync, workspace: state, dialog, close: closeDialog, download: backups.download, dismissOnBackdrop,
-        open: content => openDialog(content, returnTo, back && target.isConnected ? 'forward' : undefined),
-        back,
-        restore: content => openDialog(content, returnTo, 'back'),
-        pair: back => showPairingCode({ client: account.client, sync, dialog, open: openPairing, close: closeDialog, back, announce }),
-        scan: account.passwordSync ? null : back => showPairingScanner({
-          dialog, open: openPairing, close: closeDialog, back, approve: account.showPairingApproval,
-        }),
+        sync, workspace: state, dialog, close: closeDialog, download: backups.download,
+        open: content => openDialog(content, target),
+        restore: content => openDialog(content, target, 'back'),
+        pair: back => showPairingCode({ client: account.client, sync, dialog, open, close: closeDialog, back, announce }),
       });
       break;
     }
     case 'account.menu': showAccountMenu(); break;
-    case 'settings':
-    case 'settings.page': settings(); break;
+    case 'settings': settings(); break;
     case 'account.switch':
       account.showSwitcher({
         dialog,
@@ -1821,7 +1837,7 @@ window.addEventListener('resize', () => {
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);
-  if (dialog.open && dialog.classList.contains('account-menu-dialog')) positionAccountMenu(dialog, settingsTrigger());
+  if (dialog.open && dialog.classList.contains('account-menu-dialog')) positionAccountMenu(dialog, accountTrigger());
 });
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {

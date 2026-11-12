@@ -1182,18 +1182,18 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
-  const revealEditor = entity || categoryManager.contains(returnTo)
+  const trackEditorViewport = entity || categoryManager.contains(returnTo)
     ? categoryDialogPosition.prepareEditor() : undefined;
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
-    ${revealEditor ? 'data-category-name-editor="waiting"' : ''}
+    ${trackEditorViewport ? 'data-category-name-editor' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
   const input = dialog.querySelector('#category-title');
-  revealEditor?.(input);
-  input.focus({ preventScroll: Boolean(revealEditor) });
+  trackEditorViewport?.(input);
+  input.focus({ preventScroll: Boolean(trackEditorViewport) });
   input.select();
   if (!entity) dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {

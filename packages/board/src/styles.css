@@ -995,8 +995,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 }
 #category-manager[data-category-positioned] .compact-dialog-body > :not(.category-manager-categories) { flex:none }
 #category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
-#editor[open]:has([data-category-name-editor]) { animation-name:category-manager-in }
-#editor[open]:has([data-category-name-editor="waiting"]) { animation:none; opacity:0; pointer-events:none }
+#editor[open]:has([data-category-name-editor]) {
+  --category-dialog-bottom:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height));
+  animation:category-manager-in 180ms ease-out
+}
 .managed-categories {
   position:relative; margin:0; padding:0; list-style:none; max-height:min(420px,55dvh);
   overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin

@@ -30,38 +30,33 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
     if (!manager.open || width !== layoutWidth) prepare();
     const viewport = window.visualViewport;
     const initialHeight = viewport?.height;
+    const initialScale = viewport?.scale;
 
     return input => {
+      if (!viewport) return;
       const events = new AbortController();
       const { signal } = events;
-      // A hardware or floating keyboard can leave the viewport at its original size.
-      let timer = setTimeout(reveal, viewport ? 500 : 0);
-      const keyboardResized = () => initialHeight - viewport.height > 64;
+      let shortestHeight = initialHeight;
 
-      function stop() {
-        clearTimeout(timer);
-        events.abort();
-      }
-      function reveal() {
-        stop();
+      function update() {
         if (!editor.open || !input.isConnected) return;
-        if (viewport) {
-          if (keyboardResized() && width === document.documentElement.clientWidth) {
-            lastKeyboardViewport = { width, height: viewport.height };
-          }
-          position(Math.min(areaHeight, viewport.height), viewport.offsetTop);
+        const { height, offsetTop, scale } = viewport;
+        if (initialHeight - height > 64 && height < shortestHeight
+            && scale === initialScale && width === document.documentElement.clientWidth) {
+          shortestHeight = height;
+          lastKeyboardViewport = { width, height };
         }
-        input.dataset.categoryNameEditor = 'ready';
-      }
-      function settle() {
-        if (!keyboardResized()) return;
-        clearTimeout(timer);
-        timer = setTimeout(reveal, 80);
+        // Keep the starting position unless the keyboard or viewport pan would cover the dialog.
+        const bounds = editor.getBoundingClientRect();
+        if (bounds.top < offsetTop + 12 || bounds.bottom > offsetTop + height - 12) {
+          position(Math.min(areaHeight, height), offsetTop);
+        }
       }
 
-      viewport?.addEventListener('resize', settle, { signal });
-      viewport?.addEventListener('scroll', settle, { signal });
-      editor.addEventListener('close', stop, { signal, once: true });
+      viewport.addEventListener('resize', update, { signal });
+      viewport.addEventListener('scroll', update, { signal });
+      editor.addEventListener('close', () => events.abort(), { signal, once: true });
+      update();
     };
   }
 

@@ -5,7 +5,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabels, toastHTML, workspaceHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -264,9 +264,7 @@ function moveVisibleCategory(id, index) {
   categoryOverflow.reorder(state.categories);
 }
 function updateTaskLabels(card, task) {
-  const { ariaLabel, tooltip } = taskToggleLabels(task);
-  card.querySelector('.task-check').dataset.tooltip = tooltip;
-  card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', ariaLabel);
+  card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
   const menuButton = card.querySelector('[data-action="task.menu"]');
   menuButton.setAttribute('aria-label', p.menu(task.title));
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {

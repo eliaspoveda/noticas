@@ -642,11 +642,17 @@ input.list-title-input[type="text"] {
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu button { min-height:44px }
 .category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
-.category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
+.category-overflow-menu {
+  --menu:var(--panel); --menu-hover:var(--paper);
+  max-width:min(240px,calc(100vw - 16px)); padding-inline:10px;
+  border-color:var(--panel-line); border-radius:14px; box-shadow:0 12px 36px #0005
+}
+.category-overflow-menu button { padding:8px 6px; gap:12px; border-radius:8px }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
 .menu-divider { height:1px; background:var(--line); margin:6px 0 }
+.category-overflow-menu .menu-divider { background:var(--panel-line); margin:5px 6px }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
 body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
   background:var(--hover); color:var(--ink)

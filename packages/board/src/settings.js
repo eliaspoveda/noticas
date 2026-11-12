@@ -1,5 +1,4 @@
 import { account } from './account.js';
-import { icon } from './icons.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { currentTheme, selectTheme } from './theme.js';
@@ -26,17 +25,12 @@ export function accountMenuHTML() {
 }
 
 export function settingsHTML({ hasRecoveryCopies, haptics }) {
-  const highlight = document.documentElement.dataset.highlight;
   const content = `<div class="settings-page">
     <section class="settings-actions">
       <h3>${t.appearance}</h3>
       <button type="button" data-action="settings.theme" aria-haspopup="dialog">
         <span>${t.theme}</span>
         <span class="settings-value" id="settings-theme-value">${t.themes[currentTheme()]}</span>
-      </button>
-      <button type="button" data-action="settings.highlight" aria-haspopup="dialog">
-        <span>${t.highlightColour}</span>
-        <span class="settings-value" data-settings-colour="highlight">${t.colours[highlight] || t.colours.yellow}</span>
       </button>
     </section>
     <section class="settings-actions">
@@ -101,56 +95,4 @@ export function updateSettingsTheme(dialog) {
   if (value) value.textContent = t.themes[currentTheme()];
   const input = dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`);
   if (input) input.checked = true;
-}
-
-function highlightPickerHTML(selected) {
-  const options = Object.entries(t.colours).map(([colour, colourLabel]) => `<label class="colour-option" data-highlight="${colour}">
-    <input type="radio" class="sr-only" name="highlight-colour" value="${colour}"${colour === selected ? ' checked' : ''}>
-    <span class="colour-swatch" aria-hidden="true">${icon('check')}</span>
-    <span class="colour-name">${e(colourLabel)}</span>
-  </label>`).join('');
-  return `<div id="highlight-picker">
-    <div class="colour-options" role="radiogroup" aria-labelledby="dialog-title">${options}</div>
-    <p class="colour-status danger-text" role="status"></p>
-  </div>`;
-}
-
-export function createHighlightSettings(dialog, storage) {
-  const key = 'noticas.highlight.v1';
-  const root = document.documentElement;
-
-  function apply(colour) {
-    if (root.dataset.highlight !== colour) root.dataset.highlight = colour;
-    if (!dialog.open) return;
-    const value = dialog.querySelector('[data-settings-colour="highlight"]');
-    if (value) value.textContent = t.colours[colour];
-    const input = dialog.querySelector(`[name="highlight-colour"][value="${colour}"]`);
-    if (input) input.checked = true;
-  }
-
-  function restore(changedKey = null) {
-    if (changedKey !== null && changedKey !== key) return;
-    let colour;
-    try { colour = storage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
-    apply(Object.hasOwn(t.colours, colour) ? colour : 'yellow');
-  }
-
-  function show(openPanel) {
-    const content = `<div class="settings-content">${highlightPickerHTML(root.dataset.highlight)}</div>`;
-    openPanel('settings.highlight', compactDialogHTML(t.highlightColour, content, null, { headerBack: true }));
-    dialog.querySelector('#dialog-title').focus();
-    const picker = dialog.querySelector('#highlight-picker');
-    const status = picker.querySelector('.colour-status');
-    picker.onchange = ({ target }) => {
-      apply(target.value);
-      try {
-        storage.setItem(key, target.value);
-        status.textContent = '';
-      } catch {
-        status.textContent = t.highlightSaveFailed;
-      }
-    };
-  }
-
-  return { restore, show };
 }

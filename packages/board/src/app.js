@@ -24,7 +24,7 @@ import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, createHighlightSettings, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
 import { aboutDetailsHTML } from './about.js';
 import { createBackups } from './backups.js';
 
@@ -85,7 +85,6 @@ let completionToastDeadline;
 let completionToastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
-const highlightSettings = createHighlightSettings(dialog, storage);
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
@@ -922,7 +921,7 @@ function snapshotAccountPanel(from) {
   for (const node of layer.querySelectorAll('*')) {
     for (const name of node.getAttributeNames()) {
       if (['id', 'name', 'role', 'for'].includes(name)
-          || (name.startsWith('data-') && name !== 'data-highlight' && name !== 'data-dialog-control')) {
+          || (name.startsWith('data-') && name !== 'data-dialog-control')) {
         node.removeAttribute(name);
       }
     }
@@ -1842,7 +1841,6 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showRestore(account.email);
       break;
-    case 'settings.highlight': highlightSettings.show(openSettingsPanel); break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.about':
       openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
@@ -2037,7 +2035,6 @@ document.addEventListener('scroll', event => {
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
-  highlightSettings.restore(event.key);
   const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
   if (event.key !== null && !keys.includes(event.key)) return;
   if (sync) sync.stale();
@@ -2046,7 +2043,6 @@ window.addEventListener('storage', event => {
   refreshStatus();
   announce(storageError);
 });
-highlightSettings.restore();
 renderApp();
 if (loaded?.fresh) persist();
 if (!android) {

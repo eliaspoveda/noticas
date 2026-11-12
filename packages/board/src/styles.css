@@ -550,7 +550,7 @@ input.list-title-input[type="text"] {
 :where(body:has(>.category-tab.drag-ghost)) .board .list-head>.icon-button:hover {
   background:none; color:var(--subtle); transition:none
 }
-.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child))),
+.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
 .task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); margin-top:6px }
 .task-list:has(>:is([data-task]:not([hidden]),.task-drop-child)) + .completed-section-container { margin-top:16px }
@@ -753,7 +753,7 @@ input.list-title-input[type="text"] {
 .task p a { color:var(--ink); text-decoration:underline }
 .completed h3 { text-decoration:line-through; text-decoration-color:var(--subtle); color:var(--muted) }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  .task-completing h3 { text-decoration:none }
+  :is(.task-completing,.task-reopening) h3 { text-decoration:none }
   .task-completing .task-title-text,.task-reopening .task-title-text {
     -webkit-box-decoration-break:clone; box-decoration-break:clone;
     background:linear-gradient(var(--subtle),var(--subtle)) left center / 0% 1px no-repeat

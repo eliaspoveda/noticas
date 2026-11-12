@@ -1650,37 +1650,65 @@ function animateCompletion(cards, listId, nextId, height) {
   animation.finished.then(() => settle(true), () => settle());
 }
 
-function animateTaskReopening(task) {
-  if (reduce.matches) return;
-  settleTaskStatus?.();
-  task.classList.add('task-reopening');
-  const animation = task.animate([
-    { opacity: .78, translate: '0 6px' },
-    { opacity: 1, translate: '0 0' },
-  ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  const settle = () => {
+function animateTaskReopening(rows, destination, scrollTop) {
+  const section = destination.closest('.list').querySelector('.completed-section');
+  const group = section.querySelector('.completed-task-list');
+  const completedCount = group.childElementCount;
+  const label = section.querySelector('.completed-label');
+  const activeCards = new Map([...destination.parentElement.children].map(card => [card.dataset.task, card]));
+  const outgoing = rows.filter(({ id }) => activeCards.has(id));
+  // Keep the old rows in place while the saved tasks are already in the active list.
+  section.open = true;
+  label.textContent = p.completed(completedCount + outgoing.length);
+  const anchors = new Map([...group.children].map(card => [card.dataset.task, card]));
+  for (const { card, id, nextId } of outgoing.toReversed()) {
+    activeCards.get(id).hidden = true;
+    card.removeAttribute('data-task');
+    card.inert = true;
+    card.querySelector('input').checked = false;
+    card.classList.add('task-reopening');
+    group.insertBefore(card, anchors.get(nextId) ?? null);
+    anchors.set(id, card);
+  }
+  section.closest('.list-body').scrollTop = scrollTop;
+
+  const settle = (focus = false) => {
     if (settleTaskStatus !== settle) return;
     settleTaskStatus = null;
-    task.classList.remove('task-reopening');
-    animation.cancel();
+    for (const { card, id } of outgoing) {
+      card.remove();
+      activeCards.get(id).hidden = false;
+    }
+    label.textContent = p.completed(completedCount);
+    if (!completedCount) section.open = false;
+    if (focus && document.activeElement === document.body) destination.querySelector('input').focus();
   };
   settleTaskStatus = settle;
-  animation.finished.then(settle, settle);
+  const animations = outgoing.flatMap(({ card }) => card.getAnimations({ subtree: true }))
+    .filter(animation => animation instanceof CSSAnimation);
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => settle(true));
 }
 
 function reopenTask(listId, taskId, reopenSubtaskIds) {
   const selector = `[data-task="${taskId}"]`;
   const focus = `${selector} input`;
+  settleTaskStatus?.();
+  const task = app.querySelector(selector);
+  const section = !reduce.matches && task?.closest('.completed-section[open]');
+  const rows = section && [...task.parentElement.children]
+    .filter(card => card === task || reopenSubtaskIds?.includes(card.dataset.task))
+    .map(card => ({ card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task }));
+  const scrollTop = section ? section.closest('.list-body').scrollTop : 0;
   const previousToast = toast;
   if (toast?.taskId === taskId) toast = null;
 
-  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, { focus, message: t.taskReopened })) {
+  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, { focus: section ? null : focus, message: t.taskReopened })) {
     toast = previousToast;
     const check = app.querySelector(focus);
     if (check) check.checked = true;
     return;
   }
-  animateTaskReopening(app.querySelector(selector));
+  if (rows) animateTaskReopening(rows, app.querySelector(selector), scrollTop);
 }
 
 function toggleTask(task, completed, keyboard) {

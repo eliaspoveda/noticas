@@ -230,13 +230,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .account-avatar {
   display:grid; place-items:center; flex:none; width:28px; height:28px;
   border:1px solid var(--line); border-radius:50%;
-  font-size:14px; font-weight:600; line-height:1; text-transform:uppercase;
+  font-size:14px; font-weight:400; line-height:1; text-transform:uppercase;
   transition:background-color 140ms
 }
 .account-avatar svg { display:block; width:15px; height:15px }
+.icon-button>.account-avatar { width:24px; height:24px }
 @media (hover:hover) {
   .icon-button[data-action="account.menu"]:hover>.account-avatar {
-    background-color:light-dark(var(--surface),var(--control-hover))
+    background-color:color-mix(in srgb,light-dark(var(--surface),var(--control-hover)) 50%,transparent)
   }
 }
 .task-search {
@@ -321,24 +322,16 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab[hidden] { display:none }
 .board-navigation>.icon-button { border-radius:6px }
-.category-tab-content,.category-pill,.category-picker-label { border-radius:999px }
-.category-tab-content { position:relative; display:flex; align-items:center; min-width:0 }
-.category-pill,.category-picker-label {
-  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px
+.category-tab-content,.category-picker-label {
+  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px; border-radius:999px
 }
-.category-tab .category-pill {
-  position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr)
-}
+.category-tab-content { display:grid; grid-template-columns:minmax(0,1fr) }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
-.category-tab .category-pill::before,.category-tab .category-name { grid-area:1/1 }
-.category-tab .category-pill::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
+.category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
+.category-tab-content::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
 .category-tab .category-name { contain:inline-size }
-.category-tab-indicator {
-  position:absolute; inset:auto 14px 0; height:2px;
-  border-radius:2px; background:var(--accent); pointer-events:none
-}
-.category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
-.category-tab[aria-selected="true"] { font-weight:600 }
+.category-tab:hover { color:var(--ink) }
+.category-tab[aria-selected="true"] { color:var(--accent); font-weight:600 }
 .category-picker-label { color:var(--accent-ink); background:var(--accent-fill); font-weight:600 }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
@@ -477,6 +470,7 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+:where(body:has(>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="list.menu"] { visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-top:8px }
 .control-tooltip.above { padding:0 0 8px }
 .control-tooltip>span {
@@ -543,9 +537,12 @@ input.list-title-input[type="text"] {
   --task-detail-spacing:2px;
   --task-circle-size:20px;
   --task-circle-gap:19px;
+  --task-padding-block:7px;
+  --task-check-height:32px;
+  --task-check-offset:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
-  padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
+  padding:var(--task-padding-block) var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
@@ -559,7 +556,7 @@ input.list-title-input[type="text"] {
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
 .task-drop-placeholder::before {
   content:""; position:absolute; inset:0; pointer-events:none;
-  background:var(--control-hover); border-radius:inherit
+  background:var(--hover); border-radius:inherit
 }
 .task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
@@ -570,10 +567,22 @@ input.list-title-input[type="text"] {
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
-  --task-check-height:32px;
-  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
-  margin-top:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
+  width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height,32px);
+  margin-top:var(--task-check-offset);
   display:grid; place-items:center start; position:relative
+}
+@media(hover:hover) {
+  .task {
+    align-content:center;
+    min-height:calc(var(--task-check-height) + var(--task-check-offset) + 2 * var(--task-padding-block) + 2px)
+  }
+  .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
+    /* Keep the same total padding for grouped tasks. */
+    --task-padding-block:4.5px;
+    padding-block-end:var(--task-padding-block)
+  }
+  /* Let the hit area extend evenly above and below the first title line. */
+  .task>.task-check { margin-bottom:var(--task-check-offset) }
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
 @property --task-ring-color {
@@ -1180,7 +1189,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   content:""; position:absolute; inset:-1px; pointer-events:none;
   border-radius:inherit; opacity:0; transition:opacity 160ms ease
 }
-.list::before,.list-reorder-row.category-drop-placeholder { background:var(--control-hover) }
+.list::before,.list-reorder-row.category-drop-placeholder { background:var(--hover) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
@@ -1254,7 +1263,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
-@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
+@media (hover:hover) and (not (any-pointer:coarse)) {
   :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
     transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
   }
@@ -1304,6 +1313,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
+  .category-tab[aria-selected="true"] .category-name { forced-color-adjust:none; color:LinkText }
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight
@@ -1313,7 +1323,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     outline-color:Highlight; outline-offset:2px
   }
   .category-tab.list-drop-target .category-tab-content { outline:2px solid Highlight; outline-offset:-2px }
-  .category-tab-indicator,.list-tab-indicator { forced-color-adjust:none; background:Highlight }
+  .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
   .task.task-drop-placeholder { border:1px dashed CanvasText }
   .list-reorder-row.category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }

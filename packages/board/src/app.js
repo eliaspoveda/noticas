@@ -679,12 +679,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     restoreListScroll(board, listScroll);
   }
   dragController = attachBoardDrags(board, tabs);
-  if (!compactCategories() && switchingCategory && state.selectedId !== previousCategory && !reduce.matches) {
-    const selected = document.querySelector(`#category-tab-${state.selectedId}`);
-    selected?.querySelector('.category-tab-indicator')?.animate({ scale: ['.75 1', '1 1'] }, {
-      duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)',
-    });
-  }
   const listTabs = document.querySelector('.list-tabs');
   listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
     id => rememberList(cat.id, id)) : null;

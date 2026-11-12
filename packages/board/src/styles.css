@@ -491,24 +491,25 @@ input.list-title-input[type="text"] {
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
 .task,.completed-toggle {
-  display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px
+  --task-highlight-inset:6px;
+  display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
+  isolation:isolate
+}
+.task-text,.completed-toggle { position:relative }
+.task-text { align-self:start }
+.task-text::after,.completed-toggle::after {
+  content:''; position:absolute; z-index:-1; border-radius:8px;
+  background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
+}
+.completed-toggle::after { inset:0 var(--task-highlight-inset) }
+.task-text::after {
+  /* Center the highlight on the text, independent of the completion hit area. */
+  --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
+  inset-block:calc(-1 * var(--task-highlight-block-padding,8px));
+  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
+    var(--task-highlight-inline-end)
 }
 @media(hover:hover) {
-  .task,.completed-toggle { --task-hover-inset:6px; isolation:isolate }
-  .task-text,.completed-toggle { position:relative }
-  .task-text { align-self:start }
-  .task-text::after,.completed-toggle::after {
-    content:''; position:absolute; z-index:-1; border-radius:8px;
-    background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
-  }
-  .completed-toggle::after { inset:0 var(--task-hover-inset) }
-  .task-text::after {
-    /* Center the highlight on the text, independent of the completion hit area. */
-    --task-hover-inline-end:calc(var(--task-hover-inset) - var(--list-inset) - 1px);
-    inset-block:calc(-1 * var(--task-hover-block-padding,8px));
-    inset-inline:calc(var(--task-hover-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
-      var(--task-hover-inline-end)
-  }
   :where(body:not(:has(>.task-drag-ghost))) :is(.task-text,.completed-toggle)::after {
     transition:opacity 220ms ease
   }
@@ -562,19 +563,18 @@ input.list-title-input[type="text"] {
   inline-size:var(--task-indent); background-color:inherit
 }
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
-  --task-hover-block-padding:3px;
+  --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
-.task-drop-placeholder::before {
-  content:""; position:absolute; inset:0; pointer-events:none;
-  background:var(--hover); border-radius:inherit
+.task-drop-placeholder>.task-text::after {
+  background:var(--hover); opacity:1; visibility:visible
 }
 .task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
   border-inline-start:2px solid var(--subtle); border-radius:2px; pointer-events:none
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; border-radius:8px; box-shadow:none }
+.task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task-drag-ghost { border-radius:8px; opacity:.97; background:var(--surface) }
 .task-check {
@@ -1226,7 +1226,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
   .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
-  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) { padding-block-end:0 }
+  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) {
+    --task-highlight-block-padding:1px;
+    padding-block-end:0
+  }
   .completed-toggle { min-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
@@ -1323,7 +1326,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
-  .task.task-drop-placeholder { border:1px dashed CanvasText }
+  .task-drop-placeholder>.task-text::after { outline:1px dashed CanvasText; outline-offset:-1px }
   .category-tab.list-drop-target .category-tab-content,
   .category-tab.tab-drop-placeholder .category-tab-content,
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }

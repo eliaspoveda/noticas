@@ -1167,7 +1167,7 @@ function categoryNameDialog(id = null, returnTo) {
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
-    autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
+    autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
@@ -1207,6 +1207,7 @@ function editListTitle(listId, { added = false } = {}) {
   input.maxLength = LIST_NAME_LIMIT;
   input.value = original === t.newList ? '' : original;
   input.placeholder = t.newList;
+  input.autocapitalize = 'sentences';
   input.autocomplete = 'off';
   input.enterKeyHint = 'done';
   input.setAttribute('aria-label', t.listName);

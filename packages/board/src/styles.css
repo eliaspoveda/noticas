@@ -1119,6 +1119,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
 @media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
+  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
+    transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
+  }
   :root:not([data-platform="android"]) .list:not(:hover) .list-head>[data-action="list.menu"]:not(:focus-visible,[aria-expanded="true"]) {
     opacity:0; pointer-events:none
   }

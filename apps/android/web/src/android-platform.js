@@ -11,6 +11,7 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     const { type, id, text, visible } = JSON.parse(data);
     if (type === 'keyboard') {
       document.documentElement.toggleAttribute('data-native-keyboard-open', visible);
+      document.dispatchEvent(new Event('noticas-keyboardchange'));
       return;
     }
     if (type !== 'share' || !shareHandler || id === lastShareId) return;

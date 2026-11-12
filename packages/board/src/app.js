@@ -1966,11 +1966,12 @@ window.visualViewport?.addEventListener('resize', positionTaskSearch);
 window.visualViewport?.addEventListener('scroll', positionTaskSearch);
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
-if (window.visualViewport) {
+if (isAndroid || window.visualViewport) {
   const viewport = window.visualViewport;
   const root = document.documentElement;
   let layoutWidth = root.clientWidth;
   let layoutHeight = root.clientHeight;
+  let keyboardRelease;
   function updateKeyboardVisibility() {
     const active = document.activeElement;
     const editing = active?.isContentEditable || active?.matches(
@@ -1986,12 +1987,19 @@ if (window.visualViewport) {
     } else {
       layoutHeight = Math.max(layoutHeight, clientHeight);
     }
-    const obscuredHeight = layoutHeight - viewport.height * viewport.scale;
-    root.toggleAttribute('data-keyboard-open', tracking && obscuredHeight > 96);
+    const obscuredHeight = viewport ? layoutHeight - viewport.height * viewport.scale : 0;
+    const keyboardOpen = root.hasAttribute('data-native-keyboard-open') || (tracking && obscuredHeight > 96);
+    clearTimeout(keyboardRelease);
+    if (keyboardOpen) root.setAttribute('data-keyboard-open', '');
+    else if (root.hasAttribute('data-keyboard-open')) {
+      // Wait for both signals to settle before showing the button again.
+      keyboardRelease = setTimeout(() => root.removeAttribute('data-keyboard-open'), 150);
+    }
   }
-  viewport.addEventListener('resize', updateKeyboardVisibility);
+  viewport?.addEventListener('resize', updateKeyboardVisibility);
   window.addEventListener('resize', updateKeyboardVisibility);
   document.addEventListener('focusin', updateKeyboardVisibility);
+  document.addEventListener('noticas-keyboardchange', updateKeyboardVisibility);
   updateKeyboardVisibility();
 }
 reduce.addEventListener?.('change', cancelDialogMotion);

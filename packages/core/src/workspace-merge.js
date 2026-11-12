@@ -123,10 +123,21 @@ function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash)
   }).reverse();
 }
 
+function pruneRestoredChildren(entry, records) {
+  const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => !records.has(task.id)) });
+  if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
+  if (entry.kind === 'category') {
+    const lists = entry.entity.lists.filter(list => !records.has(list.id)).map(pruneList);
+    return { ...entry, entity: { ...entry.entity, lists } };
+  }
+  return entry;
+}
+
 export function mergeWorkspace(base, device, cloud, choices = new Map()) {
   const indexes = [base, device, cloud].map(indexWorkspace);
   const [original, local, remote] = indexes;
   const ids = [...new Set([...original.records.keys(), ...local.records.keys(), ...remote.records.keys()])];
+  const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash.map(entry => [entry.entity.id, entry])));
   const issues = [];
   function choose(issue) {
     const choice = choices.get(issue.id);
@@ -144,13 +155,15 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
 
   // Resolve a deleted container as a unit before merging its surviving children.
   const overrides = new Map();
+  const movedOut = new Map();
   for (const id of ids) {
     const before = original.records.get(id);
     const fromDevice = local.records.get(id);
     const fromCloud = remote.records.get(id);
-    if (!before || Boolean(fromDevice) === Boolean(fromCloud) || overrides.has(id)) continue;
+    if (!before || Boolean(fromDevice) === Boolean(fromCloud) || overrides.has(id) || movedOut.has(id)) continue;
     const surviving = fromDevice ? local : remote;
     const deleted = fromDevice ? remote : local;
+    const deletedTrash = fromDevice ? trashMaps[2] : trashMaps[1];
     if (unchanged(original, surviving, id)) continue;
     const survivor = fromDevice || fromCloud;
     const changed = ids.filter(affected => {
@@ -166,9 +179,17 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
       device: fromDevice ? kept : removed, cloud: fromCloud ? kept : removed });
     const source = side === 'cloud' ? remote : local;
     for (const affected of ids) {
-      if (affected !== id && !inside(original, affected, id) && !inside(surviving, affected, id)) continue;
-      if (affected !== id && source === surviving && deleted.records.has(affected)) continue;
-      if (affected !== id && deleted.records.has(affected) && !inside(surviving, affected, id)) continue;
+      if (affected !== id) {
+        const stillInside = inside(surviving, affected, id);
+        if (!stillInside && !inside(original, affected, id)) continue;
+        if (deleted.records.has(affected) && (source === surviving || !stillInside)) continue;
+        const moved = !stillInside && surviving.records.get(affected);
+        if (source === deleted && moved) {
+          // A separate deletion still needs its own review. A move out survives a container deletion.
+          if (!deletedTrash.has(affected)) movedOut.set(affected, moved);
+          continue;
+        }
+      }
       if (overrides.has(affected) && overrides.get(affected) !== source) return {};
       overrides.set(affected, source);
     }
@@ -182,6 +203,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
     const fromCloud = remote.records.get(id);
     let item;
     if (overrides.has(id)) item = overrides.get(id).records.get(id);
+    else if (movedOut.has(id)) item = movedOut.get(id);
     else if (fromDevice && fromCloud) {
       if (fromDevice.kind !== fromCloud.kind || (before && before.kind !== fromDevice.kind)) return {};
       const title = name(fromDevice.item);
@@ -224,7 +246,6 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
   }
   const categories = children(null);
 
-  const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash.map(entry => [entry.entity.id, entry])));
   const trash = new Map();
   for (const id of new Set(trashMaps.flatMap(map => [...map.keys()]))) {
     if (records.has(id)) continue;
@@ -249,7 +270,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
   if (issues.length) return { issues };
 
   const undoEntries = trashOrder.slice(-TRASH_LIMIT).map(id => {
-    const entry = trash.get(id);
+    const entry = pruneRestoredChildren(trash.get(id), records);
     if (entry.kind !== 'task') return entry;
     const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
     return categoryId ? { ...entry, categoryId } : entry;

@@ -1338,7 +1338,6 @@ function confirmSignOut() {
   cancel.onclick = back.onclick;
   cancel.focus();
   confirm.onclick = async () => {
-    activeInlineEdit?.();
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
     alert.hidden = true;
     const error = await account.signOut();
@@ -1346,7 +1345,7 @@ function confirmSignOut() {
     if (!error) return;
     back.disabled = cancel.disabled = confirm.disabled = false;
     alert.hidden = false;
-    alert.textContent = `${t.signOutFailed}. ${t.signOutRetry}`;
+    alert.textContent = error;
     confirm.focus();
   };
 }
@@ -1853,7 +1852,8 @@ categoryManager.addEventListener('close', () => {
 for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
 function saveOpenEdits() {
   activeInlineEdit?.();
-  activeTaskScreen?.save();
+  const taskSaved = activeTaskScreen?.save() ?? true;
+  return !activeInlineEdit && taskSaved;
 }
 window.addEventListener('pagehide', saveOpenEdits);
 document.addEventListener('visibilitychange', () => {
@@ -1906,7 +1906,11 @@ if (!android) {
   restoreTaskScreen();
 }
 if (sync) {
-  account.prepareSwitch = () => { saveOpenEdits(); return state === sync.workspace; };
+  account.prepareToLeave = () => {
+    if (!saveOpenEdits()) return false;
+    if (state !== sync.workspace) persist();
+    return state === sync.workspace;
+  };
   account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
   account.showPairingApproval = request => {

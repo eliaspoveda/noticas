@@ -1,5 +1,5 @@
 import { aboutHTML } from './about.js';
-import { account } from './account.js';
+import { account, signOutAccount } from './account.js';
 import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
 import { deriveAccountKeys, normalizeAccountEmail, removeDeviceKey, workspaceStorageKeys } from './core.js';
 import { hasPasswordKey, rememberWorkspaceKey, unlockPasswordKey } from './account-keys.js';
@@ -246,13 +246,7 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
   window.addEventListener('pageshow', event => {
     if (event.persisted && account.id) location.reload();
   });
-  account.signOut = async () => {
-    try {
-      const { error } = await client.auth.signOut({ scope: 'local' });
-      if (!error) sessionEnded();
-      return account.id ? error : null;
-    } catch (error) { return error; }
-  };
+  account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded);
   account.deleteAccount = async (verifiedClient = client) => {
     deleting = true;
     try {
@@ -320,7 +314,7 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
 }
 
 async function activate(profile, client) {
-  if (account.prepareSwitch && !account.prepareSwitch()) return t.accountSaveBeforeSwitch;
+  if (account.prepareToLeave && !account.prepareToLeave()) return t.accountSaveBeforeSwitch;
   selectAccount(profile.id);
   if (account.id) leaveWorkspace();
   else if (pairingRequest) {

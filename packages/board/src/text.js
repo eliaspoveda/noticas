@@ -54,6 +54,7 @@ export const copy = {
   backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
   signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to access this workspace.',
   signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
+  accountSaveBeforeSignOut: 'Save your changes before signing out. If saving still fails, export a backup from Settings.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete your account?', deletingAccount: 'Deleting…',
   deleteAccountDetail: 'This permanently deletes your Noticas account and your workspace in the cloud and on this device. To keep your tasks, export a backup from Backups in Settings first.',
   deleteAccountCopies: 'Downloaded backups and local copies on other devices may still be available.',

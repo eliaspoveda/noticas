@@ -70,6 +70,19 @@ test('asks about a deleted list with new tasks and keeps unrelated edits in eith
   assert.equal(remove.trash[0].entity.id, 'today');
 });
 
+test('deleting a category keeps a list moved out on another device and Undo does not duplicate it', () => {
+  const base = exampleWorkspace();
+  const device = act(edit(base, 'Keep this edit'), 'list.move', { listId: 'today', toCategoryId: 'personal', index: 1 });
+  const cloud = act(base, 'category.delete', { categoryId: 'work' });
+  const { issues } = mergeWorkspace(base, device, cloud);
+  assert.deepEqual(issues.map(({ id }) => id), ['delete:work']);
+  const { workspace } = mergeWorkspace(base, device, cloud, new Map([['delete:work', 'cloud']]));
+  assert.deepEqual(workspace.categories, [device.categories[1]]);
+  const restored = act(workspace, 'undo');
+  assert.deepEqual(restored.categories[0].lists.map(list => list.id), ['ideas', 'later']);
+  assert.deepEqual(restored.categories[1], device.categories[1]);
+});
+
 test('asks about contradictory reordering and keeps independent additions', () => {
   const base = exampleWorkspace();
   const device = act(base, 'list.move', { listId: 'ideas', index: 0 });
@@ -229,4 +242,31 @@ test('encrypted sync merges from a persisted base and reviews a later overlappin
   assert.match(legacy.status.detail, /25 categories/);
   assert.deepEqual(legacy.workspace, deviceAtLimit);
   assert.deepEqual(await decryptWorkspace(key, owner, row), cloudAtLimit);
+
+  await t.test('sync keeps an edited task moved out of a deleted list', async () => {
+    legacy.stop();
+    await setCloud(base);
+    storage.setItem(storageKey, JSON.stringify({ workspace: base, revision: row.revision, pending: null, sent: null }));
+    const sync = open();
+    const removed = act(base, 'list.delete', { listId: 'today' });
+    const moved = act(edit(base, 'Edited on the other device'), 'task.move', {
+      listId: 'today', taskId: 'draft', toListId: 'ideas', index: 0,
+    });
+    assert.ok(sync.saveWorkspace(removed));
+    await setCloud(moved);
+    await sync.start();
+    await waitFor(sync, 'conflict');
+
+    const { conflict } = sync;
+    assert.deepEqual(conflict.issues.map(({ id }) => id), ['delete:today']);
+    assert.ok(sync.resolveMerge(new Map([['delete:today', 'device']]), conflict));
+    await waitFor(sync, 'synced');
+
+    const uploaded = await decryptWorkspace(key, owner, row);
+    assert.deepEqual(uploaded.categories[0].lists.map(list => list.id), ['ideas', 'later']);
+    assert.deepEqual(uploaded.categories[0].lists[0].tasks, moved.categories[0].lists[1].tasks);
+    const restored = act(uploaded, 'undo');
+    assert.deepEqual(restored.categories[0].lists[0].tasks.map(task => task.id), ['review']);
+    assert.deepEqual(restored.categories[0].lists[1].tasks, moved.categories[0].lists[1].tasks);
+  });
 });

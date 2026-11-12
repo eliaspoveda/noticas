@@ -827,10 +827,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 .account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
 .account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  :where(:root:not([data-platform="android"])) .account-panel-dialog[data-panel-trigger="settings"]>.compact-dialog {
-    max-width:720px; margin-inline:auto
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:where([data-panel-trigger="account.menu"]) {
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
     --compact-dialog-width:480px;
     --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
@@ -851,7 +848,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) .account-menu-dialog .compact-dialog-heading>[data-action="dialog.close"] {
     display:none
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog[data-panel-trigger="account.menu"]>.compact-dialog {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
     height:auto; max-height:calc(var(--compact-dialog-height) - 2px)
   }
 }

@@ -486,7 +486,7 @@ input.list-title-input[type="text"] {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
   inset-block:calc(-1 * var(--task-highlight-block-padding,8px));
-  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
+  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
     var(--task-highlight-inline-end)
 }
 @media(hover:hover) {
@@ -547,10 +547,6 @@ input.list-title-input[type="text"] {
   --task-indent:34px;
   margin-inline-start:var(--task-indent)
 }
-.task[data-task][data-parent-task]:not(.task-drop-placeholder)::before {
-  content:''; position:absolute; inset-block:-1px; inset-inline-end:calc(100% + 1px);
-  inline-size:var(--task-indent); background-color:inherit
-}
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
   --task-highlight-block-padding:3px;
   padding-block-end:2px
@@ -565,8 +561,7 @@ input.list-title-input[type="text"] {
 .task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task.task-drag-ghost {
-  --task-drag-inline-padding:calc(var(--list-inset) - var(--task-highlight-inset));
-  padding-inline:calc(var(--task-drag-inline-padding) + var(--task-indent,0px)) var(--task-drag-inline-padding);
+  padding-inline:calc(var(--list-inset) - var(--task-highlight-inset));
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
   min-height:0;
   background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)

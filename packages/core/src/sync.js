@@ -384,6 +384,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
 
   return {
     get workspace() { return record.workspace; },
+    get hasPendingChanges() { return Boolean(record.pending); },
     get status() { return status; },
     get error() { return error; },
     get readOnly() { return readOnly; },

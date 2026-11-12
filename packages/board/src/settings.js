@@ -5,25 +5,21 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { currentTheme, selectTheme } from './theme.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
-function syncButton(status, { shortcut = false } = {}) {
+function syncButton(status) {
   if (!status) return '';
-  const label = shortcut && status.mode === 'conflict' ? t.reviewSyncChanges : status.label;
   return `<button type="button" data-action="sync" data-mode="${e(status.mode)}" aria-haspopup="dialog"
-    ${shortcut ? '' : 'aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status"'}>
-    ${shortcut ? '' : `<span id="settings-sync-label">${t.syncDetails}</span>`}
-    <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status">${e(label)}</span></span>
+    aria-labelledby="settings-sync-label" aria-describedby="settings-sync-status">
+    <span id="settings-sync-label">${t.syncStatus}</span>
+    <span class="settings-sync-status">${icon('check')}<span id="settings-sync-status" role="status">${e(status.label)}</span></span>
   </button>`;
 }
 
-export function accountMenuHTML(syncStatus) {
+export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
   const content = `<div class="account-menu">
     <div class="account-menu-profile">
       ${accountAvatarHTML()}
-      <div class="settings-actions">
-        <strong>${e(account.email || t.account)}</strong>
-        ${syncButton(syncStatus, { shortcut: true })}
-      </div>
+      <strong>${e(account.email || t.account)}</strong>
     </div>
     <div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
@@ -53,8 +49,7 @@ export function settingsHTML({ syncStatus, haptics }) {
       ${colourRow('highlight', t.highlightColour)}
     </section>
     <section class="settings-actions">
-      <h3>${syncStatus ? t.syncAndBackups : t.backups}</h3>
-      ${syncButton(syncStatus)}
+      <h3>${t.backups}</h3>
       ${button('backup.export', t.exportBackup)}
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
     </section>
@@ -62,6 +57,7 @@ export function settingsHTML({ syncStatus, haptics }) {
       <h3>${t.accountSettings}</h3>
       <div class="settings-account-email"><span>${t.email}</span><span class="settings-value">${e(account.email || t.account)}</span></div>
       ${colourRow('avatar', t.avatarColour)}
+      ${syncButton(syncStatus)}
       ${account.passwordSync ? button('settings.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
     </section>` : ''}
@@ -84,7 +80,6 @@ export function settingsHTML({ syncStatus, haptics }) {
 export function updateSettingsSync(dialog, { mode, label }) {
   const control = dialog.open && dialog.querySelector('[data-action="sync"][data-mode]');
   if (!control) return;
-  if (mode === 'conflict' && control.closest('.account-menu')) label = t.reviewSyncChanges;
   if (control.dataset.mode !== mode) control.dataset.mode = mode;
   const status = control.querySelector('[role="status"]');
   if (status.textContent !== label) status.textContent = label;

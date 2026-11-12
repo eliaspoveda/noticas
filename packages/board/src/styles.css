@@ -914,12 +914,10 @@ dialog.account-menu-dialog[open]:not(.dialog-closing,.dialog-navigating) { anima
 .account-menu { display:grid; gap:5px }
 .account-menu>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
 .account-menu-profile {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:10px; padding-block:8px 4px
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:10px; padding-block:8px 4px
 }
 .account-menu-profile .account-avatar { --avatar-size:28px }
 .account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
-.account-menu-profile .settings-actions>button { justify-content:flex-start; gap:8px; padding-block:4px }
-.account-menu-profile .settings-sync-status { margin:0; text-align:start }
 .settings-dialog .compact-dialog-body { padding:8px 20px 24px }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
@@ -996,12 +994,14 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 #storage-warning,#category-manager-warning { background:var(--warning); color:var(--warning-ink); font-size:13px; line-height:1.6; padding:12px 24px; flex-shrink:0 }
 #storage-warning .text-button,#category-manager-warning .text-button { font-weight:600; text-decoration:underline; margin-left:10px }
 .storage-warning button[hidden] { display:none }
-#sync-attention:not([hidden]) {
+#sync-notice:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-shrink:0; gap:12px;
   margin:0 var(--board-gutter) 8px; padding-inline:12px 4px; border-radius:8px;
   background:var(--warning); color:var(--warning-ink); font-size:13px; line-height:1.4
 }
-#sync-attention button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
+#sync-notice[data-mode="offline"] { padding:8px 12px; background:var(--hover); color:var(--muted) }
+#sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
+#sync-notice button[hidden] { display:none }
 .list::before,.task-drop-placeholder::before {
   content:""; position:absolute; inset:-1px; pointer-events:none; background:color-mix(in srgb,var(--accent) 7%,transparent)
 }

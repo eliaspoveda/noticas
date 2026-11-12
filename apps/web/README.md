@@ -50,8 +50,8 @@ If the local stack was already running before account deletion was added, stop i
 
 Noticas saves a plain-text copy of your workspace in this browser. Clearing site data removes the device’s copy, including unsynced edits and local recovery copies.
 
-- **Export backup.** In Settings, choose **Export backup** under **Sync & backups** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
-- **Restore backup.** In Settings, choose **Restore from backup** under **Sync & backups**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
+- **Export backup.** In Settings, choose **Export backup** under **Backups** to download a JSON copy of your workspace, including completed tasks, settings, and undo history. The file is plain text.
+- **Restore backup.** In Settings, choose **Restore from backup** under **Backups**, select a Noticas backup file, then choose **Restore backup**. Restoring replaces the current workspace and its undo history. Export the current workspace first if you want to keep a copy.
 
 ## Encrypted sync
 
@@ -59,7 +59,7 @@ Noticas saves a plain-text copy of your workspace in this browser. Clearing site
 2. On another device, sign in with the same email and password to open your notes. If the browser already has a workspace for this account, Noticas asks which one to sync.
 3. After opening the hosted app online and syncing, you can reopen it offline in the same browser. Edits save locally and survive reload. Noticas retries when the app is open and reconnects.
 
-Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review sync** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Restore from backup** in Settings to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
+Noticas automatically combines independent edits from a shared version. When edits overlap, select **Review changes** at the top of the board to see the affected tasks, lists, or categories. Both originals stay under **Recovery copies** in **Settings → Account → Sync status** on the device where you resolve the changes. If Noticas needs you to choose a whole workspace, it saves the other version there. Download a copy and use **Restore from backup** in Settings to restore it later. Restoring a backup counts as a workspace edit and follows the same sync rules.
 
 To set up an optional recovery code, open **Settings → Account → Recovery code** and save the generated code in your password manager. If you forget your password, reset it from a device where you previously opened your notes, or enter the recovery code after verifying your email. Resetting sign-in with email alone leaves your notes locked.
 

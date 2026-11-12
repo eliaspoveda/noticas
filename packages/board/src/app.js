@@ -92,7 +92,6 @@ document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
 const activeSearch = () => document.querySelector('#task-search:not([inert])');
 let announceTimer;
-let syncAttentionVisible = false;
 function announce(text) {
   const live = document.querySelector('#category-manager[open] [role="status"], #editor[open] .list-reorder [role="status"]')
     || document.querySelector('#announcer');
@@ -186,11 +185,20 @@ function refreshStatus() {
 function refreshSyncStatus() {
   if (!sync) return;
   const status = sync.status;
-  const attention = app.querySelector('#sync-attention');
   const needsReview = status.mode === 'conflict';
-  if (attention) attention.hidden = !needsReview;
-  if (needsReview && !syncAttentionVisible) announce('Sync needs attention. Review sync is available on the board.');
-  syncAttentionVisible = needsReview;
+  const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
+  const message = needsReview ? t.syncReviewNotice : offline ? t.syncOfflineNotice : '';
+  const notice = app.querySelector('#sync-notice');
+  if (notice) {
+    const [text, review] = notice.children;
+    if (text.textContent !== message) text.textContent = message;
+    notice.dataset.mode = needsReview ? 'conflict' : 'offline';
+    notice.hidden = !message;
+    review.hidden = !needsReview;
+  }
+  const live = document.querySelector('#sync-announcer');
+  const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
+  if (live.textContent !== announcement) live.textContent = announcement;
 
   updateSettingsSync(dialog, status);
 }
@@ -1262,7 +1270,7 @@ function focusSettingsRow(returnAction) {
   dialog.querySelector(focus).focus();
 }
 function showAccountMenu(returnAction) {
-  openDialog(accountMenuHTML(sync?.status), settingsTrigger(), returnAction ? 'back' : undefined, 'account-menu');
+  openDialog(accountMenuHTML(), settingsTrigger(), returnAction ? 'back' : undefined, 'account-menu');
   focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
@@ -1693,8 +1701,7 @@ document.addEventListener('click', event => {
       });
       break;
     case 'sync': {
-      const back = target.closest('.account-menu') ? () => showAccountMenu('sync')
-        : target.closest('.settings-page') ? () => settings('sync') : null;
+      const back = target.closest('.settings-page') ? () => settings('sync') : null;
       const returnTo = back ? dialogReturn : target;
       const openPairing = content => openDialog(content, returnTo, 'forward');
       activeInlineEdit?.();
@@ -1846,8 +1853,10 @@ if (sync) {
     account.showPairingApproval(account.pairingRequest);
     account.pairingRequest = null;
   }
-  window.addEventListener('online', () => sync.wake());
-  window.addEventListener('offline', () => sync.wake());
+  for (const event of ['online', 'offline']) window.addEventListener(event, () => {
+    refreshSyncStatus();
+    sync.wake();
+  });
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.wake(); });
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);

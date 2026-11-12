@@ -132,7 +132,7 @@ export function showSyncDialog(options) {
     </section>` : ''}`;
   const dismiss = back ? '' : button('dialog.close', t.cancel, null, 'secondary-button');
   const actions = dismiss + primary;
-  const title = review ? 'Review sync changes' : conflict ? 'Choose a workspace' : label;
+  const title = review ? t.reviewChanges : conflict ? 'Choose a workspace' : label;
   open(compactDialogHTML(title, content, actions, {
     wide: true, form: usesRecoveryKey || Boolean(review), headerBack: Boolean(back),
   }));
@@ -202,14 +202,14 @@ export function showSyncDialog(options) {
           const result = sync.resolveMerge(choices, conflict);
           if (result === 'review') showSyncDialog(options);
           else if (result) close();
-          else showError(sync.error || 'The workspace changed. Close this dialog and review sync again.');
+          else showError(sync.error || 'The workspace changed. Close this dialog and review the changes again.');
         } catch (error) { showError(error.message); }
       };
     } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
           if (sync.resolve(choice, conflict)) close();
-          else showError(sync.error || 'The workspace changed. Close this dialog and review sync again.');
+          else showError(sync.error || 'The workspace changed. Close this dialog and review the changes again.');
         } catch (error) { showError(error.message); }
       };
     }

@@ -76,15 +76,23 @@ function fixture({ reduced = true } = {}) {
         get nextElementSibling() { return this.parentElement.children[this.parentElement.children.indexOf(this) + 1] || null; },
         closest(selector) { return selector === '.list' ? this.parentElement.list : selector === '[data-task]' ? this : null; },
         contains(node) { return node === this; },
-        querySelector() { return null; },
+        querySelector(selector) { return selector === '.task-highlight' ? this.highlight : null; },
         focus() { doc.activeElement = this; },
         blur() { if (doc.activeElement === this) doc.activeElement = body; },
         getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop - this.parentElement.list.scroller.scrollTop, width: 280, height: 90 }; },
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
-        cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
+        cloneNode() {
+          return {
+            classList: classes(), dataset: { ...this.dataset }, style: { setProperty(name, value) { this[name] = value; } },
+            setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; },
+            animate() { animations++; return { finished: Promise.resolve() }; },
+            remove() { floating.splice(floating.indexOf(this), 1); },
+          };
+        },
       };
+      element.highlight = { offsetTop: -8, getBoundingClientRect: () => element.getBoundingClientRect() };
       elements.set(taskId, element);
       active.children.push(element);
     }
@@ -322,17 +330,17 @@ test('rightward drag indents in place and insertion before a child inherits its 
   try {
     const child = f.elements.get('a2');
     const box = child.getBoundingClientRect();
-    const getRect = child.getBoundingClientRect.bind(child);
-    child.getBoundingClientRect = () => {
-      const rect = getRect();
-      return child.dataset.parentTask ? { ...rect, width: 246, height: 110 } : rect;
+    child.highlight.getBoundingClientRect = () => {
+      const rect = child.getBoundingClientRect();
+      return { ...rect, width: rect.width - 12, height: child.dataset.parentTask ? 104 : rect.height - 6 };
     };
     const y = box.top + 20;
     f.pointer('a2');
     f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 45, clientY: y });
     assert.equal(child.dataset.parentTask, 'a1');
-    assert.equal(f.floating[0].style.width, '246px');
-    assert.equal(f.floating[0].style.height, '110px');
+    assert.equal(f.floating[0].style.width, '268px');
+    assert.equal(f.floating[0].style.height, '104px');
+    assert.equal(f.floating[0].dataset.parentTask, 'a1');
     f.key('Escape');
     assert.equal(child.dataset.parentTask, undefined);
 
@@ -352,8 +360,8 @@ test('rightward drag indents in place and insertion before a child inherits its 
 
     f.lift('a2');
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
-    assert.equal(f.floating[0].style.width, `${box.width}px`);
-    assert.equal(f.floating[0].style.height, `${box.height}px`);
+    assert.equal(f.floating[0].style.width, '268px');
+    assert.equal(f.floating[0].style.height, '84px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
   } finally { f.cleanup(); }

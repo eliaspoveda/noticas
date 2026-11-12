@@ -106,6 +106,7 @@ export function taskHTML(task, listId, parentId) {
       <span>${icon('task-check')}</span>
     </label>
     <div class="task-text">
+      <span class="task-highlight" aria-hidden="true"></span>
       <div class="task-title">
         ${taskFieldHTML(task, 'title')}
         ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', t.taskOptions)}
@@ -128,7 +129,10 @@ export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>
-      <div class="task-text">${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}</div>
+      <div class="task-text">
+        <span class="task-highlight" aria-hidden="true"></span>
+        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}
+      </div>
     </article>
   </div>`;
 }

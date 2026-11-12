@@ -77,10 +77,12 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
-  function sizeGhostToPlaceholder({ element, ghost }) {
-    const rect = element.getBoundingClientRect();
+  function sizeGhostToHighlight({ element, ghost, highlight }, rect = highlight.getBoundingClientRect()) {
     ghost.style.width = `${rect.width}px`;
     ghost.style.height = `${rect.height}px`;
+    ghost.style.setProperty('--task-highlight-block-padding', `${-highlight.offsetTop}px`);
+    if (element.dataset.parentTask) ghost.dataset.parentTask = element.dataset.parentTask;
+    else delete ghost.dataset.parentTask;
     return rect;
   }
   function place(list, completed, index, indent = 0) {
@@ -105,7 +107,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       if (drag.revealed) drag.revealed.open = true;
     }
     movePlaceholder(drag.element, taskGroup, others[index] ?? null);
-    sizeGhostToPlaceholder(drag);
+    sizeGhostToHighlight(drag);
     if (completed || previous.completed) updateCompletedCounts();
     flip(before);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
@@ -141,7 +143,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     place(target, completed, next < 0 ? others.length : next, indent);
   }
   function follow() {
-    drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0) rotate(1deg)`;
+    drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0)`;
   }
   function frame(time) {
     if (!drag?.active || drag.keyboard) return;
@@ -168,11 +170,12 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     onStart();
     drag.active = true;
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
-    const rect = drag.element.getBoundingClientRect();
+    const rect = drag.highlight.getBoundingClientRect();
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.ghost = createDragGhost(drag.element, document.body, rect, 'task-drag-ghost', true);
     drag.ghost.removeAttribute('data-task');
+    sizeGhostToHighlight(drag, rect);
     follow();
     drag.element.classList.add('task-drop-placeholder');
     if (drag.completed) drag.source.parentElement.classList.add('completed-drag-source');
@@ -209,7 +212,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     if (!cancelled) {
       onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index, destination.completed, previous.element.dataset.parentTask ?? null);
     }
-    const rect = sizeGhostToPlaceholder(previous);
+    const rect = sizeGhostToHighlight(previous);
     const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
@@ -247,7 +250,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
       }
     }
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const rect = drag.element.getBoundingClientRect();
+    const rect = drag.highlight.getBoundingClientRect();
     drag.x = rect.left + drag.offsetX; drag.y = rect.top + drag.offsetY;
     follow();
   }
@@ -256,7 +259,7 @@ export function attachTaskDrag({ board, onDrop, announce, reducedMotion, pulse, 
     const peers = tasks(source);
     const next = peers[peers.indexOf(element) + 1] ?? null;
     const list = listFor(element);
-    drag = { element, source, next, list, listId: element.dataset.listId, parentId: element.dataset.parentTask,
+    drag = { element, highlight: element.querySelector('.task-highlight'), source, next, list, listId: element.dataset.listId, parentId: element.dataset.parentTask,
       completed: source === taskGroupFor(list, true), ...extra };
     input.track(drag);
   }

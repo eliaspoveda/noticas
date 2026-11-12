@@ -467,12 +467,13 @@ input.list-title-input[type="text"] {
 }
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
-.task-text::after,.completed-toggle::after {
-  content:''; position:absolute; z-index:-1; border-radius:8px;
+.task-highlight,.completed-toggle::after,.task-drag-ghost { border-radius:8px }
+.task-highlight,.completed-toggle::after {
+  position:absolute; z-index:-1;
   background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
 }
-.completed-toggle::after { inset:0 var(--task-highlight-inset) }
-.task-text::after {
+.completed-toggle::after { content:''; inset:0 var(--task-highlight-inset) }
+.task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
   inset-block:calc(-1 * var(--task-highlight-block-padding,8px));
@@ -480,7 +481,8 @@ input.list-title-input[type="text"] {
     var(--task-highlight-inline-end)
 }
 @media(hover:hover) {
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task-text,.completed-toggle)::after {
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .completed-toggle::after {
     transition:opacity 220ms ease
   }
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
@@ -536,15 +538,21 @@ input.list-title-input[type="text"] {
   --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
-.task-drop-placeholder,.task-drag-ghost { border-radius:8px }
+.task-drop-placeholder .task-highlight { background:var(--hover); opacity:1; visibility:visible }
 .task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
   border-inline-start:2px solid var(--subtle); border-radius:2px; pointer-events:none
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; box-shadow:none; background:var(--hover); overflow:clip }
+.task.task-drop-placeholder { outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-.task-drag-ghost { background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface) }
+.task.task-drag-ghost {
+  --task-drag-inline-padding:calc(var(--list-inset) - var(--task-highlight-inset));
+  padding-inline:calc(var(--task-drag-inline-padding) + var(--task-indent,0px)) var(--task-drag-inline-padding);
+  padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
+  min-height:0;
+  background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)
+}
 .task-check {
   --task-check-height:32px;
   width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
@@ -1147,7 +1155,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
-.drag-ghost,.task-drop-placeholder { max-height:calc(100dvh - 50px) }
+.drag-ghost:not(.task-drag-ghost) { max-height:calc(100dvh - 50px) }
 .drag-ghost {
   --drag-shadow-transition:box-shadow 140ms var(--ease);
   position:fixed!important; z-index:100; pointer-events:none; opacity:1;
@@ -1190,7 +1198,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
   .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) .task-check { margin-block-end:-4px }
-  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) { padding-block-end:0 }
+  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) {
+    --task-highlight-block-padding:1px;
+    padding-block-end:0
+  }
   .completed-toggle { min-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
@@ -1288,7 +1299,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
-  .task.task-drop-placeholder { border:1px dashed CanvasText }
+  .task-drop-placeholder .task-highlight { outline:1px dashed CanvasText; outline-offset:-1px }
   .category-tab.tab-drop-placeholder .category-tab-content,
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
 }

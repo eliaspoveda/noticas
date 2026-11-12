@@ -11,8 +11,8 @@
   --control-hover:light-dark(#e0e3e7,#3c4043);
   --panel:light-dark(#fff,#282a2c);
   --panel-line:light-dark(#d8dbe0,#444746);
-  --menu:light-dark(#fff,#36373a);
-  --menu-hover:light-dark(#ebedf0,#48494c);
+  --panel-radius:14px;
+  --panel-shadow:0 12px 36px #0005;
   --field-line:light-dark(#73777c,#8e918f);
   --subtle:light-dark(#64686e,#9aa0a6);
   --task-ink:light-dark(#383b40,#c4c7c5);
@@ -232,8 +232,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
-  max-height:min(55dvh,480px); overflow:hidden; padding:4px;
-  border:1px solid var(--panel-line); border-radius:12px; background:var(--panel); box-shadow:0 12px 24px #0005
+  max-height:min(55dvh,480px); overflow:hidden; padding:8px 10px;
+  border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
 .search-status { margin:0; padding:8px 10px; color:var(--muted); line-height:1.45 }
 .search-results {
@@ -241,19 +241,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   scrollbar-width:thin
 }
 .search-results>li+li {
-  border-block-start:1px solid color-mix(in srgb,var(--line) 50%,transparent); padding-block-start:4px
+  border-block-start:1px solid var(--panel-line); padding-block-start:4px
 }
 .search-results>li:not(:last-child) { padding-block-end:4px }
 .search-result {
-  display:grid; gap:3px; width:100%; min-height:44px; padding:10px 12px; border-radius:6px;
+  display:grid; gap:3px; width:100%; min-height:44px; padding:10px 6px; border-radius:8px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
 .search-result:active,
 :where(:root:not(.pointer-focus)) .search-result:focus-visible {
-  background:color-mix(in srgb,var(--line) 58%,transparent)
+  background:var(--paper)
 }
 @media (hover:hover) {
-  .search-result:hover { background:color-mix(in srgb,var(--line) 28%,transparent) }
+  .search-result:hover { background:var(--paper) }
 }
 .search-result:focus-visible { outline-offset:-2px }
 .search-result-title { font-weight:600; line-height:1.4 }
@@ -628,31 +628,24 @@ input.list-title-input[type="text"] {
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
 .empty-board-button svg { width:22px; height:22px }
 .popover-menu {
-  position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 0; background:var(--menu);
-  box-shadow:0 6px 16px #0005; border:1px solid transparent; border-radius:8px;
+  position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
+  box-shadow:var(--panel-shadow); border:1px solid var(--panel-line); border-radius:var(--panel-radius);
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
-  display:flex; width:100%; justify-content:flex-start; padding:11px 16px; min-height:40px;
-  font-size:14px; gap:16px; text-align:start; overflow-wrap:anywhere
+  display:flex; width:100%; justify-content:flex-start; padding:8px 6px; min-height:44px; border-radius:8px;
+  font-size:14px; gap:12px; text-align:start; overflow-wrap:anywhere
 }
 .popover-menu button:is(:hover:not(:disabled),:where(:root:not(.pointer-focus)) :focus-visible) {
-  background:var(--menu-hover); outline-offset:-3px
+  background:var(--paper); outline-offset:-3px
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
-.category-picker-menu button { min-height:44px }
 .category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
-.category-navigation-menu {
-  --menu:var(--panel); --menu-hover:var(--paper);
-  padding-inline:10px; border-color:var(--panel-line); border-radius:14px; box-shadow:0 12px 36px #0005
-}
-.category-navigation-menu button { padding:8px 6px; gap:12px; border-radius:8px }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
-.menu-divider { height:1px; background:var(--line); margin:6px 0 }
-.category-navigation-menu .menu-divider { background:var(--panel-line); margin:5px 6px }
+.menu-divider { height:1px; background:var(--panel-line); margin:5px 6px }
 .category-actions>[aria-expanded="true"]:where(:not(:has(>.account-avatar),[data-action="search"])),
 body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"]:where(:not(:has(>.account-avatar))) {
   background:var(--hover); color:var(--ink)
@@ -736,6 +729,15 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #share-destination {
   width:100%; font:inherit; font-size:16px; color:var(--ink); border:1px solid var(--field-line)
 }
+@supports (appearance:base-select) and selector(::picker(select)) {
+  #share-destination,#share-destination::picker(select) { appearance:base-select }
+  #share-destination::picker(select) {
+    margin-block:6px; padding:8px 10px; color:var(--ink); background:var(--panel);
+    border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
+  }
+  #share-destination option { min-height:44px; padding:8px 6px; border-radius:8px; overflow-wrap:anywhere }
+  #share-destination option:is(:hover,:focus-visible) { background:var(--paper) }
+}
 .qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
 .qr-preview[hidden] { display:none }
 #task-screen {
@@ -784,25 +786,25 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
   max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
   margin:0; padding:0 env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
-  border:0; border-radius:26px 26px 0 0; background:var(--hover); overflow:hidden; box-shadow:none
+  border:0; border-radius:26px 26px 0 0; background:var(--panel); overflow:hidden; box-shadow:none
 }
 #task-list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in 180ms var(--ease) }
 #task-list-picker::backdrop { background:#0006 }
 #task-list-picker h2 { margin:0; padding:28px 22px 12px; font-size:14px; letter-spacing:normal; color:var(--muted) }
-.task-list-choices { min-height:0; overflow:auto; overscroll-behavior:contain }
+.task-list-choices { min-height:0; padding-inline:10px; overflow:auto; overscroll-behavior:contain }
 .task-list-choices button {
-  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:10px 22px;
+  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:10px 12px; border-radius:8px;
   gap:16px; font-size:16px; text-align:start; overflow-wrap:anywhere
 }
 .task-list-choices button:is(:hover,:where(:root:not(.pointer-focus)) :focus-visible) {
-  background:color-mix(in srgb,var(--ink) 8%,var(--hover)); outline-offset:-3px
+  background:var(--paper); outline-offset:-3px
 }
 .task-list-choices button:not([aria-current]) svg { visibility:hidden }
 @keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
   --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);
   width:min(var(--compact-dialog-width),calc(100vw - 24px)); max-width:none; max-height:var(--compact-dialog-height);
-  border-radius:14px; padding:0; overflow:hidden; box-shadow:0 12px 36px #0005
+  border-radius:var(--panel-radius); padding:0; overflow:hidden; box-shadow:var(--panel-shadow)
 }
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
 dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
@@ -823,7 +825,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
-    border:1px solid var(--panel-line); border-radius:14px; box-shadow:0 12px 36px #0005
+    border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-menu-dialog { --compact-dialog-width:280px }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {

@@ -162,7 +162,6 @@ public final class MainActivity extends Activity {
             target = insets;
             // Android dispatches the final insets before it draws the first animation frame.
             if (keyboard == null) keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            setKeyboardVisible(keyboard != null || insets.isVisible(WindowInsets.Type.ime()));
             apply(insets);
             return WindowInsets.CONSUMED;
         }
@@ -190,6 +189,7 @@ public final class MainActivity extends Activity {
 
         private void apply(WindowInsets insets) {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            setKeyboardVisible(keyboard != null || keyboardBottom > bars.bottom || insets.isVisible(WindowInsets.Type.ime()));
             frame.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboardBottom));
         }
     }

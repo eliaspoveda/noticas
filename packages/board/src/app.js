@@ -1966,18 +1966,28 @@ window.visualViewport?.addEventListener('resize', positionTaskSearch);
 window.visualViewport?.addEventListener('scroll', positionTaskSearch);
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
-if (!isAndroid && window.visualViewport) {
+if (window.visualViewport) {
   const viewport = window.visualViewport;
   const root = document.documentElement;
+  let layoutWidth = root.clientWidth;
+  let layoutHeight = root.clientHeight;
   function updateKeyboardVisibility() {
     const active = document.activeElement;
     const editing = active?.isContentEditable || active?.matches(
       'textarea, input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="password"],[type="tel"],[type="url"],[type="number"])',
     );
-    // Ignore small browser chrome changes and keep tracking after the field blurs.
-    const obscuredHeight = root.clientHeight - viewport.height * viewport.scale;
-    root.toggleAttribute('data-keyboard-open', narrow.matches && obscuredHeight > 96
-      && (editing || root.hasAttribute('data-keyboard-open')));
+    const { clientWidth, clientHeight } = root;
+    const tracking = (isAndroid || narrow.matches) && (editing || root.hasAttribute('data-keyboard-open'));
+    // Some browsers and the Android WebView also shrink the layout viewport.
+    // Keep its full height through incremental resizes and after the field blurs.
+    if (!tracking || clientWidth !== layoutWidth) {
+      layoutWidth = clientWidth;
+      layoutHeight = clientHeight;
+    } else {
+      layoutHeight = Math.max(layoutHeight, clientHeight);
+    }
+    const obscuredHeight = layoutHeight - viewport.height * viewport.scale;
+    root.toggleAttribute('data-keyboard-open', tracking && obscuredHeight > 96);
   }
   viewport.addEventListener('resize', updateKeyboardVisibility);
   window.addEventListener('resize', updateKeyboardVisibility);

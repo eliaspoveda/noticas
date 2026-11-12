@@ -293,11 +293,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab[hidden] { display:none }
 .board-navigation>.icon-button { border-radius:6px }
 .category-tab-content,.category-picker-label {
-  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px; border-radius:999px
+  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px
 }
 .category-tab-content {
   --category-drop-background:var(--selected);
-  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr)
+  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); border-radius:999px
 }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
 .category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
@@ -305,8 +305,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-name { contain:inline-size }
 .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
-.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content,
-.category-picker-label {
+.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
   outline:1px solid var(--field-line)
 }
 .category-picker-label { color:var(--ink); font-weight:600 }
@@ -1297,13 +1296,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
+  #active-category { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content,
-  .category-picker-label {
+  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
     outline-color:Highlight
   }
   .category-tab-content { --category-drop-background:Highlight }

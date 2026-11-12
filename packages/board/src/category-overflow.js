@@ -9,7 +9,8 @@ function fittingTabs(tabs, budget, widths) {
 }
 
 export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onChange }) {
-  const navigation = picker.parentElement;
+  const navigation = strip.parentElement;
+  const actions = picker.parentElement;
   const label = picker.querySelector('.category-overflow-label');
   const manageLabel = picker.getAttribute('aria-label');
   const tabsById = new Map([...strip.children].map(tab => [tab.dataset.id, tab]));
@@ -30,10 +31,10 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
     const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(strip);
     const budget = available - parseFloat(columnGap) - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd);
     label.hidden = true;
-    let next = fittingTabs(tabs, budget - picker.getBoundingClientRect().width, widths);
+    let next = fittingTabs(tabs, budget - actions.getBoundingClientRect().width, widths);
     if (next.length < tabs.length) {
       label.hidden = false;
-      const moreBudget = budget - picker.getBoundingClientRect().width;
+      const moreBudget = budget - actions.getBoundingClientRect().width;
       const selected = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
       next = fittingTabs(tabs, moreBudget, widths);
       if (selected && (!next.includes(selected) || selected.dataset.id === promotedId())) {

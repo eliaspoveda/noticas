@@ -958,8 +958,7 @@ function manageCategories() {
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
-  button('category.add', t.newCategory, 'plus', 'secondary-button', 'aria-haspopup="dialog"')
-    + button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
+  button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
   renderCategoryManager();
   refreshStatus();
   categoryDialogPosition.prepare();
@@ -1280,8 +1279,7 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
-  const trackEditorViewport = entity || categoryManager.contains(returnTo)
-    ? categoryDialogPosition.prepareEditor() : undefined;
+  const trackEditorViewport = categoryDialogPosition.prepareEditor();
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
     ${trackEditorViewport ? 'data-category-name-editor' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">

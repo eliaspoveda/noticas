@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attachTaskDrag } from '../src/task-drag.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
-function fixture({ reduced = true } = {}) {
+function fixture({ reduced = true, getChildIds, acceptDrop } = {}) {
   const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]));
   const target = () => ({
     handlers: new Map(),
@@ -107,8 +107,9 @@ function fixture({ reduced = true } = {}) {
       active.children.push(element);
     }
   }
-  const controller = attachTaskDrag({ board, onDrop(...args) {
+  const controller = attachTaskDrag({ board, getChildIds, onDrop(...args) {
     commits.push(args);
+    return acceptDrop;
   }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
   return { board, doc, win, controller, commits, floating, elements, announcements,
     order: () => board.lists.map(list => list.active.querySelectorAll().map(element => element.dataset.task)),
@@ -381,5 +382,40 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
+  } finally { f.cleanup(); }
+});
+
+test('dragging a parent counts children across both sections, skips nesting slots and restores rejected drops', () => {
+  const f = fixture({ getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2', 'a3'] : [], acceptDrop: false });
+  try {
+    const [source, destination] = f.board.lists;
+    const activeChild = f.elements.get('a2');
+    const completedChild = f.elements.get('a3');
+    const otherChild = f.elements.get('b1');
+    source.completed.insertBefore(completedChild, null);
+    otherChild.dataset.parentTask = 'b-parent';
+    // Use a real task as the root of the destination group.
+    const root = { ...otherChild, dataset: { task: 'b-parent', listId: 'b' } };
+    destination.active.children.unshift(root);
+
+    f.lift('a1');
+    assert.equal(f.floating[0].dataset.childCount, 2);
+    assert.equal(activeChild.hidden, true);
+    assert.equal(completedChild.hidden, true);
+    assert.match(f.announcements.at(-1), /2 child tasks/);
+    f.key('ArrowRight');
+    f.key('ArrowDown');
+    assert.deepEqual(f.order()[1], ['b-parent', 'b1', 'a1']);
+    assert.equal(f.elements.get('a1').lastElementChild.hasAttribute('hidden'), true);
+    f.key('ArrowUp');
+    assert.deepEqual(f.order()[1], ['a1', 'b-parent', 'b1']);
+    f.key('Enter');
+
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, false, null]]);
+    assert.deepEqual(f.order(), [['a1', 'a2'], ['b-parent', 'b1'], []]);
+    assert.equal(activeChild.hidden, false);
+    assert.equal(completedChild.hidden, false);
+    assert.deepEqual(source.completed.children, [completedChild]);
+    assert.equal(f.pulses(), 0);
   } finally { f.cleanup(); }
 });

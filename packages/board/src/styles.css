@@ -509,7 +509,7 @@ input.list-title-input[type="text"] {
   background:none; color:var(--subtle); transition:none
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>[data-task]:not([hidden]))),
-.completed-task-list>[hidden] { display:none }
+.task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); margin-top:6px }
 .task-list:has(>[data-task]:not([hidden])) + .completed-section-container { margin-top:16px }
 .completed-toggle {
@@ -549,7 +549,7 @@ input.list-title-input[type="text"] {
   --task-indent:34px;
   margin-inline-start:var(--task-indent)
 }
-.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) {
+.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]:not([hidden])) {
   --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
@@ -567,6 +567,15 @@ input.list-title-input[type="text"] {
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
   min-height:0;
   background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface)
+}
+.task-drag-ghost[data-child-count] { overflow:visible }
+.task-drag-ghost[data-child-count] .task-title>.icon-button { visibility:hidden }
+.task-drag-ghost[data-child-count]::after {
+  content:'+' attr(data-child-count);
+  position:absolute; inset-block-start:-12px; inset-inline-end:12px; z-index:1;
+  display:grid; place-items:center; box-sizing:border-box; min-inline-size:24px; block-size:24px; padding-inline:4px;
+  border-radius:999px; background:light-dark(#0b57d0,#a8c7fa); color:light-dark(#fff,#062e6f);
+  font-size:12px; font-weight:600; line-height:1; white-space:nowrap
 }
 .task-check {
   --task-check-height:32px;

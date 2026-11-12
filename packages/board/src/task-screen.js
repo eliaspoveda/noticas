@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { canAddSubtasks, uid } from './core.js';
+import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
@@ -122,9 +122,7 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     if (!autoSize && dialog.open) resizeTaskInput(field);
   }
 
-  for (const child of list.tasks) {
-    if (child.parentId === task.id) addSubtaskRow(child);
-  }
+  for (const child of taskChildren(list.tasks, task.id)) addSubtaskRow(child);
 
   function closeDraft() {
     draftRow.hidden = true;

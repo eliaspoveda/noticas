@@ -92,6 +92,7 @@ export function taskParents(tasks) {
 }
 
 export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
+export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
@@ -154,6 +155,31 @@ function move(source, entity, index, destination = source) {
   if (!Number.isInteger(index)) return;
   source.splice(source.indexOf(entity), 1);
   destination.splice(Math.max(0, Math.min(destination.length, index)), 0, entity);
+}
+
+function moveTaskWithChildren(source, destination, item, children, { index, done: targetDone, completedIndex }) {
+  const moving = new Set([item, ...children]);
+  const sameList = source === destination;
+  const done = typeof targetDone === 'boolean' ? targetDone : item.done;
+  if (done && children.some(child => !child.done)) {
+    // Keep the active children together at their old position, or at the top of the new list.
+    // The parent's saved position is also where it will return if it reopens.
+    const firstActive = source.tasks.findIndex(task => moving.has(task) && !task.done);
+    index = sameList ? source.tasks.slice(0, firstActive).filter(task => !moving.has(task)).length : 0;
+  }
+  source.tasks = source.tasks.filter(task => !moving.has(task));
+  destination.tasks.splice(Math.max(0, Math.min(destination.tasks.length, index)), 0, item, ...children);
+  item.done = done;
+  delete item.parentId;
+  if (!done) delete item.completedOrder;
+
+  const completedChildren = completedTasks(children);
+  if (done || (!sameList && completedChildren.length)) {
+    const completed = completedTasks(destination.tasks).filter(task => !moving.has(task));
+    const position = done && Number.isInteger(completedIndex) ? Math.max(0, Math.min(completed.length, completedIndex)) : 0;
+    completed.splice(position, 0, ...(done ? [item] : []), ...completedChildren);
+    setCompletedOrder(completed);
+  }
 }
 
 export function transition(current, action) {
@@ -238,19 +264,12 @@ export function transition(current, action) {
     case 'task.move': {
       const destination = category?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
-      const subtasks = action.withSubtasks && destination !== list
-        ? list.tasks.filter(task => task.parentId === item.id) : [];
-      move(list.tasks, item, action.index, destination.tasks);
+      const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
       if (subtasks.length) {
-        const index = destination.tasks.indexOf(item) + 1;
-        list.tasks = list.tasks.filter(task => task.parentId !== item.id);
-        const completedSubtasks = completedTasks(subtasks);
-        if (item.done || completedSubtasks.length) {
-          const remaining = completedTasks(destination.tasks).filter(task => task !== item);
-          setCompletedOrder([...(item.done ? [item] : []), ...completedSubtasks, ...remaining]);
-        }
-        destination.tasks.splice(index, 0, ...subtasks);
+        moveTaskWithChildren(list, destination, item, subtasks, action);
+        break;
       }
+      move(list.tasks, item, action.index, destination.tasks);
       if (typeof action.done === 'boolean') item.done = action.done;
       if (!item.done) delete item.completedOrder;
       else if (Number.isInteger(action.completedIndex)) {

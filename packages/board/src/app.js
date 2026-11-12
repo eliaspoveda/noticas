@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, taskParents, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, taskParents, taskChildren, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -495,18 +495,40 @@ function undoListMove() {
   });
 }
 
+function placeChildCards(list, childIds) {
+  const listElement = app.querySelector(`[data-list="${list.id}"]`);
+  const cards = new Map([...app.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
+  for (const [selector, orderedTasks] of [
+    ['.task-list', list.tasks.filter(task => !task.done)],
+    ['.completed-task-list', completedTasks(list.tasks)],
+  ]) {
+    const group = listElement.querySelector(selector);
+    let next = null;
+    for (const task of orderedTasks.reverse()) {
+      const card = cards.get(task.id);
+      if (childIds.has(task.id)) {
+        card.dataset.listId = list.id;
+        if (card.parentElement !== group || card.nextElementSibling !== next) group.insertBefore(card, next);
+      }
+      next = card;
+    }
+  }
+}
+
 function moveTask(taskId, listId, toListId, index, done, parentId) {
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
-  if (!destination || !task) return;
+  if (!destination || !task) return false;
+  const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
   const changesStatus = task.done !== done;
-  const destinationGroup = done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done);
-  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return;
+  const destinationGroup = (done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done))
+    .filter(peer => !childIds.has(peer.id));
+  if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return false;
 
   // The drag index is relative to the visible group. The saved array interleaves both groups.
-  const rest = destination.tasks.filter(task => task.id !== taskId);
+  const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
   const peers = destinationGroup.filter(peer => peer !== task);
   const before = peers[index];
   const after = peers[index - 1];
@@ -514,13 +536,17 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
-  if (!dispatch({ type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId, completedIndex: done ? index : undefined }, {
+  if (!dispatch({
+    type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId,
+    completedIndex: done ? index : undefined, withSubtasks: childIds.size > 0,
+  }, {
     render: false,
     message,
-  })) return;
+  })) return false;
 
   for (const list of current().lists) {
     if (list.id !== listId && list.id !== toListId) continue;
+    if (list.id === toListId && childIds.size) placeChildCards(list, childIds);
     const parents = taskParents(list.tasks);
     for (const card of app.querySelectorAll(`[data-list="${list.id}"] [data-task]`)) {
       const parent = parents.get(card.dataset.task);
@@ -529,7 +555,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
       card.setAttribute('aria-describedby', parent ? 'task-move-help task-child-help' : 'task-move-help');
     }
   }
-  if (!changesStatus) return;
+  if (!changesStatus) return true;
   const card = app.querySelector(`[data-task="${taskId}"]`);
   card.classList.toggle('completed', done);
   card.querySelector('[data-action="task.toggle"]').checked = done;
@@ -537,6 +563,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   if (done) toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId };
   else if (toast?.taskId === taskId) toast = null;
   renderToast();
+  return true;
 }
 
 function attachBoardDrags(board, tabs, keepNavigation) {
@@ -554,7 +581,10 @@ function attachBoardDrags(board, tabs, keepNavigation) {
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
   const drags = [
     attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory }),
-    attachTaskDrag({ ...options, board, onDrop: moveTask }),
+    attachTaskDrag({ ...options, board, onDrop: moveTask, getChildIds(listId, taskId) {
+      const list = current()?.lists.find(list => list.id === listId);
+      return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
+    } }),
     categoryDrag,
   ];
   return {

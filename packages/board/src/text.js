@@ -105,6 +105,7 @@ export const phrases = {
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
   dragTask: title => `Move task: ${title}`,
+  taskGroupPickedUp: count => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
   taskMoved: list => `Task moved to ${list}.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`,

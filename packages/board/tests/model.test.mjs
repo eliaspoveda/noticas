@@ -473,3 +473,43 @@ test('moving a task from its editor carries its open and completed subtasks to t
   assert.deepEqual(completedTasks(destination.tasks).map(task => task.id), ['done']);
   assert.ok(validateState(workspace));
 });
+
+test('reordering a parent moves its active children as a block and keeps completed children linked', () => {
+  const workspace = exampleWorkspace();
+  const list = workspace.categories[0].lists[0];
+  list.tasks.push(
+    { id: 'child', title: 'Open child', details: '', done: false, parentId: 'draft' },
+    { id: 'done-child', title: 'Completed child', details: '', done: true, parentId: 'draft' },
+    { id: 'other', title: 'Other task', details: '', done: false },
+  );
+  const moved = act(workspace, { type: 'task.move', listId: 'today', taskId: 'draft', toListId: 'today', index: 2, withSubtasks: true });
+  const tasks = parseBackup(serializeBackup(moved)).categories[0].lists[0].tasks;
+  assert.deepEqual(tasks.filter(task => !task.done).map(task => task.id), ['other', 'draft', 'child']);
+  assert.deepEqual(completedTasks(tasks).map(task => task.id), ['review', 'done-child']);
+  assert.equal(taskParents(tasks).get('child'), 'draft');
+  assert.equal(tasks.find(task => task.id === 'done-child').parentId, 'draft');
+});
+
+test('dropping a parent into Completed places its completed children at the drop slot and preserves active children', () => {
+  const workspace = exampleWorkspace();
+  const [source, destination] = workspace.categories[0].lists;
+  source.tasks.push(
+    { id: 'active-child', title: 'Open child', details: '', done: false, parentId: 'draft' },
+    { id: 'older', title: 'Older completed child', details: '', done: true, completedOrder: 1, parentId: 'draft' },
+    { id: 'newer', title: 'Newer completed child', details: '', done: true, completedOrder: 2, parentId: 'draft' },
+  );
+  destination.tasks.push(
+    { id: 'first', title: 'First completed task', details: '', done: true, completedOrder: 2 },
+    { id: 'last', title: 'Last completed task', details: '', done: true, completedOrder: 1 },
+  );
+  const move = { type: 'task.move', listId: source.id, taskId: 'draft', toListId: destination.id,
+    index: 2, done: true, completedIndex: 1, withSubtasks: true };
+  const moved = act(workspace, move);
+  const [oldList, newList] = moved.categories[0].lists;
+  assert.deepEqual(oldList.tasks.map(task => task.id), ['review']);
+  assert.deepEqual(completedTasks(newList.tasks).map(task => task.id), ['first', 'draft', 'newer', 'older', 'last']);
+  assert.deepEqual([...taskParents(newList.tasks)], [['newer', 'draft'], ['older', 'draft']]);
+  assert.deepEqual(newList.tasks.filter(task => !task.done).map(task => task.id), ['active-child', 'sketch']);
+  const reopened = act(moved, { type: 'task.toggle', listId: destination.id, taskId: 'draft' });
+  assert.equal(taskParents(reopened.categories[0].lists[1].tasks).get('active-child'), 'draft');
+});

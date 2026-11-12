@@ -1893,7 +1893,7 @@ document.addEventListener('click', event => {
     case 'category.manage': manageCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
-    case 'board.scroll': boardNavigation?.move(Number(target.dataset.direction)); break;
+    case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true }); break;
     case 'list.add': addList(); break;
     case 'list.rename': editListTitle(id); break;

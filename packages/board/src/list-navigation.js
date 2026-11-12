@@ -1,6 +1,8 @@
 const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
+const chevronRepeatDelay = 350;
+const chevronRepeatInterval = 90;
 
 export function attachBoardNavigation(board, controls, reducedMotion) {
   const [previous, next] = controls.children;
@@ -8,6 +10,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
   let pointerPress;
+  let repeatedButton;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
   let motion;
@@ -77,8 +80,19 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     move(Number(button.dataset.direction));
   }
 
+  function handleClick(event, button) {
+    // The browser still dispatches a click on release after a pointer hold.
+    if (event.detail && button === repeatedButton) {
+      repeatedButton = null;
+      return;
+    }
+    move(Number(button.dataset.direction));
+  }
+
   function releasePointer() {
-    pointerPress?.button.classList.remove('pointer-pressed');
+    if (!pointerPress) return;
+    clearTimeout(pointerPress.timer);
+    pointerPress.button.classList.remove('pointer-pressed');
     pointerPress = null;
   }
 
@@ -90,9 +104,22 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
 
   controls.addEventListener('pointerdown', event => {
     const button = event.target.closest('[data-direction]');
-    if (!event.isPrimary || event.button !== 0 || !button || button.getAttribute('aria-disabled') === 'true') return;
+    if (!event.isPrimary || event.button !== 0 || !button) return;
     releasePointer();
-    pointerPress = { button, id: event.pointerId };
+    repeatedButton = null;
+    if (button.getAttribute('aria-disabled') === 'true') return;
+
+    const direction = Number(button.dataset.direction);
+    function repeat() {
+      if (!controls.clientWidth || board.classList.contains('drag-active')) {
+        releasePointer();
+        return;
+      }
+      repeatedButton = button;
+      move(direction);
+      pointerPress.timer = setTimeout(repeat, chevronRepeatInterval);
+    }
+    pointerPress = { button, id: event.pointerId, timer: setTimeout(repeat, chevronRepeatDelay) };
     button.classList.add('pointer-pressed');
   }, { signal });
   for (const type of ['pointerup', 'pointercancel']) {
@@ -116,7 +143,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     cancel();
   }
 
-  return { cancel, dispose, move, reveal, sync, handleKey };
+  return { cancel, dispose, reveal, sync, handleClick, handleKey };
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {

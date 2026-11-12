@@ -36,6 +36,7 @@ function categoryNavigationHTML({ categories }, cat) {
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content" data-label="${label}">
+        ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
         <span class="category-name">${label}</span>
       </span></button>`;
   }).join('');
@@ -163,7 +164,7 @@ function listHTML(list, expanded) {
   </section>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted) {
+export function categoryPanelHTML(cat, expandedCompleted) {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (hasLists) {
@@ -175,9 +176,7 @@ export function workspaceHTML(state, cat, expandedCompleted) {
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }
   const panelAttrs = cat ? '' : 'role="group" aria-label="Your space"';
-  return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-    <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
-    <div id="category-panel" class="category-panel" ${panelAttrs}>
+  return `<div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="sync-notice" hidden>
         <span></span>
         ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
@@ -193,7 +192,13 @@ export function workspaceHTML(state, cat, expandedCompleted) {
         <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
       </div>` : ''}
       ${hasLists ? button('task.add', t.addTask, 'plus', 'task-fab', 'aria-haspopup="dialog"') : ''}
-    </div>
+    </div>`;
+}
+
+export function workspaceHTML(state, cat, expandedCompleted) {
+  return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
+    <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
+    ${categoryPanelHTML(cat, expandedCompleted)}
   </main>`;
 }
 

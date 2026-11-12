@@ -305,9 +305,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-name { contain:inline-size }
 .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
-.category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
-  outline:1px solid var(--field-line)
+.category-tab-indicator {
+  position:absolute; top:0; left:0; width:100%; height:100%; border-radius:inherit;
+  outline:1px solid var(--field-line); pointer-events:none
 }
+.category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
 .category-picker-label { color:var(--ink); font-weight:600 }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
@@ -1303,9 +1305,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
-  .category-tab[aria-selected="true"]:where(:not(.tab-drop-placeholder,.list-drop-target,.list-drop-arrival,.drag-ghost)) .category-tab-content {
-    outline-color:Highlight
-  }
+  .category-tab-indicator { outline-color:Highlight }
   .category-tab-content { --category-drop-background:Highlight }
   .category-tab-content::after { forced-color-adjust:none }
   .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {

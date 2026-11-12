@@ -5,7 +5,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, categoryPanelHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { showTaskComposer } from './task-composer.js';
@@ -54,6 +54,7 @@ let dialogDirty = () => false;
 let settingsScrollTop = 0;
 let accountActionPending = false;
 let dragController;
+let categoryDrag;
 let boardNavigation;
 let listNavigation;
 let listPaddingObserver;
@@ -538,11 +539,10 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   renderToast();
 }
 
-function attachBoardDrags(board, tabs) {
-  const drags = [];
+function attachBoardDrags(board, tabs, keepNavigation) {
   const options = {
     ...dragFeedback,
-    canStart: () => !drags.some(drag => drag.isTracking()),
+    canStart: () => !dragController?.isTracking(),
     onStart: () => {
       boardNavigation?.cancel();
       listNavigation?.interrupt();
@@ -551,14 +551,16 @@ function attachBoardDrags(board, tabs) {
       closeMenu(false);
     },
   };
-  drags.push(
+  if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
+  const drags = [
     attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory }),
     attachTaskDrag({ ...options, board, onDrop: moveTask }),
-    attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory }),
-  );
+    categoryDrag,
+  ];
   return {
     cancel() { for (const drag of drags) drag.cancel(); },
     isDragging: () => drags.some(drag => drag.isDragging()),
+    isTracking: () => drags.some(drag => drag.isTracking()),
   };
 }
 
@@ -634,8 +636,30 @@ function labelCategoryPanel() {
   panel.setAttribute('aria-labelledby', compact ? 'active-category' : `category-tab-${state.selectedId}`);
 }
 
+function updateSelectedCategory(previous, cat) {
+  const next = document.getElementById(`category-tab-${cat.id}`);
+  const indicator = previous.querySelector('.category-tab-indicator');
+  // Sample the current position so a second switch can pick up mid-animation.
+  const from = !compactCategories() && !reduce.matches && indicator.getBoundingClientRect();
+  indicator.getAnimations().forEach(animation => animation.cancel());
+  previous.setAttribute('aria-selected', 'false');
+  previous.tabIndex = -1;
+  next.setAttribute('aria-selected', 'true');
+  next.tabIndex = 0;
+  next.querySelector('.category-tab-content').append(indicator);
+  document.querySelector('#active-category .category-name').textContent = cat.name;
+  categoryOverflow.fit();
+  if (!from?.width) return;
+  const to = indicator.getBoundingClientRect();
+  if (!to.width || (from.left === to.left && from.width === to.width)) return;
+  indicator.animate([
+    { translate: `${from.left - to.left}px`, width: `${from.width}px` },
+    { translate: '0px', width: `${to.width}px` },
+  ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+}
+
 function renderApp(focus = null, { addingList = false, switchingCategory = false } = {}) {
-  if (searchScreen.open) closeTaskSearch(false);
+  if (searchScreen.open || switchingCategory) closeTaskSearch(false);
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
@@ -644,8 +668,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   boardNavigation?.cancel();
   listNavigation?.cancel();
   listPaddingObserver?.disconnect();
-  categoryOverflow?.disconnect();
-  categoryOverflow = null;
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -656,7 +678,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const boardScroll = addingFrom ?? outgoing?.scrollLeft ?? 0;
   const listScroll = new Map(Array.from(outgoing?.querySelectorAll('.list-body') ?? [],
     body => [body.parentElement.dataset.list, body.scrollTop]));
-  const previousCategory = document.querySelector('.category-tab[aria-selected="true"]')?.dataset.id;
+  const previousCategoryTab = document.querySelector('.category-tab[aria-selected="true"]');
+  const previousCategory = previousCategoryTab?.dataset.id;
   const previousListTabs = document.querySelector('.list-tabs');
   const listTabsScroll = previousListTabs?.scrollLeft || 0;
   const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
@@ -664,14 +687,21 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const cat = current();
   settleTaskStatus?.();
   const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
-  app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
+  const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
+  if (keepNavigation) {
+    document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted);
+    updateSelectedCategory(previousCategoryTab, cat);
+  } else {
+    categoryOverflow?.disconnect();
+    app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
+  }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
   renderToast();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   const picker = document.querySelector('#desktop-category-picker');
-  categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
+  if (!keepNavigation) categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
     promotedId: () => promotedCategoryId,
     // Keep the open menu stable while the search field retracts beside it.
     canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
@@ -691,7 +721,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll);
   }
-  dragController = attachBoardDrags(board, tabs);
+  dragController = attachBoardDrags(board, tabs, keepNavigation);
   const listTabs = document.querySelector('.list-tabs');
   listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
     id => rememberList(cat.id, id)) : null;

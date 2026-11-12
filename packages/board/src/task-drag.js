@@ -291,8 +291,9 @@ export function attachTaskDrag({
       updateCompletedCounts();
     }
     drag.element.classList.add('task-drop-placeholder');
-    drag.element.insertAdjacentHTML('beforeend', `<span class="task-drop-nesting-arrow">${icon('subtask')}${icon('check')}</span>`);
+    drag.element.insertAdjacentHTML('beforeend', icon('subtask'));
     drag.arrow = drag.element.lastElementChild;
+    drag.arrow.classList.add('task-drop-nesting-arrow');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
@@ -373,11 +374,15 @@ export function attachTaskDrag({
     confirmedArrow = arrow;
     arrow.classList.remove('is-visible');
     arrow.classList.add('is-confirmed');
-    const animation = arrow.animate([
-      { opacity: 1 },
-      { opacity: 1, offset: .75 },
-      { opacity: reducedMotion() ? 1 : 0 },
-    ], { duration: 560 });
+    const rest = { opacity: 1, transform: 'none' };
+    const frames = reducedMotion() ? [{ opacity: 1 }] : [
+      { ...rest, easing: 'ease-out' },
+      { ...rest, transform: 'translateY(3px) scale(.88)', offset: .17, easing: 'ease-out' },
+      { ...rest, offset: .46 },
+      { ...rest, offset: .64, easing: 'ease-in' },
+      { ...rest, opacity: 0 },
+    ];
+    const animation = arrow.animate(frames, { duration: 420 });
     const remove = () => {
       arrow.remove();
       if (confirmedArrow === arrow) confirmedArrow = null;

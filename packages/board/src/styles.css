@@ -559,12 +559,8 @@ input.list-title-input[type="text"] {
   position:absolute; inset-block-start:7px; inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
-.task-drop-nesting-arrow > svg { position:absolute; inset:0; width:100%; height:100% }
-.task-drop-nesting-arrow > svg + svg { opacity:0; stroke-width:2.3 }
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
 .task-drop-nesting-arrow.is-confirmed { color:var(--ink) }
-.task-drop-nesting-arrow.is-confirmed > svg:first-child { opacity:0 }
-.task-drop-nesting-arrow.is-confirmed > svg + svg { opacity:1 }
 @media(prefers-reduced-motion:no-preference) {
   .task-drop-nesting-arrow {
     translate:-4px 0;
@@ -572,17 +568,6 @@ input.list-title-input[type="text"] {
   }
   .task-drop-nesting-arrow.is-visible { translate:0 }
   .task-drop-nesting-arrow.is-confirmed { translate:0; transition:none }
-  .task-drop-nesting-arrow.is-confirmed > svg:first-child { animation:task-nesting-arrow-out 130ms var(--ease) both }
-  .task-drop-nesting-arrow.is-confirmed > svg + svg { animation:task-nesting-check-in 240ms var(--ease) both }
-  @keyframes task-nesting-arrow-out {
-    from { opacity:1; translate:0 }
-    to { opacity:0; translate:3px 0 }
-  }
-  @keyframes task-nesting-check-in {
-    0% { opacity:0; scale:.65 }
-    58% { opacity:1; scale:1.15 }
-    100% { opacity:1; scale:1 }
-  }
   @starting-style {
     .task-drop-nesting-arrow.is-visible { opacity:0; translate:-4px 0 }
   }

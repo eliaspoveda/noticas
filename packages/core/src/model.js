@@ -161,7 +161,7 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   const moving = new Set([item, ...children]);
   const sameList = source === destination;
   const done = typeof targetDone === 'boolean' ? targetDone : item.done;
-  const completingGroup = done && !item.done;
+  const changesStatus = done !== item.done;
   if (done && children.some(child => !child.done)) {
     // Keep the active children together at their old position, or at the top of the new list.
     // The parent's saved position is also where it will return if it reopens.
@@ -170,14 +170,17 @@ function moveTaskWithChildren(source, destination, item, children, { index, done
   }
   source.tasks = source.tasks.filter(task => !moving.has(task));
   destination.tasks.splice(Math.max(0, Math.min(destination.tasks.length, index)), 0, item, ...children);
-  if (completingGroup) {
-    for (const child of children) child.done = true;
+  if (changesStatus) {
+    for (const child of children) {
+      child.done = done;
+      if (!done) delete child.completedOrder;
+    }
   }
   item.done = done;
   delete item.parentId;
   if (!done) delete item.completedOrder;
 
-  const completedChildren = completingGroup ? children : completedTasks(children);
+  const completedChildren = done && changesStatus ? children : completedTasks(children);
   if (done || (!sameList && completedChildren.length)) {
     const completed = completedTasks(destination.tasks).filter(task => !moving.has(task));
     const position = done && Number.isInteger(completedIndex) ? Math.max(0, Math.min(completed.length, completedIndex)) : 0;
@@ -260,18 +263,20 @@ export function transition(current, action) {
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': {
       if (!item) break;
+      const children = taskChildren(list.tasks, item.id);
       if (item.done) {
         item.done = false;
         delete item.completedOrder;
-        for (const child of taskChildren(list.tasks, item.id)) {
-          if (!action.reopenSubtaskIds?.includes(child.id)) continue;
+        // Undo supplies the IDs that were open before completion.
+        for (const child of children) {
+          if (action.reopenSubtaskIds && !action.reopenSubtaskIds.includes(child.id)) continue;
           child.done = false;
           delete child.completedOrder;
         }
         break;
       }
       // Keep the saved task position so reopening also restores child placement.
-      const group = [item, ...taskChildren(list.tasks, item.id)];
+      const group = [item, ...children];
       const completed = completedTasks(list.tasks).filter(task => !group.includes(task));
       const firstOrder = completed[0]?.completedOrder ?? 0;
       for (const task of group) task.done = true;

@@ -210,7 +210,6 @@ test('new completions appear first and reopening restores the active order', () 
   assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
 
   workspace = toggle(workspace, 'draft');
-  workspace = toggle(workspace, 'send');
   assert.deepEqual(workspace, original);
   assert.equal(taskParents(tasks(workspace)).get('send'), 'draft');
 });
@@ -423,7 +422,7 @@ test('invalid blank names/titles cannot corrupt state', () => {
   assert.ok(validateState(s));
 });
 
-test('completing a parent completes and groups its subtasks, and Undo restores their prior status', () => {
+test('completing and reopening a parent also updates its subtasks, and Undo restores their prior status', () => {
   let workspace = initialState();
   const list = workspace.categories[0].lists[0];
   const parentId = list.tasks[0].id;
@@ -442,9 +441,14 @@ test('completing a parent completes and groups its subtasks, and Undo restores t
   assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), [parentId, 'child', 'finished']);
   assert.equal(parents().get('child'), parentId);
   assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other']);
-  assert.deepEqual(completedTasks(tasks(act(workspace, toggle))).map(task => task.id), ['child', 'finished']);
-
   workspace = parseBackup(serializeBackup(workspace));
+  const reopened = tasks(act(workspace, toggle));
+  assert.deepEqual(reopened.map(task => task.id), ['other', parentId, 'child', 'finished']);
+  assert.ok(reopened.every(task => !task.done && task.completedOrder === undefined));
+  assert.deepEqual([...taskParents(reopened)], [['child', parentId], ['finished', parentId]]);
+  const undoParentOnly = tasks(act(workspace, { ...toggle, reopenSubtaskIds: [] }));
+  assert.deepEqual(completedTasks(undoParentOnly).map(task => task.id), ['child', 'finished']);
+
   workspace = act(workspace, { ...toggle, reopenSubtaskIds: ['child', 'other'] });
   assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other', parentId, 'child']);
   assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), ['finished']);
@@ -527,4 +531,11 @@ test('dropping a parent into Completed completes its children and keeps the grou
   assert.deepEqual(newList.tasks.filter(task => !task.done).map(task => task.id), ['sketch']);
   const reopened = act(moved, { type: 'task.toggle', listId: destination.id, taskId: 'draft', reopenSubtaskIds: ['active-child'] });
   assert.equal(taskParents(reopened.categories[0].lists[1].tasks).get('active-child'), 'draft');
+
+  const reopenMove = { ...move, listId: destination.id, toListId: destination.id, index: 0, done: false, completedIndex: undefined };
+  const reopenedList = act(moved, reopenMove).categories[0].lists[1];
+  assert.deepEqual(previewTaskGroupMove(newList, newList, reopenMove), reopenedList);
+  assert.deepEqual(reopenedList.tasks.filter(task => !task.done).map(task => task.id), ['draft', 'active-child', 'older', 'newer', 'sketch']);
+  assert.deepEqual(completedTasks(reopenedList.tasks).map(task => task.id), ['first', 'last']);
+  assert.deepEqual([...taskParents(reopenedList.tasks)], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
 });

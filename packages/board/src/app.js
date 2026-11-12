@@ -1695,8 +1695,10 @@ function reopenTask(listId, taskId, reopenSubtaskIds) {
   settleTaskStatus?.();
   const task = app.querySelector(selector);
   const section = !reduce.matches && task?.closest('.completed-section[open]');
+  const list = current()?.lists.find(list => list.id === listId);
+  const childIds = reopenSubtaskIds ?? taskChildren(list.tasks, taskId).map(child => child.id);
   const rows = section && [...task.parentElement.children]
-    .filter(card => card === task || reopenSubtaskIds?.includes(card.dataset.task))
+    .filter(card => card === task || childIds.includes(card.dataset.task))
     .map(card => ({ card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task }));
   const scrollTop = section ? section.closest('.list-body').scrollTop : 0;
   const previousToast = toast;

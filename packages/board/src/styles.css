@@ -839,7 +839,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(>form,>.compact-dialog-wide) {
     --compact-dialog-width:480px
   }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(.settings-page) {
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[data-panel-trigger="settings"]:has(.settings-page,>.compact-dialog-wide) {
     --compact-dialog-width:340px
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-action="dialog.close"]) {

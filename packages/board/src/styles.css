@@ -588,7 +588,8 @@ input.list-title-input[type="text"] {
   color:light-dark(#444746,#c4c7c5); width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
   place-content:center; pointer-events:none; transition:background-color 150ms,--task-ring-color 150ms
 }
-.task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2 }
+/* The ring reaches the SVG edges, where rounding to device pixels can clip its stroke. */
+.task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2; overflow:visible }
 .task-check circle {
   r:calc(12px - var(--task-ring-stroke) / 2);
   stroke-width:var(--task-ring-stroke);

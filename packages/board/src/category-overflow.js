@@ -11,7 +11,7 @@ function fittingTabs(tabs, budget, widths) {
 export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onChange }) {
   const navigation = picker.parentElement;
   const label = picker.querySelector('.category-overflow-label');
-  const categoryLabel = picker.getAttribute('aria-label');
+  const manageLabel = picker.getAttribute('aria-label');
   const tabsById = new Map([...strip.children].map(tab => [tab.dataset.id, tab]));
   let tabs = [...tabsById.values()];
   let widths;
@@ -48,7 +48,11 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
     const changed = hiddenIds.size !== nextHidden.size || [...nextHidden].some(id => !hiddenIds.has(id));
     visible = next;
     hiddenIds = nextHidden;
-    picker.setAttribute('aria-label', label.hidden ? categoryLabel : label.dataset.menuLabel);
+    picker.dataset.action = label.hidden ? 'category.manage' : 'category.picker';
+    picker.setAttribute('aria-label', label.hidden ? manageLabel : label.dataset.menuLabel);
+    picker.setAttribute('aria-haspopup', label.hidden ? 'dialog' : 'menu');
+    if (label.hidden) picker.removeAttribute('aria-expanded');
+    else picker.setAttribute('aria-expanded', 'false');
     for (const [index, tab] of [...visible, ...overflow].entries()) {
       if (strip.children[index] !== tab) strip.insertBefore(tab, strip.children[index] ?? null);
       tab.hidden = !shown.has(tab);

@@ -337,6 +337,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control:focus-visible { outline-offset:-2px }
 #desktop-category-picker { flex:none; min-width:44px; border-radius:8px; color:var(--muted) }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:10px }
+#desktop-category-picker:has(.category-overflow-label:not([hidden])) > svg { display:none }
+#desktop-category-picker > svg { transform:rotate(90deg) }
+.category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:4px }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 #desktop-category-picker[aria-expanded="true"],
 :where(body:not(:has(>.category-tab.drag-ghost))) #desktop-category-picker:hover { color:var(--ink); background:var(--hover) }
@@ -347,7 +350,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   :where(body:has(>.category-tab.drag-ghost)) #desktop-category-picker { transition-property:opacity }
   #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
-    #desktop-category-picker:not(:hover,[aria-expanded="true"]) { opacity:0 }
+    #desktop-category-picker:not(:hover,:focus-visible,[aria-expanded="true"]) { opacity:0 }
 }
 .category-panel {
   --board-navigation-height:44px;

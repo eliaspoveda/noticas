@@ -1,8 +1,9 @@
 import { icon } from './icons.js';
+import { canAddSubtasks, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { button, iconButton, resizeTaskInput, storageWarningHTML } from './view.js';
+import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
-export function showTaskScreen({ dialog, list, task, lists, save, move, onClose, dismissOnBackdrop }) {
+export function showTaskScreen({ dialog, list, task, lists, update, move, onClose, dismissOnBackdrop }) {
   dialog.setAttribute('aria-label', task.title);
   dialog.innerHTML = `
     <div class="task-screen-panel">
@@ -15,6 +16,12 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
       <label class="task-screen-details">
         ${icon('details')}
         <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
+      </label>
+      <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
+      ${button('task.subtask.add', t.addSubtasks, 'subtask', 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
+      <label class="task-screen-subtask-draft" hidden>
+        ${icon('subtask')}
+        <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
       </label>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
@@ -31,6 +38,12 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   const picker = dialog.querySelector('#task-list-picker');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const choices = picker.querySelector('.task-list-choices');
+  const subtasks = dialog.querySelector('.task-screen-subtasks');
+  const addSubtask = dialog.querySelector('[data-action="task.subtask.add"]');
+  const draftRow = dialog.querySelector('.task-screen-subtask-draft');
+  const draft = draftRow.querySelector('textarea');
+  const subtaskEdits = [];
+  const autoSize = CSS.supports('field-sizing: content');
   title.value = task.title;
   details.value = task.details;
   let saved = { title: task.title, details: task.details };
@@ -38,14 +51,90 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   const events = new AbortController();
   const { signal } = events;
 
-  function commit() {
+  function apply(action, message) {
+    if (!update(action, message)) return false;
+    edited = true;
+    return true;
+  }
+
+  function commitTask() {
     const next = { title: title.value.trim() || saved.title, details: details.value.trim() };
     if (next.title === saved.title && next.details === saved.details) return true;
-    if (!save(next)) return false;
-    edited = true;
+    if (!apply({ type: 'task.edit', taskId: task.id, ...next })) return false;
     saved = next;
     dialog.setAttribute('aria-label', next.title);
     return true;
+  }
+
+  function addSubtaskRow(subtask) {
+    const row = document.createElement('li');
+    row.className = 'task-screen-subtask';
+    row.innerHTML = `<label class="task-check">
+      <input type="checkbox" aria-label="${e(taskToggleLabel(subtask))}" ${subtask.done ? 'checked' : ''}>
+      <span>${icon('check')}</span>
+    </label>
+    <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>`;
+    const field = row.querySelector('textarea');
+    const check = row.querySelector('input');
+    field.value = subtask.title;
+    let saved = subtask;
+    const commitTitle = () => {
+      const title = field.value.trim() || saved.title;
+      if (title !== saved.title) {
+        if (!apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
+        saved = { ...saved, title };
+        check.setAttribute('aria-label', taskToggleLabel(saved));
+      }
+      if (field.value !== title) {
+        field.value = title;
+        if (!autoSize) resizeTaskInput(field);
+      }
+      return true;
+    };
+    subtaskEdits.push(commitTitle);
+    field.addEventListener('change', commitTitle, { signal });
+    field.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      if (commitTitle()) field.blur();
+    }, { signal });
+    check.addEventListener('change', () => {
+      const message = check.checked ? t.taskCompleted : t.taskReopened;
+      if (!apply({ type: 'task.toggle', taskId: saved.id }, message)) {
+        check.checked = saved.done;
+        return;
+      }
+      saved = { ...saved, done: check.checked };
+      check.setAttribute('aria-label', taskToggleLabel(saved));
+    }, { signal });
+    subtasks.append(row);
+    if (!autoSize && dialog.open) resizeTaskInput(field);
+  }
+
+  for (const child of list.tasks) {
+    if (child.parentId === task.id) addSubtaskRow(child);
+  }
+
+  function closeDraft() {
+    draftRow.hidden = true;
+    draft.value = '';
+    addSubtask.hidden = false;
+  }
+
+  function commitDraft() {
+    if (draftRow.hidden) return true;
+    const title = draft.value.trim();
+    if (title) {
+      const subtask = { id: uid(), title, details: '', done: false };
+      if (!apply({ type: 'task.subtask.add', taskId: task.id, ...subtask }, t.subtaskAdded)) return false;
+      addSubtaskRow(subtask);
+    }
+    closeDraft();
+    return true;
+  }
+
+  function commit() {
+    return commitTask() && subtaskEdits.every(save => save()) && commitDraft();
   }
 
   function close(action) {
@@ -65,7 +154,26 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
       title.blur();
     }
   }, { signal });
-  dialog.addEventListener('change', commit, { signal });
+  title.addEventListener('change', commitTask, { signal });
+  details.addEventListener('change', commitTask, { signal });
+  addSubtask.addEventListener('click', () => {
+    addSubtask.hidden = true;
+    draftRow.hidden = false;
+    if (!autoSize) resizeTaskInput(draft);
+    draft.focus();
+  }, { signal });
+  draft.addEventListener('blur', commitDraft, { signal });
+  draft.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (commitDraft()) addSubtask.focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeDraft();
+      addSubtask.focus();
+    }
+  }, { signal });
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   dialog.querySelector('[data-action="task.screen-toggle"]').addEventListener('click', () => close('toggle'), { signal });
@@ -82,6 +190,7 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
     if (destination.id !== list.id) {
       if (!commit() || !move(destination)) return;
       list = destination;
+      addSubtask.hidden = false;
       trigger.querySelector('span').textContent = list.name;
       edited = true;
     }
@@ -89,14 +198,15 @@ export function showTaskScreen({ dialog, list, task, lists, save, move, onClose,
   }, { signal });
   dismissOnBackdrop(picker, () => picker.close(), () => true);
   dialog.showModal();
-  if (!CSS.supports('field-sizing: content')) {
+  if (!autoSize) {
     const resize = () => {
-      resizeTaskInput(title);
-      resizeTaskInput(details);
+      for (const field of dialog.querySelectorAll('textarea:not([hidden] *)')) resizeTaskInput(field);
     };
     resize();
     title.addEventListener('blur', resize, { signal });
-    dialog.addEventListener('input', resize, { signal });
+    dialog.addEventListener('input', event => {
+      if (event.target.matches('textarea')) resizeTaskInput(event.target);
+    }, { signal });
     window.addEventListener('resize', resize, { signal });
   }
   return { back, close, save: commit };

@@ -439,3 +439,37 @@ test('child links survive backups and return when a completed parent reopens', (
   workspace = act(workspace, toggle);
   assert.equal(parents().get('child'), parentId);
 });
+
+test('adding a subtask keeps the existing children in order and uses the saved task relationship', () => {
+  const original = exampleWorkspace();
+  const list = original.categories[0].lists[0];
+  list.tasks.push(
+    { id: 'child', title: 'Existing child', details: '', done: false, parentId: 'draft' },
+    { id: 'other', title: 'Other task', details: '', done: false },
+  );
+  const add = { type: 'task.subtask.add', listId: list.id, taskId: 'draft', id: 'new-child', title: '  New subtask  ' };
+  const updated = act(original, add);
+  const tasks = updated.categories[0].lists[0].tasks;
+  assert.deepEqual(tasks.map(task => task.id), ['draft', 'review', 'child', 'new-child', 'other']);
+  assert.deepEqual(tasks[3], { id: 'new-child', title: 'New subtask', details: '', done: false, parentId: 'draft' });
+  assert.equal(taskParents(tasks).get('new-child'), 'draft');
+  assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
+  assert.deepEqual(act(updated, { ...add, taskId: 'child', id: 'nested' }), updated);
+  assert.throws(() => act(original, { ...add, title: ' ' }));
+});
+
+test('moving a task from its editor carries its open and completed subtasks to the new list', () => {
+  const original = exampleWorkspace();
+  const add = { type: 'task.subtask.add', listId: 'today', taskId: 'draft' };
+  let workspace = act(original, { ...add, id: 'child', title: 'Open subtask' });
+  workspace = act(workspace, { ...add, id: 'done', title: 'Completed subtask' });
+  workspace = act(workspace, { type: 'task.toggle', listId: 'today', taskId: 'done' });
+  workspace = act(workspace, { type: 'task.move', listId: 'today', taskId: 'draft', toListId: 'ideas', index: 0, withSubtasks: true });
+  const [source, destination] = workspace.categories[0].lists;
+  assert.deepEqual(source.tasks.map(task => task.id), ['review']);
+  assert.deepEqual(destination.tasks.map(task => task.id), ['draft', 'child', 'done', 'sketch']);
+  assert.equal(taskParents(destination.tasks).get('child'), 'draft');
+  assert.equal(destination.tasks.find(task => task.id === 'done').parentId, 'draft');
+  assert.deepEqual(completedTasks(destination.tasks).map(task => task.id), ['done']);
+  assert.ok(validateState(workspace));
+});

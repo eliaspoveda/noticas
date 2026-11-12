@@ -91,6 +91,8 @@ export function taskParents(tasks) {
   return parents;
 }
 
+export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
+
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 24;
@@ -208,6 +210,14 @@ export function transition(current, action) {
       list.tasks.unshift(task);
       break;
     }
+    case 'task.subtask.add': {
+      if (!item || !canAddSubtasks(item, list.tasks)) break;
+      const task = { id: action.id || uid(), ...taskValue(action), done: false, parentId: item.id };
+      let index = list.tasks.indexOf(item) + 1;
+      while (index < list.tasks.length && (list.tasks[index].parentId === item.id || list.tasks[index].done)) index++;
+      list.tasks.splice(index, 0, task);
+      break;
+    }
     case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': {
       if (!item) break;
@@ -228,7 +238,19 @@ export function transition(current, action) {
     case 'task.move': {
       const destination = category?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
+      const subtasks = action.withSubtasks && destination !== list
+        ? list.tasks.filter(task => task.parentId === item.id) : [];
       move(list.tasks, item, action.index, destination.tasks);
+      if (subtasks.length) {
+        const index = destination.tasks.indexOf(item) + 1;
+        list.tasks = list.tasks.filter(task => task.parentId !== item.id);
+        const completedSubtasks = completedTasks(subtasks);
+        if (item.done || completedSubtasks.length) {
+          const remaining = completedTasks(destination.tasks).filter(task => task !== item);
+          setCompletedOrder([...(item.done ? [item] : []), ...completedSubtasks, ...remaining]);
+        }
+        destination.tasks.splice(index, 0, ...subtasks);
+      }
       if (typeof action.done === 'boolean') item.done = action.done;
       if (!item.done) delete item.completedOrder;
       else if (Number.isInteger(action.completedIndex)) {

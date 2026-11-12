@@ -1627,10 +1627,10 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
   let activeListId = listId;
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
-    save: fields => dispatch({ type: 'task.edit', categoryId, listId: activeListId, taskId, ...fields },
-      { render: false, message: 'Task updated.' }),
+    update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
+      { render: false, message }),
     move(destination) {
-      if (!dispatch({ type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0 },
+      if (!dispatch({ type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0, withSubtasks: true },
         { render: false, message: p.taskMoved(destination.name) })) return false;
       activeListId = destination.id;
       return true;

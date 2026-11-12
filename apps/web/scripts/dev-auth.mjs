@@ -44,7 +44,7 @@ export async function localAuth() {
   }
   const mailpitUrl = `http://${loopback}:56424`;
   if (MAILPIT_URL !== mailpitUrl) {
-    throw new Error(`Expected Mailpit at ${mailpitUrl}. Stop the local Noticas Supabase stack as described in the web README, then run npm run dev again.`);
+    throw new Error(`Expected Mailpit at ${mailpitUrl}. Stop the local Noticas Supabase stack as described in the repository README, then run npm run dev again.`);
   }
 
   const { auth } = createClient(supabaseUrl, SECRET_KEY, {

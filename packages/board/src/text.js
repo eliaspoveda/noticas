@@ -10,7 +10,7 @@ export const copy = {
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
   categories: 'Categories', more: 'More', moreCategories: 'More categories', moveToCategory: 'Move to category',
-  editCategories: 'Edit categories', editCategoriesHelp: 'Drag the handles to reorder categories. Changes save as you go.',
+  manageCategories: 'Manage categories', manageCategoriesHelp: 'Drag the handles to reorder categories. Changes save as you go.',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
   reorderLists: 'Reorder lists',

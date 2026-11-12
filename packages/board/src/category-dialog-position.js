@@ -24,7 +24,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
     position(Math.min(height, reservedHeight), viewport?.offsetTop ?? 0);
   }
 
-  function prepareRename() {
+  function prepareEditor() {
     if (!isCompact()) return;
     const width = document.documentElement.clientWidth;
     if (!manager.open || width !== layoutWidth) prepare();
@@ -51,7 +51,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
           }
           position(Math.min(areaHeight, viewport.height), viewport.offsetTop);
         }
-        input.dataset.categoryRename = 'ready';
+        input.dataset.categoryNameEditor = 'ready';
       }
       function settle() {
         if (!keyboardResized()) return;
@@ -68,5 +68,5 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
   window.addEventListener('resize', () => {
     if (manager.open && layoutWidth !== document.documentElement.clientWidth) prepare();
   });
-  return { prepare, prepareRename };
+  return { prepare, prepareEditor };
 }

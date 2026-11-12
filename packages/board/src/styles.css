@@ -677,7 +677,12 @@ input.list-title-input[type="text"] {
   background:var(--paper); outline-offset:-3px
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
-.category-picker-menu button>svg { width:16px; height:16px; margin-block-start:2px }
+.category-picker-menu [data-action="category.select"] { font-weight:600 }
+.category-picker-menu [role="menuitemradio"] { justify-content:space-between }
+.category-picker-menu [role="menuitemradio"]>svg {
+  order:1; flex:none; width:16px; height:16px; color:var(--accent)
+}
+.category-picker-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
@@ -977,8 +982,9 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .task.search-target:focus-visible { outline-offset:-2px }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
+#category-manager [data-action="category.add"] { margin-inline-end:auto }
 #category-manager[open] { animation-name:category-manager-in }
-:is(#category-manager[data-category-positioned],#editor:has([data-category-rename])) {
+:is(#category-manager[data-category-positioned],#editor:has([data-category-name-editor])) {
   --category-dialog-bottom:max(0px,calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height)));
   --compact-dialog-height:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-bottom) - 24px);
   position:fixed; inset:var(--category-dialog-top) 0 var(--category-dialog-bottom); height:max-content; margin:auto
@@ -989,8 +995,8 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 }
 #category-manager[data-category-positioned] .compact-dialog-body > :not(.category-manager-categories) { flex:none }
 #category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
-#editor[open]:has([data-category-rename]) { animation-name:category-manager-in }
-#editor[open]:has([data-category-rename="waiting"]) { animation:none; opacity:0; pointer-events:none }
+#editor[open]:has([data-category-name-editor]) { animation-name:category-manager-in }
+#editor[open]:has([data-category-name-editor="waiting"]) { animation:none; opacity:0; pointer-events:none }
 .managed-categories {
   position:relative; margin:0; padding:0; list-style:none; max-height:min(420px,55dvh);
   overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:thin

@@ -775,17 +775,18 @@ function showMenu(kind, id, trigger, point) {
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
     if (trigger.id === 'desktop-category-picker') el.classList.add('category-overflow-menu');
-    const showAll = id || compactCategories();
-    const destinations = state.categories.filter(cat => cat.id !== state.selectedId
-      && (showAll || categoryOverflow?.hiddenIds.has(cat.id)));
-    el.innerHTML = destinations.map(cat =>
-      button(id ? 'list.move-to-category' : 'category.select', cat.name, null, '',
-        `role="menuitem" data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`)
-    ).join('');
+    const showSelection = !id && compactCategories();
+    const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
+      && (id || categoryOverflow?.hiddenIds.has(cat.id))));
+    el.innerHTML = destinations.map(cat => {
+      const selected = showSelection && cat.id === state.selectedId;
+      const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
+      return button(id ? 'list.move-to-category' : 'category.select', cat.name, selected ? 'check' : null, '',
+        `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
+    }).join('');
     if (!id) {
       el.innerHTML += (destinations.length ? divider : '')
-        + button('category.add', t.newCategory, 'plus', '', 'role="menuitem" aria-haspopup="dialog"')
-        + button('category.manage', t.editCategories, 'edit', '', 'role="menuitem" aria-haspopup="dialog"');
+        + button('category.manage', t.manageCategories, null, '', 'role="menuitem" aria-haspopup="dialog"');
     }
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
@@ -855,15 +856,16 @@ function renderCategoryManager(focusId, action) {
     control.focus();
   }
 }
-function editCategories() {
+function manageCategories() {
   closeMenu();
-  categoryManager.innerHTML = compactDialogHTML(t.editCategories, `
-    <p class="dialog-description">${t.editCategoriesHelp}</p>
+  categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
+    <p class="dialog-description">${t.manageCategoriesHelp}</p>
     ${storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
-  button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
+  button('category.add', t.newCategory, 'plus', 'secondary-button', 'aria-haspopup="dialog"')
+    + button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
   renderCategoryManager();
   refreshStatus();
   categoryDialogPosition.prepare();
@@ -1180,17 +1182,18 @@ function categoryNameDialog(id = null, returnTo) {
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
-  const revealRename = entity && categoryDialogPosition.prepareRename();
+  const revealEditor = entity || categoryManager.contains(returnTo)
+    ? categoryDialogPosition.prepareEditor() : undefined;
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
-    ${revealRename ? 'data-category-rename="waiting"' : ''}
+    ${revealEditor ? 'data-category-name-editor="waiting"' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
   const input = dialog.querySelector('#category-title');
-  revealRename?.(input);
-  input.focus({ preventScroll: Boolean(revealRename) });
+  revealEditor?.(input);
+  input.focus({ preventScroll: Boolean(revealEditor) });
   input.select();
   if (!entity) dialogDirty = () => input.value !== original;
   dialog.querySelector('form').onsubmit = event => {
@@ -1200,7 +1203,7 @@ function categoryNameDialog(id = null, returnTo) {
     const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
     if (!applied) return;
     closeDialog(true);
-    if (categoryManager.open) renderCategoryManager(id, 'category.rename');
+    if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
     else focusCategory(entity?.id ?? state.selectedId);
   };
   input.oninput = () => input.setCustomValidity('');
@@ -1782,8 +1785,8 @@ document.addEventListener('click', event => {
     case 'category.select': selectCategory(id, undefined, {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
     }); break;
-    case 'category.add': categoryNameDialog(); break;
-    case 'category.manage': editCategories(); break;
+    case 'category.add': categoryNameDialog(null, target); break;
+    case 'category.manage': manageCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.move(Number(target.dataset.direction)); break;

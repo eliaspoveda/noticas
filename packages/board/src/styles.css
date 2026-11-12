@@ -431,7 +431,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
   position:relative; border-radius:6px
 }
-.board-navigation>.icon-button:where(:hover,.pointer-pressed,.key-pressed) {
+.board-navigation>.icon-button:where(:hover,.pointer-pressed) {
   --chevron-background:var(--control-hover);
   color:var(--ink)
 }

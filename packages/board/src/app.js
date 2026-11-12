@@ -719,7 +719,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
   settleBoardCrossfade?.();
   settleListReturn?.();
-  boardNavigation?.cancel();
+  boardNavigation?.dispose();
   listNavigation?.cancel();
   listPaddingObserver?.disconnect();
   dragController?.cancel();

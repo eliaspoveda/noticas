@@ -4,9 +4,12 @@ const mix = (start, end, progress) => start + (end - start) * progress;
 
 export function attachBoardNavigation(board, controls, reducedMotion) {
   const [previous, next] = controls.children;
+  const keyButtons = new Map([['ArrowLeft', previous], ['ArrowRight', next]]);
+  const pressEvents = new AbortController();
+  const { signal } = pressEvents;
+  let pointerPress;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
-  const presses = new WeakMap();
   let motion;
 
   function sync() {
@@ -31,18 +34,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     // Count repeated steps from the pending destination, even while the board is moving.
     const from = motion?.destination ?? board.scrollLeft;
     const destination = clamp(from + step * direction);
-    if (destination === from) return;
-
-    if (!reducedMotion()) {
-      const button = direction < 0 ? previous : next;
-      presses.get(button)?.cancel();
-      presses.set(button, button.animate([
-        { scale: '1', easing: 'ease-out' },
-        { scale: '.88', offset: .3, easing: 'ease-out' },
-        { scale: '1' },
-      ], 150));
-    }
-    scrollTo(destination);
+    if (destination !== from) scrollTo(destination);
   }
 
   function reveal(list) {
@@ -75,21 +67,56 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   }
 
   function handleKey(event) {
-    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-    if (!direction || event.defaultPrevented || event.isComposing
+    const button = keyButtons.get(event.key);
+    if (!button || event.defaultPrevented || event.isComposing
         || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || event.target.isContentEditable || event.target.closest('input, textarea, select, #task-search')
         || !controls.clientWidth || board.classList.contains('drag-active')) return;
     event.preventDefault();
-    move(direction);
+    if (!event.repeat && button.getAttribute('aria-disabled') !== 'true') button.classList.add('key-pressed');
+    move(Number(button.dataset.direction));
   }
+
+  function releasePointer() {
+    pointerPress?.button.classList.remove('pointer-pressed');
+    pointerPress = null;
+  }
+
+  function releasePresses() {
+    releasePointer();
+    previous.classList.remove('key-pressed');
+    next.classList.remove('key-pressed');
+  }
+
+  controls.addEventListener('pointerdown', event => {
+    const button = event.target.closest('[data-direction]');
+    if (!event.isPrimary || event.button !== 0 || !button || button.getAttribute('aria-disabled') === 'true') return;
+    releasePointer();
+    pointerPress = { button, id: event.pointerId };
+    button.classList.add('pointer-pressed');
+  }, { signal });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, event => {
+      if (event.pointerId === pointerPress?.id) releasePointer();
+    }, { capture: true, signal });
+  }
+  window.addEventListener('keyup', event => {
+    keyButtons.get(event.key)?.classList.remove('key-pressed');
+  }, { capture: true, signal });
+  window.addEventListener('blur', releasePresses, { signal });
 
   board.addEventListener('scroll', () => { if (!motion) sync(); }, { passive: true });
   board.addEventListener('pointerdown', cancel, { capture: true, passive: true });
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
-  return { cancel, move, reveal, sync, handleKey };
+  function dispose() {
+    pressEvents.abort();
+    releasePresses();
+    cancel();
+  }
+
+  return { cancel, dispose, move, reveal, sync, handleKey };
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {

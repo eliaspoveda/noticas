@@ -497,6 +497,8 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
+  .list:not(.list-drag-ghost) .list-head>[data-action="list.menu"] { visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
 .control-tooltip>span {
@@ -712,6 +714,8 @@ input.list-title-input[type="text"] {
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
+  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }

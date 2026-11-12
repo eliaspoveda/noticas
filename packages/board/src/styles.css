@@ -562,7 +562,7 @@ input.list-title-input[type="text"] {
 .task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]) { padding-block-end:2px }
 .task-drop-placeholder::before {
   content:""; position:absolute; inset:0; pointer-events:none;
-  background:var(--control-hover); border-radius:inherit
+  background:var(--hover); border-radius:inherit
 }
 .task-drop-placeholder[data-parent-task]::after {
   content:''; position:absolute; inset-block:7px; inset-inline-start:5px;
@@ -1195,7 +1195,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   content:""; position:absolute; inset:-1px; pointer-events:none;
   border-radius:inherit; opacity:0; transition:opacity 160ms ease
 }
-.list::before,.list-reorder-row.category-drop-placeholder { background:var(--control-hover) }
+.list::before,.list-reorder-row.category-drop-placeholder { background:var(--hover) }
 .drop-placeholder:not(.list-drop-settling)::before { opacity:1 }
 .drop-placeholder>* { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }

@@ -340,7 +340,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible:not(.tab-drop-placeholder) .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
 .category-tab.tab-drop-placeholder .category-tab-content { background:var(--hover) }
-.category-tab.list-drop-target .category-tab-content { color:var(--ink); background:var(--hover) }
+.category-tab.list-drop-target .category-tab-content {
+  color:var(--accent-ink); background:var(--accent-fill); font-weight:600
+}
 .tab-drop-placeholder .category-tab-content>* { visibility:hidden }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:999px; background:var(--hover) }
 .category-name { overflow:hidden; text-overflow:ellipsis }
@@ -1321,6 +1323,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
+  .category-tab.list-drop-target .category-tab-content,
   .category-picker-label,
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight
@@ -1332,7 +1335,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .list.drop-placeholder:not(.list-drop-settling) { border-style:dashed }
   .task-drop-placeholder>.task-text::after { outline:1px dashed CanvasText; outline-offset:-1px }
-  .category-tab.list-drop-target .category-tab-content,
   .category-tab.tab-drop-placeholder .category-tab-content,
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
 }

@@ -157,7 +157,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const overScroller = scroller === board || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
     if (speed && overScroller) {
       scroller[vertical ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
-      preview();
+      move();
     }
     drag.raf = requestAnimationFrame(frame);
   }
@@ -184,6 +184,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function move() {
+    preview();
     const { x, y, offsetX, offsetY, ghost } = drag;
     const left = x - offsetX;
     const top = y - offsetY;
@@ -196,15 +197,17 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       const maxLeft = document.documentElement.clientWidth - drag.size * compactScale - 8;
       const compactLeft = Math.max(8, Math.min(x - offsetX * compactScale, maxLeft));
       const previewLeft = `calc(${left}px + ${compactLeft - left}px * ${progress})`;
-      // Keep the preview below the labels even before the hover transition starts.
-      const previewTop = `max(${top}px, calc(${strip.bottom}px + 12px * ${progress}))`;
+      // Leave a small gap below the visible tab pill while hovering a drop target.
+      const minTop = drag.categoryTarget
+        ? drag.categoryTarget.firstElementChild.getBoundingClientRect().bottom + 4
+        : strip.bottom;
+      const previewTop = Math.max(top, minTop);
       const angle = `calc(1deg * (1 - ${progress}))`;
       const scale = `calc(1 + (${compactScale} - 1) * ${progress})`;
       ghost.style.setProperty('--list-preview-progress', overStrip ? '1' : '0');
-      transform = `translate3d(${previewLeft}, ${previewTop}, 0) rotate(${angle}) scale(${scale})`;
+      transform = `translate3d(${previewLeft}, ${previewTop}px, 0) rotate(${angle}) scale(${scale})`;
     }
     ghost.style.transform = transform;
-    preview();
   }
   function flyIntoCategory(ghost, target) {
     const remove = () => ghost.remove();

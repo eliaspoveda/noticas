@@ -6,6 +6,7 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
   const [previous, next] = controls.children;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
+  const presses = new WeakMap();
   let motion;
 
   function sync() {
@@ -30,7 +31,18 @@ export function attachBoardNavigation(board, controls, reducedMotion) {
     // Count repeated steps from the pending destination, even while the board is moving.
     const from = motion?.destination ?? board.scrollLeft;
     const destination = clamp(from + step * direction);
-    if (destination !== from) scrollTo(destination);
+    if (destination === from) return;
+
+    if (!reducedMotion()) {
+      const button = direction < 0 ? previous : next;
+      presses.get(button)?.cancel();
+      presses.set(button, button.animate([
+        { scale: '1', easing: 'ease-out' },
+        { scale: '.88', offset: .3, easing: 'ease-out' },
+        { scale: '1' },
+      ], 150));
+    }
+    scrollTo(destination);
   }
 
   function reveal(list) {

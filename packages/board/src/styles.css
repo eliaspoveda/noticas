@@ -753,7 +753,7 @@ input.list-title-input[type="text"] {
 .task h3 { font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink); margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 .task p a { color:var(--ink); text-decoration:underline }
-.completed h3 { text-decoration:line-through; text-decoration-color:var(--subtle); color:var(--muted) }
+.completed h3 { color:var(--muted) }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
   :is(.task-completing,.task-reopening) h3 { text-decoration:none }
   .task-completing .task-title-text,.task-reopening .task-title-text {
@@ -965,7 +965,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-title .task-check { height:44px }
 .task-screen-title .task-check > span { align-self:start; margin-top:6px }
 .task-screen-subtask .task-check { margin-inline-start:-12px; padding-inline-start:12px }
-.task-screen-subtask:has(input:checked) textarea { color:var(--muted); text-decoration:line-through }
+.task-screen-subtask:has(input:checked) textarea { color:var(--muted) }
 #task-screen-warning { padding:10px 20px; color:var(--danger); overflow-wrap:anywhere }
 #task-list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;

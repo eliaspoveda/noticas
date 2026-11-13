@@ -882,7 +882,22 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
   margin:0; padding:0; border:0; border-radius:0; background:var(--paper); box-shadow:none; overflow:hidden
 }
-#task-screen[open] { display:flex; flex-direction:column }
+#task-screen[open] { display:flex; flex-direction:column; animation:none }
+#task-screen::backdrop { background:transparent; pointer-events:none }
+@media(prefers-reduced-motion:no-preference) {
+  #task-screen {
+    opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0));
+    transition:clip-path 190ms ease-in,opacity 190ms ease-in,display 190ms allow-discrete,overlay 190ms allow-discrete
+  }
+  #task-screen[open] {
+    opacity:1; clip-path:inset(0 round 0);
+    transition-duration:260ms,175ms,260ms,260ms; transition-timing-function:var(--ease)
+  }
+  #task-screen:not([open]) { pointer-events:none }
+  @starting-style {
+    #task-screen[open] { opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0)) }
+  }
+}
 :root:not([data-platform="android"]) #task-screen {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }

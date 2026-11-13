@@ -10,7 +10,26 @@ function taskCheckHTML(task) {
   </label>`;
 }
 
-export function showTaskScreen({ dialog, list, task, lists, update, move, onClose, dismissOnBackdrop }) {
+function setTransitionOrigin(dialog, card) {
+  dialog.style.removeProperty('--task-screen-origin');
+  const listBody = card?.closest('.list-body');
+  if (!listBody || !card.isConnected) return;
+
+  const bounds = card.getBoundingClientRect();
+  const scroller = listBody.getBoundingClientRect();
+  const top = Math.max(0, bounds.top, scroller.top);
+  const right = Math.min(innerWidth, bounds.right, scroller.right);
+  const bottom = Math.min(innerHeight, bounds.bottom, scroller.bottom);
+  const left = Math.max(0, bounds.left, scroller.left);
+  if (right <= left || bottom <= top) return;
+
+  dialog.style.setProperty('--task-screen-origin',
+    `inset(${top}px calc(100% - ${right}px) calc(100% - ${bottom}px) ${left}px round 8px)`);
+}
+
+export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, move, onClose, dismissOnBackdrop }) {
+  setTransitionOrigin(dialog, sourceCard);
+  dialog.inert = false;
   dialog.setAttribute('aria-label', task.title);
   dialog.innerHTML = `
     <div class="task-screen-panel">
@@ -45,6 +64,7 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     </dialog>`;
 
   const title = dialog.querySelector('[name="title"]');
+  const panel = dialog.querySelector('.task-screen-panel');
   const completion = dialog.querySelector('.task-screen-title input');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
@@ -150,8 +170,16 @@ export function showTaskScreen({ dialog, list, task, lists, update, move, onClos
     if (!commit()) return false;
     events.abort();
     if (picker.open) picker.close();
+    setTransitionOrigin(dialog, !action && list.id === sourceCard?.dataset.listId ? sourceCard : null);
     dialog.close();
-    dialog.replaceChildren();
+    dialog.inert = true;
+    // Keep the outgoing editor visible while the browser animates it out of the top layer.
+    const clear = () => {
+      if (!dialog.open && panel.isConnected) dialog.replaceChildren();
+    };
+    const transitions = dialog.getAnimations();
+    if (transitions.length) void Promise.allSettled(transitions.map(animation => animation.finished)).then(clear);
+    else clear();
     onClose({ edited, action });
     return true;
   }

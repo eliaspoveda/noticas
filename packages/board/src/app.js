@@ -1766,7 +1766,7 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
   const categoryId = category.id;
   let activeListId = listId;
   const screen = showTaskScreen({
-    dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
+    dialog: taskScreen, sourceCard: card, list, task, lists: category.lists, dismissOnBackdrop,
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
       { render: false, message }),
     move(destination) {

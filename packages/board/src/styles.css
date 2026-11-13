@@ -594,7 +594,10 @@ input.list-title-input[type="text"] {
   --task-indent:34px;
   margin-inline-start:var(--task-indent)
 }
-.task[data-task]:not([data-parent-task]):has(+ .task[data-parent-task]:not([hidden])) {
+/* Tighten the preceding row as soon as the nesting arrow is shown. */
+.task[data-task]:not([data-parent-task]):has(
+  + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
+) {
   --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
@@ -1275,10 +1278,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
   /* Keep the full completion hit area without letting it set the group spacing. */
-  :is(.task[data-task]:not([data-parent-task]),.task-drag-group>.task:first-child):has(+ .task[data-parent-task]) .task-check {
+  :is(.task[data-task]:not([data-parent-task]),.task-drag-group>.task:first-child):has(
+    + .task[data-parent-task], + .task>.task-drop-nesting-arrow.is-visible
+  ) .task-check {
     margin-block-end:-4px
   }
-  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden])) {
+  .task[data-parent-task]:has(
+    + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
+  ) {
     --task-highlight-block-padding:1px;
     padding-block-end:0
   }

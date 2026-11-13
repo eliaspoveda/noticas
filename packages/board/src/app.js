@@ -898,8 +898,10 @@ function showMenu(kind, id, trigger, point) {
         `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
     }).join('');
     if (!id) {
+      const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
-        + button('category.manage', t.manageCategories, null, '', 'role="menuitem" aria-haspopup="dialog"');
+        + (showSelection ? button('category.add', t.newCategory, null, '', dialogAttrs) : '')
+        + button('category.manage', t.manageCategories, null, '', dialogAttrs);
     }
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');

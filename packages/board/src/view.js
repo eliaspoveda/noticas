@@ -42,12 +42,11 @@ function categoryNavigationHTML({ categories }, cat) {
   }).join('');
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
-  const addCategory = iconButton('category.add', t.newCategory, 'plus', dialogAttrs);
   return `<div class="category-navigation">
     <div class="desktop-category-navigation">
       <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
       <div class="category-tab-actions">
-        ${addCategory}
+        ${iconButton('category.add', t.newCategory, 'plus', dialogAttrs)}
         <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.manage"
           aria-label="${t.manageCategories}" data-tooltip="${t.manageCategories}" aria-haspopup="dialog">${icon('edit')}<span class="category-overflow-label"
           data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
@@ -57,7 +56,6 @@ function categoryNavigationHTML({ categories }, cat) {
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         <span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
-      ${addCategory}
     </div>
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}

@@ -789,8 +789,8 @@ input.list-title-input[type="text"] {
 .category-picker-menu [role="menuitemradio"]>svg {
   order:1; flex:none; width:16px; height:16px; color:var(--ink)
 }
-.category-picker-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
+.category-overflow-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }

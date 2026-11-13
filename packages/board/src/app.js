@@ -471,10 +471,13 @@ function undoListMove() {
   const source = state.categories.find(cat => cat.id === move.categoryId);
   const destination = state.categories.find(cat => cat.id === move.toCategoryId);
   const list = source?.lists.find(list => list.id === move.listId);
+  if (!destination || !list) {
+    toast = null;
+    return renderToast();
+  }
   const previousToast = toast;
-  toast = null;
-  if (!destination || !list) return renderToast();
-  if (!dispatch({ type: 'list.move', ...move, selectDestination: true }, { message: p.listMoved(list.name, destination.name) })) {
+  toast = { message: t.actionUndone };
+  if (!dispatch({ type: 'list.move', ...move, selectDestination: true }, { message: t.actionUndone })) {
     toast = previousToast;
     return;
   }
@@ -1689,7 +1692,7 @@ function animateTaskReopening(rows, destination, scrollTop) {
   Promise.allSettled(animations.map(animation => animation.finished)).then(() => settle(true));
 }
 
-function reopenTask(listId, taskId, reopenSubtaskIds) {
+function reopenTask(listId, taskId, { reopenSubtaskIds, undo = false } = {}) {
   const selector = `[data-task="${taskId}"]`;
   const focus = `${selector} input`;
   settleTaskStatus?.();
@@ -1702,9 +1705,13 @@ function reopenTask(listId, taskId, reopenSubtaskIds) {
     .map(card => ({ card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task }));
   const scrollTop = section ? section.closest('.list-body').scrollTop : 0;
   const previousToast = toast;
-  if (toast?.taskId === taskId) toast = null;
+  if (undo) toast = { message: t.actionUndone };
+  else if (toast?.taskId === taskId) toast = null;
 
-  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, { focus: section ? null : focus, message: t.taskReopened })) {
+  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, {
+    focus: section ? null : focus,
+    message: undo ? t.actionUndone : t.taskReopened,
+  })) {
     toast = previousToast;
     const check = app.querySelector(focus);
     if (check) check.checked = true;
@@ -1868,7 +1875,7 @@ function undoCompletion() {
   if (!toast?.taskId) return;
   const { taskId, reopenSubtaskIds } = toast;
   const list = current()?.lists.find(list => list.tasks.some(task => task.id === taskId && task.done));
-  if (list) return reopenTask(list.id, taskId, reopenSubtaskIds);
+  if (list) return reopenTask(list.id, taskId, { reopenSubtaskIds, undo: true });
   toast = null;
   renderApp();
 }
@@ -1878,7 +1885,7 @@ function undo() {
   if (!deleted) return;
   const previousToast = toast;
   toast = {
-    message: p.restored(deleted.entity.name ?? deleted.entity.title), undoAction: 'undo',
+    message: t.actionUndone,
     inCategoryManager: categoryManager.open,
   };
   if (!dispatch({ type: 'undo' }, { message: toast.message })) {

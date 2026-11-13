@@ -79,14 +79,10 @@ const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const notificationHome = notification.parentElement;
-const completionToastDuration = 8000;
 const undoConfirmationDuration = 3000;
 let renderedToast = null;
 let renderedToastHTML = '';
 let toastTimer;
-let toastDeadline;
-let toastRemaining;
-let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
@@ -568,7 +564,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   if (!drop) return false;
   const { destination, task, action, changesStatus, peers, childIds } = drop;
   const parent = peers.find(peer => peer.id === parentId);
-  const message = changesStatus ? (done ? t.taskCompletedWithUndo : t.taskReopened)
+  const message = changesStatus ? (done ? t.taskCompleted : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
   if (!dispatch(action, {
     render: false,
@@ -594,11 +590,6 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   card.classList.toggle('completed', done);
   card.querySelector('[data-action="task.toggle"]').checked = done;
   updateTaskLabels(card, { ...task, done });
-  if (done) {
-    const reopenSubtaskIds = taskChildren(drop.source.tasks, taskId).filter(child => !child.done).map(child => child.id);
-    toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId, reopenSubtaskIds };
-  } else if (toast?.taskId === taskId) toast = null;
-  renderToast();
   return true;
 }
 
@@ -820,32 +811,14 @@ function renderToast() {
   notification.classList.toggle('toast-visible', Boolean(visibleToast));
   if (renderedToast === visibleToast) return;
   clearTimeout(toastTimer);
-  toastTimer = undefined;
   renderedToast = visibleToast;
-  toastRemaining = visibleToast?.taskId ? completionToastDuration
-    : visibleToast?.undoConfirmation && !visibleToast.limit ? undoConfirmationDuration : undefined;
-  if (!visibleToast) notificationHovered = false;
-  resumeToastTimer();
-}
-
-function pauseCompletionToast() {
-  if (!renderedToast?.taskId || toastTimer === undefined) return;
-  clearTimeout(toastTimer);
-  toastTimer = undefined;
-  toastRemaining = Math.max(0, toastDeadline - performance.now());
-}
-
-function resumeToastTimer() {
-  if (toastRemaining === undefined || toastTimer !== undefined || toast !== renderedToast) return;
-  if (toast?.taskId && (notificationHovered || notification.contains(document.activeElement))) return;
-  toastDeadline = performance.now() + toastRemaining;
+  if (!visibleToast?.undoConfirmation || visibleToast.limit) return;
   toastTimer = setTimeout(() => {
-    toastTimer = undefined;
-    if (toast === renderedToast) {
+    if (toast === visibleToast) {
       toast = null;
       renderToast();
     }
-  }, toastRemaining);
+  }, undoConfirmationDuration);
 }
 
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
@@ -1700,27 +1673,22 @@ function animateTaskReopening(rows, destination, scrollTop) {
   Promise.allSettled(animations.map(animation => animation.finished)).then(() => settle(true));
 }
 
-function reopenTask(listId, taskId, { reopenSubtaskIds, undo = false } = {}) {
+function reopenTask(listId, taskId) {
   const selector = `[data-task="${taskId}"]`;
   const focus = `${selector} input`;
   settleTaskStatus?.();
   const task = app.querySelector(selector);
   const section = !reduce.matches && task?.closest('.completed-section[open]');
   const list = current()?.lists.find(list => list.id === listId);
-  const childIds = reopenSubtaskIds ?? taskChildren(list.tasks, taskId).map(child => child.id);
+  const childIds = taskChildren(list.tasks, taskId).map(child => child.id);
   const rows = section && [...task.parentElement.children]
     .filter(card => card === task || childIds.includes(card.dataset.task))
     .map(card => ({ card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task }));
   const scrollTop = section ? section.closest('.list-body').scrollTop : 0;
-  const previousToast = toast;
-  if (undo) toast = { message: t.actionUndone, undoConfirmation: true };
-  else if (toast?.taskId === taskId) toast = null;
-
-  if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, {
+  if (!dispatch({ type: 'task.toggle', listId, taskId }, {
     focus: section ? null : focus,
-    message: undo ? t.actionUndone : t.taskReopened,
+    message: t.taskReopened,
   })) {
-    toast = previousToast;
     const check = app.querySelector(focus);
     if (check) check.checked = true;
     return;
@@ -1728,16 +1696,16 @@ function reopenTask(listId, taskId, { reopenSubtaskIds, undo = false } = {}) {
   if (rows) animateTaskReopening(rows, app.querySelector(selector), scrollTop);
 }
 
-function toggleTask(task, completed, keyboard) {
+function toggleTask(task, completed) {
   const { task: taskId, listId } = task.dataset;
   const list = current()?.lists.find(list => list.id === listId);
   if (!list?.tasks.some(item => item.id === taskId)) return;
   if (!completed) return reopenTask(listId, taskId);
 
-  const reopenSubtaskIds = taskChildren(list.tasks, taskId).filter(child => !child.done).map(child => child.id);
+  const activeSubtaskIds = taskChildren(list.tasks, taskId).filter(child => !child.done).map(child => child.id);
   const peers = [...task.parentElement.querySelectorAll('[data-task]')];
   const index = peers.indexOf(task);
-  const cards = peers.filter(peer => peer === task || reopenSubtaskIds.includes(peer.dataset.task));
+  const cards = peers.filter(peer => peer === task || activeSubtaskIds.includes(peer.dataset.task));
   const staysActive = peer => !cards.includes(peer);
   const nextId = peers.slice(index + 1).find(staysActive)?.dataset.task;
   const adjacent = nextId || peers.slice(0, index).findLast(staysActive)?.dataset.task;
@@ -1749,13 +1717,9 @@ function toggleTask(task, completed, keyboard) {
   if (height && !list.tasks.some(item => item.done)) {
     fallback = isAndroid || narrow.matches ? '.task-fab' : `${listSelector} [data-action="task.add"]`;
   }
-  const focus = keyboard ? '#toast [data-action="task.undo-completion"]'
-    : adjacent ? `[data-task="${adjacent}"] input` : fallback;
+  const focus = adjacent ? `[data-task="${adjacent}"] input` : fallback;
 
-  const previousToast = toast;
-  toast = { message: t.taskCompleted, undoAction: 'task.undo-completion', taskId, reopenSubtaskIds };
-  if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskCompletedWithUndo })) {
-    toast = previousToast;
+  if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: t.taskCompleted })) {
     task.querySelector('input').checked = false;
     return;
   }
@@ -1822,7 +1786,7 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
       const restored = app.querySelector(`[data-task="${taskId}"]`);
       if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
-      else if (action === 'toggle' && restored) toggleTask(restored, !task.done, false);
+      else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       sync?.wake();
     },
@@ -1879,15 +1843,6 @@ function deleteTask(card) {
   }
 }
 
-function undoCompletion() {
-  if (!toast?.taskId) return;
-  const { taskId, reopenSubtaskIds } = toast;
-  const list = current()?.lists.find(list => list.tasks.some(task => task.id === taskId && task.done));
-  if (list) return reopenTask(list.id, taskId, { reopenSubtaskIds, undo: true });
-  toast = null;
-  renderApp();
-}
-
 function undo() {
   const deleted = state.trash.at(-1);
   if (!deleted) return;
@@ -1913,19 +1868,6 @@ function undo() {
   if (deleted.kind === 'category') focusCategory();
   else focus?.focus();
 }
-notification.addEventListener('pointerenter', event => {
-  if (event.pointerType !== 'mouse') return;
-  notificationHovered = true;
-  pauseCompletionToast();
-});
-notification.addEventListener('pointerleave', event => {
-  if (event.pointerType !== 'mouse') return;
-  notificationHovered = false;
-  resumeToastTimer();
-});
-notification.addEventListener('focusin', pauseCompletionToast);
-notification.addEventListener('focusout', () => queueMicrotask(resumeToastTimer));
-
 document.addEventListener('contextmenu', event => {
   const tab = event.target.closest('.category-tab');
   if (!tab || event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
@@ -1986,8 +1928,7 @@ document.addEventListener('click', event => {
       break;
     case 'task.open': openTaskScreen(task); break;
     case 'task.inline': editTaskField(target); break;
-    case 'task.toggle': toggleTask(task, target.checked, event.detail === 0); break;
-    case 'task.undo-completion': undoCompletion(); break;
+    case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(); break;
     case 'toast.close':
       toast = toast?.limit ? toast.previous : null;

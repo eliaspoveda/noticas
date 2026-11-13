@@ -886,6 +886,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen::backdrop { background:transparent; pointer-events:none }
 @media(prefers-reduced-motion:no-preference) {
   #task-screen {
+    /* Keep the exit above the board when the browser removes the dialog from the top layer immediately. */
+    z-index:100;
     opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0));
     transition:clip-path 190ms ease-in,opacity 190ms ease-in,display 190ms allow-discrete,overlay 190ms allow-discrete
   }

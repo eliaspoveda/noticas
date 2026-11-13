@@ -555,6 +555,7 @@ input.list-title-input[type="text"] {
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
 .task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); margin-top:6px }
+.completed-section-container.is-moving { overflow:clip }
 .task-list:has(>:is([data-task]:not([hidden]),.task-drop-child)) + .completed-section-container { margin-top:16px }
 .completed-toggle {
   align-items:center; column-gap:6px;
@@ -595,7 +596,7 @@ input.list-title-input[type="text"] {
   margin-inline-start:var(--task-indent)
 }
 /* Tighten the preceding row as soon as the nesting arrow is shown. */
-.task[data-task]:not([data-parent-task]):has(
+.task:is([data-task],.task-completing,.task-reopening):not([data-parent-task]):has(
   + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
 ) {
   --task-highlight-block-padding:3px;
@@ -660,8 +661,7 @@ input.list-title-input[type="text"] {
 :where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { --task-ring-color:transparent }
 .task-check input:checked+span path { opacity:1 }
-.task-completing:not(.task) { overflow:hidden; pointer-events:none }
-.task-completing .task,.task.task-completing { background-color:transparent; animation:completion-glow 540ms ease-out }
+.task.task-completing { animation:completion-glow 540ms ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--ease)
 }

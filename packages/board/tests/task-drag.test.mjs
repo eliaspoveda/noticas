@@ -185,6 +185,25 @@ test('pointer threshold protects clicks; pointer drop inserts at the target posi
   } finally { f.cleanup(); }
 });
 
+test('dropping in the original slot keeps the list menu visible until the task lands', async () => {
+  const f = fixture({ reduced: false, acceptDrop: false });
+  try {
+    const [list] = f.board.lists;
+    f.pointer('a1');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 202 });
+    assert.equal(list.classList.contains('task-drag-target'), true);
+
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 202 });
+    assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false, null]]);
+    assert.equal(f.floating[0].classList.contains('drag-ghost-settling'), true);
+    assert.equal(list.classList.contains('task-drag-target'), true);
+
+    await Promise.resolve();
+    assert.equal(f.floating.length, 0);
+    assert.equal(list.classList.contains('task-drag-target'), false);
+  } finally { f.cleanup(); }
+});
+
 test('releasing outside the board or receiving pointercancel restores the original order', () => {
   const f = fixture();
   try {

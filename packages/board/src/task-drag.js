@@ -332,7 +332,7 @@ export function attachTaskDrag({
         destination.completed, previous.targetParentId) !== false;
     }
     if (!placed) {
-      showTargetList(previous, null);
+      showTargetList(previous, previous.list);
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
       else delete previous.element.dataset.parentTask;

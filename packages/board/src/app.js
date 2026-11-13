@@ -60,7 +60,7 @@ let listNavigation;
 let listPaddingObserver;
 let categoryOverflow;
 let promotedCategoryId;
-let settleBoardCrossfade;
+let settleBoardExit;
 let settleListReturn;
 let settleTaskStatus;
 let categoryManagerDrag;
@@ -155,6 +155,13 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const animateLayout = render && layoutSelector && !reduce.matches;
   const before = animateLayout && new Map(Array.from(app.querySelectorAll(layoutSelector),
     el => [layoutId(el), el.getBoundingClientRect()]));
+  const deletingList = animateLayout && action.type === 'list.delete' && compactCategories();
+  const outgoing = deletingList && app.querySelector('#board');
+  const deletedBounds = outgoing && before.get(action.listId);
+  const boardBounds = deletedBounds && outgoing.getBoundingClientRect();
+  const showExit = boardBounds && deletedBounds.right > boardBounds.left && deletedBounds.left < boardBounds.right;
+  const boardScroll = showExit && outgoing.scrollLeft;
+  const listScroll = showExit && captureListScroll(outgoing);
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) {
     if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
@@ -168,11 +175,31 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     if (!render) renderToast();
   }
   if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select' });
-  if (animateLayout) for (const el of app.querySelectorAll(layoutSelector)) {
-    const old = before.get(layoutId(el));
-    const rect = el.getBoundingClientRect();
-    if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
-    else if (old.top !== rect.top || old.left !== rect.left) el.animate([{ transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` }, { transform: 'translate(0,0)' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  if (animateLayout) {
+    const board = deletingList ? app.querySelector('#board') : null;
+    if (showExit) {
+      placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
+      // Hold the old layout in place until the deleted list has faded out.
+      const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
+      animateBoardExit(outgoing, list, 120, slide);
+    } else slide();
+
+    function slide() {
+      const animations = [];
+      // Keep scroll snap from using the lists' translated positions as snap points.
+      board?.classList.add('list-layout-moving');
+      for (const el of app.querySelectorAll(layoutSelector)) {
+        const old = before.get(layoutId(el));
+        const rect = el.getBoundingClientRect();
+        if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
+        else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
+          { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
+          { transform: 'translate(0,0)' },
+        ], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+      }
+      if (board) Promise.allSettled(animations.map(animation => animation.finished))
+        .then(() => board.classList.remove('list-layout-moving'));
+    }
   }
   if (message) announce(storageError ? `${message} ${storageError}` : message);
   return true;
@@ -659,8 +686,14 @@ function observeListPadding(board, onResize) {
   return observer;
 }
 
-function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, listScroll) {
+function captureListScroll(board) {
+  return new Map(Array.from(board?.querySelectorAll('.list-body') ?? [],
+    body => [body.parentElement.dataset.list, body.scrollTop]));
+}
+
+function placeOutgoingBoard(outgoing, { left, top, width, height }, scrollLeft, listScroll) {
   outgoing.removeAttribute('id');
+  outgoing.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
   outgoing.setAttribute('aria-hidden', 'true');
   outgoing.inert = true;
   outgoing.classList.add('board-outgoing');
@@ -670,19 +703,24 @@ function crossfadeBoard(outgoing, { left, top, width, height }, scrollLeft, list
   app.after(outgoing);
   outgoing.scrollLeft = scrollLeft;
   restoreListScroll(outgoing, listScroll);
+}
 
-  // The outgoing board's opaque background reveals the new board as it fades.
-  const fade = outgoing.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: 180, easing: 'ease-out', fill: 'forwards',
+function animateBoardExit(outgoing, target, duration, onFinish) {
+  const fade = target.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration, easing: 'ease-out', fill: 'forwards',
   });
   const settle = () => {
-    if (settleBoardCrossfade !== settle) return;
-    settleBoardCrossfade = null;
+    if (settleBoardExit !== settle) return;
+    settleBoardExit = null;
     outgoing.remove();
     fade.cancel();
   };
-  settleBoardCrossfade = settle;
-  fade.finished.then(settle, settle);
+  settleBoardExit = settle;
+  fade.finished.then(() => {
+    if (settleBoardExit !== settle) return;
+    settle();
+    onFinish?.();
+  }, settle);
 }
 
 function labelCategoryPanel() {
@@ -719,8 +757,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (searchScreen.open || switchingCategory) closeTaskSearch(false);
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
-  const crossfade = switchingCategory && !reduce.matches && !settleBoardCrossfade;
-  settleBoardCrossfade?.();
+  const crossfade = switchingCategory && !reduce.matches && !settleBoardExit;
+  settleBoardExit?.();
   settleListReturn?.();
   boardNavigation?.dispose();
   listNavigation?.cancel();
@@ -733,8 +771,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   }
   const outgoing = document.querySelector('#board');
   const boardScroll = addingFrom ?? outgoing?.scrollLeft ?? 0;
-  const listScroll = new Map(Array.from(outgoing?.querySelectorAll('.list-body') ?? [],
-    body => [body.parentElement.dataset.list, body.scrollTop]));
+  const listScroll = captureListScroll(outgoing);
   const previousCategoryTab = document.querySelector('.category-tab[aria-selected="true"]');
   const previousCategory = previousCategoryTab?.dataset.id;
   const previousListTabs = document.querySelector('.list-tabs');
@@ -789,7 +826,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
   refreshStatus();
-  if (boardBounds) crossfadeBoard(outgoing, boardBounds, boardScroll, listScroll);
+  if (boardBounds) {
+    placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
+    animateBoardExit(outgoing, outgoing, 180);
+  }
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {
@@ -1421,6 +1461,10 @@ function removeEntity(kind, id, returnTo) {
   const list = kind === 'list' ? cat?.lists.find(c => c.id === id) : null;
   const entity = kind === 'category' ? cat : list;
   if (!entity) return;
+  if (list && compactCategories()) {
+    returnTo = menu?.trigger || returnTo;
+    closeMenu(false, { animate: false });
+  }
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
     toast = {

@@ -80,11 +80,12 @@ const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const notificationHome = notification.parentElement;
 const completionToastDuration = 8000;
+const undoConfirmationDuration = 3000;
 let renderedToast = null;
 let renderedToastHTML = '';
-let completionToastTimer;
-let completionToastDeadline;
-let completionToastRemaining;
+let toastTimer;
+let toastDeadline;
+let toastRemaining;
 let notificationHovered = false;
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
@@ -476,7 +477,7 @@ function undoListMove() {
     return renderToast();
   }
   const previousToast = toast;
-  toast = { message: t.actionUndone };
+  toast = { message: t.actionUndone, undoConfirmation: true };
   if (!dispatch({ type: 'list.move', ...move, selectDestination: true }, { message: t.actionUndone })) {
     toast = previousToast;
     return;
@@ -818,28 +819,33 @@ function renderToast() {
   notification.inert = !visibleToast;
   notification.classList.toggle('toast-visible', Boolean(visibleToast));
   if (renderedToast === visibleToast) return;
-  pauseCompletionToast();
+  clearTimeout(toastTimer);
+  toastTimer = undefined;
   renderedToast = visibleToast;
-  completionToastRemaining = completionToastDuration;
+  toastRemaining = visibleToast?.taskId ? completionToastDuration
+    : visibleToast?.undoConfirmation && !visibleToast.limit ? undoConfirmationDuration : undefined;
   if (!visibleToast) notificationHovered = false;
-  resumeCompletionToast();
+  resumeToastTimer();
 }
 
 function pauseCompletionToast() {
-  if (completionToastTimer === undefined) return;
-  clearTimeout(completionToastTimer);
-  completionToastTimer = undefined;
-  completionToastRemaining = Math.max(0, completionToastDeadline - performance.now());
+  if (!renderedToast?.taskId || toastTimer === undefined) return;
+  clearTimeout(toastTimer);
+  toastTimer = undefined;
+  toastRemaining = Math.max(0, toastDeadline - performance.now());
 }
 
-function resumeCompletionToast() {
-  if (!toast?.taskId || completionToastTimer !== undefined
-      || notificationHovered || notification.contains(document.activeElement)) return;
-  completionToastDeadline = performance.now() + completionToastRemaining;
-  completionToastTimer = setTimeout(() => {
-    toast = null;
-    renderToast();
-  }, completionToastRemaining);
+function resumeToastTimer() {
+  if (toastRemaining === undefined || toastTimer !== undefined || toast !== renderedToast) return;
+  if (toast?.taskId && (notificationHovered || notification.contains(document.activeElement))) return;
+  toastDeadline = performance.now() + toastRemaining;
+  toastTimer = setTimeout(() => {
+    toastTimer = undefined;
+    if (toast === renderedToast) {
+      toast = null;
+      renderToast();
+    }
+  }, toastRemaining);
 }
 
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
@@ -1705,7 +1711,7 @@ function reopenTask(listId, taskId, { reopenSubtaskIds, undo = false } = {}) {
     .map(card => ({ card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task }));
   const scrollTop = section ? section.closest('.list-body').scrollTop : 0;
   const previousToast = toast;
-  if (undo) toast = { message: t.actionUndone };
+  if (undo) toast = { message: t.actionUndone, undoConfirmation: true };
   else if (toast?.taskId === taskId) toast = null;
 
   if (!dispatch({ type: 'task.toggle', listId, taskId, reopenSubtaskIds }, {
@@ -1886,6 +1892,7 @@ function undo() {
   const previousToast = toast;
   toast = {
     message: t.actionUndone,
+    undoConfirmation: true,
     inCategoryManager: categoryManager.open,
   };
   if (!dispatch({ type: 'undo' }, { message: toast.message })) {
@@ -1912,10 +1919,10 @@ notification.addEventListener('pointerenter', event => {
 notification.addEventListener('pointerleave', event => {
   if (event.pointerType !== 'mouse') return;
   notificationHovered = false;
-  resumeCompletionToast();
+  resumeToastTimer();
 });
 notification.addEventListener('focusin', pauseCompletionToast);
-notification.addEventListener('focusout', () => queueMicrotask(resumeCompletionToast));
+notification.addEventListener('focusout', () => queueMicrotask(resumeToastTimer));
 
 document.addEventListener('contextmenu', event => {
   const tab = event.target.closest('.category-tab');

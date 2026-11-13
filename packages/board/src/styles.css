@@ -568,6 +568,7 @@ input.list-title-input[type="text"] {
   border-block:4px solid transparent; border-left:6px solid var(--subtle)
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
+.completed-task-list { padding-block-start:8px }
 @media(prefers-reduced-motion:no-preference) {
   .completed-toggle::before { transition:transform 230ms var(--ease) }
   .completed-section::details-content {

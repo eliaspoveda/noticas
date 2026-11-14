@@ -1320,7 +1320,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     flex-direction:column; align-items:flex-start; gap:12px;
     padding:16px; border-radius:12px; font-size:14px
   }
-  .storage-warning>div:has(strong:not([hidden])) { gap:6px }
+  .storage-warning>div:has(strong:not([hidden])) { align-self:stretch; gap:6px; text-align:center }
+  .storage-warning>.primary-button { align-self:stretch; margin-block-start:8px; text-align:center }
   :is(#storage-warning,#task-screen-warning) { box-shadow:0 4px 18px #0003 }
   #storage-warning {
     position:fixed; z-index:3; bottom:var(--storage-warning-bottom);

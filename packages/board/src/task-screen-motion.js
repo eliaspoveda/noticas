@@ -109,7 +109,7 @@ export function animateTaskScreenFields(dialog, card, opening) {
     const to = textBounds(screenText);
     const cardCrop = textClip(cardClip, from);
     const screenCrop = textClip(screenClip, to);
-    if (cardCrop == null || screenCrop == null || (opening && (cardCrop || screenCrop))) return false;
+    if (cardCrop == null || screenCrop == null) return false;
 
     const cardCopy = textCopy(cardText);
     const screenCopy = textCopy(screenText);
@@ -160,9 +160,9 @@ export function animateTaskScreenFields(dialog, card, opening) {
     const titleMoves = animateText(card.querySelector('h3'), titleRow.querySelector('textarea'), cardClip);
     if (titleMoves || !opening) animateCheck(card, titleRow, cardClip);
     const details = card.querySelector('p.task-field:has([data-field="details"])');
-    if (!opening && details) animateText(details, panel.querySelector('[name="details"]'), cardClip);
+    if (details) animateText(details, panel.querySelector('[name="details"]'), cardClip);
   }
-  const subtaskRows = opening ? [] : panel.querySelectorAll('.task-screen-subtask');
+  const subtaskRows = panel.querySelectorAll('.task-screen-subtask');
   if (subtaskRows.length) {
     // Completed subtasks can appear as standalone board rows, with the same task ID.
     const children = new Map(Array.from(card.closest('.list').querySelectorAll(

@@ -45,28 +45,33 @@ export function attachTaskDrag({
       taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews);
     }
   }
-  function layoutRect(element) {
-    const rect = element.getBoundingClientRect();
+  function layoutTop(element) {
     const list = listFor(element);
     // offsetTop ignores the temporary FLIP transform of a moving neighbor.
-    return { left: rect.left, top: list.getBoundingClientRect().top + list.clientTop + element.offsetTop - scrollerFor(list).scrollTop };
+    return list.getBoundingClientRect().top + list.clientTop + element.offsetTop - scrollerFor(list).scrollTop;
   }
   function positions() {
     return new Map(lists().flatMap(list => {
       const completed = taskGroupFor(list, true);
-      return [...tasks(taskGroupFor(list, false)), ...(completed.parentElement.open ? tasks(completed) : [])];
-    }).map(element => [element, layoutRect(element)]));
+      const section = completed.parentElement;
+      return [...tasks(taskGroupFor(list, false)), section.querySelector('summary'), ...(section.open ? tasks(completed) : [])];
+    }).flatMap(element => {
+      const rect = element.getBoundingClientRect();
+      if (!rect.height) return [];
+      return [[element, { top: rect.top, layoutTop: layoutTop(element) }]];
+    }));
   }
-  function flip(before) {
-    if (reducedMotion()) return;
+  function flip(before, dragged) {
     for (const [element, old] of before) {
-      if (element === drag.element || element.closest('.completed-section:not([open])')) continue;
-      const now = layoutRect(element);
-      const dx = old.left - now.left, dy = old.top - now.top;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-        element.getAnimations().forEach(animation => animation.cancel());
-        element.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0,0)' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
-      }
+      if (element === dragged || !element.offsetHeight ||
+          element.closest('.completed-section:not([open]) .completed-task-list')) continue;
+      const top = layoutTop(element);
+      if (Math.abs(old.layoutTop - top) <= 1) continue;
+      element.getAnimations().forEach(animation => animation.cancel());
+      const dy = old.top - top;
+      if (Math.abs(dy) > 1) element.animate([
+        { transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' },
+      ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   }
   function location() {
@@ -142,7 +147,7 @@ export function attachTaskDrag({
     drag.targetParentId = parentId;
     drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
     if (previous.taskGroup === taskGroup && previous.index === index) return;
-    const before = positions();
+    const before = reducedMotion() ? null : positions();
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
@@ -157,7 +162,7 @@ export function attachTaskDrag({
     }
     sizeGhostToHighlight(drag);
     if (completed || previous.completed || drag.children.length) updateCompletedCounts();
-    flip(before);
+    if (before) flip(before, drag.element);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const name = list.querySelector('h2').textContent;
     announce(`${name}, position ${index + 1} of ${others.length + 1}. Enter to place; Escape to cancel.`);
@@ -176,6 +181,10 @@ export function attachTaskDrag({
     const completedGroup = taskGroupFor(target, true);
     const section = completedGroup.parentElement;
     const box = section.getBoundingClientRect();
+    const summary = section.querySelector('summary');
+    const summaryBottom = box.top + summary.offsetHeight;
+    // Keep the drop area stable while the newly opened section expands.
+    const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight) : box.bottom;
     const hasCompleted = tasks(completedGroup).length > 0 || section === drag.completedSource;
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
@@ -183,13 +192,13 @@ export function attachTaskDrag({
     // small pointer movement before that layout change can switch the target.
     const entry = drag.belowCompleted;
     if (entry && (entry.list !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
-    const completed = hasCompleted && !drag.belowCompleted && drag.y >= box.top && drag.y < box.bottom;
+    const completed = hasCompleted && !drag.belowCompleted && drag.y >= box.top && drag.y < completedBottom;
     const taskGroup = taskGroupFor(target, completed);
-    if (hasCompleted && box.bottom > box.top && drag.y >= box.bottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
+    if (hasCompleted && completedBottom > box.top && drag.y >= completedBottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
     const others = peers(taskGroup);
-    const onSummary = completed && drag.y < section.querySelector('summary').getBoundingClientRect().bottom;
+    const onSummary = completed && drag.y < summaryBottom;
     const next = onSummary ? 0
-      : others.findIndex(element => drag.y < layoutRect(element).top + element.offsetHeight / 2);
+      : others.findIndex(element => drag.y < layoutTop(element) + element.offsetHeight / 2);
     const dx = drag.x - drag.startX;
     const distance = dx > 0 ? INDENT_DISTANCE : OUTDENT_DISTANCE;
     const indent = target !== drag.list || Math.abs(dx) < distance ? 0 : Math.sign(dx);
@@ -322,6 +331,7 @@ export function attachTaskDrag({
     drag = null;
     input.release();
     if (!previous.active) return;
+    const before = reducedMotion() ? null : positions();
     const statusCards = !cancelled && previous.completed !== destination.completed ? [previous.element, ...previous.children
       .map(({ element }) => element)
       .filter(element => element.classList.contains('completed') !== destination.completed)] : [];
@@ -357,6 +367,7 @@ export function attachTaskDrag({
       if (placed && !tasks(taskGroupFor(previous.list, true)).length) previous.completedSource.open = false;
     }
     if (previous.completedSource || destination.completed || previous.children.length) updateCompletedCounts();
+    if (before) flip(before, previous.element);
     const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
     const settle = (landed = false) => {

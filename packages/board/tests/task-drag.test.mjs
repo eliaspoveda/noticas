@@ -50,6 +50,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     const makeList = () => ({ children: [], querySelectorAll() { return this.children.filter(element => element.dataset.task); },
       get childElementCount() { return this.children.length; },
       get offsetHeight() { return this.children.length * 100; },
+      get scrollHeight() { return this.offsetHeight; },
       matches(selector) { return selector === '.task-list' && this === active; },
       getAnimations() { return []; },
       animate() { animations++; },
@@ -63,9 +64,21 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     const active = makeList(), completed = makeList();
     const scroller = { scrollTop: 0, getBoundingClientRect: () => ({ top: 154, bottom: 600 }) };
     const label = { textContent: '' };
+    const summary = {
+      animations: [],
+      get offsetHeight() { return section.getBoundingClientRect().bottom ? 40 : 0; },
+      get offsetTop() { return 64 + active.children.length * 100; },
+      closest(selector) { return selector === '.list' ? list : null; },
+      getBoundingClientRect() {
+        const { top } = section.getBoundingClientRect();
+        return { top, height: this.offsetHeight, bottom: top + this.offsetHeight };
+      },
+      getAnimations() { return []; },
+      animate(frames) { this.animations.push(frames); },
+    };
     const section = { open: false, classList: classes(),
       querySelector(selector) {
-        return selector === 'summary' ? { getBoundingClientRect: () => ({ bottom: this.getBoundingClientRect().top + 40 }) } : label;
+        return selector === 'summary' ? summary : label;
       },
       getBoundingClientRect() {
         if (!completed.children.length && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
@@ -326,6 +339,24 @@ test('an active gap opened from below a list does not immediately switch to Comp
     assert.deepEqual(f.order()[1], ['b1', 'a1']);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 361, clientY: 381 });
     assert.deepEqual(f.commits.at(-1), ['a1', 'a', 'b', 1, false, null]);
+  } finally { f.cleanup(); }
+});
+
+test('the Completed heading makes space for an active drag gap and moves back on cancel', async () => {
+  const f = fixture({ reduced: false });
+  try {
+    const [, destination] = f.board.lists;
+    destination.completed.insertBefore(f.elements.get('a3'), null);
+    const heading = destination.section.querySelector('summary');
+    f.pointer('a1');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 185 });
+    assert.equal(destination.section.open, false);
+    assert.deepEqual(heading.animations.at(-1), [{ transform: 'translateY(-100px)' }, { transform: 'translateY(0)' }]);
+
+    f.key('Escape');
+    assert.deepEqual(heading.animations.at(-1), [{ transform: 'translateY(100px)' }, { transform: 'translateY(0)' }]);
+    assert.equal(f.commits.length, 0);
+    await Promise.resolve();
   } finally { f.cleanup(); }
 });
 

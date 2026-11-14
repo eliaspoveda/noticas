@@ -25,9 +25,11 @@ export function trackScrollbarHighlights(board) {
       if (!opacity || style.visibility !== 'visible') continue;
 
       if (!gutters.has(body)) {
+        const { direction, paddingInlineEnd } = getComputedStyle(body);
+        const padding = parseFloat(paddingInlineEnd);
         gutters.set(body, {
-          width: body.offsetWidth - body.clientWidth,
-          edge: body.clientLeft ? 'left' : 'right',
+          width: body.offsetWidth - body.clientWidth + padding,
+          edge: body.clientLeft || (padding && direction === 'rtl') ? 'left' : 'right',
           top: body.getBoundingClientRect().top,
           bands: [],
         });
@@ -36,7 +38,7 @@ export function trackScrollbarHighlights(board) {
       if (!width) continue;
       const { top, height } = highlight.getBoundingClientRect();
       const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
-      // Paint the scroller's background behind the native thumb.
+      // Paint the scroller's background behind the thumb.
       bands.push(`linear-gradient(${color},${color}) ${edge} ${top - bodyTop}px / ${width}px ${height}px no-repeat`);
     }
 

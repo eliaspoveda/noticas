@@ -504,6 +504,30 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost,>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .list-body { background:none }
 .list-content { display:flow-root }
+.list-scrollbar-track { display:none }
+@supports selector(::-moz-range-thumb) {
+  @media (any-hover:hover) and (forced-colors:none) {
+    .list-body { --list-scrollbar-width:10px; scrollbar-width:none }
+    .list-body:has(.list-scrollbar:not([hidden])) { padding-inline-end:var(--list-scrollbar-width) }
+    /* Keep the control in the scroller so wheel input over it scrolls the list. */
+    .list-scrollbar-track {
+      display:block; position:sticky; inset-block-start:0; z-index:2; height:0;
+      margin-inline-end:calc(-1 * var(--list-scrollbar-width)); pointer-events:none
+    }
+    input.list-scrollbar:not([hidden]) {
+      appearance:none; writing-mode:vertical-lr; direction:ltr;
+      position:absolute; inset:0 0 auto auto; width:var(--list-scrollbar-width); height:var(--list-scrollbar-height);
+      background:transparent; border:0; border-radius:0; margin:0; padding:0;
+      outline-offset:-2px; pointer-events:auto
+    }
+    :dir(rtl)>input.list-scrollbar:not([hidden]) { right:auto; left:0 }
+    .list-scrollbar::-moz-range-thumb {
+      width:6px; height:clamp(min(18px,100%),var(--list-thumb-height),100%);
+      background:var(--list-scrollbar-thumb); border:0; border-radius:8px
+    }
+    .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb) }
+  }
+}
 @media(any-pointer:coarse) {
   /* Let a downward pull at the top of a list reach the browser's refresh gesture. */
   :root:not([data-platform="android"]) .list-body { overscroll-behavior-y:auto }

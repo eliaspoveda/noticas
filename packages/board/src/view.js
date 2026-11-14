@@ -169,6 +169,9 @@ function listHTML(list, expanded) {
       ${iconButton('task.add', t.addTask, 'plus', attrs, '')}
     </header>
     <div class="list-body">
+      <div class="list-scrollbar-track">
+        <input class="list-scrollbar" type="range" min="0" aria-orientation="vertical" aria-label="${t.scrollTasks}" hidden>
+      </div>
       <div class="list-content">
         <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
         <div class="completed-section-container">

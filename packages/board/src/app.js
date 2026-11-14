@@ -79,6 +79,7 @@ let overlayHistoryTimer;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
+const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
 const compactCategories = () => isAndroid || narrow.matches;
 const listFadeDuration = 180;
 const listGapDuration = 160;
@@ -815,16 +816,17 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   };
 }
 
-function updateListDivider(body) {
+function updateListScroll(body) {
   const fadeDistance = 16;
   const opacity = Math.max(0, Math.min(1, body.scrollTop / fadeDistance));
   body.parentElement.style.setProperty('--list-divider-opacity', opacity);
+  if (hasListScrollbar) body.querySelector('.list-scrollbar').value = Math.round(body.scrollTop);
 }
 
 function restoreListScroll(board, offsets) {
   for (const body of board.querySelectorAll('.list-body')) {
     body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
-    updateListDivider(body);
+    updateListScroll(body);
   }
 }
 
@@ -833,6 +835,20 @@ function observeListPadding(board, onResize) {
   if (!warning) return;
   const contents = [...board.querySelectorAll('.list-content')];
   const refreshScrollbarHighlights = trackScrollbarHighlights(board);
+  const scrollbars = hasListScrollbar ? contents.map(content => {
+    const body = content.parentElement;
+    const control = body.querySelector('.list-scrollbar');
+    control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; });
+    control.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const page = Math.max(1, body.clientHeight - 40);
+      const distance = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page }[event.key];
+      if (distance === undefined) return;
+      event.preventDefault();
+      body.scrollTop += distance;
+    });
+    return { body, content, control };
+  }) : [];
   function updatePadding() {
     const warningBounds = warning.getBoundingClientRect();
     const mobile = narrow.matches;
@@ -850,10 +866,25 @@ function observeListPadding(board, onResize) {
     });
     for (const { body, clearance, overflowing } of listMeasurements) {
       const { style } = body;
-      body.parentElement.toggleAttribute('data-overflowing', overflowing);
+      if (!hasListScrollbar) body.parentElement.toggleAttribute('data-overflowing', overflowing);
       if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         style.setProperty('--list-bottom-clearance', clearance);
       }
+    }
+    for (const { body, content, control } of scrollbars) {
+      const { clientHeight } = body;
+      const contentHeight = content.offsetHeight;
+      const scrollHeight = Math.round(contentHeight + parseFloat(getComputedStyle(body).paddingBottom));
+      const limit = scrollHeight - clientHeight;
+      body.parentElement.toggleAttribute('data-overflowing', mobile && limit > 0);
+      control.hidden = !clientHeight || limit <= 0;
+      if (control.hidden) continue;
+      control.max = limit;
+      control.value = Math.round(body.scrollTop);
+      // Keep the scrollbar inside the content's scrollable extent.
+      const trackHeight = Math.min(clientHeight, contentHeight);
+      control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
+      control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
     }
     refreshScrollbarHighlights();
     onResize?.();
@@ -2465,7 +2496,7 @@ window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
-  if (event.target.matches?.('.list > .list-body')) updateListDivider(event.target);
+  if (event.target.matches?.('.list > .list-body')) updateListScroll(event.target);
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));

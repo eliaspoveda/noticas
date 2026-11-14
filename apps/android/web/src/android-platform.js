@@ -3,6 +3,7 @@ import { themeAppearance } from './theme.js';
 let port;
 let shareHandler;
 let lastShareId;
+let refreshHandler;
 
 if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
@@ -14,12 +15,17 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
       document.dispatchEvent(new Event('noticas-keyboardchange'));
       return;
     }
+    if (type === 'refresh') {
+      void refreshWorkspace();
+      return;
+    }
     if (type !== 'share' || !shareHandler || id === lastShareId) return;
     lastShareId = id;
     shareHandler(text, () => send({ type: 'shareFinished', id }));
   };
   updateAppearance();
   if (shareHandler) send({ type: 'ready' });
+  if (refreshHandler) send({ type: 'refreshReady' });
 });
 
 function updateAppearance() {
@@ -37,6 +43,22 @@ function send(message) {
 export function readyForShares(handler) {
   shareHandler = handler;
   send({ type: 'ready' });
+}
+
+export function readyForRefresh(canPull, refresh) {
+  window.noticasCanPullToRefresh = canPull;
+  refreshHandler = refresh;
+  send({ type: 'refreshReady' });
+}
+
+export function refreshFromMenu() {
+  if (!send({ type: 'refreshFromMenu' })) void refreshWorkspace();
+}
+
+async function refreshWorkspace() {
+  try { await refreshHandler?.(); }
+  catch (error) { console.error(error); }
+  finally { send({ type: 'refreshFinished' }); }
 }
 
 export function exportToFiles(backup, filename) {

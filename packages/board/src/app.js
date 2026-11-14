@@ -37,10 +37,11 @@ const searchHistoryLimit = 10;
 let recentSearches = [];
 let searchHistoryUnsaved = false;
 const activeLists = new Map();
+const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   passwordSync: account.passwordSync,
-  canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
+  canApply: canApplySync,
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
 }) : null;
@@ -107,6 +108,13 @@ function announce(text) {
   live.textContent = '';
   clearTimeout(announceTimer);
   announceTimer = setTimeout(() => { live.textContent = text; }, 35);
+}
+
+async function refreshAndroidWorkspace() {
+  if (!sync || !canApplySync() || searchScreen.open) return;
+  announce(t.refreshingLists);
+  await sync.refresh();
+  announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
 }
 function pulse() {
   if (android && state.haptics && document.visibilityState === 'visible') {
@@ -2309,6 +2317,12 @@ document.addEventListener('click', event => {
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;
     case 'workspace.reload': location.reload(); break;
+    case 'workspace.refresh':
+      if (android && sync) {
+        closeDialog(true);
+        android.refreshFromMenu();
+      }
+      break;
     case 'retry': persist(); announce(storageError || t.saved); break;
   }
 });
@@ -2444,6 +2458,12 @@ if (sync) {
   };
   account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
   sync.start();
+  android?.readyForRefresh((x, y) => {
+    if (!canApplySync() || searchScreen.open || (window.visualViewport?.scale ?? 1) !== 1) return false;
+    const target = document.elementFromPoint(x, y);
+    if (!target?.closest('#app') || target.closest('textarea,input:not([type="checkbox"]),[contenteditable]')) return false;
+    return (target.closest('.list-body')?.scrollTop ?? 0) < 1;
+  }, refreshAndroidWorkspace);
   account.showPairingApproval = request => {
     const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
     if (activeDialog) {

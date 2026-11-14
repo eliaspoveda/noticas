@@ -40,6 +40,7 @@ export const copy = {
   reviewChanges: 'Review changes', scanPairingCode: 'Scan pairing code',
   syncReviewNotice: 'Edits from another device need review.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
+  refreshLists: 'Refresh lists', refreshingLists: 'Refreshing lists…', listsRefreshed: 'Lists refreshed.',
   theme: 'Theme', themes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   haptics: 'Haptic feedback', hapticsDetail: 'Vibrate when you complete a task, drop an item or undo a deletion.',

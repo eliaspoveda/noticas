@@ -42,6 +42,7 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
     </section>
     ${isAndroid ? `<section class="settings-actions">
       <h3>${t.deviceSettings}</h3>
+      ${account.client ? button('workspace.refresh', t.refreshLists) : ''}
       <label class="settings-haptics">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"

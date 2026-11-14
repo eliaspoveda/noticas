@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
 
     private final ArrayList<Bundle> shares = new ArrayList<>();
     private WebView web;
+    private WorkspaceRefreshLayout refreshLayout;
     private WebMessagePort port;
     private boolean keyboardVisible;
     private boolean boardReady;
@@ -140,7 +141,9 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WorkspaceClient());
         web.setWebChromeClient(new WorkspaceChrome());
-        frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        refreshLayout = new WorkspaceRefreshLayout(this, web);
+        refreshLayout.setOnRefreshListener(this::refreshWorkspace);
+        frame.addView(refreshLayout, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         web.loadUrl(ENTRY);
     }
@@ -266,7 +269,7 @@ public final class MainActivity extends Activity {
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             closePort();
-            ((FrameLayout) view.getParent()).removeView(view);
+            refreshLayout.removeView(view);
             view.destroy();
             web = null;
             recreate();
@@ -347,6 +350,18 @@ public final class MainActivity extends Activity {
                     boardReady = true;
                     deliverShare();
                     break;
+                case "refreshReady":
+                    refreshLayout.setEnabled(true);
+                    break;
+                case "refreshFinished":
+                    refreshLayout.setRefreshing(false);
+                    break;
+                case "refreshFromMenu":
+                    if (refreshLayout.isEnabled() && !refreshLayout.isRefreshing()) {
+                        refreshLayout.setRefreshing(true);
+                        refreshWorkspace();
+                    }
+                    break;
                 case "shareFinished":
                     if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
                         shares.remove(0);
@@ -378,9 +393,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshWorkspace() {
+        if (port == null) {
+            refreshLayout.setRefreshing(false);
+            return;
+        }
+        port.postMessage(new WebMessage("{\"type\":\"refresh\"}"));
+    }
+
     private void updateAppearance(int background, boolean dark) {
         web.setBackgroundColor(background);
-        ((View) web.getParent()).setBackgroundColor(background);
+        ((View) refreshLayout.getParent()).setBackgroundColor(background);
+        refreshLayout.setColorSchemeColors(dark ? Color.WHITE : Color.BLACK);
+        refreshLayout.setProgressBackgroundColorSchemeColor(dark ? 0xff333333 : Color.WHITE);
         WindowInsetsController controller = getWindow().getInsetsController();
         if (controller == null) return;
         int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -519,6 +544,10 @@ public final class MainActivity extends Activity {
 
     private void closePort() {
         boardReady = false;
+        if (refreshLayout != null) {
+            refreshLayout.setRefreshing(false);
+            refreshLayout.setEnabled(false);
+        }
         if (port != null) {
             port.close();
             port = null;
@@ -529,7 +558,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         closePort();
         if (web != null) {
-            if (web.getParent() instanceof FrameLayout frame) frame.removeView(web);
+            refreshLayout.removeView(web);
             web.destroy();
         }
         super.onDestroy();

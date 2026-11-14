@@ -534,16 +534,19 @@ input.list-title-input[type="text"] {
   inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
     var(--task-highlight-inline-end)
 }
-@media(hover:hover) {
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .completed-toggle::after {
+@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
+  :where(:root:not([data-platform="android"]) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
+  :where(:root:not([data-platform="android"]) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .completed-toggle::after {
     transition:opacity 220ms ease
   }
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
+  :where(:root:not([data-platform="android"]) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
     --task-hover-opacity:1
   }
   /* Match the drag preview's highlight before revealing the hovered card. */
-  .task-drop-placeholder:hover { --task-hover-opacity:1 }
+  :where(:root:not([data-platform="android"])) .task-drop-placeholder:hover { --task-hover-opacity:1 }
+  :root:not([data-platform="android"]) .task-drag-ghost {
+    background-image:linear-gradient(var(--task-hover),var(--task-hover))
+  }
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is([data-action="list.menu"],[data-action="task.menu"],.task-highlight),
@@ -628,7 +631,7 @@ input.list-title-input[type="text"] {
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
   min-height:0
 }
-.task-drag-ghost { background:linear-gradient(var(--task-hover),var(--task-hover)) var(--surface) }
+.task-drag-ghost { background-color:var(--surface) }
 .task-drag-group { display:flex; flex-direction:column }
 .task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
 .task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }

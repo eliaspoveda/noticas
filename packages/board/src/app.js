@@ -181,7 +181,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
       placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
       // Hold the old layout in place until the deleted list has faded out.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
-      animateBoardExit(outgoing, list, 120, slide);
+      animateBoardExit(outgoing, list, 180, slide);
     } else slide();
 
     function slide() {
@@ -195,7 +195,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
-        ], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        ], { duration: deletingList ? 280 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       if (board) Promise.allSettled(animations.map(animation => animation.finished))
         .then(() => board.classList.remove('list-layout-moving'));

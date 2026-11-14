@@ -4,6 +4,7 @@ import { phrases as p } from './text.js';
 
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
+const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -406,8 +407,8 @@ export function attachTaskDrag({
     const finishLanding = () => {
       if (--remaining === 0) settle(true);
     };
-    for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding);
-    settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding);
+    for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
+    settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
     if (placed) pulse(12);
   }
   function playStatusFeedback(cards, completed) {

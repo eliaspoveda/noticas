@@ -239,7 +239,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
-  const fadeDistance = parseFloat(getComputedStyle(strip).getPropertyValue('--tab-fade-width'));
+  const fadeDistance = 36;
 
   function updateEdges() {
     const { scrollLeft, scrollWidth, clientWidth } = strip;

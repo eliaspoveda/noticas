@@ -473,6 +473,27 @@ test('adding a subtask keeps the existing children in order and uses the saved t
   assert.throws(() => act(original, { ...add, title: ' ' }));
 });
 
+test('creating a task saves its active and completed children together in order', () => {
+  const original = exampleWorkspace();
+  const action = {
+    type: 'task.add', listId: 'today', id: 'parent', title: 'Parent', subtasks: [
+      { id: 'first', title: ' First child ' },
+      { id: 'second', title: 'Second child', done: true },
+      { id: 'third', title: 'Third child' },
+    ],
+  };
+  const updated = act(original, action);
+  const tasks = updated.categories[0].lists[0].tasks;
+  assert.deepEqual(tasks.slice(0, 4).map(task => task.id), ['parent', 'first', 'second', 'third']);
+  assert.equal(tasks[1].title, 'First child');
+  assert.ok(tasks.slice(1, 4).every(task => task.parentId === 'parent'));
+  assert.deepEqual([...taskParents(tasks)], [['first', 'parent'], ['third', 'parent']]);
+  assert.equal(completedTasks(tasks)[0].id, 'second');
+  assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
+  assert.throws(() => act(original, { ...action, subtasks: [...action.subtasks, { title: ' ' }] }));
+  assert.ok(original.categories[0].lists[0].tasks.every(task => task.id !== 'parent'));
+});
+
 test('moving a task from its editor carries its open and completed subtasks to the new list', () => {
   const original = exampleWorkspace();
   const add = { type: 'task.subtask.add', listId: 'today', taskId: 'draft' };

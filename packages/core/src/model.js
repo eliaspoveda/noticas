@@ -77,6 +77,13 @@ function setCompletedOrder(tasks) {
   tasks.forEach((task, index) => { task.completedOrder = tasks.length - index; });
 }
 
+function prependCompletedTasks(tasks, group) {
+  const completed = completedTasks(tasks).filter(task => !group.includes(task));
+  const firstOrder = completed[0]?.completedOrder ?? 0;
+  if (firstOrder > Number.MAX_SAFE_INTEGER - group.length) setCompletedOrder([...group, ...completed]);
+  else group.forEach((task, index) => { task.completedOrder = firstOrder + group.length - index; });
+}
+
 // A child belongs to the preceding root in its visible group. Keep the saved
 // link when a parent is temporarily absent so completion and deletion Undo can restore it.
 export function taskParents(tasks) {
@@ -249,7 +256,12 @@ export function transition(current, action) {
     case 'task.add': {
       if (!list) break;
       const task = { id: action.id || uid(), ...taskValue(action), done: false };
-      list.tasks.unshift(task);
+      const children = (action.subtasks ?? []).map(subtask => ({
+        id: subtask.id || uid(), ...taskValue(subtask), done: Boolean(subtask.done), parentId: task.id,
+      }));
+      const completed = children.filter(child => child.done);
+      if (completed.length) prependCompletedTasks(list.tasks, completed);
+      list.tasks.unshift(task, ...children);
       break;
     }
     case 'task.subtask.add': {
@@ -277,11 +289,8 @@ export function transition(current, action) {
       }
       // Keep the saved task position so reopening also restores child placement.
       const group = [item, ...children];
-      const completed = completedTasks(list.tasks).filter(task => !group.includes(task));
-      const firstOrder = completed[0]?.completedOrder ?? 0;
       for (const task of group) task.done = true;
-      if (firstOrder > Number.MAX_SAFE_INTEGER - group.length) setCompletedOrder([...group, ...completed]);
-      else group.forEach((task, index) => { task.completedOrder = firstOrder + group.length - index; });
+      prependCompletedTasks(list.tasks, group);
       break;
     }
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;

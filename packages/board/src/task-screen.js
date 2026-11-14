@@ -35,7 +35,7 @@ export function showTaskScreen({
           ${icon('details')}
           <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
         </label>
-        <div class="task-screen-subtask-group"${isDraft ? ' hidden' : ''}>
+        <div class="task-screen-subtask-group">
           ${icon('subtask')}
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
@@ -75,6 +75,7 @@ export function showTaskScreen({
   const draftRow = dialog.querySelector('.task-screen-subtask-draft');
   const draft = draftRow.querySelector('textarea');
   const subtaskEdits = [];
+  const draftSubtasks = [];
   const autoSize = CSS.supports('field-sizing: content');
   title.value = task.title;
   details.value = task.details;
@@ -106,16 +107,17 @@ export function showTaskScreen({
     const row = document.createElement('li');
     row.className = 'task-screen-subtask';
     row.innerHTML = `${taskCheckHTML(subtask)}
-      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>`;
+      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.subtaskTitle}"` : ''}></textarea>`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');
     field.value = subtask.title;
-    let saved = subtask;
+    const saved = { ...subtask };
+    if (isDraft) draftSubtasks.push(saved);
     const commitTitle = () => {
-      const title = field.value.trim() || saved.title;
+      const title = field.value.trim() || (isDraft ? '' : saved.title);
       if (title !== saved.title) {
-        if (!apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
-        saved = { ...saved, title };
+        if (!isDraft && !apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
+        saved.title = title;
         check.setAttribute('aria-label', taskToggleLabel(saved));
       }
       if (field.value !== title) {
@@ -133,11 +135,11 @@ export function showTaskScreen({
     }, { signal });
     check.addEventListener('change', () => {
       const message = check.checked ? t.taskCompleted : t.taskReopened;
-      if (!apply({ type: 'task.toggle', taskId: saved.id }, message)) {
+      if (!isDraft && !apply({ type: 'task.toggle', taskId: saved.id }, message)) {
         check.checked = saved.done;
         return;
       }
-      saved = { ...saved, done: check.checked };
+      saved.done = check.checked;
       check.setAttribute('aria-label', taskToggleLabel(saved));
     }, { signal });
     subtasks.append(row);
@@ -157,15 +159,19 @@ export function showTaskScreen({
     const title = draft.value.trim();
     if (title) {
       const subtask = { id: uid(), title, details: '', done: false };
-      if (!apply({ type: 'task.subtask.add', taskId: task.id, ...subtask }, t.subtaskAdded)) return false;
+      if (!isDraft && !apply({ type: 'task.subtask.add', taskId: task.id, ...subtask }, t.subtaskAdded)) return false;
       addSubtaskRow(subtask);
     }
     closeDraft();
     return true;
   }
 
+  function commitSubtasks() {
+    return subtaskEdits.every(save => save()) && commitDraft();
+  }
+
   function commit() {
-    return commitTask() && subtaskEdits.every(save => save()) && commitDraft();
+    return commitTask() && commitSubtasks();
   }
 
   function close(action, { fromHistory = false } = {}) {
@@ -175,14 +181,18 @@ export function showTaskScreen({
         picker.close();
         return false;
       }
-      if (action === 'save') {
-        const fields = { title: title.value.trim(), details: details.value.trim() };
-        if (!fields.title || !create(list, fields)) return false;
-        edited = true;
-      } else if (action !== 'discard' && (title.value.trim() || details.value.trim())) {
-        if (confirmation.open) confirmation.close();
-        else confirmation.showModal();
-        return false;
+      if (action !== 'discard') {
+        commitSubtasks();
+        const children = draftSubtasks.filter(subtask => subtask.title);
+        const fields = { title: title.value.trim(), details: details.value.trim(), subtasks: children };
+        if (action === 'save') {
+          if (!fields.title || !create(list, fields)) return false;
+          edited = true;
+        } else if (fields.title || fields.details || children.length) {
+          if (confirmation.open) confirmation.close();
+          else confirmation.showModal();
+          return false;
+        }
       }
     } else if (!commit()) return false;
     closing = true;

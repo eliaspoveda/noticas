@@ -468,7 +468,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-add-list:is(:hover,:focus-visible) { background:var(--hover); color:var(--ink) }
 .list-head {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
-  flex-shrink:0; min-height:54px; padding:6px 0; gap:2px; cursor:grab
+  flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:2px; cursor:grab
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {
@@ -500,11 +500,11 @@ input.list-title-input[type="text"] {
 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>[data-action="task.add"] {
-  grid-column:1 / -1; width:auto; min-height:44px; justify-content:flex-start; gap:8px;
-  margin-inline:-8px; padding-inline:8px; outline-offset:-2px;
-  border-radius:var(--board-surface-radius); color:var(--muted); white-space:nowrap
+  grid-column:1 / -1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
+  width:auto; min-height:44px; margin-inline:-8px; padding:0 9px; outline-offset:-2px;
+  border-radius:var(--board-surface-radius); color:var(--task-ink); text-align:start; white-space:nowrap
 }
-.list-head>[data-action="task.add"] svg { width:16px; height:16px }
+.list-head>[data-action="task.add"] svg { justify-self:center; width:14px; height:14px }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
@@ -588,14 +588,16 @@ input.list-title-input[type="text"] {
   }
   .completed-section[open]::details-content { grid-template-rows:minmax(0,1fr); opacity:1 }
 }
+:is(.task,.list-head) {
+  --task-circle-size:20px;
+  --task-circle-gap:19px;
+}
 .task {
   --task-title-size:16px;
   --task-title-line-height:24px;
   --task-detail-size:14px;
   --task-detail-line-height:20px;
   --task-detail-spacing:2px;
-  --task-circle-size:20px;
-  --task-circle-gap:19px;
   grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
@@ -764,7 +766,7 @@ input.list-title-input[type="text"] {
 .task-details-prompt>div { min-height:0; overflow:hidden }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
-.task-text,#task-screen textarea { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
+.task-text,#task-screen textarea,.list-head>[data-action="task.add"] { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
 .task h3 { font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink); margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 .task p a { color:var(--ink); text-decoration:underline }
@@ -1338,8 +1340,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .task p a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
-  :root:not([data-platform="android"]) .list-head { display:flex }
+  :root:not([data-platform="android"]) .list-head { display:flex; padding-block:6px }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] {
+    display:inline-flex;
     width:var(--list-action-width); min-width:var(--list-action-width); min-height:var(--list-action-width);
     margin-inline:0 calc(-1 * var(--list-menu-overhang)); justify-content:center;
     padding:0; border-radius:50%; color:var(--subtle); outline-offset:3px

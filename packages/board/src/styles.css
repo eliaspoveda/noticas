@@ -208,9 +208,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   max-height:min(55dvh,480px); overflow:hidden; padding:8px 10px;
   border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
-:is(#task-search-screen,#editor:has(>.new-list-page)) {
-  position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
-  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
+:is(#task-search-screen,#editor:has(>.new-list-page),#task-screen:has(.fullscreen-primary-action)) {
+  inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
+}
+:is(#task-search-screen,#editor:where(:has(>.new-list-page)),#task-screen) {
+  position:fixed;
   max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
   background:var(--paper); box-shadow:none; overflow:hidden
 }
@@ -991,10 +994,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
 .qr-preview[hidden] { display:none }
-#task-screen {
-  position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
-  margin:0; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; overflow:hidden
-}
+#task-screen { background:transparent }
+#task-screen:not(:has(.fullscreen-primary-action)) { inset:0; width:100%; height:100dvh }
 #task-screen[open] { display:flex; flex-direction:column; animation:none }
 #task-screen::backdrop { background:transparent; pointer-events:none }
 .task-screen-surface { display:flex; flex:1; min-height:0; flex-direction:column; background:var(--paper) }
@@ -1025,7 +1026,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   margin-inline:-20px; padding:8px 8px 0; background:var(--surface)
 }
 .task-screen-panel .icon-button { width:48px; height:48px }
-.task-screen-save { min-height:48px; padding-inline:16px; border-radius:24px; font-weight:500 }
 .task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
 [data-action="task.screen-menu"] svg { transform:rotate(90deg) }
 .task-screen-list {
@@ -1201,11 +1201,11 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 }
 .new-list-page>header .icon-button { width:48px; height:48px; flex:none }
 .new-list-page h2 { flex:1; font-size:20px; font-weight:500; letter-spacing:normal; margin:0 }
-.new-list-page>.primary-button {
+.fullscreen-primary-action {
   align-self:flex-end; flex:none; min-height:48px; margin:auto 16px 16px;
   box-shadow:0 3px 12px #0003
 }
-.new-list-page>.primary-button:disabled { box-shadow:none; background:var(--primary-fill) }
+.fullscreen-primary-action:disabled { box-shadow:none; background:var(--primary-fill) }
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:24px 20px }
 #new-list-name { font-size:16px; min-height:48px; border-radius:8px; background:var(--panel) }
 .new-list-page .danger-text,.new-list-page .discard-prompt { margin:0 }

@@ -1365,6 +1365,7 @@ function positionFullScreenDialog(surface) {
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
   if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
+  if (activeTaskScreen?.isDraft) positionFullScreenDialog(taskScreen);
 }
 function readRecentSearches() {
   if (searchHistoryUnsaved) return recentSearches;
@@ -1618,7 +1619,7 @@ function newListPage(categoryId, trigger) {
       </div>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
-    <button class="primary-button" type="submit" disabled>${t.create}</button>
+    <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
   </form>`, trigger);
   positionFullScreenDialog(dialog);
   const form = dialog.querySelector('form');
@@ -2106,6 +2107,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     },
   });
   activeTaskScreen = { ...screen, taskId };
+  if (screen.isDraft) positionFullScreenDialog(taskScreen);
   if (!android && !fromHistory) {
     const { noticasOverlay, ...entry } = window.history.state || {};
     const method = noticasOverlay ? 'replaceState' : 'pushState';

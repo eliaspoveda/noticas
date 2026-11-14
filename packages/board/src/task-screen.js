@@ -22,7 +22,7 @@ export function showTaskScreen({
       <div class="task-screen-panel">
         <header>
           ${iconButton('task.back', t.back, 'back', isDraft ? '' : 'autofocus', null)}
-          ${isDraft ? button('task.save-draft', t.saveTask, null, 'task-screen-save', 'disabled')
+          ${isDraft ? ''
             : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>
         ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
@@ -46,6 +46,7 @@ export function showTaskScreen({
         <p class="danger-text" data-workspace-limit role="alert" hidden></p>
       </div>
       ${storageWarningHTML('task-screen-warning')}
+      ${isDraft ? button('task.save-draft', t.saveTask, null, 'primary-button fullscreen-primary-action', 'disabled') : ''}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>

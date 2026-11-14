@@ -559,7 +559,7 @@ input.list-title-input[type="text"] {
   transition:none
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.task:not(.task-drop-placeholder,.task-completing,:has(.icon-button:hover)),.completed-toggle,.list-reorder-row):hover {
+  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover {
   --hover-highlight-opacity:1
 }
 :where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="task.add"] {
@@ -765,6 +765,7 @@ input.list-title-input[type="text"] {
   width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
+.task-title>[data-action="task.menu"]::after { background:light-dark(#00000014,#ffffff14) }
 .task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }

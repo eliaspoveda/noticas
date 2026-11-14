@@ -792,32 +792,38 @@ function restoreListScroll(board, offsets) {
 
 function observeListPadding(board, onResize) {
   const addButton = document.querySelector('.task-fab');
-  if (!addButton) return;
+  const warning = document.querySelector('#storage-warning');
+  if (!addButton && !warning) return;
   const contents = [...board.querySelectorAll('.list-content')];
   function updatePadding() {
-    const button = addButton.getBoundingClientRect();
-    const clearAt = button.top - 8;
-    let extra = 0;
-    if (button.height) {
-      const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
-      extra = Math.max(0, Math.ceil(boardBottom - clearAt));
-    }
+    const button = addButton?.getBoundingClientRect();
+    const warningBounds = warning?.getBoundingClientRect();
+    const floatingWarning = warningBounds?.height && narrow.matches;
+    notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
+    const clearAt = Math.min(
+      button?.height ? button.top - 8 : Infinity,
+      floatingWarning ? warningBounds.top - 8 : Infinity,
+    );
+    const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
+    const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
     const clearances = contents.map(content => {
       return extra && content.parentElement.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
     });
     contents.forEach((content, index) => {
       const { style } = content.parentElement;
-      if (style.getPropertyValue('--list-fab-clearance') !== clearances[index]) {
-        style.setProperty('--list-fab-clearance', clearances[index]);
+      if (style.getPropertyValue('--list-bottom-clearance') !== clearances[index]) {
+        style.setProperty('--list-bottom-clearance', clearances[index]);
       }
     });
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
-  for (const element of [board, addButton, ...contents, ...board.querySelectorAll('.list-head')]) {
+  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head')]) {
     observer.observe(element);
   }
+  if (addButton) observer.observe(addButton);
+  if (warning) observer.observe(warning);
   updatePadding();
   return observer;
 }

@@ -13,7 +13,7 @@ import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { keyboardFocus } from './focus.js';
-import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag } from './drag.js';
+import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
@@ -755,7 +755,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
   return true;
 }
 
-function attachBoardDrags(board, tabs, keepNavigation) {
+function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   const options = {
     ...dragFeedback,
     canStart: () => !dragController?.isTracking(),
@@ -779,6 +779,23 @@ function attachBoardDrags(board, tabs, keepNavigation) {
     } }),
     categoryDrag,
   ];
+  if (listTabs) drags.push(attachListTabDrag({
+    ...options, strip: listTabs,
+    onDrop(id, index) {
+      const list = document.getElementById(`board-list-${id}`);
+      const lists = [...board.querySelectorAll(':scope > .list')];
+      if (lists.indexOf(list) === index) return true;
+      if (!moveList(id, index)) return false;
+      const activeId = listTabs.querySelector('[aria-current]')?.dataset.id;
+      const body = list.querySelector('.list-body');
+      const scrollTop = body.scrollTop;
+      const remaining = lists.filter(peer => peer !== list);
+      board.insertBefore(list, remaining[index] ?? board.lastElementChild);
+      body.scrollTop = scrollTop;
+      if (activeId) showList(activeId, { reveal: false });
+      return true;
+    },
+  }));
   return {
     cancel() { for (const drag of drags) drag.cancel(); },
     isDragging: () => drags.some(drag => drag.isDragging()),
@@ -964,10 +981,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     board.scrollLeft = boardScroll;
     restoreListScroll(board, listScroll);
   }
-  dragController = attachBoardDrags(board, tabs, keepNavigation);
   const listTabs = document.querySelector('.list-tabs');
   listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
     id => rememberList(cat.id, id)) : null;
+  dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   if (listTabs) {
     const sameCategory = cat.id === previousCategory;
     if (sameCategory) listTabs.scrollLeft = listTabsScroll;
@@ -1073,6 +1090,8 @@ function showMenu(kind, id, trigger, point) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
     el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', attrs)
+      + (list && compactCategories() && current().lists.length > 1
+        ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + divider
@@ -1151,10 +1170,13 @@ function manageCategories() {
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
 }
-function openListReorder(tab) {
+function openListReorder(trigger) {
   const lists = current()?.lists;
   if (!lists || lists.length < 2 || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
-  const triggerId = tab.dataset.id;
+  const triggerId = trigger.dataset.id;
+  const returnToTab = trigger.matches('.list-tab');
+  const returnTo = () => returnToTab ? listTab(triggerId)
+    : document.getElementById(`board-list-${triggerId}`)?.querySelector('[data-action="list.menu"]');
   activeInlineEdit?.();
   closeMenu(false);
   listNavigation.interrupt();
@@ -1169,14 +1191,14 @@ function openListReorder(tab) {
     <ol class="list-reorder-rows" role="list">${rows}</ol>
     <p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-  </div>`, listTab(triggerId));
+  </div>`, returnTo());
   listReorderDrag = attachListReorderDrag({
     ...dragFeedback, dialog, list: dialog.querySelector('.list-reorder-rows'),
     onDrop(id, index) {
       const activeId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
       moveList(id, index, { render: true });
       if (activeId) showList(activeId);
-      dialogReturn = listTab(triggerId);
+      dialogReturn = returnTo();
     },
   });
   refreshStatus();
@@ -2157,6 +2179,7 @@ document.addEventListener('click', event => {
     case 'list.select': showList(id, { animate: true }); break;
     case 'list.add': addList(target); break;
     case 'list.rename': editListTitle(id); break;
+    case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(); break;
     case 'list.menu': showMenu('list', id, target); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;

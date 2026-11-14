@@ -199,15 +199,14 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
       // Keep the gap visible before moving the remaining lists.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
       list.classList.add('list-deleting');
-      const tabName = previousTabs && listTabName(previousTabs, action.listId);
-      if (tabName) {
+      const tab = previousTabs && listTab(action.listId, previousTabs);
+      if (tab) {
         placeOutgoingSurface(previousTabs, tabsBefore.bounds, 'list-tabs-outgoing');
         previousTabs.scrollLeft = tabsBefore.scrollLeft;
       }
       animateBoardExit(outgoing, list, {
         duration: listFadeDuration, hold: listGapDuration, onFinish: slide,
-        tabStrip: tabName ? previousTabs : null,
-        tabToFade: tabName && (app.querySelector('.list-tabs') ? tabName : tabName.closest('.list-tab')),
+        tabStrip: tab ? previousTabs : null, tabToFade: tab,
       });
     } else slide();
 
@@ -229,9 +228,10 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
           : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
-      const tabSlides = tabsBefore && currentTabs ? slideListTabs(currentTabs, tabsBefore, restoringId) : [];
+      const fadedTabId = showExit ? action.listId : null;
+      const tabsMoved = tabsBefore && currentTabs && slideListTabs(currentTabs, tabsBefore, restoringId, fadedTabId);
       if (restored) {
-        const delay = animateListSlide && (animations.length || tabSlides.length)
+        const delay = animateListSlide && (animations.length || tabsMoved)
           ? listSlideTiming.duration + listGapDuration : 0;
         restored.inert = true;
         const timing = {
@@ -316,45 +316,55 @@ function selectCategory(id, onSelected = () => focusCategory(id), { promote = fa
   }
   onSelected();
 }
-function listTab(id) {
-  return id ? app.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
+function listTab(id, scope = app) {
+  return id ? scope.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
 }
 function listTabName(strip, id) {
-  return strip.querySelector(`.list-tab[data-id="${CSS.escape(id)}"] .list-tab-name`);
+  return listTab(id, strip)?.querySelector('.list-tab-name');
 }
 
 function captureListTabs(strip) {
-  const indicator = strip.querySelector('.list-tab[aria-current] .list-tab-indicator');
+  const selected = strip.querySelector('.list-tab[aria-current]');
+  const indicator = selected?.querySelector('.list-tab-indicator');
   return {
     bounds: strip.getBoundingClientRect(),
     scrollLeft: strip.scrollLeft,
     indicator: indicator?.getBoundingClientRect(),
+    selectedId: selected?.dataset.id,
+    indicatorOpacity: indicator && Number(getComputedStyle(indicator).opacity) * Number(getComputedStyle(selected).opacity),
     buttons: new Map(Array.from(strip.children, button => [button.dataset.id, button.getBoundingClientRect().left])),
   };
 }
 
-function slideListTabs(strip, before, restoringId) {
+function slideListTabs(strip, before, restoringId, fadedTabId) {
   const selected = strip.querySelector('.list-tab[aria-current]');
   const marker = selected?.querySelector('.list-tab-indicator');
   const target = marker?.getBoundingClientRect();
-  const animations = [];
+  let moved = false;
   let selectedShift = 0;
   for (const button of strip.children) {
     const oldLeft = before.buttons.get(button.dataset.id);
     if (oldLeft === undefined || button.dataset.id === restoringId) continue;
     const shift = oldLeft - button.getBoundingClientRect().left;
     if (button === selected) selectedShift = shift;
-    if (shift) animations.push(button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming));
+    if (shift) {
+      button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming);
+      moved = true;
+    }
   }
   if (before.indicator?.width && target?.width) {
     // The selected tab may be sliding under the indicator at the same time.
     const shift = before.indicator.left - target.left - selectedShift;
     const scale = before.indicator.width / target.width;
-    if (shift || scale !== 1) animations.push(marker.animate({
+    const opacity = before.selectedId === fadedTabId ? 0 : before.indicatorOpacity;
+    const moves = shift !== 0 || scale !== 1;
+    if (moves || opacity !== 1) marker.animate({
       transform: [`translateX(${shift}px) scaleX(${scale})`, 'none'],
-    }, listSlideTiming));
+      opacity: [opacity, 1],
+    }, moves || fadedTabId ? listSlideTiming : { duration: listFadeDuration, easing: 'ease-in' });
+    moved ||= moves;
   }
-  return animations;
+  return moved;
 }
 
 function showList(listId, options) {

@@ -300,7 +300,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab .category-name { contain:inline-size }
 .mouse-hover .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
-.category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0 }
+.category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
   background:light-dark(#00000018,#ffffff16); pointer-events:none

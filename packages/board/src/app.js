@@ -920,9 +920,6 @@ function labelCategoryPanel() {
 function updateSelectedCategory(previous, cat) {
   const next = document.getElementById(`category-tab-${cat.id}`);
   const indicator = previous.querySelector('.category-tab-indicator');
-  // Sample the current position so a second switch can pick up mid-animation.
-  const from = !compactCategories() && !reduce.matches && indicator.getBoundingClientRect();
-  indicator.getAnimations().forEach(animation => animation.cancel());
   previous.setAttribute('aria-selected', 'false');
   previous.tabIndex = -1;
   next.setAttribute('aria-selected', 'true');
@@ -930,13 +927,6 @@ function updateSelectedCategory(previous, cat) {
   next.querySelector('.category-tab-content').append(indicator);
   document.querySelector('#active-category .category-name').textContent = cat.name;
   categoryOverflow.fit();
-  if (!from?.width) return;
-  const to = indicator.getBoundingClientRect();
-  if (!to.width || (from.left === to.left && from.width === to.width)) return;
-  indicator.animate([
-    { translate: `${from.left - to.left}px`, width: `${from.width}px` },
-    { translate: '0px', width: `${to.width}px` },
-  ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId } = {}) {

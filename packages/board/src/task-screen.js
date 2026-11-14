@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
-import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
+import { button, compactDialogHTML, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
 function taskCheckHTML(task) {
   return `<label class="task-check">
@@ -11,26 +11,31 @@ function taskCheckHTML(task) {
   </label>`;
 }
 
-export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, move, restoreBoard, onClose, dismissOnBackdrop }) {
+export function showTaskScreen({
+  dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
+}) {
+  const isDraft = Boolean(create);
   dialog.inert = false;
-  dialog.setAttribute('aria-label', task.title);
+  dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
         <header>
-          ${iconButton('task.back', t.back, 'back', 'autofocus', null)}
-          ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+          ${iconButton('task.back', t.back, 'back', isDraft ? '' : 'autofocus', null)}
+          ${isDraft ? button('task.save-draft', t.saveTask, null, 'task-screen-save', 'disabled')
+            : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
         </header>
         ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
         <div class="task-screen-title">
-          ${taskCheckHTML(task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
+          ${isDraft ? `<span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>`
+            : taskCheckHTML(task)}
+          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
           ${icon('details')}
           <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
         </label>
-        <div class="task-screen-subtask-group">
+        <div class="task-screen-subtask-group"${isDraft ? ' hidden' : ''}>
           ${icon('subtask')}
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
@@ -43,17 +48,26 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
       ${storageWarningHTML('task-screen-warning')}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
-      <h2 id="task-list-picker-title">${t.moveTaskTo}</h2>
+      <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
       <div class="task-list-choices"></div>
-    </dialog>`;
+    </dialog>
+    ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">
+      ${compactDialogHTML(t.discardTaskTitle,
+        `<p id="task-discard-description" class="dialog-description">${t.discardTaskBody}</p>`, `
+          <button type="button" data-keep-task autofocus>${t.cancel}</button>
+          <button type="button" class="danger-text" data-discard-task>${t.discardTask}</button>`,
+        { titleId: 'task-discard-title' })}
+    </dialog>` : ''}`;
 
   const title = dialog.querySelector('[name="title"]');
   const surface = dialog.querySelector('.task-screen-surface');
   const completion = dialog.querySelector('.task-screen-title input');
-  const check = completion.nextElementSibling;
+  const check = dialog.querySelector('.task-screen-title .task-check > span');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
+  const confirmation = dialog.querySelector('#task-discard-confirmation');
+  const saveButton = dialog.querySelector('[data-action="task.save-draft"]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const choices = picker.querySelector('.task-list-choices');
   const subtasks = dialog.querySelector('.task-screen-subtasks');
@@ -156,10 +170,25 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
 
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
-    if (!commit()) return false;
+    if (isDraft) {
+      if (picker.open && fromHistory) {
+        picker.close();
+        return false;
+      }
+      if (action === 'save') {
+        const fields = { title: title.value.trim(), details: details.value.trim() };
+        if (!fields.title || !create(list, fields)) return false;
+        edited = true;
+      } else if (action !== 'discard' && (title.value.trim() || details.value.trim())) {
+        if (confirmation.open) confirmation.close();
+        else confirmation.showModal();
+        return false;
+      }
+    } else if (!commit()) return false;
     closing = true;
     stopOpening?.();
     if (picker.open) picker.close();
+    if (confirmation?.open) confirmation.close();
     const restored = restoreBoard(edited);
     const finish = () => {
       events.abort();
@@ -173,7 +202,7 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
       return true;
     }
 
-    const destination = !action && restored?.dataset.listId === sourceCard.dataset.listId ? restored : null;
+    const destination = !action && sourceCard?.dataset.listId === restored?.dataset.listId ? restored : null;
     animateTaskScreenFields(dialog, destination, title, check, false);
     // Keep the dialog in the top layer until the surface and fields have both finished moving.
     surface.inert = true;
@@ -183,17 +212,30 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
     void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
     return true;
   }
-  const back = () => picker.open ? picker.close() : close();
+  const back = () => {
+    if (confirmation?.open) confirmation.close();
+    else if (picker.open) picker.close();
+    else close();
+  };
 
-  title.addEventListener('blur', () => { if (!title.value.trim()) title.value = saved.title; }, { signal });
+  if (isDraft) {
+    title.addEventListener('input', () => { saveButton.disabled = !title.value.trim(); }, { signal });
+    saveButton.addEventListener('click', () => close('save'), { signal });
+    confirmation.querySelector('[data-keep-task]').addEventListener('click', () => confirmation.close(), { signal });
+    confirmation.querySelector('[data-discard-task]').addEventListener('click', () => close('discard'), { signal });
+    dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  } else {
+    title.addEventListener('blur', () => { if (!title.value.trim()) title.value = saved.title; }, { signal });
+    title.addEventListener('change', commitTask, { signal });
+    details.addEventListener('change', commitTask, { signal });
+  }
   title.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      title.blur();
+      if (isDraft) close('save');
+      else title.blur();
     }
   }, { signal });
-  title.addEventListener('change', commitTask, { signal });
-  details.addEventListener('change', commitTask, { signal });
   addSubtask.addEventListener('click', event => {
     restoreSubtaskFocus = event.detail === 0;
     addSubtask.hidden = true;
@@ -217,7 +259,7 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
   }, { signal });
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
-  completion.addEventListener('change', () => {
+  completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });
   trigger.addEventListener('click', () => {
@@ -231,11 +273,13 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
     const destination = lists.find(list => list.id === id);
     if (!destination) return;
     if (destination.id !== list.id) {
-      if (!commit() || !move(destination)) return;
+      if (!isDraft) {
+        if (!commit() || !move(destination)) return;
+        addSubtask.hidden = false;
+        edited = true;
+      }
       list = destination;
-      addSubtask.hidden = false;
       trigger.querySelector('span').textContent = list.name;
-      edited = true;
     }
     picker.close();
   }, { signal });
@@ -256,5 +300,5 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
   for (const event of ['focusin', 'pointerdown']) {
     dialog.addEventListener(event, () => stopOpening?.(), { signal, once: true });
   }
-  return { back, close, save: commit };
+  return { back, close, isDraft, save: () => isDraft || commit() };
 }

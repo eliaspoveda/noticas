@@ -8,7 +8,6 @@ import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, categoryPanelHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
-import { showTaskComposer } from './task-composer.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
@@ -791,19 +790,14 @@ function restoreListScroll(board, offsets) {
 }
 
 function observeListPadding(board, onResize) {
-  const addButton = document.querySelector('.task-fab');
   const warning = document.querySelector('#storage-warning');
-  if (!addButton && !warning) return;
+  if (!warning) return;
   const contents = [...board.querySelectorAll('.list-content')];
   function updatePadding() {
-    const button = addButton?.getBoundingClientRect();
-    const warningBounds = warning?.getBoundingClientRect();
-    const floatingWarning = warningBounds?.height && narrow.matches;
+    const warningBounds = warning.getBoundingClientRect();
+    const floatingWarning = warningBounds.height && narrow.matches;
     notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
-    const clearAt = Math.min(
-      button?.height ? button.top - 8 : Infinity,
-      floatingWarning ? warningBounds.top - 8 : Infinity,
-    );
+    const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
     const clearances = contents.map(content => {
@@ -822,8 +816,7 @@ function observeListPadding(board, onResize) {
   for (const element of [board, ...contents, ...board.querySelectorAll('.list-head')]) {
     observer.observe(element);
   }
-  if (addButton) observer.observe(addButton);
-  if (warning) observer.observe(warning);
+  observer.observe(warning);
   updatePadding();
   return observer;
 }
@@ -1290,10 +1283,7 @@ function openDialog(content, returnTo, direction, layout) {
 }
 function closeDialog(force = false) {
   if (accountActionPending) return;
-  const taskConfirmation = dialog.querySelector('#task-discard-confirmation');
-  if (!force && taskConfirmation?.open) return taskConfirmation.close();
   if (!force && dialogDirty()) {
-    if (taskConfirmation) return taskConfirmation.showModal();
     const existing = dialog.querySelector('.discard-prompt');
     if (existing) return;
     const warning = document.createElement('div'); warning.className = 'discard-prompt'; warning.setAttribute('role', 'group'); warning.setAttribute('aria-label', t.discardTitle);
@@ -1301,7 +1291,6 @@ function closeDialog(force = false) {
     const content = dialog.querySelector('.compact-dialog-body') || dialog;
     content.append(warning); warning.querySelector('button').focus(); return;
   }
-  if (taskConfirmation?.open) taskConfirmation.close();
   listReorderDrag?.cancel();
   listReorderDrag = null;
   cancelDialogMotion();
@@ -1545,26 +1534,6 @@ function editListTitle(listId, { added = false } = {}) {
   } else list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
-}
-function composeTask(listId, trigger) {
-  const category = current();
-  if (!category?.lists.some(list => list.id === listId)) return;
-  activeInlineEdit?.();
-  showList(listId);
-  showTaskComposer({
-    dialog, open: content => openDialog(content, trigger),
-    trackChanges: isDirty => { dialogDirty = isDirty; },
-    discard: () => closeDialog(true),
-    save(fields) {
-      const id = uid();
-      if (!dispatch({ type: 'task.add', categoryId: category.id, listId, id, ...fields },
-        { render: false, message: 'Task added.' })) return;
-      closeDialog(true);
-      renderApp();
-      revealTask(app.querySelector(`[data-task="${id}"]`));
-      app.querySelector('.task-fab')?.focus({ preventScroll: true });
-    },
-  });
 }
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
@@ -1881,9 +1850,9 @@ function toggleTask(task, completed) {
     const staysActive = card => !moving(card);
     const adjacent = peers.slice(index + 1).find(staysActive) || peers.slice(0, index).findLast(staysActive);
     const listSelector = `[data-list="${listId}"]`;
-    const addTask = isAndroid || narrow.matches ? '.task-fab' : `${listSelector} [data-action="task.add"]`;
     focus = adjacent ? `[data-task="${adjacent.dataset.task}"] input`
-      : animate && !list.tasks.some(item => item.done) ? addTask : `${listSelector} .completed-toggle`;
+      : animate && !list.tasks.some(item => item.done)
+        ? `${listSelector} [data-action="task.add"]` : `${listSelector} .completed-toggle`;
   }
 
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: completed ? t.taskCompleted : t.taskReopened })) {
@@ -1921,19 +1890,25 @@ function releaseOverlayHistory() {
   }, 0);
 }
 
-function openTaskScreen(card, { fromHistory = false } = {}) {
-  if (!card || taskScreen.open || historyBackPending) return;
+function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
+  if ((!card && !addButton) || taskScreen.open || historyBackPending) return;
   activeInlineEdit?.();
   closeMenu(false);
-  const { task: taskId, listId } = card.dataset;
+  const listId = addButton?.dataset.id ?? card.dataset.listId;
   const category = current();
   const list = category?.lists.find(list => list.id === listId);
-  const task = list?.tasks.find(item => item.id === taskId);
+  if (!list) return;
+  const task = addButton ? { id: uid(), title: '', details: '' }
+    : list.tasks.find(item => item.id === card.dataset.task);
   if (!task) return;
+  const taskId = task.id;
   const categoryId = category.id;
   let activeListId = listId;
   const screen = showTaskScreen({
     dialog: taskScreen, sourceCard: card, list, task, lists: category.lists, dismissOnBackdrop,
+    create: addButton && ((destination, fields) => dispatch({
+      type: 'task.add', categoryId, listId: destination.id, id: taskId, ...fields,
+    }, { render: false, message: 'Task added.' })),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
       { render: false, message }),
     move(destination) {
@@ -1949,9 +1924,11 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
     },
     onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
-      if (restored && activeListId !== listId) revealTask(restored);
+      if (restored && (addButton || activeListId !== listId)) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
+      else if (addButton) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
+        ?.focus({ preventScroll: true });
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android) {
         // History may change again while the dialog is animating out.
@@ -1974,7 +1951,10 @@ function restoreTaskScreen() {
   const taskId = window.history?.state?.noticasTask;
   if (taskId === activeTaskScreen?.taskId) return;
   if (activeTaskScreen) {
-    activeTaskScreen.close(undefined, { fromHistory: true });
+    if (!activeTaskScreen.close(undefined, { fromHistory: true }) && activeTaskScreen.isDraft) {
+      // Keep the draft in history while its picker or discard prompt is handled.
+      window.history.pushState({ ...window.history.state, noticasTask: activeTaskScreen.taskId }, '');
+    }
     return;
   }
   if (!taskId || dialog.open || categoryManager.open) return;
@@ -2082,8 +2062,8 @@ document.addEventListener('click', event => {
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
-      if (id) addTask(id);
-      else composeTask(app.querySelector('.list-tab[aria-current]')?.dataset.id, target);
+      if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
+      else addTask(id);
       break;
     }
     case 'task.menu':
@@ -2215,8 +2195,7 @@ document.addEventListener('keydown', event => {
     boardNavigation?.handleKey(event);
   }
 });
-dismissOnBackdrop(dialog, dismissDialog, () => !dialog.querySelector('#task-discard-confirmation[open]')
-  && dialog.querySelector(':scope > :is(.compact-dialog,.task-composer,.list-reorder)'));
+dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 searchScreen.addEventListener('cancel', event => {
   event.preventDefault();
@@ -2270,42 +2249,6 @@ window.visualViewport?.addEventListener('resize', positionTaskSearch);
 window.visualViewport?.addEventListener('scroll', positionTaskSearch);
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
-if (isAndroid || window.visualViewport) {
-  const viewport = window.visualViewport;
-  const root = document.documentElement;
-  let layoutWidth = root.clientWidth;
-  let layoutHeight = root.clientHeight;
-  let keyboardRelease;
-  function updateKeyboardVisibility() {
-    const active = document.activeElement;
-    const editing = active?.isContentEditable || active?.matches(
-      'textarea, input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="password"],[type="tel"],[type="url"],[type="number"])',
-    );
-    const { clientWidth, clientHeight } = root;
-    const tracking = (isAndroid || narrow.matches) && (editing || root.hasAttribute('data-keyboard-open'));
-    // Some browsers and the Android WebView also shrink the layout viewport.
-    // Keep its full height through incremental resizes and after the field blurs.
-    if (!tracking || clientWidth !== layoutWidth) {
-      layoutWidth = clientWidth;
-      layoutHeight = clientHeight;
-    } else {
-      layoutHeight = Math.max(layoutHeight, clientHeight);
-    }
-    const obscuredHeight = viewport ? layoutHeight - viewport.height * viewport.scale : 0;
-    const keyboardOpen = root.hasAttribute('data-native-keyboard-open') || (tracking && obscuredHeight > 96);
-    clearTimeout(keyboardRelease);
-    if (keyboardOpen) root.setAttribute('data-keyboard-open', '');
-    else if (root.hasAttribute('data-keyboard-open')) {
-      // Wait for both signals to settle before showing the button again.
-      keyboardRelease = setTimeout(() => root.removeAttribute('data-keyboard-open'), 150);
-    }
-  }
-  viewport?.addEventListener('resize', updateKeyboardVisibility);
-  window.addEventListener('resize', updateKeyboardVisibility);
-  document.addEventListener('focusin', updateKeyboardVisibility);
-  document.addEventListener('noticas-keyboardchange', updateKeyboardVisibility);
-  updateKeyboardVisibility();
-}
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });

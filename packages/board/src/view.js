@@ -201,7 +201,6 @@ export function categoryPanelHTML(cat, expandedCompleted) {
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
         <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
       </div>` : ''}
-      ${hasLists ? button('task.add', t.addTask, 'plus', 'task-fab', 'aria-haspopup="dialog"') : ''}
     </div>`;
 }
 

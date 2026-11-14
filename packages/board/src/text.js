@@ -5,7 +5,7 @@ export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', listName: 'List name', addTask: 'Add a task',
   scrollLists: 'Scroll lists', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
-  taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to',
+  taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to', addTaskTo: 'Add task to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',

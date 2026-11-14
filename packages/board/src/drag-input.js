@@ -102,12 +102,18 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   return ghost;
 }
 
+export function liftedDragTransform(left, top, offsetX, offsetY) {
+  const scale = 'var(--drag-lift-scale)';
+  return `translate3d(${left}px, ${top}px, 0) translate(calc(${offsetX}px * (1 - ${scale})), calc(${offsetY}px * (1 - ${scale}))) scale(${scale})`;
+}
+
 export function settleDragGhost(ghost, rect, reducedMotion, settle) {
   if (reducedMotion()) return settle();
+  const transform = getComputedStyle(ghost).transform;
   ghost.classList.add('drag-ghost-settling');
   const animation = ghost.animate([
-    { transform: ghost.style.transform },
-    { transform: `translate3d(${rect.left}px, ${rect.top}px, 0) rotate(0deg)` },
+    { transform },
+    { transform: `translate3d(${rect.left}px, ${rect.top}px, 0)` },
   ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
   animation.finished.then(settle, settle);
 }

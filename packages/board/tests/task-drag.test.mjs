@@ -4,7 +4,7 @@ import { attachTaskDrag } from '../src/task-drag.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
 function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acceptDrop } = {}) {
-  const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, globalThis[key]]));
+  const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].map(key => [key, globalThis[key]]));
   const target = () => ({
     handlers: new Map(),
     addEventListener(type, fn) { if (!this.handlers.has(type)) this.handlers.set(type, new Set()); this.handlers.get(type).add(fn); },
@@ -39,6 +39,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   const doc = { ...target(), body, activeElement: body, createElement: () => copyNode() }, win = target();
   const ticks = new Map(); let tickId = 0;
   globalThis.document = doc; globalThis.window = win;
+  globalThis.getComputedStyle = element => element.style;
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, scrollTop: 0, lists: [],

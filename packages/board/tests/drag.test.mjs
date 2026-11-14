@@ -6,7 +6,7 @@ import { attachListDrag } from '../src/drag.js';
 // Actual layout, paint, and motion are checked separately in the browser.
 function fixture({ reduced = false } = {}) {
   const saved = {};
-  for (const key of ['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame']) saved[key] = globalThis[key];
+  for (const key of ['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle']) saved[key] = globalThis[key];
   const target = () => ({
     handlers: new Map(),
     addEventListener(type, fn) { if (!this.handlers.has(type)) this.handlers.set(type, new Set()); this.handlers.get(type).add(fn); },
@@ -25,6 +25,7 @@ function fixture({ reduced = false } = {}) {
   const win = target();
   const ticks = new Map(); let frameId = 0;
   globalThis.document = doc; globalThis.window = win;
+  globalThis.getComputedStyle = element => element.style;
   globalThis.requestAnimationFrame = fn => { ticks.set(++frameId, fn); return frameId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, offsetLeft: 0, children: [],

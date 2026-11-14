@@ -1,4 +1,4 @@
-import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, createDragGhost, liftedDragTransform, settleDragGhost } from './drag-input.js';
 import { isAndroid } from './platform.js';
 
 export function attachListDrag(options) {
@@ -78,8 +78,8 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
   const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
-  const liftOffset = category ? 0 : 5;
-  const tilt = category ? '' : ' rotate(1deg)';
+  const liftOffset = tabs ? 5 : 0;
+  const tilt = tabs ? ' rotate(1deg)' : '';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs ? itemSelector : '[data-drag]';
@@ -179,12 +179,18 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       drag.scrollTop = drag.listBody.scrollTop;
       drag.ghost.querySelector('.list-body').scrollTop = drag.scrollTop;
     }
-    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - liftOffset}px, 0)${tilt}`;
+    positionGhost(rect.left, rect.top - liftOffset);
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     announce(`${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
+  }
+  function positionGhost(left, top) {
+    const { ghost, offsetX, offsetY } = drag;
+    ghost.style.transform = lists || managedList
+      ? liftedDragTransform(left, top, offsetX, offsetY)
+      : `translate3d(${left}px, ${top}px, 0)${tilt}`;
   }
   function move() {
     preview();
@@ -198,30 +204,31 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       return;
     }
     const strip = categoryStrip?.getBoundingClientRect();
-    let transform = `translate3d(${left}px, ${top}px, 0)${tilt}`;
     if (strip) {
       const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
       const progress = 'var(--list-preview-progress)';
       const compactScale = .72;
       const maxLeft = document.documentElement.clientWidth - drag.size * compactScale - 8;
       const compactLeft = Math.max(8, Math.min(x - offsetX * compactScale, maxLeft));
-      const previewLeft = `calc(${left}px + ${compactLeft - left}px * ${progress})`;
+      const lift = 'var(--drag-lift-scale)';
+      const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
+      const previewLeft = `calc(${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
       // Leave a small gap below the visible tab pill while hovering a drop target.
       const minTop = drag.categoryTarget
         ? drag.categoryTarget.firstElementChild.getBoundingClientRect().bottom + 4
         : strip.bottom;
-      const previewTop = Math.max(top, minTop);
-      const angle = `calc(1deg * (1 - ${progress}))`;
-      const scale = `calc(1 + (${compactScale} - 1) * ${progress})`;
+      const previewTop = `max(${minTop}px, ${top}px + ${offsetY}px * (1 - ${lift}))`;
+      const scale = `calc(${lift} * (1 - ${progress}) + ${compactScale} * ${progress})`;
       ghost.style.setProperty('--list-preview-progress', overStrip ? '1' : '0');
-      transform = `translate3d(${previewLeft}, ${previewTop}px, 0) rotate(${angle}) scale(${scale})`;
-    }
-    ghost.style.transform = transform;
+      ghost.style.transform = `translate3d(${previewLeft}, ${previewTop}, 0) scale(${scale})`;
+    } else positionGhost(left, top);
   }
   function flyIntoCategory(ghost, target) {
     const remove = () => ghost.remove();
     if (reducedMotion()) return remove();
-    const animation = animateListFlight(ghost, getComputedStyle(ghost).transform, transformAtCategory(ghost, target), [1, 1]);
+    const from = getComputedStyle(ghost).transform;
+    ghost.classList.add('drag-ghost-settling');
+    const animation = animateListFlight(ghost, from, transformAtCategory(ghost, target), [1, 1]);
     return animation.finished.then(remove, remove);
   }
   function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {
@@ -306,7 +313,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     flip(before);
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const rect = dragRect(drag.element);
-    drag.ghost.style.transform = `translate3d(${rect.left}px, ${rect.top - liftOffset}px, 0)${tilt}`;
+    positionGhost(rect.left, rect.top - liftOffset);
     drag.index = to;
     announce(`Position ${to + 1} of ${list.length}. Enter to place; Escape to cancel.`);
   }

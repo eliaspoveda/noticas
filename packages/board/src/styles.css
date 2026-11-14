@@ -1213,16 +1213,32 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   overflow:hidden; will-change:transform; margin:0!important
 }
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
+.list.drag-ghost { transform-origin:top left; transition:--list-preview-progress 180ms var(--ease),var(--drag-shadow-transition) }
+@property --drag-lift-scale {
+  syntax:"<number>";
+  inherits:false;
+  initial-value:1
+}
+:is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost) {
+  --drag-lift-scale:1.025;
+  --drag-shadow-color:#0005;
+  --drag-shadow-transition:box-shadow 160ms var(--ease);
+  transform-origin:top left;
+  transition:--drag-lift-scale 160ms var(--ease),--list-preview-progress 180ms var(--ease),var(--drag-shadow-transition)
+}
 :is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
 @starting-style {
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
+  :is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost) {
+    --drag-lift-scale:1;
+    --drag-shadow-color:transparent
+  }
 }
 @property --list-preview-progress {
   syntax:"<number>";
   inherits:false;
   initial-value:0
 }
-.list.drag-ghost { transform-origin:top left; transition:--list-preview-progress 180ms var(--ease),var(--drag-shadow-transition) }
 body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 .list-returning { visibility:hidden }
 .is-dragging,.is-dragging * { cursor:grabbing!important; user-select:none }

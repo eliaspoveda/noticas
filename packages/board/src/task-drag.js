@@ -1,4 +1,4 @@
-import { attachDragInput, createDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, createDragGhost, liftedDragTransform, settleDragGhost } from './drag-input.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
@@ -205,7 +205,8 @@ export function attachTaskDrag({
     place(target, completed, next < 0 ? others.length : next, indent);
   }
   function follow() {
-    drag.ghost.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0)`;
+    const { ghost, x, y, offsetX, offsetY } = drag;
+    ghost.style.transform = liftedDragTransform(x - offsetX, y - offsetY, offsetX, offsetY);
   }
   function frame(time) {
     if (!drag?.active || drag.keyboard) return;
@@ -270,11 +271,13 @@ export function attachTaskDrag({
     }
     return ghost;
   }
-  function separateChildLandings({ element: parent, children, mouse }) {
+  function separateChildLandings({ element: parent, children, ghost: group, mouse }) {
     // Capture the starting positions before taking any rows out of the floating group.
     const separate = children
       .filter(({ element }) => element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task)
       .map(({ element, ghost }) => ({ element, row: ghost, origin: ghost.querySelector('.task-highlight').getBoundingClientRect() }));
+    if (!separate.length) return [];
+    const scale = getComputedStyle(group).getPropertyValue('--drag-lift-scale');
     return separate.flatMap(({ element, row, origin }) => {
       row.remove();
       if (element.closest('.completed-section:not([open])')) return [];
@@ -282,7 +285,7 @@ export function attachTaskDrag({
       const target = highlight.getBoundingClientRect();
       const ghost = createDragGhost(row, document.body, target, 'task-drag-ghost', true);
       if (mouse) ghost.classList.add('mouse-drag');
-      ghost.style.transform = `translate3d(${origin.left}px, ${origin.top}px, 0)`;
+      ghost.style.transform = `translate3d(${origin.left}px, ${origin.top}px, 0) scale(${scale})`;
       sizeGhostToHighlight({ element, ghost, highlight, children: [] }, target);
       return [{ ghost, target }];
     });

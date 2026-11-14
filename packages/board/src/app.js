@@ -937,7 +937,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   settleBoardExit?.();
   settleListReturn?.();
   boardNavigation?.dispose();
-  listNavigation?.cancel();
+  listNavigation?.dispose();
   listPaddingObserver?.disconnect();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {

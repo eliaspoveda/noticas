@@ -182,6 +182,18 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
 
+  function updateEdges() {
+    const { scrollLeft, scrollWidth, clientWidth } = strip;
+    strip.toggleAttribute('data-scroll-left', clientWidth > 0 && scrollLeft > 1);
+    strip.toggleAttribute('data-scroll-right', clientWidth > 0 && scrollWidth - clientWidth - scrollLeft > 1);
+  }
+
+  const edgeObserver = new ResizeObserver(updateEdges);
+  edgeObserver.observe(strip);
+  for (const tab of tabs) edgeObserver.observe(tab);
+  strip.addEventListener('scroll', updateEdges, { passive: true });
+  updateEdges();
+
   function markCurrent(tab, remember = true) {
     const previous = currentTab();
     if (previous !== tab) {
@@ -416,5 +428,11 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const tab = event.target.closest('.list-tab');
     if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();
   });
-  return { cancel, interrupt, show, sync, previewTask, previewOrder, finishDrag };
+  function dispose() {
+    edgeObserver.disconnect();
+    strip.removeEventListener('scroll', updateEdges);
+    cancel();
+  }
+
+  return { cancel, dispose, interrupt, show, sync, previewTask, previewOrder, finishDrag };
 }

@@ -354,11 +354,16 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-tabs {
   --tab-fade-width:24px;
+  --tab-fade-left:0px;
+  --tab-fade-right:0px;
   position:relative; display:flex; flex:1; min-width:0; padding-inline-start:var(--board-gutter);
-  padding-inline-end:var(--tab-fade-width); scroll-padding-inline-end:var(--tab-fade-width);
+  scroll-padding-inline:var(--tab-fade-width);
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
-  mask-image:linear-gradient(to left,transparent,#000 var(--tab-fade-width))
+  mask-image:linear-gradient(to right,transparent,#000 var(--tab-fade-left),
+    #000 calc(100% - var(--tab-fade-right)),transparent)
 }
+.list-tabs[data-scroll-left] { --tab-fade-left:var(--tab-fade-width) }
+.list-tabs[data-scroll-right] { --tab-fade-right:var(--tab-fade-width) }
 :root[data-platform="android"] .list-navigation { display:flex }
 .list-navigation>.icon-button { flex:none; min-width:44px; height:44px }
 .list-navigation>.icon-button:focus-visible { outline-offset:-3px }

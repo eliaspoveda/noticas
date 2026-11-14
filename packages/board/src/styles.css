@@ -845,6 +845,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
+:where(#editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-handle:hover {
+  background:transparent; color:var(--muted)
+}
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 16px 8px }
 .compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
@@ -1263,7 +1266,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   inherits:false;
   initial-value:1
 }
-:is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost) {
+:is(.task-drag-ghost,.list-drag-ghost) {
   --drag-lift-scale:1.04;
   --drag-shadow-color:#0005;
   --drag-shadow-transition:box-shadow 160ms var(--ease);
@@ -1273,10 +1276,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 :is(.task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost).drag-ghost-settling { --drag-shadow-color:transparent }
 @starting-style {
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
-  :is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost) {
-    --drag-lift-scale:1;
-    --drag-shadow-color:transparent
-  }
+  :is(.task-drag-ghost,.list-drag-ghost) { --drag-lift-scale:1 }
 }
 @property --list-preview-progress {
   syntax:"<number>";

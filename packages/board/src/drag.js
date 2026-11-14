@@ -205,7 +205,7 @@ function attachReorderDrag({
   }
   function positionGhost(left, top) {
     const { ghost, offsetX, offsetY } = drag;
-    ghost.style.transform = lists || managedList
+    ghost.style.transform = lists
       ? liftedDragTransform(left, top, offsetX, offsetY)
       : `translate3d(${left}px, ${top}px, 0)${tilt}`;
   }

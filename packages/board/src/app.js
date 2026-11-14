@@ -1029,6 +1029,12 @@ function renderToast() {
   }, undoConfirmationDuration);
 }
 
+function dismissUndoToast() {
+  if (!toast?.undoAction) return;
+  toast = toast.limit ? { message: toast.message, limit: true, previous: null } : null;
+  renderToast();
+}
+
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
   if (!animate) menuExit?.cancel();
   if (!menu) return;
@@ -2194,7 +2200,10 @@ document.addEventListener('click', event => {
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true }); break;
-    case 'list.add': addList(target); break;
+    case 'list.add':
+      dismissUndoToast();
+      addList(target);
+      break;
     case 'list.rename': editListTitle(id); break;
     case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(); break;
@@ -2205,6 +2214,7 @@ document.addEventListener('click', event => {
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
+      dismissUndoToast();
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else addTask(id);
       break;

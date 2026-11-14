@@ -342,8 +342,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-panel {
   --board-navigation-height:44px;
-  --board-scrollbar-height:16px;
-  --board-scrollbar-gap:8px;
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }
 .list-navigation {
@@ -396,28 +394,31 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board:not(.drag-active,.list-switching,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
+.board-scroll-controls {
+  display:none; flex:none; align-items:center; gap:12px; margin:0 var(--board-gutter) 8px
+}
 .board-scrollbar {
   --track-color:var(--control-hover); --thumb-color:var(--field-line);
   --thumb-hover:var(--subtle); --thumb-drag:var(--ink);
-  display:none; position:relative; flex:none; height:var(--board-scrollbar-height);
-  margin:0 var(--board-gutter) var(--board-scrollbar-gap); touch-action:none; user-select:none
+  position:relative; flex:1; min-width:0; height:16px; touch-action:none; user-select:none
 }
 .board-scrollbar::before,.board-scrollbar-thumb::before {
   content:''; position:absolute; inset-inline:0; border-radius:999px; pointer-events:none
 }
-.board-scrollbar::before { inset-block:5px; background:var(--track-color) }
+.board-scrollbar::before { inset-block:6px; background:var(--track-color) }
 .board-scrollbar-thumb {
   position:absolute; inset-block:0; left:var(--thumb-position); width:max(32px,var(--thumb-size));
   translate:calc(-1 * var(--thumb-position)) 0
 }
-.board-scrollbar-thumb::before { inset-block:4px; background:var(--thumb-color) }
+.board-scrollbar-thumb::before { inset-block:5px; background:var(--thumb-color) }
 .board-scrollbar:is(:hover,:focus-visible)>.board-scrollbar-thumb::before { background:var(--thumb-hover) }
 .board-scrollbar[data-dragging]>.board-scrollbar-thumb::before { background:var(--thumb-drag) }
 .board-navigation {
-  display:none; position:absolute; z-index:2; inset-inline-end:var(--board-gutter); inset-block-end:var(--board-gutter);
+  flex:none;
   height:var(--board-navigation-height); padding:2px; border-radius:var(--board-surface-radius); background:var(--surface);
   box-shadow:0 2px 8px light-dark(#0002,#0008)
 }
+.board-navigation:not([hidden]) { display:flex }
 .board-navigation>.icon-button {
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
   position:relative; border-radius:6px
@@ -1445,13 +1446,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
     margin-inline-end:calc(-1 * var(--list-menu-overhang))
   }
-  :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
-  :root:not([data-platform="android"]) .board-scrollbar:not([hidden]) { display:block }
+  :root:not([data-platform="android"]) .board-scroll-controls:has(>.board-scrollbar:not([hidden])) { display:flex }
   :root:not([data-platform="android"]) .board { scrollbar-width:none }
-  :root:not([data-platform="android"]) .board-scrollbar:not([hidden]) + .board-navigation {
-    inset-block-end:calc(var(--board-gutter) + var(--board-scrollbar-height) + var(--board-scrollbar-gap))
-  }
 }
 @media(max-width:720px) {
   .task-title>[data-action="task.menu"] { display:none }

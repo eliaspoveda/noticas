@@ -87,10 +87,7 @@ const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const notificationHome = notification.parentElement;
-const undoConfirmationDuration = 3000;
-let renderedToast = null;
 let renderedToastHTML = '';
-let toastTimer;
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
@@ -199,8 +196,8 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
     toast = toast.previous;
     if (!render) renderToast();
   }
-  if (banner) {
-    banner.pending = true;
+  if (banner !== undefined) {
+    if (banner) banner.pending = true;
     toast = banner;
     if (!render) renderToast();
   }
@@ -639,8 +636,7 @@ function undoListMove() {
     return renderToast();
   }
   if (dispatch({ type: 'list.move', ...move, selectDestination: true }, {
-    message: t.actionUndone,
-    banner: { message: t.actionUndone, undoConfirmation: true },
+    banner: null,
     afterRender: showRestoredList,
   })) pulse();
 
@@ -1030,16 +1026,6 @@ function renderToast() {
   notification.inert = !visibleToast;
   notification.classList.toggle('toast-pending', Boolean(toast?.pending));
   notification.classList.toggle('toast-visible', Boolean(visibleToast));
-  if (renderedToast === visibleToast) return;
-  clearTimeout(toastTimer);
-  renderedToast = visibleToast;
-  if (!visibleToast?.undoConfirmation || visibleToast.limit) return;
-  toastTimer = setTimeout(() => {
-    if (toast === visibleToast) {
-      toast = null;
-      renderToast();
-    }
-  }, undoConfirmationDuration);
 }
 
 function dismissUndoToast() {
@@ -2161,12 +2147,7 @@ function deleteTask(card) {
 function undo() {
   const deleted = state.trash.at(-1);
   if (!deleted) return;
-  const banner = {
-    message: t.actionUndone,
-    undoConfirmation: true,
-    inCategoryManager: categoryManager.open,
-  };
-  if (!dispatch({ type: 'undo' }, { message: banner.message, banner })) return;
+  if (!dispatch({ type: 'undo' }, { banner: null })) return;
   pulse();
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');

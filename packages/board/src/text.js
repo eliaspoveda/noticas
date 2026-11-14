@@ -28,7 +28,7 @@ export const copy = {
   inlineTitleRequired: 'Please enter a title.', inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',
   subtasks: 'Subtasks', addSubtasks: 'Add subtasks', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.',
-  undo: 'Undo', actionUndone: 'Action undone', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
+  undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License',
   noticasLicense: 'PolyForm Noncommercial License 1.0.0',
   appearance: 'Appearance', backups: 'Backups', deviceSettings: 'Device',

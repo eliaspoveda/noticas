@@ -352,13 +352,16 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   --board-navigation-height:44px;
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }
+.list-navigation {
+  display:none; flex-shrink:0; padding-inline-end:var(--board-gutter); margin-bottom:8px
+}
 .list-tabs {
-  position:relative; display:none; flex-shrink:0; padding-inline:var(--board-gutter); margin-bottom:8px;
+  position:relative; display:flex; flex:1; min-width:0; padding-inline-start:var(--board-gutter);
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none
 }
-:root[data-platform="android"] .list-tabs { display:flex }
-.list-tabs>.icon-button { flex:none; min-width:44px; height:44px }
-.list-tabs>.icon-button:focus-visible { outline-offset:-3px }
+:root[data-platform="android"] .list-navigation { display:flex }
+.list-navigation>.icon-button { flex:none; min-width:44px; height:44px }
+.list-navigation>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
   position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
   padding:0 12px; color:var(--muted); font-size:14px; user-select:none; -webkit-touch-callout:none
@@ -1415,8 +1418,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
-  main:has(.list-tabs) .category-navigation { margin-bottom:0 }
-  .list-tabs { display:flex }
+  main:has(.list-navigation) .category-navigation { margin-bottom:0 }
+  .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
   .board { padding-bottom:20px }

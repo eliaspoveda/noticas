@@ -85,10 +85,14 @@ function categoryNavigationHTML({ categories }, cat) {
 }
 
 function listNavigationHTML(lists) {
-  return `<nav class="list-tabs" aria-label="Lists">${lists.map(({ id, name }) =>
+  const tabs = lists.map(({ id, name }) =>
     `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
       aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
-  ).join('')}${iconButton('list.add', t.addList, 'plus')}</nav>`;
+  ).join('');
+  return `<nav class="list-navigation" aria-label="Lists">
+    <div class="list-tabs">${tabs}</div>
+    ${iconButton('list.add', t.addList, 'plus')}
+  </nav>`;
 }
 
 export function taskFieldHTML(task, field) {

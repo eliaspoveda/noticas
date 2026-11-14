@@ -468,17 +468,38 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .pull-refresh {
+  --pull-badge-position:clamp(-36px,calc(var(--pull-distance) / 2 - 18px),var(--pull-badge-end));
   position:absolute; z-index:2; inset-block-start:100%; inset-inline-start:50%; pointer-events:none;
-  display:flex; align-items:center; justify-content:center; min-width:34px; height:34px;
-  border-radius:18px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
-  translate:-50% var(--pull-offset,0px); opacity:var(--pull-opacity,0)
+  display:grid; place-items:center; min-width:36px; height:36px;
+  border-radius:18px; border:1px solid var(--panel-line); background:var(--surface); color:var(--ink);
+  box-shadow:0 2px 8px #0002;
+  translate:-50% var(--pull-badge-position); opacity:var(--pull-opacity,0);
+  transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease
 }
-.pull-refresh svg { width:18px; height:18px; rotate:var(--pull-turn,0turn) }
+.pull-refresh svg { grid-area:1 / 1; width:18px; height:18px }
+.pull-refresh svg:first-child { rotate:var(--pull-turn,0turn) }
+.pull-refresh svg:nth-child(2) { opacity:0; scale:.55 }
 .pull-refresh span,.pull-refresh[data-state="feedback"] svg { display:none }
-.pull-refresh[data-state="ready"] { border-color:currentColor }
-.pull-refresh[data-state="refreshing"] svg { animation:pull-refresh-spin 750ms linear infinite }
+.pull-refresh:is([data-state="ready"],[data-state="refreshing"],[data-state="success"]) {
+  border-color:transparent; background:var(--primary-fill); color:var(--primary-ink)
+}
+.pull-refresh[data-state="refreshing"] svg:first-child { animation:pull-refresh-spin 720ms linear infinite }
+.pull-refresh[data-state="success"] svg:first-child { opacity:0; scale:.55; transition:opacity 100ms,scale 150ms }
+.pull-refresh[data-state="success"] svg:nth-child(2) { opacity:1; scale:1; transition:opacity 140ms,scale 240ms cubic-bezier(.2,1.5,.4,1) }
 .pull-refresh[data-state="feedback"] span { display:block; padding-inline:12px; font-size:13px }
-@keyframes pull-refresh-spin { to { rotate:1.75turn } }
+@keyframes pull-refresh-spin { to { rotate:1.5turn } }
+.list[data-pull-refresh] > .list-body > .list-content { translate:0 var(--pull-distance) }
+.list[data-pull-refresh="refreshing"] :is(.pull-refresh,.list-content) { transition:translate 220ms var(--ease) }
+.list[data-pull-refresh="settling"] :is(.pull-refresh,.list-content) { transition:translate 280ms cubic-bezier(.22,.75,.28,1) }
+.list[data-pull-refresh="settling"] .pull-refresh {
+  --pull-badge-position:-18px; opacity:0;
+  transition:translate 280ms var(--ease),opacity 170ms ease-in
+}
+@media(prefers-reduced-motion:reduce) {
+  .list[data-pull-refresh] > .list-body > .list-content { translate:none }
+  .pull-refresh { --pull-badge-position:min(8px,var(--pull-badge-end)) }
+  .pull-refresh svg:first-child { rotate:none; animation:none!important }
+}
 @property --list-scrollbar-opacity {
   syntax:"<number>";
   inherits:true;

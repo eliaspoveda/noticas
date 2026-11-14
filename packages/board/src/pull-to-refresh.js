@@ -3,31 +3,60 @@ import { copy as t } from './text.js';
 
 const directionThreshold = 8;
 const refreshThreshold = 64;
-const indicatorTravel = 32;
+const heldDistance = 52;
+const settleDuration = 280;
+const minimumSpin = 240;
+const successDuration = 360;
 
 export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse }) {
-  let gesture;
-  let refreshing = false;
-  let feedbackTimer;
+  let gesture, list, refreshingListId, dismissTimer;
   const indicator = document.createElement('div');
   indicator.className = 'pull-refresh';
   indicator.setAttribute('aria-hidden', 'true');
-  indicator.innerHTML = `${icon('refresh')}<span></span>`;
+  indicator.innerHTML = `${icon('refresh')}${icon('check')}<span></span>`;
   const feedback = indicator.lastElementChild;
 
+  function showIn(nextList) {
+    if (list && list !== nextList) {
+      list.removeAttribute('data-pull-refresh');
+      list.style.removeProperty('--pull-distance');
+    }
+    list = nextList;
+    if (!list) return indicator.remove();
+    indicator.style.setProperty('--pull-badge-end', `${list.querySelector('.list-body').clientHeight - 36}px`);
+    list.querySelector('.list-head').append(indicator);
+  }
+
+  function show(state, distance) {
+    indicator.dataset.state = state;
+    if (!list) return;
+    list.dataset.pullRefresh = state;
+    list.style.setProperty('--pull-distance', `${distance}px`);
+  }
+
+  function dismiss() {
+    if (!list || list.dataset.pullRefresh === 'settling') return;
+    clearTimeout(dismissTimer);
+    list.dataset.pullRefresh = 'settling';
+    list.style.setProperty('--pull-distance', '0px');
+    dismissTimer = setTimeout(() => showIn(null), settleDuration);
+  }
+
   function cancel() {
+    if (gesture?.pulling) dismiss();
     gesture = null;
-    if (!refreshing) indicator.remove();
   }
 
   app.addEventListener('touchstart', event => {
     cancel();
-    if (refreshing || event.touches.length !== 1 || !canRefresh()) return;
-    const list = event.target.closest('#board > .list');
-    const body = list?.querySelector('.list-body');
+    if (refreshingListId) return;
+    dismiss();
+    if (event.touches.length !== 1 || !canRefresh()) return;
+    const touchedList = event.target.closest('#board > .list');
+    const body = touchedList?.querySelector('.list-body');
     if (!body || body.scrollTop > 1 || event.target.closest('input:not([type="checkbox"]),textarea,[contenteditable]')) return;
     const { identifier, clientX, clientY } = event.touches[0];
-    gesture = { list, body, identifier, clientX, clientY, distance: 0, pulling: false };
+    gesture = { list: touchedList, body, identifier, clientX, clientY, distance: 0, pulling: false };
   }, { passive: true });
 
   app.addEventListener('touchmove', event => {
@@ -42,42 +71,56 @@ export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse 
       if (Math.max(dx, Math.abs(dy)) < directionThreshold) return;
       if (dy <= dx) return cancel();
       gesture.pulling = true;
-      gesture.indicatorEnd = Math.min(9, body.clientHeight - 36);
-      clearTimeout(feedbackTimer);
-      list.querySelector('.list-head').append(indicator);
+      clearTimeout(dismissTimer);
+      showIn(list);
     }
     event.preventDefault();
     gesture.distance = dy;
-    const progress = Math.min(1, Math.max(0, dy / refreshThreshold));
-    indicator.dataset.state = progress === 1 ? 'ready' : 'pulling';
-    indicator.style.setProperty('--pull-offset', `${gesture.indicatorEnd - (1 - progress) * indicatorTravel}px`);
-    indicator.style.setProperty('--pull-turn', `${progress * .75}turn`);
-    indicator.style.setProperty('--pull-opacity', progress);
+    const progress = Math.max(0, dy / refreshThreshold);
+    const armed = progress >= 1;
+    // Start close to the finger and add more resistance as the list stretches.
+    const distance = 2 * heldDistance * progress / (1 + progress);
+    show(armed ? 'ready' : 'pulling', distance);
+    indicator.style.setProperty('--pull-turn', `${Math.min(progress, 1) - .5}turn`);
+    indicator.style.setProperty('--pull-opacity', Math.min(1, progress * 1.4));
+    if (armed && !gesture.feltThreshold) {
+      gesture.feltThreshold = true;
+      pulse();
+    }
   }, { passive: false });
 
   app.addEventListener('touchend', async () => {
     if (!gesture?.pulling || gesture.distance < refreshThreshold || !canRefresh()) return cancel();
+    refreshingListId = gesture.list.dataset.list;
     gesture = null;
-    refreshing = true;
-    indicator.dataset.state = 'refreshing';
-    pulse();
+    show('refreshing', heldDistance);
     announce(t.refreshing);
-    let message;
-    try {
-      if (await refresh()) announce(t.refreshed);
-      else message = navigator.onLine ? t.refreshFailed : t.refreshOffline;
-    } catch {
-      message = t.refreshFailed;
-    } finally {
-      refreshing = false;
+    const [updated] = await Promise.all([
+      refresh().catch(() => false),
+      new Promise(resolve => setTimeout(resolve, minimumSpin)),
+    ]);
+    refreshingListId = null;
+    if (updated) {
+      show('success', heldDistance);
+      announce(t.refreshed);
+    } else {
+      feedback.textContent = navigator.onLine ? t.refreshFailed : t.refreshOffline;
+      show('feedback', heldDistance);
+      announce(feedback.textContent);
     }
-    if (message) {
-      feedback.textContent = message;
-      indicator.dataset.state = 'feedback';
-      announce(message);
-      feedbackTimer = setTimeout(() => indicator.remove(), 2000);
-    } else indicator.remove();
+    if (list) dismissTimer = setTimeout(dismiss, updated ? successDuration : 2000);
   });
 
   app.addEventListener('touchcancel', cancel);
+
+  return {
+    restore() {
+      if (list?.isConnected) return;
+      gesture = null;
+      // Applying a synced workspace redraws the board before refresh resolves.
+      const next = refreshingListId && document.getElementById(`board-list-${refreshingListId}`);
+      showIn(next);
+      if (next) show('refreshing', heldDistance);
+    },
+  };
 }

@@ -62,6 +62,7 @@ let dragController;
 let categoryDrag;
 let boardNavigation;
 let listNavigation;
+let pullToRefresh;
 let listPaddingObserver;
 let categoryOverflow;
 let promotedCategoryId;
@@ -1001,6 +1002,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
+  pullToRefresh?.restore();
   refreshStatus();
   if (boardBounds) {
     placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
@@ -2429,7 +2431,7 @@ if (!android) {
   restoreTaskScreen();
 }
 if (sync) {
-  attachPullToRefresh(app, {
+  pullToRefresh = attachPullToRefresh(app, {
     canRefresh: canApplySync,
     refresh: sync.refresh,
     announce, pulse,

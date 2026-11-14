@@ -31,6 +31,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
     const viewport = window.visualViewport;
     const initialHeight = viewport?.height;
     const initialScale = viewport?.scale;
+    const initialTop = viewport?.offsetTop;
 
     function track(input) {
       if (!viewport) return;
@@ -61,31 +62,29 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
 
     function afterKeyboardCloses(callback) {
       const nativeKeyboardOpen = () => document.documentElement.hasAttribute('data-native-keyboard-open');
-      const viewportInset = () => viewport?.scale === initialScale ? initialHeight - viewport?.height : 0;
-      if (!nativeKeyboardOpen() && !(viewportInset() > 64)) {
+      const viewportInset = () => viewport && viewport.scale === initialScale ? initialHeight - viewport.height : 0;
+      const viewportPan = () => viewport && viewport.scale === initialScale ? Math.abs(viewport.offsetTop - initialTop) : 0;
+      if (!nativeKeyboardOpen() && viewportInset() <= 64 && viewportPan() <= 2) {
         callback();
         return;
       }
 
       const events = new AbortController();
       const { signal } = events;
-      let frame;
       const reveal = () => {
         events.abort();
-        clearTimeout(timeout);
-        cancelAnimationFrame(frame);
         callback();
       };
       // Restore the action even if an interrupted viewport transition never reports its final size.
-      const timeout = setTimeout(reveal, 600);
+      let settleTimer = setTimeout(reveal, 600);
       function check() {
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => {
-          if (!nativeKeyboardOpen() && !(viewportInset() > 2)) reveal();
-        });
+        clearTimeout(settleTimer);
+        const restored = !nativeKeyboardOpen() && viewportInset() <= 2 && viewportPan() <= 2;
+        settleTimer = setTimeout(reveal, restored ? 80 : 600);
       }
 
       viewport?.addEventListener('resize', check, { signal });
+      viewport?.addEventListener('scroll', check, { signal });
       document.addEventListener('noticas-keyboardchange', check, { signal });
     }
     return { track, afterKeyboardCloses };

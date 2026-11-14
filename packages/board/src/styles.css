@@ -22,7 +22,7 @@
   --field-line:light-dark(#73777c,#8e918f);
   --subtle:light-dark(#64686e,#9aa0a6);
   --task-ink:light-dark(#383b40,#c4c7c5);
-  --hover-highlight:light-dark(#0000000a,#ffffff08);
+  --hover-highlight:light-dark(#0000000d,#ffffff0b);
   --hover-highlight-transition:100ms ease;
   --scroll-thumb:light-dark(#a5a9ae,#777b80);
   --focus:var(--ink);
@@ -293,7 +293,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab-content {
   --category-drop-background:var(--selected);
-  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); border-radius:999px
+  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); border-radius:999px;
+  background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
+  transition:background-color var(--hover-highlight-transition)
 }
 /* Size every label at the selected weight so switching categories cannot shift the tabs. */
 .category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
@@ -426,8 +428,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-add-list:focus-visible { background:var(--hover); color:var(--ink) }
 .mouse-hover .board-add-list:hover { color:var(--ink) }
 .list-head {
+  --list-head-gap:2px;
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
-  flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:2px
+  flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:var(--list-head-gap)
 }
 .list-head::after {
   content:''; position:absolute; z-index:1; inset:auto calc(1px - var(--list-inset)) 0;
@@ -465,6 +468,7 @@ input.list-title-input[type="text"] {
 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>[data-action="task.add"] {
+  --task-add-menu-space:calc(var(--list-action-width) + var(--list-head-gap) + var(--list-inset) - var(--task-highlight-inset));
   grid-area:1 / 1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
   position:relative; isolation:isolate; width:auto; min-height:44px; outline-offset:-2px;
   margin-inline-start:calc(var(--task-highlight-inset) - var(--list-inset));
@@ -476,7 +480,7 @@ input.list-title-input[type="text"] {
   justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
 }
 .list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
-.list-head>[data-action="list.menu"] { grid-area:1 / 2; border-radius:8px }
+.list-head>[data-action="list.menu"] { grid-area:1 / 2; z-index:1; border-radius:8px }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
@@ -494,6 +498,7 @@ input.list-title-input[type="text"] {
 .task-draft>.task { align-self:start }
 :is(.task,.completed-toggle,.list-head) {
   --task-highlight-inset:6px;
+  --task-highlight-block-padding:8px;
 }
 .task,.completed-toggle {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
@@ -503,10 +508,17 @@ input.list-title-input[type="text"] {
 .task-text { align-self:start }
 .task-drag-ghost { border-radius:8px }
 .task-highlight,
-:where(button,.completed-toggle,.list-reorder-row,.theme-option,.settings-haptics)::after {
+:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.theme-option,.settings-haptics)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:8px; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
+}
+.list-head>[data-action="task.add"]::after {
+  /* Match a single-line task, including the width occupied by the list's scrollbar. */
+  block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));
+  margin-block:auto;
+  inset-inline-start:calc(-1 * var(--task-add-border-width,0px));
+  inset-inline-end:calc(var(--list-scrollbar-width,0px) - var(--task-add-menu-space) - var(--task-add-border-width,0px))
 }
 .completed-toggle::after { inset-inline:var(--task-highlight-inset) }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
@@ -524,7 +536,7 @@ input.list-title-input[type="text"] {
 .task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
-  inset-block:calc(-1 * var(--task-highlight-block-padding,8px));
+  inset-block:calc(-1 * var(--task-highlight-block-padding));
   inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
     var(--task-highlight-inline-end)
 }
@@ -1356,6 +1368,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .list-head h2:has(>.list-title-drag) { display:block }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] {
+    --task-add-menu-space:0px;
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline-end:calc(var(--task-highlight-inset) - var(--list-inset))
   }
@@ -1420,6 +1433,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
+  .list-head>[data-action="task.add"] { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }

@@ -827,16 +827,23 @@ function observeListPadding(board, onResize) {
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
-    const clearances = contents.map(content => {
-      return extra && content.parentElement.getBoundingClientRect().top + content.offsetHeight > clearAt
+    const listMeasurements = contents.map(content => {
+      const body = content.parentElement;
+      const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
+      const scrollbarWidth = `${body.offsetWidth - body.clientWidth}px`;
+      return { body, clearance, scrollbarWidth };
     });
-    contents.forEach((content, index) => {
-      const { style } = content.parentElement;
-      if (style.getPropertyValue('--list-bottom-clearance') !== clearances[index]) {
-        style.setProperty('--list-bottom-clearance', clearances[index]);
+    for (const { body, clearance, scrollbarWidth } of listMeasurements) {
+      const { style } = body;
+      const listStyle = body.parentElement.style;
+      if (listStyle.getPropertyValue('--list-scrollbar-width') !== scrollbarWidth) {
+        listStyle.setProperty('--list-scrollbar-width', scrollbarWidth);
       }
-    });
+      if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
+        style.setProperty('--list-bottom-clearance', clearance);
+      }
+    }
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);

@@ -403,7 +403,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
 .list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
-.list-tab.drop-placeholder { visibility:visible; opacity:0 }
+:is(.list-tab,.list-reorder-row).drop-placeholder { visibility:visible; opacity:0 }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:8px; transition:var(--drag-shadow-transition) }
 .list-tab.drag-ghost-settling { --drag-shadow-color:transparent }
 .primary-button {
@@ -562,8 +562,9 @@ input.list-title-input[type="text"] {
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row):hover {
   --task-hover-opacity:1
 }
-/* Match the drag preview's highlight before revealing the hovered card. */
-:where(.mouse-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover {
+/* Match the drag preview's highlight before revealing the hovered item. */
+:where(.mouse-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover,
+:where(.mouse-hover #editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-row.drop-placeholder:hover {
   --task-hover-opacity:1
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))

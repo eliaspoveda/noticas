@@ -2435,6 +2435,7 @@ if (sync) {
     canRefresh: canApplySync,
     refresh: sync.refresh,
     announce, pulse,
+    reducedMotion: () => reduce.matches,
   });
   account.prepareToLeave = () => {
     if (!saveOpenEdits()) return false;

@@ -4,11 +4,12 @@ import { copy as t } from './text.js';
 const directionThreshold = 8;
 const refreshThreshold = 64;
 const heldDistance = 52;
+const loadingDistance = 46;
 const settleDuration = 280;
-const minimumSpin = 240;
-const successDuration = 360;
+const minimumSpin = 190;
+const successDuration = 420;
 
-export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse }) {
+export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse, reducedMotion }) {
   let gesture, list, refreshingListId, dismissTimer;
   const indicator = document.createElement('div');
   indicator.className = 'pull-refresh';
@@ -82,7 +83,8 @@ export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse 
     const distance = 2 * heldDistance * progress / (1 + progress);
     show(armed ? 'ready' : 'pulling', distance);
     indicator.style.setProperty('--pull-turn', `${Math.min(progress, 1) - .5}turn`);
-    indicator.style.setProperty('--pull-opacity', Math.min(1, progress * 1.4));
+    indicator.style.setProperty('--pull-opacity', Math.min(1, progress * 1.25));
+    indicator.style.setProperty('--pull-scale', .78 + Math.min(1, progress) * .22);
     if (armed && !gesture.feltThreshold) {
       gesture.feltThreshold = true;
       pulse();
@@ -93,22 +95,23 @@ export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse 
     if (!gesture?.pulling || gesture.distance < refreshThreshold || !canRefresh()) return cancel();
     refreshingListId = gesture.list.dataset.list;
     gesture = null;
-    show('refreshing', heldDistance);
+    show('refreshing', loadingDistance);
     announce(t.refreshing);
     const [updated] = await Promise.all([
       refresh().catch(() => false),
-      new Promise(resolve => setTimeout(resolve, minimumSpin)),
+      reducedMotion() ? null : new Promise(resolve => setTimeout(resolve, minimumSpin)),
     ]);
     refreshingListId = null;
     if (updated) {
-      show('success', heldDistance);
+      show('success', 0);
       announce(t.refreshed);
+      if (list) dismissTimer = setTimeout(() => showIn(null), successDuration);
     } else {
       feedback.textContent = navigator.onLine ? t.refreshFailed : t.refreshOffline;
-      show('feedback', heldDistance);
+      show('feedback', loadingDistance);
       announce(feedback.textContent);
+      if (list) dismissTimer = setTimeout(dismiss, 2000);
     }
-    if (list) dismissTimer = setTimeout(dismiss, updated ? successDuration : 2000);
   });
 
   app.addEventListener('touchcancel', cancel);
@@ -120,7 +123,7 @@ export function attachPullToRefresh(app, { canRefresh, refresh, announce, pulse 
       // Applying a synced workspace redraws the board before refresh resolves.
       const next = refreshingListId && document.getElementById(`board-list-${refreshingListId}`);
       showIn(next);
-      if (next) show('refreshing', heldDistance);
+      if (next) show('refreshing', loadingDistance);
     },
   };
 }

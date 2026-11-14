@@ -862,6 +862,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:48px; padding:0 0 0 8px; border:0; font-size:16px
 }
 .list-reorder-row { position:relative; isolation:isolate; cursor:grab; user-select:none; -webkit-touch-callout:none }
+.list-reorder-row.drag-ghost { --task-hover-opacity:1 }
 .list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
 .list-reorder-handle:hover { background:transparent; color:var(--muted) }

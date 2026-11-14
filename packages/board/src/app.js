@@ -1339,7 +1339,7 @@ function saveRecentSearches(queries) {
 }
 function rememberSearch(input) {
   const query = normalizeSearchQuery(input.value);
-  if (!query) return;
+  if (!searchTasks(state, query).length) return;
   const key = query.toLowerCase();
   const others = readRecentSearches().filter(saved => saved.toLowerCase() !== key);
   saveRecentSearches([query, ...others].slice(0, searchHistoryLimit));
@@ -1387,9 +1387,7 @@ function showTaskSearch(trigger) {
   input.oninput = () => renderTaskSearch(form);
   form.onsubmit = event => {
     event.preventDefault();
-    const result = results.querySelector('[data-action="search.open"]');
-    if (result) result.click();
-    else rememberSearch(input);
+    results.querySelector('[data-action="search.open"]')?.click();
   };
   form.onkeydown = event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey

@@ -141,12 +141,12 @@ function showWorkspaceLimit(message) {
   // Let the action restore its previous undo notification before showing the error.
   queueMicrotask(() => {
     const previous = toast?.limit ? toast.previous : toast;
-    toast = { ...previous, message, limit: true, previous, arrival: null };
+    toast = { ...previous, message, limit: true, previous, pending: false };
     renderToast();
     announce(message);
   });
 }
-function dispatch(action, { render = true, message = '', focus = null } = {}) {
+function dispatch(action, { render = true, message = '', focus = null, banner, arrival, afterRender } = {}) {
   if (render) activeInlineEdit?.();
   const undone = action.type === 'undo' ? state.trash.at(-1) : null;
   const undoKind = undone?.kind;
@@ -191,7 +191,18 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     toast = toast.previous;
     if (!render) renderToast();
   }
-  if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
+  if (banner) {
+    banner.pending = true;
+    toast = banner;
+    if (!render) renderToast();
+  }
+  if (render) renderApp(banner ? null : focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
+  const motion = [];
+  if (banner && menuExit) motion.push(menuExit.finished);
+  if (!reduce.matches && banner?.inCategoryManager && categoryManager.open) {
+    motion.push(...categoryManager.getAnimations().map(animation => animation.finished));
+  }
+  if (arrival) motion.push(arrival);
   if (animateLayout) {
     const board = animateListSlide ? app.querySelector('#board') : null;
     if (showExit) {
@@ -204,11 +215,11 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
         placeOutgoingSurface(previousTabs, tabsBefore.bounds, 'list-tabs-outgoing');
         previousTabs.scrollLeft = tabsBefore.scrollLeft;
       }
-      animateBoardExit(outgoing, list, {
+      motion.push(animateBoardExit(outgoing, list, {
         duration: listFadeDuration, hold: listGapDuration, onFinish: slide,
         tabStrip: tab ? previousTabs : null, tabToFade: tab,
-      });
-    } else slide();
+      }));
+    } else motion.push(...slide());
 
     function slide() {
       const animations = [];
@@ -219,7 +230,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
         if (el === restored) continue;
         const old = before.get(layoutId(el));
         const rect = el.getBoundingClientRect();
-        if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
+        if (!old) animations.push(el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 }));
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
@@ -229,29 +240,55 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
       const fadedTabId = showExit ? action.listId : null;
-      const tabsMoved = tabsBefore && currentTabs && slideListTabs(currentTabs, tabsBefore, restoringId, fadedTabId);
+      const tabs = tabsBefore && currentTabs ? slideListTabs(currentTabs, tabsBefore, restoringId, fadedTabId) : null;
+      const boardMoved = animations.length > 0;
+      if (board) Promise.allSettled(animations.map(animation => animation.finished))
+        .then(() => board.classList.remove('list-layout-moving'));
+      if (tabs) animations.push(...tabs.animations);
       if (restored) {
-        const delay = animateListSlide && (animations.length || tabsMoved)
+        const delay = animateListSlide && (boardMoved || tabs?.moved)
           ? listSlideTiming.duration + listGapDuration : 0;
         restored.inert = true;
         const timing = {
           delay, duration: listFadeDuration, easing: 'ease-in', fill: 'backwards',
         };
         const fade = restored.animate({ opacity: [fadeStart, 1] }, timing);
+        animations.push(fade);
         if (currentTabs) {
           const tabName = listTabName(currentTabs, restoringId);
           const tabToFade = tabsBefore?.indicator ? tabName : tabName?.closest('.list-tab');
-          tabToFade?.animate({ opacity: [fadeStart, 1] }, timing);
+          if (tabToFade) animations.push(tabToFade.animate({ opacity: [fadeStart, 1] }, timing));
         }
         const reveal = () => { restored.inert = false; };
         fade.finished.then(reveal, reveal);
       }
-      if (board) Promise.allSettled(animations.map(animation => animation.finished))
-        .then(() => board.classList.remove('list-layout-moving'));
+      return animations.map(animation => animation.finished);
     }
   }
-  if (message) announce(storageError ? `${message} ${storageError}` : message);
+  const extraMotion = afterRender?.();
+  if (extraMotion) motion.push(extraMotion);
+  if (motion.length) {
+    const focused = document.activeElement;
+    const finished = Promise.allSettled(motion);
+    if (banner) finished.then(() => finishBanner(focused));
+    else finishBanner(focused);
+  } else finishBanner(document.activeElement);
   return true;
+
+  function finishBanner(focused) {
+    if (banner) {
+      banner.pending = false;
+      if (toast !== banner) return;
+      renderToast();
+      if (focus) requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (toast === banner && (active === focused || (active === document.body && !focused?.isConnected))) {
+          document.querySelector(focus)?.focus({ preventScroll: true });
+        }
+      });
+    }
+    if (message) announce(storageError ? `${message} ${storageError}` : message);
+  }
 }
 function refreshStatus() {
   const message = storageError || sync?.error || '';
@@ -340,6 +377,7 @@ function slideListTabs(strip, before, restoringId, fadedTabId) {
   const selected = strip.querySelector('.list-tab[aria-current]');
   const marker = selected?.querySelector('.list-tab-indicator');
   const target = marker?.getBoundingClientRect();
+  const animations = [];
   let moved = false;
   let selectedShift = 0;
   for (const button of strip.children) {
@@ -348,7 +386,7 @@ function slideListTabs(strip, before, restoringId, fadedTabId) {
     const shift = oldLeft - button.getBoundingClientRect().left;
     if (button === selected) selectedShift = shift;
     if (shift) {
-      button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming);
+      animations.push(button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming));
       moved = true;
     }
   }
@@ -358,13 +396,13 @@ function slideListTabs(strip, before, restoringId, fadedTabId) {
     const scale = before.indicator.width / target.width;
     const opacity = before.selectedId === fadedTabId ? 0 : before.indicatorOpacity;
     const moves = shift !== 0 || scale !== 1;
-    if (moves || opacity !== 1) marker.animate({
+    if (moves || opacity !== 1) animations.push(marker.animate({
       transform: [`translateX(${shift}px) scaleX(${scale})`, 'none'],
       opacity: [opacity, 1],
-    }, moves || fadedTabId ? listSlideTiming : { duration: listFadeDuration, easing: 'ease-in' });
+    }, moves || fadedTabId ? listSlideTiming : { duration: listFadeDuration, easing: 'ease-in' }));
     moved ||= moves;
   }
-  return moved;
+  return { moved, animations };
 }
 
 function showList(listId, options) {
@@ -562,32 +600,25 @@ function moveListToCategory(listId, toCategoryId, arrival) {
   const index = source?.lists.findIndex(list => list.id === listId) ?? -1;
   if (!destination || source === destination || index < 0) return;
 
-  const previousToast = toast;
   const message = p.listMoved(source.lists[index].name, destination.name);
   const announcement = `${message} Undo is available.`;
   const moveToast = {
     message,
-    arrival,
     undoAction: 'list.undo-move',
     listMove: { listId, categoryId: destination.id, toCategoryId: source.id, index },
   };
-  toast = moveToast;
   if (!dispatch({
     type: 'list.move', listId, categoryId: source.id, toCategoryId, index: destination.lists.length,
-  }, { focus: '#board', message: arrival ? '' : announcement })) {
-    toast = previousToast;
-    return;
-  }
+  }, {
+    message: announcement, banner: moveToast, arrival,
+    afterRender: () => app.querySelector('#board').focus({ preventScroll: true }),
+  })) return;
   if (!arrival) return;
   listArrivals.set(arrival, toCategoryId);
   updateListArrivalHighlights();
   arrival.then(() => {
     listArrivals.delete(arrival);
     updateListArrivalHighlights();
-    if (toast !== moveToast) return;
-    moveToast.arrival = null;
-    renderToast();
-    announce(storageError ? `${announcement} ${storageError}` : announcement);
   });
 }
 
@@ -601,27 +632,30 @@ function undoListMove() {
     toast = null;
     return renderToast();
   }
-  const previousToast = toast;
-  toast = { message: t.actionUndone, undoConfirmation: true };
-  if (!dispatch({ type: 'list.move', ...move, selectDestination: true }, { message: t.actionUndone })) {
-    toast = previousToast;
-    return;
-  }
-  pulse();
+  if (dispatch({ type: 'list.move', ...move, selectDestination: true }, {
+    message: t.actionUndone,
+    banner: { message: t.actionUndone, undoConfirmation: true },
+    afterRender: showRestoredList,
+  })) pulse();
 
-  const board = app.querySelector('#board');
-  board.focus({ preventScroll: true });
-  const restored = board.querySelector(`[data-list="${list.id}"]`);
-  if (!restored) return;
-  showList(list.id);
-  restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
-  const handle = restored.querySelector('[data-drag]');
-  const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}:not([hidden])`);
-  if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
-  settleListReturn = animateListReturn(restored, tab, () => {
-    settleListReturn = null;
-    if (document.activeElement === board) handle?.focus({ preventScroll: true });
-  });
+  function showRestoredList() {
+    const board = app.querySelector('#board');
+    board.focus({ preventScroll: true });
+    const restored = board.querySelector(`[data-list="${list.id}"]`);
+    if (!restored) return;
+    showList(list.id);
+    restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+    const handle = restored.querySelector('[data-drag]');
+    const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}:not([hidden])`);
+    if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
+    return new Promise(resolve => {
+      settleListReturn = animateListReturn(restored, tab, () => {
+        settleListReturn = null;
+        if (document.activeElement === board) handle?.focus({ preventScroll: true });
+        resolve();
+      });
+    });
+  }
 }
 
 function placeChildCards(list, children, preview = false) {
@@ -827,10 +861,11 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
     tabFade?.cancel();
   };
   settleBoardExit = settle;
-  fade.finished.then(() => {
+  return fade.finished.then(() => {
     if (settleBoardExit !== settle) return;
     settle();
-    onFinish?.();
+    const motion = onFinish?.();
+    if (motion) return Promise.allSettled(motion);
   }, settle);
 }
 
@@ -946,7 +981,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {
-  const visibleToast = toast?.arrival ? null : toast;
+  const visibleToast = toast?.pending ? null : toast;
   const categoryActions = visibleToast?.inCategoryManager && categoryManager.open
     ? categoryManager.querySelector('.dialog-actions') : null;
   if (categoryActions) {
@@ -961,6 +996,7 @@ function renderToast() {
     }
   } else hideTooltip(notification);
   notification.inert = !visibleToast;
+  notification.classList.toggle('toast-pending', Boolean(toast?.pending));
   notification.classList.toggle('toast-visible', Boolean(visibleToast));
   if (renderedToast === visibleToast) return;
   clearTimeout(toastTimer);
@@ -1580,12 +1616,12 @@ function removeEntity(kind, id, returnTo) {
   }
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
-    toast = {
+    const banner = {
       message: p.deleted(entity.name), undoAction: 'undo',
       inCategoryManager: kind === 'category' && categoryManager.open,
     };
     const index = state.categories.indexOf(cat);
-    dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: toast.message });
+    if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -1612,9 +1648,9 @@ function deleteCompletedTasks(listId) {
   openDialog(compactDialogHTML(t.deleteCompletedTitle, description, actions));
   dialog.querySelector('#confirm-delete').onclick = () => {
     closeDialog(true);
-    toast = { message: p.deletedCompleted(count) };
+    const banner = { message: p.deletedCompleted(count) };
     dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
-      message: toast.message,
+      message: banner.message, banner,
       focus: `[data-list="${listId}"] [data-action="list.menu"]`,
     });
   };
@@ -1967,26 +2003,19 @@ function deleteTask(card) {
   const { task: taskId, listId } = card.dataset;
   const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   if (!task) return;
-  const previousToast = toast;
-  toast = { message: p.deleted(task.title), undoAction: 'undo' };
-  if (!dispatch({ type: 'task.delete', listId, taskId }, { message: toast.message, focus: '#toast [data-action="undo"]' })) {
-    toast = previousToast;
-  }
+  const banner = { message: p.deleted(task.title), undoAction: 'undo' };
+  dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '#toast [data-action="undo"]' });
 }
 
 function undo() {
   const deleted = state.trash.at(-1);
   if (!deleted) return;
-  const previousToast = toast;
-  toast = {
+  const banner = {
     message: t.actionUndone,
     undoConfirmation: true,
     inCategoryManager: categoryManager.open,
   };
-  if (!dispatch({ type: 'undo' }, { message: toast.message })) {
-    toast = previousToast;
-    return;
-  }
+  if (!dispatch({ type: 'undo' }, { message: banner.message, banner })) return;
   pulse();
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');

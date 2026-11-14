@@ -1210,6 +1210,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .toast.toast-visible {
   visibility:visible; opacity:1; translate:0 0; pointer-events:auto; transition-delay:0s
 }
+.toast.toast-pending { transition:none }
 body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
 #category-manager .toast {
   position:static; transform:none; align-self:center; flex:none;

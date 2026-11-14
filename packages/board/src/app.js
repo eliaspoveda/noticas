@@ -1553,13 +1553,28 @@ function categoryNameDialog(id = null, returnTo) {
     const name = input.value.trim();
     const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
     if (!applied) return;
-    if (!entity) positioning?.hideUntilKeyboardCloses(app.querySelector('#board'));
+    if (!entity && positioning) {
+      const button = app.querySelector('#board .empty-board-button[data-action="list.add"]');
+      button.hidden = true;
+      positioning.afterKeyboardCloses(() => {
+        button.hidden = false;
+        revealCreatedItem(button);
+      });
+    }
     closeDialog(true);
     if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
     else focusCategory(entity?.id ?? state.selectedId);
   };
   input.oninput = () => input.setCustomValidity('');
 }
+function revealCreatedItem(item) {
+  if (reduce.matches || !item.isConnected) return;
+  item.inert = true;
+  const reveal = item.animate({ opacity: [0, 1] }, { delay: 120, duration: 200, easing: 'ease-out', fill: 'backwards' });
+  const enable = () => { item.inert = false; };
+  reveal.finished.then(enable, enable);
+}
+
 function newListPage(categoryId, trigger) {
   activeInlineEdit?.();
   openDialog(`<form class="new-list-page">
@@ -1592,9 +1607,7 @@ function newListPage(categoryId, trigger) {
     showList(listId);
     closeDialog(true);
     listTab(listId)?.focus({ preventScroll: true });
-    if (!reduce.matches) {
-      document.getElementById(`board-list-${listId}`)?.animate({ opacity: [0, 1] }, { duration: 180, easing: 'ease-out' });
-    }
+    revealCreatedItem(document.getElementById(`board-list-${listId}`));
   });
 }
 

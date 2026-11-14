@@ -59,10 +59,13 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
       update();
     }
 
-    function hideUntilKeyboardCloses(board) {
+    function afterKeyboardCloses(callback) {
       const nativeKeyboardOpen = () => document.documentElement.hasAttribute('data-native-keyboard-open');
       const viewportInset = () => viewport?.scale === initialScale ? initialHeight - viewport?.height : 0;
-      if (!nativeKeyboardOpen() && !(viewportInset() > 64)) return;
+      if (!nativeKeyboardOpen() && !(viewportInset() > 64)) {
+        callback();
+        return;
+      }
 
       const events = new AbortController();
       const { signal } = events;
@@ -71,7 +74,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
         events.abort();
         clearTimeout(timeout);
         cancelAnimationFrame(frame);
-        board.removeAttribute('data-category-keyboard-closing');
+        callback();
       };
       // Restore the action even if an interrupted viewport transition never reports its final size.
       const timeout = setTimeout(reveal, 600);
@@ -82,11 +85,10 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
         });
       }
 
-      board.setAttribute('data-category-keyboard-closing', '');
       viewport?.addEventListener('resize', check, { signal });
       document.addEventListener('noticas-keyboardchange', check, { signal });
     }
-    return { track, hideUntilKeyboardCloses };
+    return { track, afterKeyboardCloses };
   }
 
   window.addEventListener('resize', () => {

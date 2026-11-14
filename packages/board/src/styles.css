@@ -773,7 +773,7 @@ input.list-title-input[type="text"] {
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
 .empty-board-button svg { width:22px; height:22px }
-[data-category-keyboard-closing] .empty-board-button[data-action="list.add"] { visibility:hidden }
+.empty-board-button[hidden] { visibility:hidden }
 .popover-menu {
   position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
   box-shadow:var(--panel-shadow); border:1px solid var(--panel-line); border-radius:var(--panel-radius);

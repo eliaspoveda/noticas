@@ -169,9 +169,12 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
 }
 
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
-  const tabs = strip.querySelectorAll('.list-tab');
+  const tabs = [...strip.querySelectorAll('.list-tab')];
+  const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
+  const tabShifts = new WeakMap();
   let motion;
   let transformedIndicator;
+  let dragTab;
   let press;
   let reorderedTab;
   let stripWidth = strip.clientWidth;
@@ -205,11 +208,16 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     return centeredPosition(left, right);
   }
 
-  function sync() {
-    if (motion || strip.inert || !strip.clientWidth || board.classList.contains('drag-active')) return;
-    const previous = currentTab();
-    const limit = scrollLimit();
-    const scroll = board.scrollLeft;
+  function markDragTab(tab) {
+    if (dragTab === tab) return;
+    dragTab?.removeAttribute('data-drag-current');
+    dragTab = tab;
+    if (tab) tab.setAttribute('data-drag-current', '');
+    strip.toggleAttribute('data-drag-preview', Boolean(tab));
+  }
+
+  function syncPosition(scroll, limit, preview = false) {
+    const previous = preview ? dragTab ?? currentTab() : currentTab();
     let before, after;
     let start = -Infinity, end = Infinity;
     for (const tab of tabs) {
@@ -227,6 +235,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const between = before && after && start < scroll && scroll < end;
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
+    if (preview) markDragTab(nearest);
+    else markCurrent(nearest);
 
     if (between && !reducedMotion()) {
       const first = indicatorFor(before);
@@ -240,14 +250,62 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const left = mix(firstLeft, secondLeft, progress);
       const width = mix(firstWidth, secondWidth, progress);
       const center = centeredPosition(mix(from.left, to.left, progress), mix(from.right, to.right, progress));
-      markCurrent(nearest);
       if (nearest === before) transformIndicator(first, left - firstLeft, width / firstWidth);
       else transformIndicator(second, left - secondLeft, width / secondWidth);
       if (strip.scrollLeft !== center) strip.scrollLeft = center;
     } else {
       transformIndicator();
-      markCurrent(nearest);
       if (nearest !== previous) strip.scrollLeft = centeredTabPosition(nearest);
+    }
+  }
+
+  function sync() {
+    if (motion || strip.inert || !strip.clientWidth || board.classList.contains('drag-active')) return;
+    syncPosition(board.scrollLeft, scrollLimit());
+  }
+
+  function previewTask(listId, distance) {
+    if (strip.inert || !strip.clientWidth) return;
+    // The pointer and edge scrolling both contribute to the trip between lists.
+    // Use each list's actual offset, even if the board cannot scroll that far.
+    syncPosition(offset(tabsById.get(listId)) + distance, Infinity, true);
+  }
+
+  function previewOrder(listId, index) {
+    const tab = tabsById.get(listId);
+    const order = [...strip.children];
+    const changed = order.indexOf(tab) !== index;
+    const visible = !strip.inert && strip.clientWidth;
+    const animate = changed && visible && !reducedMotion();
+    const before = animate ? tabs.map(peer => peer.getBoundingClientRect().left + strip.scrollLeft) : [];
+    if (changed) {
+      const peers = order.filter(peer => peer !== tab);
+      strip.insertBefore(tab, peers[index]);
+    }
+    if (!visible || (!changed && dragTab === tab)) return;
+    if (changed) {
+      for (const peer of tabs) tabShifts.get(peer)?.cancel();
+    }
+    transformIndicator();
+    markDragTab(tab);
+    strip.scrollLeft = centeredTabPosition(tab);
+    if (!animate) return;
+    const shifts = tabs.map((peer, i) => before[i] - peer.getBoundingClientRect().left - strip.scrollLeft);
+    for (const [i, peer] of tabs.entries()) {
+      if (!shifts[i]) continue;
+      tabShifts.set(peer, peer.animate({ translate: [`${shifts[i]}px`, '0px'] }, {
+        duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)',
+      }));
+    }
+  }
+
+  function finishDrag() {
+    if (!dragTab) return;
+    markDragTab(null);
+    sync();
+    const selected = currentTab();
+    if (selected && !transformedIndicator && !strip.inert && strip.clientWidth) {
+      strip.scrollLeft = centeredTabPosition(selected);
     }
   }
 
@@ -357,5 +415,5 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const tab = event.target.closest('.list-tab');
     if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();
   });
-  return { cancel, interrupt, show, sync };
+  return { cancel, interrupt, show, sync, previewTask, previewOrder, finishDrag };
 }

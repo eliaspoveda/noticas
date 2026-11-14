@@ -574,16 +574,12 @@ function editTaskField(trigger) {
 function moveList(listId, index, { render = false } = {}) {
   const lists = current()?.lists ?? [];
   const from = lists.findIndex(list => list.id === listId);
-  if (from < 0 || from === index) return;
-  if (!dispatch({ type: 'list.move', listId, index }, {
+  if (from < 0) return false;
+  if (from === index) return true;
+  return dispatch({ type: 'list.move', listId, index }, {
     render,
     message: p.position(lists[from].name, index, lists.length),
-  }) || render) return;
-  const tab = listTab(listId);
-  const strip = tab.parentElement;
-  const peers = [...strip.children].filter(peer => peer !== tab);
-  strip.insertBefore(tab, peers[index] ?? null);
-  listNavigation.sync();
+  });
 }
 
 function updateListArrivalHighlights() {
@@ -768,9 +764,12 @@ function attachBoardDrags(board, tabs, keepNavigation) {
     },
   };
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
+  const onFinish = () => listNavigation?.finishDrag();
   const drags = [
-    attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory }),
-    attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren, getChildIds(listId, taskId) {
+    attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
+      onPreview: (id, index) => listNavigation?.previewOrder(id, index), onFinish }),
+    attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren,
+      onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
     } }),

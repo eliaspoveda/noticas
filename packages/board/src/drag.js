@@ -64,7 +64,10 @@ export function animateListReturn(list, tab, onSettle) {
 }
 
 // The preview order stays in the DOM until a successful drop.
-function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, announce, reducedMotion, pulse, canStart = () => true, onStart = () => {}, ghostHost = document.body }, type) {
+function attachReorderDrag({
+  board, onDrop, categoryStrip, onCategoryDrop, announce, reducedMotion, pulse,
+  canStart = () => true, onStart = () => {}, onPreview = () => {}, onFinish = () => {}, ghostHost = document.body,
+}, type) {
   let drag = null;
   let settlePrevious = null;
   const shifts = new WeakMap();
@@ -140,7 +143,11 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
     const i = items().indexOf(drag.element);
-    if (i !== drag.index) { drag.index = i; announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`); }
+    if (i !== drag.index) {
+      drag.index = i;
+      onPreview(drag.element.dataset[idKey], i);
+      announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`);
+    }
   }
   function frame(time) {
     if (!drag?.active) return;
@@ -183,6 +190,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
+    onPreview(drag.element.dataset[idKey], drag.index);
     announce(`${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
@@ -252,16 +260,21 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
       onCategoryDrop(previous.element.dataset[idKey], categoryTarget.dataset.category, arrival);
       if (previous.element.isConnected) {
         restoreOrder(previous);
+        onPreview(previous.element.dataset[idKey], previous.original.indexOf(previous.element));
+        onFinish();
         previous.element.classList.remove(placeholder);
       }
       pulse(12);
       return;
     }
-    if (cancelled) {
+    const rejected = lists && !cancelled && onDrop(previous.element.dataset[idKey], index) === false;
+    if (cancelled || rejected) {
       const before = positions(previous.element);
       restoreOrder(previous);
       flip(before);
+      onPreview(previous.element.dataset[idKey], previous.original.indexOf(previous.element));
     }
+    onFinish();
     const destination = dragRect(previous.element);
     const settle = () => {
       if (settlePrevious !== settle) return;
@@ -275,7 +288,10 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     if (lists || category) previous.element.classList.add('drop-settling');
     settleDragGhost(previous.ghost, destination, reducedMotion, settle);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
-    else { onDrop(previous.element.dataset[idKey], index); pulse(12); }
+    else if (!rejected) {
+      if (!lists) onDrop(previous.element.dataset[idKey], index);
+      pulse(12);
+    }
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
   }
@@ -315,6 +331,7 @@ function attachReorderDrag({ board, onDrop, categoryStrip, onCategoryDrop, annou
     const rect = dragRect(drag.element);
     positionGhost(rect.left, rect.top - liftOffset);
     drag.index = to;
+    onPreview(drag.element.dataset[idKey], to);
     announce(`Position ${to + 1} of ${list.length}. Enter to place; Escape to cancel.`);
   }
   board.addEventListener('keydown', event => {

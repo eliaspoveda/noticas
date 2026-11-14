@@ -377,7 +377,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   padding:0 12px; color:var(--muted); font-size:14px; user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.list-tab[aria-current] { color:var(--ink) }
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 @media(hover:hover) {
   .list-tab:hover { color:var(--ink) }
 }
@@ -385,7 +385,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   visibility:hidden; position:absolute; inset:auto 12px 3px; height:3px;
   border-radius:3px; background:var(--ink); transform-origin:left center; pointer-events:none
 }
-.list-tab[aria-current] .list-tab-indicator { visibility:visible }
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
+.list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:6px }
 .primary-button {
   min-height:40px; border-radius:20px; background:var(--primary-fill); color:var(--primary-ink);

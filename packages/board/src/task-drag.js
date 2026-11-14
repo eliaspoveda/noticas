@@ -19,6 +19,7 @@ function copyTaskCard(element) {
 export function attachTaskDrag({
   board, onDrop, announce, reducedMotion, pulse,
   getChildIds = () => [], previewChildren = () => true, canStart = () => true, onStart = () => {},
+  onListPreview = () => {}, onFinish = () => {},
 }) {
   let drag = null;
   let settlePrevious;
@@ -171,6 +172,7 @@ export function attachTaskDrag({
     const rect = board.getBoundingClientRect();
     const insideBoard = drag.y >= rect.top && drag.y <= rect.bottom && drag.x >= rect.left && drag.x <= rect.right;
     const target = insideBoard && listAt(drag.x);
+    if (insideBoard) onListPreview(drag.listId, drag.x - drag.startX + board.scrollLeft - drag.startScroll);
     drag.valid = Boolean(target);
     if (!target) {
       showTargetList(drag, null);
@@ -297,6 +299,7 @@ export function attachTaskDrag({
     confirmedArrow = null;
     onStart();
     drag.active = true;
+    drag.startScroll = board.scrollLeft;
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const sourceTasks = tasks(drag.source);
     drag.next = sourceTasks[sourceTasks.indexOf(drag.element) + 1] ?? null;
@@ -321,6 +324,7 @@ export function attachTaskDrag({
     drag.arrow.classList.add('task-drop-nesting-arrow');
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
+    onListPreview(drag.listId, 0);
     announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
       : 'Task picked up. Use arrows to move, or Shift and Left or Right to change indentation. Enter to place. Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
@@ -343,6 +347,7 @@ export function attachTaskDrag({
     for (const { preview } of previous.children) preview.remove();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
+    onFinish();
     let placed = false;
     if (!cancelled) {
       previous.element.dataset.listId = destination.list.dataset.list;
@@ -462,6 +467,7 @@ export function attachTaskDrag({
       }
     }
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    onListPreview(listFor(drag.element).dataset.list, 0);
     const rect = ghostRect(drag);
     drag.x = rect.left + drag.offsetX; drag.y = rect.top + drag.offsetY;
     follow();

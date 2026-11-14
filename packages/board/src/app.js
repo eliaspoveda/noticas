@@ -1306,13 +1306,17 @@ function closeDialog(force = false) {
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
-function positionTaskSearch() {
+function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
-  if (!searchScreen.open || !viewport) return;
-  searchScreen.style.setProperty('--search-viewport-top', `${viewport.offsetTop}px`);
-  searchScreen.style.setProperty('--search-viewport-left', `${viewport.offsetLeft}px`);
-  searchScreen.style.setProperty('--search-viewport-width', `${viewport.width}px`);
-  searchScreen.style.setProperty('--search-viewport-height', `${viewport.height}px`);
+  if (!surface.open || !viewport) return;
+  surface.style.setProperty('--dialog-viewport-top', `${viewport.offsetTop}px`);
+  surface.style.setProperty('--dialog-viewport-left', `${viewport.offsetLeft}px`);
+  surface.style.setProperty('--dialog-viewport-width', `${viewport.width}px`);
+  surface.style.setProperty('--dialog-viewport-height', `${viewport.height}px`);
+}
+function positionFullScreenDialogs() {
+  positionFullScreenDialog(searchScreen);
+  if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
 }
 function showTaskSearch(trigger) {
   activeInlineEdit?.();
@@ -1353,7 +1357,7 @@ function showTaskSearch(trigger) {
   if (isAndroid || narrow.matches) {
     searchScreen.append(form);
     searchScreen.showModal();
-    positionTaskSearch();
+    positionFullScreenDialog(searchScreen);
   }
   input.focus({ preventScroll: true });
   trackOverlayHistory();
@@ -1480,9 +1484,47 @@ function categoryNameDialog(id = null, returnTo) {
   };
   input.oninput = () => input.setCustomValidity('');
 }
-function addList() {
-  const categoryId = state.selectedId, listId = uid();
-  if (!categoryId || !dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
+function newListPage(categoryId, trigger) {
+  activeInlineEdit?.();
+  openDialog(`<form class="new-list-page">
+    <header>
+      ${iconButton('dialog.close', t.back, 'chevron-left', '', '')}
+      <h2 id="dialog-title">${t.newList}</h2>
+      <button class="primary-button" type="submit" disabled>${t.create}</button>
+    </header>
+    <div class="compact-dialog-body">
+      <div>
+        <label class="field-label" for="new-list-name">${t.listName}</label>
+        <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" required autofocus
+          autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
+      </div>
+      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
+    </div>
+  </form>`, trigger);
+  positionFullScreenDialog(dialog);
+  const form = dialog.querySelector('form');
+  const input = form.querySelector('input');
+  const create = form.querySelector('[type="submit"]');
+  dialogDirty = () => Boolean(input.value.trim());
+  input.addEventListener('input', () => { create.disabled = !input.value.trim(); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    const listId = uid();
+    if (!dispatch({ type: 'list.add', categoryId, id: listId, name }, { message: p.created(name) })) return;
+    closeDialog(true);
+    showList(listId, { animate: true });
+    listTab(listId)?.focus({ preventScroll: true });
+  });
+}
+
+function addList(trigger) {
+  const categoryId = state.selectedId;
+  if (!categoryId) return;
+  if (compactCategories()) return newListPage(categoryId, trigger);
+  const listId = uid();
+  if (!dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
   editListTitle(listId, { added: true });
 }
 
@@ -2053,7 +2095,7 @@ document.addEventListener('click', event => {
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true }); break;
-    case 'list.add': addList(); break;
+    case 'list.add': addList(target); break;
     case 'list.rename': editListTitle(id); break;
     case 'list.undo-move': undoListMove(); break;
     case 'list.menu': showMenu('list', id, target); break;
@@ -2245,9 +2287,9 @@ window.addEventListener('resize', () => {
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, panelTrigger());
 }
-window.addEventListener('resize', positionTaskSearch);
-window.visualViewport?.addEventListener('resize', positionTaskSearch);
-window.visualViewport?.addEventListener('scroll', positionTaskSearch);
+window.addEventListener('resize', positionFullScreenDialogs);
+window.visualViewport?.addEventListener('resize', positionFullScreenDialogs);
+window.visualViewport?.addEventListener('scroll', positionFullScreenDialogs);
 window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 reduce.addEventListener?.('change', cancelDialogMotion);

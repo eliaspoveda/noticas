@@ -231,19 +231,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   max-height:min(55dvh,480px); overflow:hidden; padding:8px 10px;
   border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
-#task-search-screen {
-  --search-result-highlight:var(--hover);
-  position:fixed; inset:var(--search-viewport-top,0px) auto auto var(--search-viewport-left,0px);
-  width:var(--search-viewport-width,100%); height:var(--search-viewport-height,100dvh);
+:is(#task-search-screen,#editor:has(>.new-list-page)) {
+  position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
   max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
   background:var(--paper); box-shadow:none; overflow:hidden
 }
+#task-search-screen { --search-result-highlight:var(--hover) }
 #task-search-screen[open] { animation:none }
-#task-search-screen::backdrop { background:var(--paper) }
+:is(#task-search-screen,#editor:has(>.new-list-page))::backdrop { background:var(--paper) }
 #task-search-screen .task-search {
   display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--board-gutter) 0; transition:none
 }
-:root:not([data-platform="android"]) #task-search-screen {
+:root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 #task-search-screen .search-field { display:flex; flex:none; gap:8px }
@@ -1040,6 +1040,20 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 #pairing-status:empty { position:absolute }
 .compact-dialog .discard-prompt { margin:0 }
 .compact-dialog .discard-prompt>div { flex-wrap:wrap }
+#editor[open]:has(>.new-list-page) { animation:none }
+.new-list-page { display:flex; flex-direction:column; height:100%; max-width:640px; margin-inline:auto }
+.new-list-page>header {
+  display:flex; flex:none; align-items:center; gap:12px; padding:8px 16px 8px 8px;
+  border-bottom:1px solid var(--panel-line)
+}
+.new-list-page>header .icon-button { width:48px; height:48px; flex:none }
+.new-list-page h2 { flex:1; font-size:20px; font-weight:500; letter-spacing:normal; margin:0 }
+.new-list-page .primary-button { min-height:48px }
+.new-list-page .primary-button:disabled { box-shadow:none; background:var(--primary-fill) }
+.new-list-page .compact-dialog-body { padding:24px 20px }
+#new-list-name { font-size:16px; min-height:48px; border-radius:8px; background:var(--panel) }
+.new-list-page .danger-text,.new-list-page .discard-prompt { margin:0 }
+.new-list-page .discard-prompt>div { flex-wrap:wrap }
 #task-discard-confirmation {
   width:min(350px,calc(100vw - 48px)); border-radius:24px
 }

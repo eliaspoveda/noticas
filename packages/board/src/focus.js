@@ -3,7 +3,13 @@ export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
 // Scripted focus can inherit :focus-visible from a text field after a click.
 const root = document.documentElement;
 let pointerInput = false;
-document.addEventListener('pointerdown', () => {
+function updateMouseHover(event) {
+  root.classList.toggle('mouse-hover', event.pointerType === 'mouse');
+}
+// Layout changes can fire pointerover for a stationary mouse after a touch.
+document.addEventListener('pointermove', updateMouseHover, { capture: true, passive: true });
+document.addEventListener('pointerdown', event => {
+  updateMouseHover(event);
   pointerInput = true;
   root.classList.add('pointer-focus');
 }, true);

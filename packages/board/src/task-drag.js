@@ -270,7 +270,7 @@ export function attachTaskDrag({
     }
     return ghost;
   }
-  function separateChildLandings({ element: parent, children }) {
+  function separateChildLandings({ element: parent, children, mouse }) {
     // Capture the starting positions before taking any rows out of the floating group.
     const separate = children
       .filter(({ element }) => element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task)
@@ -281,6 +281,7 @@ export function attachTaskDrag({
       const highlight = element.querySelector('.task-highlight');
       const target = highlight.getBoundingClientRect();
       const ghost = createDragGhost(row, document.body, target, 'task-drag-ghost', true);
+      if (mouse) ghost.classList.add('mouse-drag');
       ghost.style.transform = `translate3d(${origin.left}px, ${origin.top}px, 0)`;
       sizeGhostToHighlight({ element, ghost, highlight, children: [] }, target);
       return [{ ghost, target }];
@@ -301,6 +302,7 @@ export function attachTaskDrag({
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.ghost = createTaskGhost(rect);
+    if (drag.mouse) drag.ghost.classList.add('mouse-drag');
     showTargetList(drag, drag.list);
     sizeGhostToHighlight(drag, rect);
     follow();
@@ -475,7 +477,8 @@ export function attachTaskDrag({
     if (!element || event.target.closest('a, button:not(.task-field-edit), input, label, textarea, select')) return;
     if (element.querySelector('.task-inline-input')) { announce('Finish editing this task before moving it.'); return; }
     const touch = event.pointerType === 'touch';
-    prepare(element, { touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY });
+    const mouse = event.pointerType === 'mouse';
+    prepare(element, { touch, mouse, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY });
   });
   board.addEventListener('keydown', event => {
     const element = event.target.closest('[data-task]');

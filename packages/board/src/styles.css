@@ -351,8 +351,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:none; flex-shrink:0; padding-inline-end:var(--board-gutter); margin-bottom:8px
 }
 .list-tabs {
+  --tab-fade-width:24px;
   position:relative; display:flex; flex:1; min-width:0; padding-inline-start:var(--board-gutter);
-  overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none
+  padding-inline-end:var(--tab-fade-width); scroll-padding-inline-end:var(--tab-fade-width);
+  overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+  mask-image:linear-gradient(to left,transparent,#000 var(--tab-fade-width))
 }
 :root[data-platform="android"] .list-navigation { display:flex }
 .list-navigation>.icon-button { flex:none; min-width:44px; height:44px }
@@ -524,7 +527,7 @@ input.list-title-input[type="text"] {
   transition:opacity var(--hover-highlight-transition)
 }
 .category-actions>:is([data-action="search"],[data-action="settings"],[data-action="account.menu"])::after,
-.category-tab-actions>button::after {
+.category-tab-actions>button::after,.list-navigation>.icon-button::after {
   width:36px; height:36px; margin:auto
 }
 #desktop-category-picker[data-action="category.picker"]::after { width:auto }
@@ -1472,6 +1475,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
     outline-color:Highlight; outline-offset:2px
   }
+  .list-tabs { mask-image:none }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
 }

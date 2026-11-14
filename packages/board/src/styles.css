@@ -1127,9 +1127,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .category-drop-placeholder { background:var(--hover); border-radius:8px }
 .category-drop-placeholder>* { opacity:0 }
 .category-drag-ghost { background:var(--hover); border-radius:8px }
-.category-tab.drag-ghost {
-  background:var(--surface); outline:1px solid var(--panel-line); outline-offset:-1px
-}
+.category-tab.drag-ghost { background:var(--surface) }
 .managed-categories .category-drop-placeholder {
   background:color-mix(in srgb,var(--control-hover) 60%,var(--panel)); border-top-color:transparent
 }
@@ -1411,7 +1409,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
-  #active-category { border:0 }
+  #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }
   .settings-haptics input:checked+.settings-switch::before { background:Highlight }

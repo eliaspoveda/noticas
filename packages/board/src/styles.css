@@ -895,8 +895,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
 .empty-board-button svg { width:22px; height:22px }
 .empty-board-button[hidden] { visibility:hidden }
+.popover-backdrop { position:fixed; inset:0; z-index:102; touch-action:none }
 .popover-menu {
-  position:fixed; z-index:45; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
+  position:fixed; z-index:103; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
   box-shadow:var(--panel-shadow); border:1px solid var(--panel-line); border-radius:var(--panel-radius);
   overflow:auto; overscroll-behavior:contain
 }

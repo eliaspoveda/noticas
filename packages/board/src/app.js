@@ -1035,8 +1035,9 @@ function dismissUndoToast() {
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
   if (!animate) menuExit?.cancel();
   if (!menu) return;
-  const { element, trigger, collapsedTransform } = menu;
+  const { element, backdrop, trigger, collapsedTransform } = menu;
   menu = null;
+  backdrop.remove();
   trigger.setAttribute('aria-expanded', 'false');
   element.inert = true;
   if (trigger.id === 'desktop-category-picker') categoryOverflow?.fit();
@@ -1102,7 +1103,16 @@ function showMenu(kind, id, trigger, point) {
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
       + button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs);
   }
-  (trigger.closest('dialog') || document.body).append(el);
+  const backdrop = document.createElement('div');
+  backdrop.className = 'popover-backdrop';
+  backdrop.setAttribute('aria-hidden', 'true');
+  backdrop.addEventListener('pointerdown', event => event.preventDefault());
+  backdrop.addEventListener('contextmenu', event => event.preventDefault());
+  backdrop.addEventListener('click', event => {
+    event.stopPropagation();
+    closeMenu();
+  });
+  (trigger.closest('dialog') || document.body).append(backdrop, el);
   const rect = trigger.getBoundingClientRect();
   const margin = 8, gap = 6;
   const spaceBelow = innerHeight - rect.bottom - gap - margin;
@@ -1120,7 +1130,7 @@ function showMenu(kind, id, trigger, point) {
   const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
   el.style.transformOrigin = `${originX}px ${originY}px`;
   const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
-  menu = { element: el, trigger, kind, collapsedTransform };
+  menu = { element: el, backdrop, trigger, kind, collapsedTransform };
   if (!reduce.matches) {
     el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
       duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',

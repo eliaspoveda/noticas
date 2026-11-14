@@ -22,7 +22,8 @@
   --field-line:light-dark(#73777c,#8e918f);
   --subtle:light-dark(#64686e,#9aa0a6);
   --task-ink:light-dark(#383b40,#c4c7c5);
-  --task-hover:light-dark(#00000006,#ffffff04);
+  --hover-highlight:light-dark(#0000000a,#ffffff08);
+  --hover-highlight-transition:220ms ease;
   --scroll-thumb:light-dark(#a5a9ae,#777b80);
   --focus:var(--ink);
   --selected:light-dark(#dedede,#424242);
@@ -74,6 +75,9 @@ button {
   background:none;
   touch-action:manipulation;
   transition:background 140ms,box-shadow 140ms,color 140ms
+}
+:where(button,.theme-option,.settings-haptics) {
+  position:relative; isolation:isolate; --hover-highlight-opacity:0
 }
 button:disabled { cursor:default; opacity:.4 }
 svg { width:20px; height:20px; flex-shrink:0 }
@@ -143,8 +147,9 @@ a { color:inherit; text-underline-offset:3px }
 .account-switch-error { margin:0 }
 .account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
-.icon-button:hover:where(:enabled:not([data-action="account.menu"],[data-action="search"],[data-action="board.scroll"])) {
-  background:var(--task-hover); color:var(--ink)
+.mouse-hover .icon-button:hover:where(:enabled:not([data-action="account.menu"],[aria-disabled="true"])),
+.mouse-hover .search-history-heading button:enabled:hover {
+  color:var(--ink)
 }
 #app { height:100dvh }
 main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
@@ -175,39 +180,17 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
-.category-actions>[data-action="search"],
-.category-tab-actions>:is([data-action="category.add"],[data-action="category.manage"]) {
-  position:relative; isolation:isolate
-}
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
-.category-actions>[data-action="search"]::before,
-.category-tab-actions>:is([data-action="category.add"],[data-action="category.manage"])::after {
-  content:''; position:absolute; z-index:-1; inset:0; margin:auto;
-  width:var(--category-pill-height); height:var(--category-pill-height); border-radius:50%;
-  background:var(--category-control-highlight,transparent); transition:background 140ms
-}
-@media (hover:hover) {
-  .category-actions>[data-action="search"]:hover,
-  :where(body:not(:has(>.category-tab.drag-ghost))) .category-tab-actions>:is([data-action="category.add"],[data-action="category.manage"]):hover {
-    --category-control-highlight:var(--task-hover); color:var(--ink)
-  }
-}
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
-  --category-control-highlight:var(--hover); color:var(--ink)
+  background:var(--hover); color:var(--ink)
 }
 .account-avatar {
   display:grid; place-items:center; flex:none; width:28px; height:28px;
   border:1px solid var(--line); border-radius:50%;
-  font-size:14px; font-weight:400; line-height:1; text-transform:uppercase;
-  transition:background-color 140ms
+  font-size:14px; font-weight:400; line-height:1; text-transform:uppercase
 }
 .account-avatar svg { display:block; width:15px; height:15px }
 .icon-button>.account-avatar { width:24px; height:24px }
-@media (hover:hover) {
-  .icon-button[data-action="account.menu"]:hover>.account-avatar {
-    background-color:var(--task-hover)
-  }
-}
 .task-search {
   --search-width:min(30vw,240px);
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
@@ -268,9 +251,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(:root:not(.pointer-focus)) .search-result:focus-visible {
   background:var(--search-result-highlight,var(--paper))
 }
-@media (hover:hover) {
-  .search-result:hover { background:var(--task-hover) }
-}
 .search-result:focus-visible { outline-offset:-2px }
 .search-history-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding-inline-start:6px
@@ -285,9 +265,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-history-row .icon-button svg { width:16px; height:16px }
 .search-history-heading button:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
 .search-history-heading button:active { background:var(--control-hover) }
-@media (hover:hover) {
-  .search-history-heading button:hover { background:var(--task-hover); color:var(--ink) }
-}
 .search-result-title { font-weight:600; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-meta { font-size:12px }
@@ -300,7 +277,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab-actions { display:flex; flex:none; align-items:center; gap:8px }
 .category-tabs:not(:empty) + .category-tab-actions { padding-inline-start:16px }
-.category-tab-actions>[data-action="category.add"]:hover { background:transparent }
 .category-navigation [data-action="category.add"] { flex:none; outline-offset:-2px }
 .category-tabs {
   position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
@@ -323,7 +299,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab-content::before,.category-tab .category-name { grid-area:1/1 }
 .category-tab-content::before { content:attr(data-label); visibility:hidden; overflow:hidden; font-weight:600 }
 .category-tab .category-name { contain:inline-size }
-.category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
+.mouse-hover .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
 .category-tab[aria-selected="true"] { font-weight:600 }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; border-radius:inherit;
@@ -363,9 +339,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #desktop-category-picker[aria-expanded="true"] {
   color:var(--ink); background:var(--hover)
 }
-:where(body:not(:has(>.category-tab.drag-ghost))) #desktop-category-picker[data-action="category.picker"]:hover {
-  color:var(--ink); background:var(--task-hover)
-}
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity 180ms ease }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
@@ -391,9 +364,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
-@media(hover:hover) {
-  .list-tab:hover { color:var(--ink) }
-}
+.mouse-hover .list-tab:hover { color:var(--ink) }
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto 12px 3px; height:3px;
   border-radius:3px; background:var(--ink); transform-origin:left center; pointer-events:none
@@ -408,15 +379,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   min-height:40px; border-radius:20px; background:var(--primary-fill); color:var(--primary-ink);
   padding:10px 20px; font-size:14px; font-weight:500; white-space:nowrap
 }
-:is(.primary-button,.danger-button):enabled:hover {
-  background-image:linear-gradient(var(--task-hover),var(--task-hover))
-}
 .primary-button svg { width:18px; height:18px }
 .secondary-button {
   min-height:40px; border:1px solid var(--line); border-radius:20px;
   padding:9px 20px; background:transparent; color:var(--ink); font-size:14px
 }
-.secondary-button:enabled:hover { background:var(--task-hover) }
 .board {
   display:flex; align-items:flex-start; gap:var(--board-gap,8px); overflow:auto hidden; padding:0 var(--board-gutter) 18px;
   flex:1; min-height:0; scroll-padding:var(--board-gutter); overscroll-behavior-x:contain;
@@ -433,26 +400,17 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
   position:relative; border-radius:6px
 }
-.board-navigation>.icon-button:where(:hover,.pointer-pressed) {
-  --chevron-background:var(--task-hover);
-  color:var(--ink)
-}
+.board-navigation>.icon-button.pointer-pressed { color:var(--ink); --hover-highlight-opacity:1 }
 .board-navigation>.icon-button:is(.pointer-pressed,.key-pressed) {
   --chevron-scale:.88;
   --chevron-scale-transition:scale 55ms ease-out
 }
 .board-navigation>.icon-button[aria-disabled="true"]:not(.pointer-pressed,.key-pressed) {
-  --chevron-background:transparent;
   opacity:.4; cursor:default; color:var(--muted)
-}
-.board-navigation>.icon-button::before {
-  content:''; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
-  background:var(--chevron-background,transparent);
-  transition:background 140ms,var(--chevron-scale-transition)
 }
 .board-navigation>.icon-button>svg { position:relative; transition:var(--chevron-scale-transition) }
 @media (prefers-reduced-motion:no-preference) {
-  .board-navigation>.icon-button::before,.board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
+  .board-navigation>.icon-button::after,.board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
 }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
@@ -466,7 +424,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .board-add-list svg { width:16px; height:16px }
 .board-add-list:focus-visible { background:var(--hover); color:var(--ink) }
-.board-add-list:hover { background:var(--task-hover); color:var(--ink) }
+.mouse-hover .board-add-list:hover { color:var(--ink) }
 .list-head {
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
   flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:2px
@@ -517,7 +475,6 @@ input.list-title-input[type="text"] {
   /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
   justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
 }
-.list-head>[data-action="task.add"]:hover { background:none; color:var(--ink) }
 .list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { grid-area:1 / 2; border-radius:8px }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
@@ -545,13 +502,25 @@ input.list-title-input[type="text"] {
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-drag-ghost { border-radius:8px }
-.task-highlight,:is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
-  border-radius:8px;
-  position:absolute; z-index:-1;
-  background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
+.task-highlight,
+:where(button,.completed-toggle,.list-reorder-row,.theme-option,.settings-haptics)::after {
+  content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
+  border-radius:8px; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
+  transition:opacity var(--hover-highlight-transition)
 }
-.completed-toggle::after { content:''; inset:0 var(--task-highlight-inset) }
-:is(.list-head>[data-action="task.add"],.list-reorder-row)::after { content:''; inset:0 }
+.completed-toggle::after { inset-inline:var(--task-highlight-inset) }
+:where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
+.board-navigation>.icon-button::after {
+  transition:opacity var(--hover-highlight-transition),var(--chevron-scale-transition)
+}
+:where(.mouse-hover) :where(
+  button:enabled:not([aria-disabled="true"],.task-field-edit,.list-reorder-handle,.list-title-drag,
+    .drag-ghost,.list-drop-target,.list-drop-arrival),
+  .theme-option,.settings-haptics:has(input:enabled)
+):hover { --hover-highlight-opacity:1 }
+:where(.mouse-hover body:has(>.category-tab.drag-ghost)) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
+  --hover-highlight-opacity:0
+}
 .task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
@@ -559,19 +528,22 @@ input.list-title-input[type="text"] {
   inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
     var(--task-highlight-inline-end)
 }
-:where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
-:where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   :is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
-  transition:opacity 220ms ease
+  transition:none
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row):hover {
-  --task-hover-opacity:1
+  :is(.task:not(.task-drop-placeholder,.task-completing,:has(.icon-button:hover)),.completed-toggle,.list-reorder-row):hover {
+  --hover-highlight-opacity:1
+}
+:where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="task.add"] {
+  --hover-highlight-opacity:0
 }
 /* Match the drag preview's highlight before revealing the hovered item. */
 :where(.mouse-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover,
 :where(.mouse-hover #editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-row.drop-placeholder:hover {
-  --task-hover-opacity:1
+  --hover-highlight-opacity:1
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is([data-action="task.menu"],.task-highlight),
@@ -661,7 +633,7 @@ input.list-title-input[type="text"] {
   min-height:0
 }
 .task-drag-ghost { background-color:var(--surface) }
-.task-drag-ghost.mouse-drag { background-image:linear-gradient(var(--task-hover),var(--task-hover)) }
+.task-drag-ghost.mouse-drag { background-image:linear-gradient(var(--hover-highlight),var(--hover-highlight)) }
 .task-drag-group { display:flex; flex-direction:column }
 .task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
 .task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }
@@ -758,7 +730,9 @@ input.list-title-input[type="text"] {
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+    .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { pointer-events:none }
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"])>svg { opacity:0 }
 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }
@@ -810,7 +784,6 @@ input.list-title-input[type="text"] {
 :where(:root:not(.pointer-focus)) .popover-menu button:focus-visible {
   background:var(--paper); outline-offset:-3px
 }
-.popover-menu button:enabled:hover { background:var(--task-hover) }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .category-picker-menu [role="menuitemradio"] { justify-content:space-between }
@@ -869,10 +842,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:48px; padding:0 0 0 8px; border:0; font-size:16px
 }
 .list-reorder-row { position:relative; isolation:isolate; cursor:grab; user-select:none; -webkit-touch-callout:none }
-.list-reorder-row.drag-ghost { --task-hover-opacity:1 }
+.list-reorder-row.drag-ghost { --hover-highlight-opacity:1 }
 .list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
-.list-reorder-handle:hover { background:transparent; color:var(--muted) }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 16px 8px }
 .compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
@@ -888,9 +860,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
     margin-block:6px; padding:8px 10px; color:var(--ink); background:var(--panel);
     border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
-  #share-destination option { min-height:44px; padding:8px 6px; border-radius:8px; overflow-wrap:anywhere }
+  #share-destination option {
+    min-height:44px; padding:8px 6px; border-radius:8px; overflow-wrap:anywhere;
+    transition:background-color var(--hover-highlight-transition)
+  }
   #share-destination option:focus-visible { background:var(--paper) }
-  #share-destination option:hover { background:var(--task-hover) }
+  .mouse-hover #share-destination option:hover { background:var(--hover-highlight) }
 }
 .qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
 .qr-preview[hidden] { display:none }
@@ -929,7 +904,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .task-screen-panel .icon-button { width:48px; height:48px }
 .task-screen-save { min-height:48px; padding-inline:16px; border-radius:24px; font-weight:500 }
-.task-screen-save:enabled:hover { background:var(--task-hover) }
 .task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
 [data-action="task.screen-menu"] svg { transform:rotate(90deg) }
 [data-action="task.screen-menu"][aria-expanded="true"] { background:var(--hover); color:var(--ink) }
@@ -1008,7 +982,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 :where(:root:not(.pointer-focus)) .task-list-choices button:focus-visible {
   background:var(--paper); outline-offset:-3px
 }
-.task-list-choices button:enabled:hover { background:var(--task-hover) }
 .task-list-choices button:not([aria-current]) svg { visibility:hidden }
 @keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
@@ -1123,7 +1096,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 #task-discard-confirmation .compact-dialog-body { padding:0 22px 16px }
 #task-discard-confirmation .dialog-actions { border-top:0; padding:8px 20px 14px }
 #task-discard-confirmation button { min-height:44px; padding:0 14px; border-radius:22px }
-#task-discard-confirmation button:hover { background:var(--task-hover) }
 .completed-section:has(.search-target)::details-content { transition:none }
 .task.search-target:focus-visible { outline-offset:-2px }
 .backup-restore-error:empty { position:absolute }
@@ -1189,7 +1161,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px;
   margin-inline:-6px; padding:8px 6px; border-radius:8px; text-align:start
 }
-.settings-actions>button:enabled:hover { background:var(--task-hover) }
 .about-details { display:grid; gap:12px; margin:0; line-height:1.45 }
 .about-details div { display:grid; gap:2px }
 .about-details dt { color:var(--muted); font-size:13px }
@@ -1200,12 +1171,11 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   display:flex; align-items:center; gap:10px; min-height:44px; margin-inline:-6px;
   padding:6px; border-radius:8px; cursor:pointer
 }
-.theme-option:hover { background:var(--task-hover) }
 .theme-option input { width:16px; height:16px; margin:0; accent-color:var(--ink); cursor:inherit }
 .theme-status { margin:0; font-size:12px; line-height:1.6 }
 .theme-status:empty { display:none }
-.settings-actions>button[aria-haspopup="dialog"]::after {
-  content:""; flex:none; width:6px; height:6px; margin-inline-end:3px;
+.settings-actions>button[aria-haspopup="dialog"]::before {
+  content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:3px;
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
 .settings-haptics {
@@ -1249,7 +1219,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
 .toast-undo { color:var(--toast-ink); font-size:14px; font-weight:600; padding:7px 9px; border-radius:6px; min-height:36px }
-.toast-undo:hover { background:var(--task-hover) }
 #storage-warning { margin:0 var(--board-gutter) 8px }
 #category-manager-warning { margin:0 16px 8px }
 .storage-warning:not([hidden]) {
@@ -1266,7 +1235,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .storage-warning .text-button {
   min-height:44px; padding:0 10px; border-radius:6px; font-weight:600; text-decoration:underline; text-underline-offset:3px
 }
-.storage-warning .text-button:hover { background:var(--task-hover) }
 .storage-warning button[hidden] { display:none }
 #sync-notice:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-shrink:0; gap:12px;

@@ -818,9 +818,15 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
 
 function updateListScroll(body) {
   const fadeDistance = 16;
-  const opacity = Math.max(0, Math.min(1, body.scrollTop / fadeDistance));
-  body.parentElement.style.setProperty('--list-divider-opacity', opacity);
-  if (hasListScrollbar) body.querySelector('.list-scrollbar').value = Math.round(body.scrollTop);
+  const { parentElement: list, scrollTop } = body;
+  const opacity = Math.max(0, Math.min(1, scrollTop / fadeDistance));
+  list.style.setProperty('--list-divider-opacity', opacity);
+  const control = hasListScrollbar ? body.querySelector('.list-scrollbar') : null;
+  if (control) control.value = Math.round(scrollTop);
+  if (list.hasAttribute('data-overflowing')) {
+    const limit = control ? Number(control.max) : body.scrollHeight - body.clientHeight;
+    list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
+  }
 }
 
 function restoreListScroll(board, offsets) {
@@ -861,7 +867,9 @@ function observeListPadding(board, onResize) {
       const body = content.parentElement;
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
-      const overflowing = mobile && body.scrollHeight > body.clientHeight;
+      // Measure overflow before counting the extra space below the card.
+      const overflowing = mobile && !hasListScrollbar && body.scrollHeight - body.clientHeight
+        > (parseFloat(getComputedStyle(body).getPropertyValue('--list-end-gap')) || 0);
       return { body, clearance, overflowing };
     });
     for (const { body, clearance, overflowing } of listMeasurements) {
@@ -874,9 +882,11 @@ function observeListPadding(board, onResize) {
     for (const { body, content, control } of scrollbars) {
       const { clientHeight } = body;
       const contentHeight = content.offsetHeight;
-      const scrollHeight = Math.round(contentHeight + parseFloat(getComputedStyle(body).paddingBottom));
+      const style = getComputedStyle(body);
+      const scrollHeight = Math.round(contentHeight + parseFloat(style.paddingBottom));
       const limit = scrollHeight - clientHeight;
-      body.parentElement.toggleAttribute('data-overflowing', mobile && limit > 0);
+      const endGap = parseFloat(style.getPropertyValue('--list-end-gap')) || 0;
+      body.parentElement.toggleAttribute('data-overflowing', mobile && limit > endGap);
       control.hidden = !clientHeight || limit <= 0;
       if (control.hidden) continue;
       control.max = limit;
@@ -885,6 +895,9 @@ function observeListPadding(board, onResize) {
       const trackHeight = Math.min(clientHeight, contentHeight);
       control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
       control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
+    }
+    for (const { body } of listMeasurements) {
+      if (body.parentElement.hasAttribute('data-overflowing')) updateListScroll(body);
     }
     refreshScrollbarHighlights();
     onResize?.();

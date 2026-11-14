@@ -494,8 +494,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-body {
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:var(--list-scrollbar-thumb) transparent;
-  padding-bottom:max(calc(12px + env(safe-area-inset-bottom)),var(--list-bottom-clearance,0px));
-  scroll-padding-bottom:max(env(safe-area-inset-bottom),var(--list-bottom-clearance,0px));
+  padding-bottom:calc(max(calc(12px + env(safe-area-inset-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  scroll-padding-bottom:calc(max(env(safe-area-inset-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
 }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost,>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
@@ -1536,7 +1536,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
   .board { padding-bottom:0 }
-  .board > .list[data-overflowing] { border-end-start-radius:0; border-end-end-radius:0 }
+  .board > .list[data-overflowing] {
+    --list-end-gap:12px;
+    border-end-start-radius:0; border-end-end-radius:0;
+    /* The bottom of the card travels with the end of the task content. */
+    clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
+      calc(var(--list-end-gap) + env(safe-area-inset-bottom) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
+  }
   .list-head h2 { font-size:18px }
   body { --storage-warning-bottom:calc(16px + env(safe-area-inset-bottom)) }
   .storage-warning:not([hidden]) {

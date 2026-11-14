@@ -804,7 +804,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
 }
 
 function updateListDivider(body) {
-  const fadeDistance = 8;
+  const fadeDistance = 16;
   const opacity = Math.max(0, Math.min(1, body.scrollTop / fadeDistance));
   body.parentElement.style.setProperty('--list-divider-opacity', opacity);
 }

@@ -1787,20 +1787,21 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
       return true;
     },
     restoreBoard(edited) {
+      closeMenu(false, { animate: false });
       if (edited) renderApp();
       return app.querySelector(`[data-task="${taskId}"]`);
     },
-    onClose({ restored, action }) {
+    onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
-      closeMenu(false);
-      // An in-app dismissal must leave the task's history entry too.
-      if (!android && window.history.state?.noticasTask === taskId) {
-        backFromScreen();
-      }
       if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
+      if (!android) {
+        // History may change again while the dialog is animating out.
+        if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();
+        else restoreTaskScreen();
+      }
       sync?.wake();
     },
   });
@@ -1816,7 +1817,10 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
 function restoreTaskScreen() {
   const taskId = window.history?.state?.noticasTask;
   if (taskId === activeTaskScreen?.taskId) return;
-  activeTaskScreen?.close();
+  if (activeTaskScreen) {
+    activeTaskScreen.close(undefined, { fromHistory: true });
+    return;
+  }
   if (!taskId || dialog.open || categoryManager.open) return;
   const category = state.categories.find(cat => cat.lists.some(list => list.tasks.some(task => task.id === taskId)));
   if (!category) return;

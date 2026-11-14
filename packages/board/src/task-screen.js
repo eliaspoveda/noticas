@@ -78,6 +78,7 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
   let edited = false;
   let restoreSubtaskFocus = false;
   let stopOpening;
+  let closing = false;
   const events = new AbortController();
   const { signal } = events;
 
@@ -163,25 +164,34 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
     return commitTask() && subtaskEdits.every(save => save()) && commitDraft();
   }
 
-  function close(action) {
+  function close(action, { fromHistory = false } = {}) {
+    if (closing) return true;
     if (!commit()) return false;
+    closing = true;
     stopOpening?.();
-    events.abort();
     if (picker.open) picker.close();
     const restored = restoreBoard(edited);
+    const finish = () => {
+      events.abort();
+      dialog.close();
+      dialog.classList.remove('task-screen-closing');
+      dialog.replaceChildren();
+      onClose({ restored, action, fromHistory });
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return true;
+    }
+
     const destination = !action && restored?.dataset.listId === sourceCard.dataset.listId ? restored : null;
     setTransitionOrigin(dialog, destination);
     animateTaskScreenFields(dialog, destination, title, check, false);
-    dialog.close();
-    dialog.inert = true;
-    // Keep the outgoing editor visible while the browser animates it out of the top layer.
-    const clear = () => {
-      if (!dialog.open && surface.isConnected) dialog.replaceChildren();
-    };
-    const transitions = dialog.getAnimations({ subtree: true });
-    if (transitions.length) void Promise.allSettled(transitions.map(animation => animation.finished)).then(clear);
-    else clear();
-    onClose({ restored, action });
+    // Keep the dialog in the top layer until the surface and fields have both finished moving.
+    surface.inert = true;
+    dialog.classList.add('task-screen-closing');
+    const fieldLayer = dialog.querySelector('.task-screen-flight');
+    const animations = [...surface.getAnimations(), ...(fieldLayer?.getAnimations({ subtree: true }) ?? [])];
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
     return true;
   }
   const back = () => picker.open ? picker.close() : close();

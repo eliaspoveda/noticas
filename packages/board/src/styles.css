@@ -890,22 +890,16 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen .task-screen-flight .task-check > span { margin:0 }
 [data-task-flight-hidden] { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
-  #task-screen {
-    /* Keep the exit above the board when the browser removes the dialog from the top layer immediately. */
-    z-index:100;
-    transition:display 190ms allow-discrete,overlay 190ms allow-discrete
-  }
   .task-screen-surface {
     opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0));
     transition:clip-path 190ms ease-in,opacity 190ms ease-in
   }
-  #task-screen[open] > .task-screen-surface {
+  #task-screen[open]:not(.task-screen-closing) > .task-screen-surface {
     opacity:1; clip-path:inset(0 round 0);
     transition-duration:220ms,150ms; transition-timing-function:var(--ease)
   }
-  #task-screen:not([open]) { pointer-events:none }
   @starting-style {
-    #task-screen[open] > .task-screen-surface { opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0)) }
+    #task-screen[open]:not(.task-screen-closing) > .task-screen-surface { opacity:0; clip-path:var(--task-screen-origin,inset(0 round 0)) }
   }
 }
 :root:not([data-platform="android"]) .task-screen-surface {

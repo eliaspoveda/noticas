@@ -1066,16 +1066,19 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog .discard-prompt { margin:0 }
 .compact-dialog .discard-prompt>div { flex-wrap:wrap }
 #editor[open]:has(>.new-list-page) { animation:none }
-.new-list-page { display:flex; flex-direction:column; height:100%; max-width:640px; margin-inline:auto }
+.new-list-page { display:flex; flex-direction:column; height:100% }
 .new-list-page>header {
   display:flex; flex:none; align-items:center; gap:12px; padding:8px 16px 8px 8px;
   border-bottom:1px solid var(--panel-line)
 }
 .new-list-page>header .icon-button { width:48px; height:48px; flex:none }
 .new-list-page h2 { flex:1; font-size:20px; font-weight:500; letter-spacing:normal; margin:0 }
-.new-list-page .primary-button { min-height:48px }
-.new-list-page .primary-button:disabled { box-shadow:none; background:var(--primary-fill) }
-.new-list-page .compact-dialog-body { padding:24px 20px }
+.new-list-page>.primary-button {
+  align-self:flex-end; flex:none; min-height:48px; margin:auto 16px 16px;
+  box-shadow:0 3px 12px #0003
+}
+.new-list-page>.primary-button:disabled { box-shadow:none; background:var(--primary-fill) }
+.new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:24px 20px }
 #new-list-name { font-size:16px; min-height:48px; border-radius:8px; background:var(--panel) }
 .new-list-page .danger-text,.new-list-page .discard-prompt { margin:0 }
 .new-list-page .discard-prompt>div { flex-wrap:wrap }

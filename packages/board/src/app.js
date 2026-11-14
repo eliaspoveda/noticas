@@ -1545,7 +1545,6 @@ function newListPage(categoryId, trigger) {
     <header>
       ${iconButton('dialog.close', t.back, 'chevron-left', '', '')}
       <h2 id="dialog-title">${t.newList}</h2>
-      <button class="primary-button" type="submit" disabled>${t.create}</button>
     </header>
     <div class="compact-dialog-body">
       <div>
@@ -1555,6 +1554,7 @@ function newListPage(categoryId, trigger) {
       </div>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
     </div>
+    <button class="primary-button" type="submit" disabled>${t.create}</button>
   </form>`, trigger);
   positionFullScreenDialog(dialog);
   const form = dialog.querySelector('form');
@@ -1568,9 +1568,12 @@ function newListPage(categoryId, trigger) {
     if (!name) return;
     const listId = uid();
     if (!dispatch({ type: 'list.add', categoryId, id: listId, name }, { message: p.created(name) })) return;
+    showList(listId);
     closeDialog(true);
-    showList(listId, { animate: true });
     listTab(listId)?.focus({ preventScroll: true });
+    if (!reduce.matches) {
+      document.getElementById(`board-list-${listId}`)?.animate({ opacity: [0, 1] }, { duration: 180, easing: 'ease-out' });
+    }
   });
 }
 

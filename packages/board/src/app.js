@@ -73,6 +73,9 @@ const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
 const compactCategories = () => isAndroid || narrow.matches;
+const listFadeDuration = 180;
+const listGapDuration = 160;
+const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
@@ -145,7 +148,8 @@ function showWorkspaceLimit(message) {
 }
 function dispatch(action, { render = true, message = '', focus = null } = {}) {
   if (render) activeInlineEdit?.();
-  const undoKind = action.type === 'undo' ? state.trash.at(-1)?.kind : null;
+  const undone = action.type === 'undo' ? state.trash.at(-1) : null;
+  const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
@@ -153,12 +157,19 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab:not([hidden])' : null;
   const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category;
   const animateLayout = render && layoutSelector && !reduce.matches;
-  const before = animateLayout && new Map(Array.from(app.querySelectorAll(layoutSelector),
-    el => [layoutId(el), el.getBoundingClientRect()]));
   const deletingList = action.type === 'list.delete' && compactCategories();
+  const restoringList = undoKind === 'list' && compactCategories();
+  const animateListSlide = deletingList || (restoringList && undone.categoryId === state.selectedId);
+  const restoringId = restoringList ? undone.entity.id : null;
+  const fadingList = restoringList && document.querySelector(`.board-outgoing .list-deleting[data-list="${CSS.escape(restoringId)}"]`);
+  // Undo can arrive before the outgoing board has finished fading.
+  const fadeStart = fadingList ? Number(getComputedStyle(fadingList).opacity) : 0;
+  const previousLayout = fadingList ? fadingList.parentElement : app;
+  const before = animateLayout && new Map(Array.from(previousLayout.querySelectorAll(layoutSelector),
+    el => [layoutId(el), el.getBoundingClientRect()]));
   const lists = deletingList ? current()?.lists : null;
   const deletedIndex = lists?.findIndex(list => list.id === action.listId) ?? -1;
-  const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : null;
+  const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : restoringId;
   const outgoing = animateLayout && deletingList && app.querySelector('#board');
   const deletedBounds = outgoing && before.get(action.listId);
   const boardBounds = deletedBounds && outgoing.getBoundingClientRect();
@@ -179,28 +190,40 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   }
   if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
   if (animateLayout) {
-    const board = deletingList ? app.querySelector('#board') : null;
+    const board = animateListSlide ? app.querySelector('#board') : null;
     if (showExit) {
       placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
       // Keep the gap visible before moving the remaining lists.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
-      animateBoardExit(outgoing, list, { duration: 180, hold: 160, onFinish: slide });
+      list.classList.add('list-deleting');
+      animateBoardExit(outgoing, list, { duration: listFadeDuration, hold: listGapDuration, onFinish: slide });
     } else slide();
 
     function slide() {
       const animations = [];
       // Keep scroll snap from using the lists' translated positions as snap points.
       board?.classList.add('list-layout-moving');
+      const restored = restoringId && document.getElementById(`board-list-${restoringId}`);
       for (const el of app.querySelectorAll(layoutSelector)) {
+        if (el === restored) continue;
         const old = before.get(layoutId(el));
         const rect = el.getBoundingClientRect();
         if (!old) el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 });
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
-        ], deletingList
-          ? { duration: 460, easing: 'ease-in-out' }
+        ], animateListSlide
+          ? listSlideTiming
           : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+      }
+      if (restored) {
+        const delay = animations.length && animateListSlide ? listSlideTiming.duration + listGapDuration : 0;
+        restored.inert = true;
+        const fade = restored.animate({ opacity: [fadeStart, 1] }, {
+          delay, duration: listFadeDuration, easing: 'ease-in', fill: 'backwards',
+        });
+        const reveal = () => { restored.inert = false; };
+        fade.finished.then(reveal, reveal);
       }
       if (board) Promise.allSettled(animations.map(animation => animation.finished))
         .then(() => board.classList.remove('list-layout-moving'));
@@ -1889,9 +1912,11 @@ function undo() {
   }
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
-  const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : deleted.kind === 'list' ? document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`) : null;
+  const restoredListFocus = deleted.kind === 'list' && (compactCategories() ? listTab(deleted.entity.id)
+    : document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`));
+  const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : restoredListFocus;
   if (deleted.kind === 'category') focusCategory();
-  else focus?.focus();
+  else if (focus) focus.focus({ preventScroll: compactCategories() && deleted.kind === 'list' });
 }
 document.addEventListener('contextmenu', event => {
   const tab = event.target.closest('.category-tab');
@@ -2104,7 +2129,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', () => {
   cancelDialogMotion();
-  settleBoardCrossfade?.();
+  settleBoardExit?.();
   boardNavigation?.cancel();
   listNavigation?.cancel();
   dragController?.cancel();

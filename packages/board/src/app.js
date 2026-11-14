@@ -179,9 +179,9 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     const board = deletingList ? app.querySelector('#board') : null;
     if (showExit) {
       placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
-      // Hold the old layout in place until the deleted list has faded out.
+      // Keep the gap visible before moving the remaining lists.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
-      animateBoardExit(outgoing, list, 180, slide);
+      animateBoardExit(outgoing, list, { duration: 180, hold: 160, onFinish: slide });
     } else slide();
 
     function slide() {
@@ -195,7 +195,9 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
-        ], { duration: deletingList ? 340 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        ], deletingList
+          ? { duration: 460, easing: 'ease-in-out' }
+          : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       if (board) Promise.allSettled(animations.map(animation => animation.finished))
         .then(() => board.classList.remove('list-layout-moving'));
@@ -705,9 +707,9 @@ function placeOutgoingBoard(outgoing, { left, top, width, height }, scrollLeft, 
   restoreListScroll(outgoing, listScroll);
 }
 
-function animateBoardExit(outgoing, target, duration, onFinish) {
+function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish }) {
   const fade = target.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration, easing: 'ease-out', fill: 'forwards',
+    duration, endDelay: hold, easing: 'ease-out', fill: 'forwards',
   });
   const settle = () => {
     if (settleBoardExit !== settle) return;
@@ -828,7 +830,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   refreshStatus();
   if (boardBounds) {
     placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
-    animateBoardExit(outgoing, outgoing, 180);
+    animateBoardExit(outgoing, outgoing, { duration: 180 });
   }
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }

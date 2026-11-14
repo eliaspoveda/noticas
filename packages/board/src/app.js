@@ -835,7 +835,8 @@ function observeListPadding(board, onResize) {
   const refreshScrollbarHighlights = trackScrollbarHighlights(board);
   function updatePadding() {
     const warningBounds = warning.getBoundingClientRect();
-    const floatingWarning = warningBounds.height && narrow.matches;
+    const mobile = narrow.matches;
+    const floatingWarning = warningBounds.height && mobile;
     notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
@@ -844,10 +845,12 @@ function observeListPadding(board, onResize) {
       const body = content.parentElement;
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
-      return { body, clearance };
+      const overflowing = mobile && body.scrollHeight > body.clientHeight;
+      return { body, clearance, overflowing };
     });
-    for (const { body, clearance } of listMeasurements) {
+    for (const { body, clearance, overflowing } of listMeasurements) {
       const { style } = body;
+      body.parentElement.toggleAttribute('data-overflowing', overflowing);
       if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         style.setProperty('--list-bottom-clearance', clearance);
       }
@@ -856,7 +859,7 @@ function observeListPadding(board, onResize) {
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
-  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head')]) {
+  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {
     observer.observe(element);
   }
   observer.observe(warning);

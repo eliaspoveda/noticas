@@ -169,6 +169,25 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
   }, { capture: true, signal });
   window.addEventListener('blur', releasePresses, { signal });
 
+  function clearScrollbarProximity() {
+    scrollbar.removeAttribute('data-mouse-near');
+  }
+
+  function updateScrollbarProximity(event) {
+    if (event.pointerType !== 'mouse' || !scrollbar.clientWidth) {
+      clearScrollbarProximity();
+      return;
+    }
+    const { left, right, top } = scrollbar.getBoundingClientRect();
+    scrollbar.toggleAttribute('data-mouse-near',
+      event.clientX >= left && event.clientX < right && event.clientY >= top - 8 && event.clientY < top);
+  }
+
+  board.addEventListener('pointermove', updateScrollbarProximity, { capture: true, passive: true, signal });
+  board.addEventListener('pointerleave', clearScrollbarProximity, { passive: true, signal });
+  window.addEventListener('blur', clearScrollbarProximity, { signal });
+  window.addEventListener('resize', clearScrollbarProximity, { signal });
+
   function dragScrollbar(event) {
     const track = scrollbar.getBoundingClientRect();
     const travel = track.width - thumb.getBoundingClientRect().width;

@@ -2194,7 +2194,10 @@ document.addEventListener('click', event => {
     case 'category.select': selectCategory(id, undefined, {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
     }); break;
-    case 'category.add': categoryNameDialog(null, target); break;
+    case 'category.add':
+      dismissUndoToast();
+      categoryNameDialog(null, target);
+      break;
     case 'category.manage': manageCategories(); break;
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;

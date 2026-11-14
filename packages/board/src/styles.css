@@ -609,14 +609,14 @@ input.list-title-input[type="text"] {
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
 .task-drop-nesting-arrow.is-confirmed { color:var(--ink) }
 @media(prefers-reduced-motion:no-preference) {
-  .task-drop-nesting-arrow {
-    translate:-4px 0;
-    transition:opacity 150ms ease,translate 150ms var(--ease),visibility 150ms
+  .task-drop-nesting-arrow:not(.is-confirmed) { transform:translateX(-4px) }
+  /* Leaving the nesting threshold changes the row height, so only animate entry. */
+  .task-drop-nesting-arrow.is-visible {
+    transform:translateX(0);
+    transition:opacity 150ms ease,transform 150ms var(--ease)
   }
-  .task-drop-nesting-arrow.is-visible { translate:0 }
-  .task-drop-nesting-arrow.is-confirmed { translate:0; transition:none }
   @starting-style {
-    .task-drop-nesting-arrow.is-visible { opacity:0; translate:-4px 0 }
+    .task-drop-nesting-arrow.is-visible { opacity:0; transform:translateX(-4px) }
   }
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }

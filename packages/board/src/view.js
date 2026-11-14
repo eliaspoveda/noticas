@@ -19,7 +19,7 @@ export function storageWarningHTML(id) {
       <span id="${id}-detail"></span>
     </div>
     ${button('retry', t.retrySave, null, 'text-button', 'hidden')}
-    ${button('workspace.reload', t.reloadWorkspace, null, 'text-button', `aria-describedby="${id}-detail" hidden`)}
+    ${button('workspace.reload', t.reloadWorkspace, null, 'primary-button', `aria-describedby="${id}-detail" hidden`)}
   </div>`;
 }
 

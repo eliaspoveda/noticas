@@ -1228,6 +1228,7 @@ body:has(.task-fab) .toast { bottom:max(24px,var(--task-fab-clearance)) }
   font-size:13px; line-height:1.5; overflow-wrap:anywhere
 }
 .storage-warning>div:has(strong:not([hidden])) { display:grid; gap:2px }
+.storage-warning .primary-button { min-height:44px; padding-inline:16px; font-size:inherit; font-weight:600 }
 .storage-warning .text-button {
   min-height:44px; padding:0 10px; border-radius:6px; font-weight:600; text-decoration:underline; text-underline-offset:3px
 }

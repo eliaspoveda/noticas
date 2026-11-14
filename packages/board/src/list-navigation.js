@@ -239,11 +239,14 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const offset = tab => listFor(tab).offsetLeft - board.firstElementChild.offsetLeft;
+  const fadeDistance = parseFloat(getComputedStyle(strip).getPropertyValue('--tab-fade-width'));
 
   function updateEdges() {
     const { scrollLeft, scrollWidth, clientWidth } = strip;
-    strip.toggleAttribute('data-scroll-left', clientWidth > 0 && scrollLeft > 1);
-    strip.toggleAttribute('data-scroll-right', clientWidth > 0 && scrollWidth - clientWidth - scrollLeft > 1);
+    // Allow for fractional scroll positions against rounded layout widths.
+    const edgeAlpha = distance => 1 - Math.min(1, Math.max(0, distance - 1) / (fadeDistance - 1));
+    strip.style.setProperty('--tab-fade-left', edgeAlpha(clientWidth ? scrollLeft : 0));
+    strip.style.setProperty('--tab-fade-right', edgeAlpha(clientWidth ? scrollWidth - clientWidth - scrollLeft : 0));
   }
 
   const edgeObserver = new ResizeObserver(updateEdges);

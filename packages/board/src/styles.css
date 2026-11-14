@@ -349,12 +349,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-navigation {
   display:none; flex-shrink:0; padding-inline-end:var(--board-gutter); margin-bottom:8px
 }
-@property --tab-fade-left {
-  syntax:"<number>"; inherits:false; initial-value:1
-}
-@property --tab-fade-right {
-  syntax:"<number>"; inherits:false; initial-value:1
-}
 .list-tabs {
   --tab-fade-width:24px;
   --tab-fade-left:1;
@@ -363,11 +357,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   scroll-padding-inline:var(--tab-fade-width);
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
   mask-image:linear-gradient(to right,rgb(0 0 0 / var(--tab-fade-left)),#000 var(--tab-fade-width),
-    #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)));
-  transition:--tab-fade-left 150ms ease-in-out,--tab-fade-right 150ms ease-in-out
+    #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
-.list-tabs[data-scroll-left] { --tab-fade-left:0 }
-.list-tabs[data-scroll-right] { --tab-fade-right:0 }
 :root[data-platform="android"] .list-navigation { display:flex }
 .list-navigation>.icon-button { flex:none; min-width:44px; height:44px }
 .list-navigation>.icon-button:focus-visible { outline-offset:-3px }

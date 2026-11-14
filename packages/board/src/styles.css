@@ -770,7 +770,10 @@ input.list-title-input[type="text"] {
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[data-action="task.menu"]::after { background:light-dark(#00000014,#ffffff14) }
-.task-title>[aria-expanded="true"] { background:var(--hover); color:var(--ink) }
+.task-title>[data-action="task.menu"][aria-expanded="true"] {
+  --hover-highlight-opacity:1; color:var(--ink)
+}
+.task-title>[data-action="task.menu"][aria-expanded="true"]::after { background:var(--hover) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {

@@ -366,7 +366,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 .mouse-hover .list-tab:hover { color:var(--ink) }
 .list-tab-indicator {
-  visibility:hidden; position:absolute; inset:auto 12px 3px; height:3px;
+  visibility:hidden; position:absolute; inset:auto 12px 7px; height:3px;
   border-radius:3px; background:var(--ink); transform-origin:left center; pointer-events:none
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,

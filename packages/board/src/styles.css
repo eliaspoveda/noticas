@@ -509,7 +509,7 @@ input.list-title-input[type="text"] {
 }
 .list-head>[data-action="task.add"] svg {
   /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
-  justify-self:center; width:var(--task-circle-size); height:var(--task-circle-size); scale:1.35
+  justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
 }
 .list-head>[data-action="task.add"]:hover { background:none; color:var(--ink) }
 .list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
@@ -1340,16 +1340,20 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  :root:not([data-platform="android"]) .task {
+  :root:not([data-platform="android"]) :is(.task,.list-head) {
     --task-title-size:14px;
     --task-title-line-height:20px;
-    --task-detail-size:12px;
-    --task-detail-line-height:16px;
-    --task-detail-spacing:0px;
     --task-circle-gap:18px
   }
+  :root:not([data-platform="android"]) .task {
+    --task-detail-size:12px;
+    --task-detail-line-height:16px;
+    --task-detail-spacing:0px
+  }
+  :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head) {
+    --task-ring-size:17px
+  }
   :root:not([data-platform="android"]) .task .task-check>span {
-    --task-ring-size:17px;
     --task-ring-stroke:2.35px;
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
@@ -1358,20 +1362,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .task p a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
-  :root:not([data-platform="android"]) .list-head { display:flex; padding-block:6px; cursor:grab }
-  :root:not([data-platform="android"]) .list-head:has(.list-title-input) { cursor:default }
+  :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .list-head h2:has(>.list-title-drag) { display:block }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"] {
-    display:inline-flex;
-    width:var(--list-action-width); min-width:var(--list-action-width); min-height:var(--list-action-width);
-    margin-inline:0 calc(-1 * var(--list-menu-overhang)); justify-content:center;
-    padding:0; border-radius:50%; color:var(--subtle); outline-offset:3px
+    display:grid; grid-area:2 / 1 / auto / -1;
+    margin-inline-end:calc(var(--task-highlight-inset) - var(--list-inset))
   }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] svg { width:20px; height:20px; scale:none }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"]>span { display:none }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"]::after { content:none }
-  :root:not([data-platform="android"]) :where(body:not(:has(>.category-tab.drag-ghost)))
-    .list-head>[data-action="task.add"]:hover { background:var(--control-hover); color:var(--ink) }
+  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
+    margin-inline-end:calc(-1 * var(--list-menu-overhang))
+  }
   :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
   :root:not([data-platform="android"]) .board:has(+.board-navigation:not([hidden])) {
     padding-block-end:calc(var(--board-gutter) + var(--board-navigation-height) + 4px)

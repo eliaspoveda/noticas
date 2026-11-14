@@ -271,8 +271,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function centeredPosition(left, right) {
-    const bounds = strip.getBoundingClientRect();
-    const shift = (left + right) / 2 - (bounds.left + strip.clientWidth / 2);
+    const viewportCenter = document.documentElement.clientWidth / 2;
+    const shift = (left + right) / 2 - viewportCenter;
     return Math.max(0, Math.min(strip.scrollLeft + shift, strip.scrollWidth - strip.clientWidth));
   }
 

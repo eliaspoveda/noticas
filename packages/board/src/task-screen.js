@@ -23,7 +23,7 @@ export function showTaskScreen({
         <header>
           ${iconButton('task.back', t.back, 'back', isDraft ? '' : 'autofocus', null)}
           ${isDraft ? button('task.save-draft', t.saveTask, null, 'task-screen-save', 'disabled')
-            : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+            : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>
         ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
         <div class="task-screen-title">

@@ -63,7 +63,7 @@ function categoryNavigationHTML({ categories }, cat) {
       </span></button>
     </div>
     <div class="category-actions">
-      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"')}
+      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"', null)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -78,7 +78,7 @@ function categoryNavigationHTML({ categories }, cat) {
           <ul class="search-results" role="list" hidden></ul>
         </div>
       </form>
-      ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
+      ${iconButton('settings', t.settings, 'gear', dialogAttrs, null)}
       ${accountButtonHTML(dialogAttrs)}
     </div>
   </div>`;
@@ -124,7 +124,7 @@ export function taskHTML(task, listId, parentId) {
       <span class="task-highlight" aria-hidden="true"></span>
       <div class="task-title">
         ${taskFieldHTML(task, 'title')}
-        ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', t.taskOptions)}
+        ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </div>
       ${taskFieldHTML(task, 'details')}
     </div>
@@ -161,7 +161,7 @@ function listHTML(list, expanded) {
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, 'Options')}
+      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
       ${iconButton('task.add', t.addTask, 'plus', attrs, '')}
     </header>
     <div class="list-body">

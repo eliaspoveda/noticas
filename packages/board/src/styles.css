@@ -1220,7 +1220,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   initial-value:1
 }
 :is(.task-drag-ghost,.list-drag-ghost,.list-reorder-row.drag-ghost) {
-  --drag-lift-scale:1.025;
+  --drag-lift-scale:1.04;
   --drag-shadow-color:#0005;
   --drag-shadow-transition:box-shadow 160ms var(--ease);
   transform-origin:top left;

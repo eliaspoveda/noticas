@@ -157,9 +157,9 @@ function listHTML(list, expanded) {
   const active = list.tasks.filter(task => !task.done);
   const completed = completedTasks(list.tasks);
   const attrs = `data-id="${list.id}"`;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-labelledby="list-${list.id}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-label="${e(list.name)}">
     <header class="list-head">
-      <h2 id="list-${list.id}"><button type="button" class="list-title-drag" data-drag
+      <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, 'Options')}
       ${iconButton('task.add', t.addTask, 'plus', attrs)}

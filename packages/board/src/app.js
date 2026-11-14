@@ -1641,20 +1641,24 @@ function editListTitle(listId, { added = false } = {}) {
   input.setAttribute('aria-label', t.listName);
   input.setAttribute('aria-describedby', 'inline-edit-help');
 
-  function finish({ cancel = false } = {}) {
+  function finish({ cancel = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
     if (!cancel && name && name !== original) {
       if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
       title.textContent = name;
       title.setAttribute('aria-label', p.drag(name));
+      list.setAttribute('aria-label', name);
       listTab(listId).firstElementChild.textContent = name;
       menuButton.setAttribute('aria-label', p.menu(name));
     }
     activeInlineEdit = null;
     events.abort();
     input.replaceWith(title);
-    if (cancel) title.focus({ preventScroll: true });
+    if (cancel || (submit && compactCategories())) {
+      const focus = compactCategories() ? menuButton : title;
+      focus.focus({ preventScroll: true });
+    }
   }
 
   activeInlineEdit = finish;

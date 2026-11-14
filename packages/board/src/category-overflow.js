@@ -1,7 +1,7 @@
-function fittingTabs(tabs, budget, widths) {
+function fittingTabs(tabs, budget, widths, gap) {
   const visible = [];
   for (const tab of tabs) {
-    budget -= widths.get(tab);
+    budget -= widths.get(tab) + (visible.length ? gap : 0);
     if (budget < 0) break;
     visible.push(tab);
   }
@@ -27,17 +27,18 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
       for (const tab of tabs) tab.hidden = false;
       widths = new Map(tabs.map(tab => [tab, tab.getBoundingClientRect().width]));
     }
-    const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(strip);
+    const { paddingInlineStart, paddingInlineEnd, columnGap } = getComputedStyle(strip);
+    const gap = parseFloat(columnGap) || 0;
     const budget = available - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd);
     label.hidden = true;
-    let next = fittingTabs(tabs, budget - actions.getBoundingClientRect().width, widths);
+    let next = fittingTabs(tabs, budget - actions.getBoundingClientRect().width, widths, gap);
     if (next.length < tabs.length) {
       label.hidden = false;
       const moreBudget = budget - actions.getBoundingClientRect().width;
       const selected = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
-      next = fittingTabs(tabs, moreBudget, widths);
+      next = fittingTabs(tabs, moreBudget, widths, gap);
       if (selected && (!next.includes(selected) || selected.dataset.id === promotedId())) {
-        next = fittingTabs(tabs.filter(tab => tab !== selected), moreBudget - widths.get(selected), widths);
+        next = fittingTabs(tabs.filter(tab => tab !== selected), moreBudget - widths.get(selected) - gap, widths, gap);
         next.push(selected);
       }
     }

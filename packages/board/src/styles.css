@@ -1397,9 +1397,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     margin-inline-end:calc(-1 * var(--list-menu-overhang))
   }
   :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
-  :root:not([data-platform="android"]) .board:has(+.board-navigation:not([hidden])) {
-    padding-block-end:calc(var(--board-gutter) + var(--board-navigation-height) + 4px)
-  }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
 @media(max-width:720px) {

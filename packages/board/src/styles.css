@@ -492,8 +492,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   initial-value:1
 }
 .list-body {
+  --list-scrollbar-width:10px; --list-scrollbar-thumb-width:4px;
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
-  min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:var(--list-scrollbar-thumb) transparent;
+  min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
+  scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
   padding-bottom:calc(max(calc(12px + env(safe-area-inset-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   scroll-padding-bottom:calc(max(env(safe-area-inset-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
@@ -504,7 +506,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-scrollbar-track { display:none }
 @supports selector(::-moz-range-thumb) {
   @media (any-hover:hover) and (forced-colors:none) {
-    .list-body { --list-scrollbar-width:10px; scrollbar-width:none }
+    .list-body { scrollbar-width:none }
     .list-body:has(.list-scrollbar:not([hidden])) { padding-inline-end:var(--list-scrollbar-width) }
     /* Keep the control in the scroller so wheel input over it scrolls the list. */
     .list-scrollbar-track {
@@ -519,7 +521,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
     }
     :dir(rtl)>input.list-scrollbar:not([hidden]) { right:auto; left:0 }
     .list-scrollbar::-moz-range-thumb {
-      width:6px; height:clamp(min(18px,100%),var(--list-thumb-height),100%);
+      width:var(--list-scrollbar-thumb-width); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
       background:var(--list-scrollbar-thumb); border:0; border-radius:8px
     }
     .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb) }
@@ -537,11 +539,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   .mouse-hover .list:hover>.list-body,
   :root:not(.pointer-focus) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
-@supports selector(::-webkit-scrollbar) {
-  .list-body { scrollbar-color:auto }
-  .list-body::-webkit-scrollbar { width:10px }
+@supports selector(::-webkit-scrollbar-thumb) {
+  .list-body { scrollbar-width:auto; scrollbar-color:auto }
+  .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   .list-body::-webkit-scrollbar-thumb {
-    background:var(--list-scrollbar-thumb) padding-box; border:2px solid transparent; border-radius:8px
+    background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:8px;
+    border-width:2px calc((var(--list-scrollbar-width) - var(--list-scrollbar-thumb-width)) / 2)
   }
 }
 .list-title-drag {

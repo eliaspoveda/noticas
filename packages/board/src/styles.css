@@ -394,7 +394,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
 .board-scroll-controls {
-  --board-chevron-size:40px;
+  --board-chevron-size:36px;
   --board-chevron-padding:2px;
   --board-navigation-width:calc(2 * (var(--board-chevron-size) + var(--board-chevron-padding)));
   display:none; position:relative; flex:none; margin:0 var(--board-gutter) 6px
@@ -434,7 +434,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .board-navigation>.icon-button {
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
-  position:relative; width:var(--board-chevron-size); height:var(--board-chevron-size); border-radius:6px
+  position:relative; width:var(--board-chevron-size); min-width:var(--board-chevron-size);
+  height:var(--board-chevron-size); border-radius:6px
 }
 .board-navigation>.icon-button.pointer-pressed { color:var(--ink); --hover-highlight-opacity:1 }
 .board-navigation>.icon-button:is(.pointer-pressed,.key-pressed) {

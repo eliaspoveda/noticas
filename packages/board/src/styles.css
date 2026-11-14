@@ -1222,6 +1222,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   padding:8px 8px 8px 12px; border-radius:8px; background:var(--warning); color:var(--warning-ink);
   font-size:13px; line-height:1.5; overflow-wrap:anywhere
 }
+.storage-warning:has(>[data-action="workspace.reload"]:not([hidden])) {
+  background:var(--panel); color:var(--ink); outline:1px solid var(--panel-line); outline-offset:-1px
+}
+.storage-warning:has(>[data-action="workspace.reload"]:not([hidden])) [role="alert"]>span { color:var(--muted) }
 .storage-warning>div:has(strong:not([hidden])) { display:grid; gap:2px }
 .storage-warning .primary-button { min-height:44px; padding-inline:16px; font-size:inherit; font-weight:600 }
 .storage-warning .text-button {

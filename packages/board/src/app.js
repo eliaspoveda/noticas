@@ -155,8 +155,11 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const animateLayout = render && layoutSelector && !reduce.matches;
   const before = animateLayout && new Map(Array.from(app.querySelectorAll(layoutSelector),
     el => [layoutId(el), el.getBoundingClientRect()]));
-  const deletingList = animateLayout && action.type === 'list.delete' && compactCategories();
-  const outgoing = deletingList && app.querySelector('#board');
+  const deletingList = action.type === 'list.delete' && compactCategories();
+  const lists = deletingList ? current()?.lists : null;
+  const deletedIndex = lists?.findIndex(list => list.id === action.listId) ?? -1;
+  const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : null;
+  const outgoing = animateLayout && deletingList && app.querySelector('#board');
   const deletedBounds = outgoing && before.get(action.listId);
   const boardBounds = deletedBounds && outgoing.getBoundingClientRect();
   const showExit = boardBounds && deletedBounds.right > boardBounds.left && deletedBounds.left < boardBounds.right;
@@ -174,7 +177,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
     toast = toast.previous;
     if (!render) renderToast();
   }
-  if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select' });
+  if (render) renderApp(focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
   if (animateLayout) {
     const board = deletingList ? app.querySelector('#board') : null;
     if (showExit) {
@@ -755,7 +758,7 @@ function updateSelectedCategory(previous, cat) {
   ], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
 }
 
-function renderApp(focus = null, { addingList = false, switchingCategory = false } = {}) {
+function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId } = {}) {
   if (searchScreen.open || switchingCategory) closeTaskSearch(false);
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
@@ -825,7 +828,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (listTabs) {
     const sameCategory = cat.id === previousCategory;
     if (sameCategory) listTabs.scrollLeft = listTabsScroll;
-    restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
+    const nextTab = listTab(nextListId);
+    if (nextTab) listNavigation.show(nextTab);
+    else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
   refreshStatus();
   if (boardBounds) {

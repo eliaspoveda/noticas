@@ -9,6 +9,7 @@ export const copy = {
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks', searchPlaceholder: 'Search',
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
+  recentSearches: 'Recent searches', clearRecentSearches: 'Clear all', removeRecentSearch: 'Remove recent search',
   categories: 'Categories', more: 'More', moreCategories: 'More categories', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
@@ -89,6 +90,7 @@ export const copy = {
   discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {
+  removeRecentSearch: query => `Remove “${query}” from recent searches`,
   verificationCodeSent: email => `Enter the verification code sent to ${email}.`,
   resetCodeSent: email => `If an account exists for ${email}, you’ll receive a password reset code.`,
   taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,

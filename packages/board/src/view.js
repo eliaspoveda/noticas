@@ -70,6 +70,10 @@ function categoryNavigationHTML({ categories }, cat) {
           ${button('search.close', t.cancel, null, 'search-cancel')}
         </div>
         <div class="search-panel" hidden>
+          <div class="search-history-heading" hidden>
+            <h2>${t.recentSearches}</h2>
+            ${button('search.clear-recent', t.clearRecentSearches, null)}
+          </div>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
           <ul class="search-results" role="list" hidden></ul>
         </div>
@@ -228,6 +232,16 @@ export function searchResultsHTML(results) {
       <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
+}
+
+export function recentSearchesHTML(queries) {
+  return queries.map(query => {
+    const attrs = `data-query="${e(query)}"`;
+    return `<li class="search-history-row">
+      ${button('search.use-recent', query, null, 'search-result', attrs)}
+      ${iconButton('search.remove-recent', p.removeRecentSearch(query), 'close', attrs, t.removeRecentSearch)}
+    </li>`;
+  }).join('');
 }
 
 export function toastHTML(toast, hasDeletions) {

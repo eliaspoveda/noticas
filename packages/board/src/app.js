@@ -5,7 +5,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, categoryPanelHTML, searchResultsHTML, resizeTaskInput, storageWarningHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, storageWarningHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -32,6 +32,10 @@ const android = isAndroid ? await import('./android-platform.js') : null;
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
+const searchHistoryKey = account.id ? `noticas.account.${account.id}.recent-searches` : 'noticas.recent-searches';
+const searchHistoryLimit = 10;
+let recentSearches = [];
+let searchHistoryUnsaved = false;
 const activeLists = new Map();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
@@ -1318,31 +1322,79 @@ function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
   if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
 }
+function readRecentSearches() {
+  if (searchHistoryUnsaved) return recentSearches;
+  try {
+    const saved = JSON.parse(storage.getItem(searchHistoryKey));
+    return Array.isArray(saved) ? saved.filter(query => typeof query === 'string').slice(0, searchHistoryLimit) : [];
+  } catch { return recentSearches; }
+}
+function saveRecentSearches(queries) {
+  recentSearches = queries;
+  try {
+    if (queries.length) storage.setItem(searchHistoryKey, JSON.stringify(queries));
+    else storage.removeItem(searchHistoryKey);
+    searchHistoryUnsaved = false;
+  } catch { searchHistoryUnsaved = true; }
+}
+function rememberSearch(input) {
+  const query = normalizeSearchQuery(input.value);
+  if (!query) return;
+  const key = query.toLowerCase();
+  const others = readRecentSearches().filter(saved => saved.toLowerCase() !== key);
+  saveRecentSearches([query, ...others].slice(0, searchHistoryLimit));
+}
+function renderTaskSearch(form) {
+  const value = form.querySelector('input').value;
+  const query = normalizeSearchQuery(value);
+  const matches = query ? searchTasks(state, query) : [];
+  const showHistory = !value.trim() && recentSearches.length > 0;
+  const results = form.querySelector('.search-results');
+  form.querySelector('.search-panel').hidden = !query && !showHistory;
+  form.querySelector('.search-history-heading').hidden = !showHistory;
+  form.querySelector('.search-status').hidden = !query || matches.length > 0;
+  results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
+  results.hidden = !showHistory && !matches.length;
+  results.scrollTop = 0;
+}
+function useRecentSearch(target) {
+  const form = target.form;
+  const input = form.querySelector('input');
+  input.value = target.dataset.query;
+  rememberSearch(input);
+  renderTaskSearch(form);
+  input.focus({ preventScroll: true });
+}
+function deleteRecentSearch(target) {
+  const form = target.form;
+  const removeButtons = [...form.querySelectorAll('[data-action="search.remove-recent"]')];
+  const index = removeButtons.indexOf(target);
+  const query = target.dataset.query;
+  const queries = index < 0 ? [] : readRecentSearches().filter(saved => saved !== query);
+  saveRecentSearches(queries);
+  renderTaskSearch(form);
+  const remaining = form.querySelectorAll('[data-action="search.remove-recent"]');
+  const next = remaining[index] ?? remaining[remaining.length - 1];
+  (next ?? form.querySelector('input')).focus({ preventScroll: true });
+  next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 function showTaskSearch(trigger) {
   activeInlineEdit?.();
   closeMenu(false);
   const form = document.querySelector('#task-search');
   const input = form.querySelector('input');
-  const panel = form.querySelector('.search-panel');
-  const status = form.querySelector('.search-status');
   const results = form.querySelector('.search-results');
-  input.oninput = () => {
-    const query = normalizeSearchQuery(input.value);
-    const matches = query ? searchTasks(state, query) : [];
-    panel.hidden = !query;
-    status.hidden = !query || matches.length > 0;
-    results.innerHTML = searchResultsHTML(matches);
-    results.hidden = !matches.length;
-    results.scrollTop = 0;
-  };
+  input.oninput = () => renderTaskSearch(form);
   form.onsubmit = event => {
     event.preventDefault();
-    results.querySelector('button')?.click();
+    const result = results.querySelector('[data-action="search.open"]');
+    if (result) result.click();
+    else rememberSearch(input);
   };
   form.onkeydown = event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-    const matches = [...results.querySelectorAll('button')];
+    const matches = [...results.querySelectorAll('.search-result')];
     if (!matches.length) return;
     event.preventDefault();
     const index = matches.indexOf(document.activeElement);
@@ -1352,6 +1404,8 @@ function showTaskSearch(trigger) {
     if (next !== input) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
   form.reset();
+  recentSearches = readRecentSearches();
+  renderTaskSearch(form);
   form.inert = false;
   trigger.setAttribute('aria-expanded', 'true');
   if (isAndroid || narrow.matches) {
@@ -1365,6 +1419,7 @@ function showTaskSearch(trigger) {
 function closeTaskSearch(restoreFocus = true) {
   const form = activeSearch();
   if (!form) return false;
+  rememberSearch(form.querySelector('input'));
   form.inert = true;
   form.querySelector('.search-panel').hidden = true;
   form.querySelector('.search-results').replaceChildren();
@@ -2085,6 +2140,9 @@ document.addEventListener('click', event => {
       break;
     case 'search.close': closeTaskSearch(); break;
     case 'search.open': openSearchResult(target.dataset); break;
+    case 'search.use-recent': useRecentSearch(target); break;
+    case 'search.remove-recent':
+    case 'search.clear-recent': deleteRecentSearch(target); break;
     case 'category.picker': showMenu('category-picker', null, target); break;
     case 'category.select': selectCategory(id, undefined, {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),

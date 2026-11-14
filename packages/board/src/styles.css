@@ -399,16 +399,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
 .board-scrollbar {
+  --track-color:var(--control-hover); --thumb-color:var(--field-line);
+  --thumb-hover:var(--subtle); --thumb-drag:var(--ink);
   display:none; position:relative; flex:none; height:var(--board-scrollbar-height);
-  margin:0 var(--board-gutter) var(--board-scrollbar-gap);
-  border-radius:8px; background:var(--control-hover); touch-action:none; user-select:none
+  margin:0 var(--board-gutter) var(--board-scrollbar-gap); touch-action:none; user-select:none
 }
+.board-scrollbar::before,.board-scrollbar-thumb::before {
+  content:''; position:absolute; inset-inline:0; border-radius:999px; pointer-events:none
+}
+.board-scrollbar::before { inset-block:5px; background:var(--track-color) }
 .board-scrollbar-thumb {
   position:absolute; inset-block:0; left:var(--thumb-position); width:max(32px,var(--thumb-size));
-  translate:calc(-1 * var(--thumb-position)) 0; border-radius:inherit; background:var(--field-line)
+  translate:calc(-1 * var(--thumb-position)) 0
 }
-.board-scrollbar:is(:hover,:focus-visible)>.board-scrollbar-thumb { background:var(--subtle) }
-.board-scrollbar[data-dragging]>.board-scrollbar-thumb { background:var(--ink) }
+.board-scrollbar-thumb::before { inset-block:4px; background:var(--thumb-color) }
+.board-scrollbar:is(:hover,:focus-visible)>.board-scrollbar-thumb::before { background:var(--thumb-hover) }
+.board-scrollbar[data-dragging]>.board-scrollbar-thumb::before { background:var(--thumb-drag) }
 .board-navigation {
   display:none; position:absolute; z-index:2; inset-inline-end:var(--board-gutter); inset-block-end:var(--board-gutter);
   height:var(--board-navigation-height); padding:2px; border-radius:var(--board-surface-radius); background:var(--surface);
@@ -1497,9 +1503,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
-  .board-scrollbar { forced-color-adjust:none; background:Canvas; box-shadow:inset 0 0 0 1px ButtonText }
-  .board-scrollbar-thumb { background:ButtonText }
-  .board-scrollbar:is(:hover,:focus-visible,[data-dragging])>.board-scrollbar-thumb { background:Highlight }
+  .board-scrollbar {
+    forced-color-adjust:none; --track-color:Canvas; --thumb-color:ButtonText;
+    --thumb-hover:Highlight; --thumb-drag:Highlight
+  }
+  .board-scrollbar::before { box-shadow:inset 0 0 0 1px ButtonText }
   .list-head>[data-action="task.add"] { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }

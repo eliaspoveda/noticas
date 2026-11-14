@@ -526,6 +526,10 @@ input.list-title-input[type="text"] {
   border-radius:8px; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
 }
+.category-actions>:is([data-action="search"],[data-action="settings"])::after,
+.category-tab-actions>:is([data-action="category.add"],[data-action="category.manage"])::after {
+  width:36px; height:36px; margin:auto
+}
 .list-head>[data-action="task.add"]::after {
   /* Match a single-line task, including the width occupied by the list's scrollbar. */
   block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));

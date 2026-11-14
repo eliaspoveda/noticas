@@ -25,6 +25,7 @@
   --hover-highlight:light-dark(#0000000d,#ffffff0b);
   --hover-highlight-transition:100ms ease;
   --scroll-thumb:light-dark(#a5a9ae,#777b80);
+  --scrollbar-thumb-size:4px;
   --focus:var(--ink);
   --selected:light-dark(#dedede,#424242);
   --primary-fill:light-dark(#303030,#e3e3e3);
@@ -426,11 +427,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   translate:calc(-1 * var(--thumb-position)) 0
 }
 .board-scrollbar-thumb::before {
-  content:''; position:absolute; inset:6px 0; border-radius:999px; pointer-events:none;
-  background:var(--thumb-color);
-  transition:inset-block 160ms var(--ease),background-color 160ms ease
+  content:''; position:absolute; inset:0; margin-block:auto; block-size:var(--scrollbar-thumb-size);
+  border-radius:999px; pointer-events:none; background:var(--thumb-color);
+  transition:background-color 160ms ease
 }
-.mouse-hover .board-scrollbar:is(:hover,[data-mouse-near],[data-dragging])>.board-scrollbar-thumb::before { inset-block:5px }
 .mouse-hover .board-scrollbar:is(:hover,[data-mouse-near])>.board-scrollbar-thumb::before,
 .board-scrollbar:focus-visible>.board-scrollbar-thumb::before { background:var(--thumb-hover) }
 .board-scrollbar[data-dragging]>.board-scrollbar-thumb::before { background:var(--thumb-drag) }
@@ -492,7 +492,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   initial-value:1
 }
 .list-body {
-  --list-scrollbar-width:10px; --list-scrollbar-thumb-width:4px;
+  --list-scrollbar-width:10px;
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
@@ -521,7 +521,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
     }
     :dir(rtl)>input.list-scrollbar:not([hidden]) { right:auto; left:0 }
     .list-scrollbar::-moz-range-thumb {
-      width:var(--list-scrollbar-thumb-width); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
+      width:var(--scrollbar-thumb-size); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
       background:var(--list-scrollbar-thumb); border:0; border-radius:8px
     }
     .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb) }
@@ -544,7 +544,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   .list-body::-webkit-scrollbar-thumb {
     background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:8px;
-    border-width:2px calc((var(--list-scrollbar-width) - var(--list-scrollbar-thumb-width)) / 2)
+    border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
 }
 .list-title-drag {

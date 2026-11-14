@@ -515,8 +515,6 @@ input.list-title-input[type="text"] {
 .list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { grid-area:1 / 2 }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost))
-  .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
 .control-tooltip>span {
@@ -569,7 +567,7 @@ input.list-title-input[type="text"] {
   --task-hover-opacity:1
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
-  .board :is([data-action="list.menu"],[data-action="task.menu"],.task-highlight),
+  .board :is([data-action="task.menu"],.task-highlight),
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is(.completed-toggle,.list-head>[data-action="task.add"])::after {
   visibility:hidden
@@ -1376,16 +1374,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     padding-block-end:calc(var(--board-gutter) + var(--board-navigation-height) + 4px)
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
-}
-@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
-  :root:not([data-platform="android"]) :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .list-head>[data-action="list.menu"] {
-    transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms
-  }
-  :root:not([data-platform="android"]) :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .list:not(:hover) .list-head>[data-action="list.menu"]:not(:focus-visible,[aria-expanded="true"]) {
-    opacity:0; pointer-events:none
-  }
 }
 @media(max-width:720px) {
   .task-title { padding-inline-end:0 }

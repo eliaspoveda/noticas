@@ -154,14 +154,16 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
   const undone = action.type === 'undo' ? state.trash.at(-1) : null;
   const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
+  const deletingList = action.type === 'list.delete';
+  const compact = compactCategories();
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = undoKind === 'task' ? '[data-task]'
-    : transferringList || action.type === 'list.delete' || undoKind === 'list' ? '.list'
+    : deletingList && !compact ? '.list, .board-add-list'
+    : transferringList || deletingList || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab:not([hidden])' : null;
-  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category;
+  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action;
   const animateLayout = render && layoutSelector && !reduce.matches;
-  const deletingList = action.type === 'list.delete' && compactCategories();
-  const restoringList = undoKind === 'list' && compactCategories();
+  const restoringList = undoKind === 'list' && compact;
   const animateListSlide = deletingList || (restoringList && undone.categoryId === state.selectedId);
   const restoringId = restoringList ? undone.entity.id : null;
   const fadingList = restoringList && document.querySelector(`.board-outgoing .list-deleting[data-list="${CSS.escape(restoringId)}"]`);
@@ -170,10 +172,10 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
   const previousLayout = fadingList ? fadingList.parentElement : app;
   const before = animateLayout && new Map(Array.from(previousLayout.querySelectorAll(layoutSelector),
     el => [layoutId(el), el.getBoundingClientRect()]));
-  const previousTabs = animateLayout && animateListSlide && (fadingList
+  const previousTabs = animateLayout && animateListSlide && compact && (fadingList
     ? document.querySelector('.list-tabs-outgoing') : app.querySelector('.list-tabs'));
   const tabsBefore = previousTabs && captureListTabs(previousTabs);
-  const lists = deletingList ? current()?.lists : null;
+  const lists = deletingList && compact ? current()?.lists : null;
   const deletedIndex = lists?.findIndex(list => list.id === action.listId) ?? -1;
   const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : restoringId;
   const outgoing = animateLayout && deletingList && app.querySelector('#board');
@@ -182,6 +184,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
   const showExit = boardBounds && deletedBounds.right > boardBounds.left && deletedBounds.left < boardBounds.right;
   const boardScroll = showExit && outgoing.scrollLeft;
   const listScroll = showExit && captureListScroll(outgoing);
+  const boardPadding = showExit && getComputedStyle(outgoing).paddingBlockEnd;
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) {
     if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
@@ -209,18 +212,20 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
   if (animateLayout) {
     const board = animateListSlide ? app.querySelector('#board') : null;
     if (showExit) {
+      // The detached board no longer has the desktop scroll controls as a sibling.
+      outgoing.style.paddingBlockEnd = boardPadding;
       placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
       // Keep the gap visible before moving the remaining lists.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
       list.classList.add('list-deleting');
-      const tab = previousTabs && listTab(action.listId, previousTabs);
+      const tab = previousTabs ? listTab(action.listId, previousTabs) : null;
       if (tab) {
         placeOutgoingSurface(previousTabs, tabsBefore.bounds, 'list-tabs-outgoing');
         previousTabs.scrollLeft = tabsBefore.scrollLeft;
       }
       motion.push(animateBoardExit(outgoing, list, {
         duration: listFadeDuration, hold: listGapDuration, onFinish: slide,
-        tabStrip: tab ? previousTabs : null, tabToFade: tab,
+        tabStrip: tab ? previousTabs : null, tabToFade: tab, coveredBoard: compact ? null : board,
       }));
     } else motion.push(...slide());
 
@@ -878,18 +883,20 @@ function placeOutgoingBoard(outgoing, bounds, scrollLeft, listScroll) {
   restoreListScroll(outgoing, listScroll);
 }
 
-function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabStrip, tabToFade }) {
+function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabStrip, tabToFade, coveredBoard }) {
   const keyframes = { opacity: [1, 0] };
   const timing = {
     duration, endDelay: hold, easing: 'ease-out', fill: 'forwards',
   };
   const fade = target.animate(keyframes, timing);
   const tabFade = tabToFade?.animate(keyframes, timing);
+  if (coveredBoard) coveredBoard.inert = true;
   const settle = () => {
     if (settleBoardExit !== settle) return;
     settleBoardExit = null;
     outgoing.remove();
     tabStrip?.remove();
+    if (coveredBoard) coveredBoard.inert = false;
     fade.cancel();
     tabFade?.cancel();
   };

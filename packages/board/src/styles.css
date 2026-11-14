@@ -806,11 +806,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   position:absolute; z-index:2; inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
   inset-inline-end:var(--task-menu-inset);
   width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0;
-  border-radius:8px; background-color:var(--surface)
-}
-.mouse-hover .task:hover .task-title>.icon-button,
-.task-drag-ghost.mouse-drag .task-title>.icon-button {
-  background-image:linear-gradient(var(--hover-highlight),var(--hover-highlight))
+  border-radius:8px
 }
 .task-title:has(>.is-editing)>.icon-button { visibility:hidden }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }

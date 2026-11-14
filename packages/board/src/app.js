@@ -2075,8 +2075,14 @@ function releaseOverlayHistory() {
   }, 0);
 }
 
+function trackTaskHistory(taskId) {
+  const { noticasOverlay, ...entry } = window.history.state || {};
+  const method = noticasOverlay ? 'replaceState' : 'pushState';
+  window.history[method]({ ...entry, noticasTask: taskId }, '');
+}
+
 function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
-  if ((!card && !addButton) || taskScreen.open || historyBackPending) return;
+  if ((!card && !addButton) || taskScreen.open) return;
   activeInlineEdit?.();
   closeMenu(false);
   const listId = addButton?.dataset.id ?? card.dataset.listId;
@@ -2117,7 +2123,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
       else if (addButton) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
         ?.focus({ preventScroll: true });
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
-      if (!android) {
+      if (!android && !historyBackPending) {
         // History may change again while the dialog is animating out.
         if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();
         else restoreTaskScreen();
@@ -2125,13 +2131,9 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
       sync?.wake();
     },
   });
-  activeTaskScreen = { ...screen, taskId };
+  activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: historyBackPending && !fromHistory };
   if (screen.isDraft) positionFullScreenDialog(taskScreen);
-  if (!android && !fromHistory) {
-    const { noticasOverlay, ...entry } = window.history.state || {};
-    const method = noticasOverlay ? 'replaceState' : 'pushState';
-    window.history[method]({ ...entry, noticasTask: taskId }, '');
-  }
+  if (!android && !fromHistory && !historyBackPending) trackTaskHistory(taskId);
   refreshStatus();
 }
 
@@ -2161,6 +2163,12 @@ function restoreScreenFromHistory() {
   const closedInApp = historyBackPending;
   historyBackPending = false;
   clearTimeout(overlayHistoryTimer);
+  // A new editor can already be open when Back from the previous screen lands.
+  if (closedInApp && activeTaskScreen?.trackHistoryAfterBack) {
+    activeTaskScreen.trackHistoryAfterBack = false;
+    trackTaskHistory(activeTaskScreen.taskId);
+    return;
+  }
   if (!closedInApp && !window.history.state?.noticasOverlay && hasBoardOverlay()) {
     closeMenu(false);
     closeTaskSearch();

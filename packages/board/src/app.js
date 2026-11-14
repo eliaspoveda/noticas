@@ -195,7 +195,7 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
-        ], { duration: deletingList ? 280 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        ], { duration: deletingList ? 340 : 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       if (board) Promise.allSettled(animations.map(animation => animation.finished))
         .then(() => board.classList.remove('list-layout-moving'));

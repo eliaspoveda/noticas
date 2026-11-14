@@ -633,7 +633,22 @@ input.list-title-input[type="text"] {
   min-height:0
 }
 .task-drag-ghost { background-color:var(--surface) }
-.task-drag-ghost.mouse-drag { background-image:linear-gradient(var(--hover-highlight),var(--hover-highlight)) }
+.task-drag-ghost.mouse-drag::before {
+  content:''; position:absolute; inset:0; z-index:-1;
+  border-radius:inherit; background:var(--hover-highlight)
+}
+/* Finish fading the mouse feedback before revealing an unhovered row. */
+:where(body:not(:has(.task-drop-placeholder:hover))) .task-drag-ghost.mouse-drag.drag-ghost-settling {
+  --task-drag-hover-opacity:0
+}
+.task-drag-ghost.mouse-drag.drag-ghost-settling::before {
+  opacity:var(--task-drag-hover-opacity,1); transition:opacity 120ms var(--ease)
+}
+@media (hover:hover) and (not (any-pointer:coarse)) {
+  .task-drag-ghost.mouse-drag.drag-ghost-settling .task-title>.icon-button>svg {
+    opacity:var(--task-drag-hover-opacity,1); transition:opacity 120ms var(--ease)
+  }
+}
 .task-drag-group { display:flex; flex-direction:column }
 .task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
 .task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }

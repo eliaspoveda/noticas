@@ -504,13 +504,13 @@ input.list-title-input[type="text"] {
   position:relative; isolation:isolate; width:auto; min-height:44px; outline-offset:-2px;
   margin-inline:calc(var(--task-highlight-inset) - var(--list-inset));
   padding:0 calc(var(--list-inset) - var(--task-highlight-inset) + 1px);
-  border-radius:var(--board-surface-radius); color:var(--task-ink); text-align:start; white-space:nowrap
+  border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap
 }
 .list-head>[data-action="task.add"] svg {
-  /* The plus path only occupies the middle of its viewBox. Match the ring's visible size. */
-  justify-self:center; width:var(--task-circle-size); height:var(--task-circle-size); scale:1.5
+  /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
+  justify-self:center; width:var(--task-circle-size); height:var(--task-circle-size); scale:1.35
 }
-.list-head>[data-action="task.add"]:hover { background:none; color:var(--task-ink) }
+.list-head>[data-action="task.add"]:hover { background:none; color:var(--ink) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
@@ -603,10 +603,10 @@ input.list-title-input[type="text"] {
 :is(.task,.list-head) {
   --task-circle-size:20px;
   --task-circle-gap:19px;
-}
-.task {
   --task-title-size:16px;
   --task-title-line-height:24px;
+}
+.task {
   --task-detail-size:14px;
   --task-detail-line-height:20px;
   --task-detail-spacing:2px;
@@ -779,7 +779,10 @@ input.list-title-input[type="text"] {
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
 .task-text,#task-screen textarea,.list-head>[data-action="task.add"] { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
-.task h3 { font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink); margin:0; white-space:pre-wrap }
+:is(.task h3,.list-head>[data-action="task.add"]) {
+  font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
+}
+.task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 .task p a { color:var(--ink); text-decoration:underline }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }

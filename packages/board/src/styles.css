@@ -397,7 +397,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .list-tabs-outgoing { margin:0 }
 .board-navigation {
   display:none; position:absolute; z-index:2; inset-inline-end:var(--board-gutter); inset-block-end:var(--board-gutter);
-  height:var(--board-navigation-height); padding:2px; border-radius:var(--board-surface-radius); background:var(--surface)
+  height:var(--board-navigation-height); padding:2px; border-radius:var(--board-surface-radius); background:var(--surface);
+  box-shadow:0 2px 8px light-dark(#0002,#0008)
 }
 .board-navigation>.icon-button {
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);

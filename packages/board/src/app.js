@@ -37,7 +37,8 @@ const searchHistoryLimit = 10;
 let recentSearches = [];
 let searchHistoryUnsaved = false;
 const activeLists = new Map();
-const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
+const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !searchScreen.open
+  && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   passwordSync: account.passwordSync,
@@ -71,6 +72,7 @@ let categoryManagerDrag;
 let listReorderDrag;
 let activeInlineEdit = null;
 let activeTaskScreen = null;
+let finishSearchClose;
 let historyBackPending = false;
 let overlayHistoryTimer;
 const expandedCompleted = new Set();
@@ -934,7 +936,7 @@ function updateSelectedCategory(previous, cat) {
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId } = {}) {
-  if (searchScreen.open || switchingCategory) closeTaskSearch(false);
+  if (searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   const crossfade = switchingCategory && !reduce.matches && !settleBoardExit;
@@ -1282,7 +1284,7 @@ function animateAccountPanelNavigation(from, direction, outgoing) {
   }, timing));
 }
 function openDialog(content, returnTo, direction, layout) {
-  closeTaskSearch();
+  closeTaskSearch(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
   if (categoryManager.open && categoryManager.contains(dialogReturn)) categoryManager.close();
@@ -1424,6 +1426,7 @@ function deleteRecentSearch(target) {
   next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function showTaskSearch(trigger) {
+  if (finishSearchClose) return;
   activeInlineEdit?.();
   closeMenu(false);
   const form = document.querySelector('#task-search');
@@ -1459,22 +1462,43 @@ function showTaskSearch(trigger) {
   input.focus({ preventScroll: true });
   trackOverlayHistory();
 }
-function closeTaskSearch(restoreFocus = true) {
+function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) {
+  if (finishSearchClose) {
+    if (!animate) finishSearchClose();
+    return true;
+  }
   const form = activeSearch();
   if (!form) return false;
   rememberSearch(form.querySelector('input'));
+  if (searchScreen.open && form.contains(document.activeElement)) document.activeElement.blur();
   form.inert = true;
-  form.querySelector('.search-panel').hidden = true;
-  form.querySelector('.search-results').replaceChildren();
-  const trigger = document.querySelector('[data-action="search"]');
-  if (searchScreen.open) {
-    searchScreen.close();
-    trigger.after(form);
+  const finish = () => {
+    finishSearchClose = null;
+    form.querySelector('.search-panel').hidden = true;
+    form.querySelector('.search-results').replaceChildren();
+    const trigger = document.querySelector('[data-action="search"]');
+    if (searchScreen.open) {
+      searchScreen.close();
+      searchScreen.classList.remove('search-screen-closing');
+      trigger.after(form);
+    }
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+    releaseOverlayHistory();
+    if (onClose) queueMicrotask(onClose);
+    sync?.wake();
+  };
+  if (animate && searchScreen.open && !reduce.matches) {
+    searchScreen.classList.add('search-screen-closing');
+    const [animation] = searchScreen.getAnimations();
+    if (animation) {
+      finishSearchClose = finish;
+      const settle = () => { if (finishSearchClose === finish) finish(); };
+      animation.finished.then(settle, settle);
+      return true;
+    }
   }
-  trigger.setAttribute('aria-expanded', 'false');
-  if (restoreFocus) trigger.focus({ preventScroll: true });
-  releaseOverlayHistory();
-  sync?.wake();
+  finish();
   return true;
 }
 function revealTask(card) {
@@ -1484,8 +1508,7 @@ function revealTask(card) {
   card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function openSearchResult({ categoryId, id }) {
-  closeTaskSearch(false);
-  selectCategory(categoryId, () => {
+  const revealResult = () => {
     settleTaskStatus?.();
     const card = app.querySelector(`[data-task="${id}"]`);
     if (!card) return;
@@ -1493,7 +1516,8 @@ function openSearchResult({ categoryId, id }) {
     card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
     revealTask(card);
     card.focus({ preventScroll: true });
-  });
+  };
+  closeTaskSearch(false, { onClose: () => selectCategory(categoryId, revealResult) });
 }
 function dismissDialog() {
   if (accountActionPending) return;

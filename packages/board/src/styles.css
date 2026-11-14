@@ -219,9 +219,21 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 #task-search-screen { --search-result-highlight:var(--hover) }
 #task-search-screen[open] { animation:none }
-:is(#task-search-screen,#editor:has(>.new-list-page))::backdrop { background:var(--paper) }
+#task-search-screen::backdrop { background:transparent }
+#editor:has(>.new-list-page)::backdrop { background:var(--paper) }
 #task-search-screen .task-search {
-  display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--board-gutter) 0; transition:none
+  display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--board-gutter) 0;
+  margin-inline-end:0; opacity:1; transition:none
+}
+@media(prefers-reduced-motion:no-preference) {
+  #task-search-screen { transition:opacity 200ms var(--ease) }
+  #task-search-screen .task-search { transition:translate 200ms var(--ease) }
+  #task-search-screen.search-screen-closing { opacity:0; transition:opacity 170ms ease-in }
+  #task-search-screen.search-screen-closing .task-search { translate:12px; transition:translate 170ms ease-in }
+  @starting-style {
+    #task-search-screen[open] { opacity:0 }
+    #task-search-screen[open] .task-search { translate:12px }
+  }
 }
 :root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)

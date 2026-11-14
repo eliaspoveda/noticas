@@ -92,7 +92,9 @@ function attachReorderDrag({
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs || listTabs ? itemSelector : '[data-drag]';
-  const input = attachDragInput(board, { begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists });
+  const input = attachDragInput(board, {
+    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || managedList,
+  });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const positions = (excluded = drag?.element) => new Map(
     items().filter(el => el !== excluded).map(el => [el, el.getBoundingClientRect()]),
@@ -361,14 +363,17 @@ function attachReorderDrag({
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
     if (listTabs && event.pointerType !== 'mouse') return;
     if (type === 'list' && event.target.closest('[data-action]')) return;
-    const handle = event.target.closest(handleSelector)
+    const directHandle = event.target.closest(handleSelector);
+    const handle = directHandle
+      || (managedList ? event.target.closest(itemSelector)?.querySelector(handleSelector) : null)
       || (type === 'list' ? event.target.closest('.list-head')?.querySelector('[data-drag]') : null);
     if (!handle || handle.disabled) return;
     const original = items();
     if (listTabs && original.length < 2) return;
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
-    const touch = event.pointerType === 'touch' && (tabs || (lists && (isAndroid || matchMedia('(max-width:720px)').matches)));
+    const touch = event.pointerType === 'touch' && (tabs || (managedList && !directHandle)
+      || (lists && (isAndroid || matchMedia('(max-width:720px)').matches)));
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);
   });

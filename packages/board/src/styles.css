@@ -537,13 +537,14 @@ input.list-title-input[type="text"] {
 }
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
-.task-highlight,.completed-toggle::after,.list-head>[data-action="task.add"]::after,.task-drag-ghost { border-radius:8px }
-.task-highlight,.completed-toggle::after,.list-head>[data-action="task.add"]::after {
+.task-drag-ghost { border-radius:8px }
+.task-highlight,:is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
+  border-radius:8px;
   position:absolute; z-index:-1;
   background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
 }
 .completed-toggle::after { content:''; inset:0 var(--task-highlight-inset) }
-.list-head>[data-action="task.add"]::after { content:''; inset:0 }
+:is(.list-head>[data-action="task.add"],.list-reorder-row)::after { content:''; inset:0 }
 .task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
@@ -553,11 +554,11 @@ input.list-title-input[type="text"] {
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.completed-toggle,.list-head>[data-action="task.add"])::after {
+  :is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
   transition:opacity 220ms ease
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-head>[data-action="task.add"]):hover {
+  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row):hover {
   --task-hover-opacity:1
 }
 /* Match the drag preview's highlight before revealing the hovered card. */
@@ -854,11 +855,10 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:flex; align-items:center; justify-content:space-between; gap:12px;
   min-height:48px; padding:0 0 0 8px; border:0; font-size:16px
 }
+.list-reorder-row { position:relative; isolation:isolate; cursor:grab; user-select:none; -webkit-touch-callout:none }
 .list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
-:where(#editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-handle:hover {
-  background:transparent; color:var(--muted)
-}
+.list-reorder-handle:hover { background:transparent; color:var(--muted) }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 16px 8px }
 .compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {

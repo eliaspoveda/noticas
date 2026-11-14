@@ -181,9 +181,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-actions>button { flex-shrink:0 }
 .category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
-.category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
-  background:var(--hover); color:var(--ink)
-}
 .account-avatar {
   display:grid; place-items:center; flex:none; width:28px; height:28px;
   border:1px solid var(--line); border-radius:50%;
@@ -338,8 +335,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) > svg { display:none }
 .category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:4px }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
-#desktop-category-picker[aria-expanded="true"] { color:var(--ink) }
-#desktop-category-picker[aria-expanded="true"]::after { background:var(--hover); opacity:1 }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity 180ms ease }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
@@ -533,6 +528,11 @@ input.list-title-input[type="text"] {
   width:36px; height:36px; margin:auto
 }
 #desktop-category-picker[data-action="category.picker"]::after { width:auto }
+#desktop-category-picker[aria-expanded="true"],
+.category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
+body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"] {
+  --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
+}
 .list-head>[data-action="task.add"]::after {
   /* Match a single-line task, including the width occupied by the list's scrollbar. */
   block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));
@@ -848,10 +848,6 @@ input.list-title-input[type="text"] {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
 .menu-divider { height:1px; background:var(--panel-line); margin:5px 6px }
-.category-actions>[aria-expanded="true"]:where(:not([data-action="account.menu"],[data-action="search"])),
-body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"] {
-  background:var(--hover); color:var(--ink)
-}
 .danger-text { color:var(--danger) }
 dialog {
   border:1px solid var(--panel-line); border-radius:24px; padding:24px; width:min(480px,calc(100vw - 32px));

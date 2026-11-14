@@ -530,7 +530,8 @@ input.list-title-input[type="text"] {
 #desktop-category-picker[data-action="category.picker"]::after { width:auto }
 #desktop-category-picker[aria-expanded="true"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
-body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"] {
+body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"],
+body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) .category-actions>[data-action="account.menu"] {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
 .list-head>[data-action="task.add"]::after {

@@ -294,7 +294,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
   transition:background-color var(--hover-highlight-transition)
 }
-.mouse-hover .category-tab:hover,.category-tab[aria-selected="true"] { color:var(--ink) }
+.mouse-hover .category-tab[aria-selected="false"]:hover { color:var(--ink) }
 .category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;

@@ -544,6 +544,7 @@ input.list-title-input[type="text"] {
   font-size:13px; line-height:1.2; overflow-wrap:anywhere
 }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
+.task-list:has(>:not([hidden])) { padding-block-start:6px }
 .task-draft {
   display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
   transition:grid-template-rows 220ms var(--ease),opacity 160ms ease

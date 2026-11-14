@@ -1567,10 +1567,10 @@ function categoryNameDialog(id = null, returnTo) {
   };
   input.oninput = () => input.setCustomValidity('');
 }
-function revealCreatedItem(item) {
+function revealCreatedItem(item, delay = 120) {
   if (reduce.matches || !item.isConnected) return;
   item.inert = true;
-  const reveal = item.animate({ opacity: [0, 1] }, { delay: 120, duration: 200, easing: 'ease-out', fill: 'backwards' });
+  const reveal = item.animate({ opacity: [0, 1] }, { delay, duration: 200, easing: 'ease-out', fill: 'backwards' });
   const enable = () => { item.inert = false; };
   reveal.finished.then(enable, enable);
 }
@@ -1607,7 +1607,7 @@ function newListPage(categoryId, trigger) {
     showList(listId);
     closeDialog(true);
     listTab(listId)?.focus({ preventScroll: true });
-    revealCreatedItem(document.getElementById(`board-list-${listId}`));
+    revealCreatedItem(document.getElementById(`board-list-${listId}`), 200);
   });
 }
 

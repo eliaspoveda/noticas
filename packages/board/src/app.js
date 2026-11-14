@@ -842,15 +842,10 @@ function observeListPadding(board, onResize) {
       const body = content.parentElement;
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
-      const scrollbarWidth = `${body.offsetWidth - body.clientWidth}px`;
-      return { body, clearance, scrollbarWidth };
+      return { body, clearance };
     });
-    for (const { body, clearance, scrollbarWidth } of listMeasurements) {
+    for (const { body, clearance } of listMeasurements) {
       const { style } = body;
-      const listStyle = body.parentElement.style;
-      if (listStyle.getPropertyValue('--list-scrollbar-width') !== scrollbarWidth) {
-        listStyle.setProperty('--list-scrollbar-width', scrollbarWidth);
-      }
       if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         style.setProperty('--list-bottom-clearance', clearance);
       }

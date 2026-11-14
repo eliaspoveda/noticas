@@ -603,11 +603,11 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
 .list-head>[data-action="task.add"]::after {
-  /* Match a single-line task, including the width occupied by the list's scrollbar. */
+  --task-add-highlight-outset:calc(var(--task-highlight-inset) + var(--task-add-border-width,0px));
   block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));
-  margin-block:auto;
-  inset-inline-start:calc(-1 * var(--task-add-border-width,0px));
-  inset-inline-end:calc(var(--list-scrollbar-width,0px) - var(--task-add-menu-space) - var(--task-add-border-width,0px))
+  margin-block:auto; border-radius:0;
+  inset-inline:calc(-1 * var(--task-add-highlight-outset))
+    calc(-1 * (var(--task-add-menu-space) + var(--task-add-highlight-outset)))
 }
 .completed-toggle::after { inset-inline:var(--task-highlight-inset) }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
@@ -628,6 +628,13 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   inset-block:calc(-1 * var(--task-highlight-block-padding));
   inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
     var(--task-highlight-inline-end)
+}
+.list-body .task:not(.task-drop-placeholder) .task-highlight { background:none }
+.list-body .task:not(.task-drop-placeholder) .task-highlight::before {
+  /* Extend the paint to the list edges while keeping the drag preview's bounds. */
+  content:''; position:absolute; inset-block:0;
+  inset-inline:calc(-1 * (var(--task-highlight-inset) + var(--task-indent,0px))) calc(-1 * var(--task-highlight-inset));
+  background:var(--hover-highlight)
 }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))

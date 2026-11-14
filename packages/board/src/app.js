@@ -984,7 +984,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   });
   const boardControls = document.querySelector('.board-navigation');
   boardNavigation = !isAndroid && boardControls
-    ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
+    ? attachBoardNavigation(board, boardControls, document.querySelector('.board-scrollbar'), () => reduce.matches, canUseBoardArrowKeys) : null;
   listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.

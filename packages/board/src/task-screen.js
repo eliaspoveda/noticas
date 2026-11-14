@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
+import { animateTaskScreenFields, taskCardBounds } from './task-screen-motion.js';
 import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
 function taskCheckHTML(task) {
@@ -12,51 +13,45 @@ function taskCheckHTML(task) {
 
 function setTransitionOrigin(dialog, card) {
   dialog.style.removeProperty('--task-screen-origin');
-  const listBody = card?.closest('.list-body');
-  if (!listBody || !card.isConnected) return;
-
-  const bounds = card.getBoundingClientRect();
-  const scroller = listBody.getBoundingClientRect();
-  const top = Math.max(0, bounds.top, scroller.top);
-  const right = Math.min(innerWidth, bounds.right, scroller.right);
-  const bottom = Math.min(innerHeight, bounds.bottom, scroller.bottom);
-  const left = Math.max(0, bounds.left, scroller.left);
-  if (right <= left || bottom <= top) return;
-
+  const bounds = taskCardBounds(card);
+  if (!bounds) return;
+  const { top, right, bottom, left } = bounds;
   dialog.style.setProperty('--task-screen-origin',
     `inset(${top}px calc(100% - ${right}px) calc(100% - ${bottom}px) ${left}px round 8px)`);
 }
 
-export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, move, onClose, dismissOnBackdrop }) {
+export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, move, restoreBoard, onClose, dismissOnBackdrop }) {
   setTransitionOrigin(dialog, sourceCard);
   dialog.inert = false;
   dialog.setAttribute('aria-label', task.title);
   dialog.innerHTML = `
-    <div class="task-screen-panel">
-      <header>
-        ${iconButton('task.back', t.back, 'back', 'autofocus', null)}
-        ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
-      </header>
-      ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
-      <div class="task-screen-title">
-        ${taskCheckHTML(task)}
-        <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
-      </div>
-      <label class="task-screen-details">
-        ${icon('details')}
-        <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
-      </label>
-      <div class="task-screen-subtask-group">
-        ${icon('subtask')}
-        <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
-        ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
-        <label class="task-screen-subtask-draft" hidden>
-          <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
+    <div class="task-screen-surface">
+      <div class="task-screen-panel">
+        <header>
+          ${iconButton('task.back', t.back, 'back', 'autofocus', null)}
+          ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"')}
+        </header>
+        ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
+        <div class="task-screen-title">
+          ${taskCheckHTML(task)}
+          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required></textarea>
+        </div>
+        <label class="task-screen-details">
+          ${icon('details')}
+          <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
         </label>
+        <div class="task-screen-subtask-group">
+          ${icon('subtask')}
+          <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
+          ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
+          <label class="task-screen-subtask-draft" hidden>
+            <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
+          </label>
+        </div>
+        <p class="danger-text" data-workspace-limit role="alert" hidden></p>
       </div>
-      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
+      ${storageWarningHTML('task-screen-warning')}
     </div>
-    ${storageWarningHTML('task-screen-warning')}
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${t.moveTaskTo}</h2>
       <p class="danger-text" data-workspace-limit role="alert" hidden></p>
@@ -64,8 +59,9 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
     </dialog>`;
 
   const title = dialog.querySelector('[name="title"]');
-  const panel = dialog.querySelector('.task-screen-panel');
+  const surface = dialog.querySelector('.task-screen-surface');
   const completion = dialog.querySelector('.task-screen-title input');
+  const check = completion.nextElementSibling;
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
@@ -81,6 +77,7 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
   let saved = { title: task.title, details: task.details };
   let edited = false;
   let restoreSubtaskFocus = false;
+  let stopOpening;
   const events = new AbortController();
   const { signal } = events;
 
@@ -168,19 +165,23 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
 
   function close(action) {
     if (!commit()) return false;
+    stopOpening?.();
     events.abort();
     if (picker.open) picker.close();
-    setTransitionOrigin(dialog, !action && list.id === sourceCard?.dataset.listId ? sourceCard : null);
+    const restored = restoreBoard(edited);
+    const destination = !action && restored?.dataset.listId === sourceCard.dataset.listId ? restored : null;
+    setTransitionOrigin(dialog, destination);
+    animateTaskScreenFields(dialog, destination, title, check, false);
     dialog.close();
     dialog.inert = true;
     // Keep the outgoing editor visible while the browser animates it out of the top layer.
     const clear = () => {
-      if (!dialog.open && panel.isConnected) dialog.replaceChildren();
+      if (!dialog.open && surface.isConnected) dialog.replaceChildren();
     };
-    const transitions = dialog.getAnimations();
+    const transitions = dialog.getAnimations({ subtree: true });
     if (transitions.length) void Promise.allSettled(transitions.map(animation => animation.finished)).then(clear);
     else clear();
-    onClose({ edited, action });
+    onClose({ restored, action });
     return true;
   }
   const back = () => picker.open ? picker.close() : close();
@@ -251,6 +252,10 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
       if (event.target.matches('textarea')) resizeTaskInput(event.target);
     }, { signal });
     window.addEventListener('resize', resize, { signal });
+  }
+  stopOpening = animateTaskScreenFields(dialog, sourceCard, title, check, true);
+  for (const event of ['focusin', 'pointerdown']) {
+    dialog.addEventListener(event, () => stopOpening?.(), { signal, once: true });
   }
   return { back, close, save: commit };
 }

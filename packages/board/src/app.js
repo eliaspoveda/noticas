@@ -1786,15 +1786,17 @@ function openTaskScreen(card, { fromHistory = false } = {}) {
       activeListId = destination.id;
       return true;
     },
-    onClose({ edited, action }) {
+    restoreBoard(edited) {
+      if (edited) renderApp();
+      return app.querySelector(`[data-task="${taskId}"]`);
+    },
+    onClose({ restored, action }) {
       activeTaskScreen = null;
       closeMenu(false);
       // An in-app dismissal must leave the task's history entry too.
       if (!android && window.history.state?.noticasTask === taskId) {
         backFromScreen();
       }
-      if (edited) renderApp();
-      const restored = app.querySelector(`[data-task="${taskId}"]`);
       if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);

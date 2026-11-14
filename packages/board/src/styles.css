@@ -535,10 +535,10 @@ input.list-title-input[type="text"] {
   transition:opacity var(--hover-highlight-transition)
 }
 .category-actions>:is([data-action="search"],[data-action="settings"],[data-action="account.menu"])::after,
-.category-tab-actions>button::after,.list-navigation>.icon-button::after {
+.category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after {
   width:36px; height:36px; margin:auto
 }
-#desktop-category-picker[data-action="category.picker"]::after { width:auto }
+#desktop-category-picker[data-action="category.picker"]::after,.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
 body:has(#category-manager[open],#editor[open][data-category-trigger="picker"]) :is(#desktop-category-picker,#active-category),
 body:has(#editor[open][data-category-trigger="add"]) .category-tab-actions>[data-action="category.add"],

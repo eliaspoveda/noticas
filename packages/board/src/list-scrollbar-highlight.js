@@ -17,9 +17,11 @@ export function trackScrollbarHighlights(board) {
         highlights.delete(highlight);
         continue;
       }
-      const style = getComputedStyle(highlight);
+      const isCompletedToggle = highlight.matches('.completed-toggle');
+      const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : null);
       const opacity = Number(style.opacity);
-      const fading = highlight.getAnimations().some(animation => animation.transitionProperty === 'opacity');
+      const fading = highlight.getAnimations({ subtree: isCompletedToggle })
+        .some(animation => animation.transitionProperty === 'opacity');
       if (fading) schedule();
       else if (!opacity) highlights.delete(highlight);
       if (!opacity || style.visibility !== 'visible') continue;
@@ -55,18 +57,25 @@ export function trackScrollbarHighlights(board) {
   }
 
   function trackTransition(event) {
-    if (event.propertyName !== 'opacity' || !event.target.matches('.task-highlight')) return;
-    highlights.add(event.target);
+    if (event.propertyName !== 'opacity') return;
+    const { target, pseudoElement } = event;
+    const isRowHighlight = pseudoElement === '::after' ? target.matches('.completed-toggle')
+      : !pseudoElement && target.matches('.task-highlight');
+    if (!isRowHighlight) return;
+    highlights.add(target);
     schedule();
   }
 
   board.addEventListener('transitionrun', trackTransition);
+  board.addEventListener('transitionend', trackTransition);
   board.addEventListener('transitioncancel', trackTransition);
   board.addEventListener('scroll', () => {
     if (highlights.size) schedule();
   }, true);
   return () => {
-    for (const highlight of board.querySelectorAll('.task:hover .task-highlight')) highlights.add(highlight);
+    for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
+      highlights.add(highlight);
+    }
     if (highlights.size || painted.size) schedule();
   };
 }

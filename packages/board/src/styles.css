@@ -594,7 +594,7 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
-:is(.task,.completed-toggle,.list-head) {
+:is(.task,.list-head) {
   --task-highlight-inset:6px;
   --task-highlight-block-padding:8px;
 }
@@ -635,7 +635,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   inset-inline:calc(-1 * var(--task-add-highlight-outset))
     calc(-1 * (var(--task-add-menu-space) + var(--task-add-highlight-outset)))
 }
-.completed-toggle::after { inset-inline:var(--task-highlight-inset) }
+.completed-toggle::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
 .board-navigation>.icon-button::after {
   transition:opacity var(--hover-highlight-transition),var(--chevron-scale-transition)

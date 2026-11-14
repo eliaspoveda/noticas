@@ -40,6 +40,7 @@ export function showTaskScreen({
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
           <label class="task-screen-subtask-draft" hidden>
+            <span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
         </div>
@@ -64,7 +65,6 @@ export function showTaskScreen({
   const title = dialog.querySelector('[name="title"]');
   const surface = dialog.querySelector('.task-screen-surface');
   const completion = dialog.querySelector('.task-screen-title input');
-  const check = dialog.querySelector('.task-screen-title .task-check > span');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const confirmation = dialog.querySelector('#task-discard-confirmation');
@@ -107,6 +107,7 @@ export function showTaskScreen({
   function addSubtaskRow(subtask) {
     const row = document.createElement('li');
     row.className = 'task-screen-subtask';
+    row.dataset.taskId = subtask.id;
     row.innerHTML = `${taskCheckHTML(subtask)}
       <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.subtaskTitle}"` : ''}></textarea>`;
     const field = row.querySelector('textarea');
@@ -215,7 +216,7 @@ export function showTaskScreen({
 
     const returnsToSameList = !action && sourceCard?.dataset.listId === restored?.dataset.listId;
     const destination = action === 'save' || returnsToSameList ? restored : null;
-    animateTaskScreenFields(dialog, destination, title, check, false);
+    animateTaskScreenFields(dialog, destination, false);
     // Keep the dialog in the top layer until the surface and fields have both finished moving.
     surface.inert = true;
     dialog.classList.add('task-screen-closing');
@@ -308,7 +309,7 @@ export function showTaskScreen({
     }, { signal });
     window.addEventListener('resize', resize, { signal });
   }
-  stopOpening = animateTaskScreenFields(dialog, sourceCard, title, check, true);
+  stopOpening = animateTaskScreenFields(dialog, sourceCard, true);
   for (const event of ['focusin', 'pointerdown']) {
     dialog.addEventListener(event, () => stopOpening?.(), { signal, once: true });
   }

@@ -563,7 +563,8 @@ input.list-title-input[type="text"] {
   transition:none
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover {
+  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
+.task:has(.task-title>[data-action="task.menu"][aria-expanded="true"]) {
   --hover-highlight-opacity:1
 }
 :where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="task.add"] {

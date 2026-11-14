@@ -1326,7 +1326,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
 }
-@media (hover:hover) and (not (any-pointer:coarse)) {
+@media (width > 720px) and (hover:hover) and (not (any-pointer:coarse)) {
   :root:not([data-platform="android"]) :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .list-head>[data-action="list.menu"] {
     transition:opacity 180ms ease,background 140ms,box-shadow 140ms,color 140ms

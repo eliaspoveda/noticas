@@ -839,6 +839,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {
+  .task-title>.icon-button {
+    transition:background 140ms,box-shadow 140ms,color 140ms,opacity var(--hover-highlight-transition)
+  }
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }

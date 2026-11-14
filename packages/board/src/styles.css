@@ -338,8 +338,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity 180ms ease }
+  body:has(#category-manager[open],#editor[open][data-category-trigger]) .category-tab-actions { --category-actions-opacity:1 }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
-    .category-tab-actions:not(:hover,:has([aria-expanded="true"])) { opacity:0 }
+    .category-tab-actions:not(:hover,:has([aria-expanded="true"])) { opacity:var(--category-actions-opacity,0) }
   #desktop-category-picker { position:relative }
   :where(body:has(>.category-tab.drag-ghost)) #desktop-category-picker { transition:none }
   #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
@@ -533,7 +534,13 @@ input.list-title-input[type="text"] {
   width:36px; height:36px; margin:auto
 }
 #desktop-category-picker[data-action="category.picker"]::after { width:auto }
-#desktop-category-picker[aria-expanded="true"],
+:is(#desktop-category-picker,#active-category)[aria-expanded="true"],
+body:has(#category-manager[open],#editor[open][data-category-trigger="picker"]) :is(#desktop-category-picker,#active-category),
+body:has(#editor[open][data-category-trigger="add"]) .category-tab-actions>[data-action="category.add"],
+.category-tab[aria-expanded="true"],
+.list-head>[data-action="list.menu"][aria-expanded="true"],
+[data-action="task.screen-menu"][aria-expanded="true"],
+#task-screen:has(#task-list-picker[open]) [data-action="task.pick-list"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
 body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"],
 body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) .category-actions>[data-action="account.menu"] {
@@ -964,7 +971,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-save { min-height:48px; padding-inline:16px; border-radius:24px; font-weight:500 }
 .task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
 [data-action="task.screen-menu"] svg { transform:rotate(90deg) }
-[data-action="task.screen-menu"][aria-expanded="true"] { background:var(--hover); color:var(--ink) }
 .task-screen-list {
   flex-direction:row-reverse; min-height:44px; max-width:100%; margin:6px 0 12px;
   padding:0; font-weight:600; text-align:start; overflow-wrap:anywhere

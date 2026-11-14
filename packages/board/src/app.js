@@ -1351,6 +1351,7 @@ function closeDialog(force = false) {
   dialogReturn = null;
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
   delete dialog.dataset.panelTrigger;
+  delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo)) {
     categoryManager.showModal();
@@ -1558,6 +1559,7 @@ function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySel
   }, true);
 }
 function categoryNameDialog(id = null, returnTo) {
+  const trigger = menu?.trigger || returnTo;
   const entity = state.categories.find(c => c.id === id);
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
@@ -1569,6 +1571,11 @@ function categoryNameDialog(id = null, returnTo) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
+  if (trigger.matches('.category-tab-actions>[data-action="category.add"]')) {
+    dialog.dataset.categoryTrigger = 'add';
+  } else if (trigger.matches('#active-category,#desktop-category-picker') || categoryManager.contains(trigger)) {
+    dialog.dataset.categoryTrigger = 'picker';
+  }
   const input = dialog.querySelector('#category-title');
   positioning?.track(input);
   input.focus({ preventScroll: Boolean(positioning) });

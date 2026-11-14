@@ -837,11 +837,14 @@ function observeListPadding(board, onResize) {
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
       const scrollbarWidth = `${body.offsetWidth - body.clientWidth}px`;
-      return { body, clearance, scrollbarWidth };
+      const scrollable = body.scrollHeight > body.clientHeight;
+      return { body, clearance, scrollbarWidth, scrollable };
     });
-    for (const { body, clearance, scrollbarWidth } of listMeasurements) {
+    for (const { body, clearance, scrollbarWidth, scrollable } of listMeasurements) {
       const { style } = body;
-      const listStyle = body.parentElement.style;
+      const list = body.parentElement;
+      list.toggleAttribute('data-scrollable', scrollable);
+      const listStyle = list.style;
       if (listStyle.getPropertyValue('--list-scrollbar-width') !== scrollbarWidth) {
         listStyle.setProperty('--list-scrollbar-width', scrollbarWidth);
       }
@@ -852,7 +855,7 @@ function observeListPadding(board, onResize) {
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
-  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head')]) {
+  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {
     observer.observe(element);
   }
   observer.observe(warning);

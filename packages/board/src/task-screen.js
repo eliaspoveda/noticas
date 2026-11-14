@@ -202,7 +202,8 @@ export function showTaskScreen({
       return true;
     }
 
-    const destination = !action && sourceCard?.dataset.listId === restored?.dataset.listId ? restored : null;
+    const returnsToSameList = !action && sourceCard?.dataset.listId === restored?.dataset.listId;
+    const destination = action === 'save' || returnsToSameList ? restored : null;
     animateTaskScreenFields(dialog, destination, title, check, false);
     // Keep the dialog in the top layer until the surface and fields have both finished moving.
     surface.inert = true;

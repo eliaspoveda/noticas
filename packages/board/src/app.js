@@ -1920,11 +1920,13 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     restoreBoard(edited) {
       closeMenu(false, { animate: false });
       if (edited) renderApp();
-      return app.querySelector(`[data-task="${taskId}"]`);
+      const restored = app.querySelector(`[data-task="${taskId}"]`);
+      if (restored && addButton) revealTask(restored);
+      return restored;
     },
     onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
-      if (restored && (addButton || activeListId !== listId)) revealTask(restored);
+      if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (addButton) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)

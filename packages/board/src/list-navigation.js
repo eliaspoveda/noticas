@@ -88,7 +88,7 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
   function handleKey(event) {
     const button = keyButtons.get(event.key);
     if (!button || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
-        || !controls.clientWidth || board.classList.contains('drag-active')) return;
+        || !scrollbar.clientWidth || board.classList.contains('drag-active')) return;
     event.preventDefault();
     if (event.repeat || button.getAttribute('aria-disabled') === 'true') return;
     button.classList.add('key-pressed');
@@ -111,8 +111,10 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
     repeatInput = input;
     const direction = Number(button.dataset.direction);
     function repeat() {
-      if (!controls.clientWidth || board.classList.contains('drag-active')
-          || (keyButtons.has(input) && (!canUseArrowKeys() || isEditing(document.activeElement)))) {
+      const canRepeat = keyButtons.has(input)
+        ? scrollbar.clientWidth && canUseArrowKeys() && !isEditing(document.activeElement)
+        : controls.clientWidth;
+      if (!canRepeat || board.classList.contains('drag-active')) {
         stopRepeat(input);
         return;
       }

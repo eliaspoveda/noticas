@@ -467,48 +467,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   opacity:var(--list-divider-opacity,0)
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
-.pull-refresh {
-  --pull-badge-position:clamp(-36px,calc(var(--pull-distance) / 2 - 18px),var(--pull-badge-end));
-  position:absolute; z-index:2; inset-block-start:100%; inset-inline-start:50%; pointer-events:none;
-  display:grid; place-items:center; min-width:36px; height:36px;
-  border-radius:18px; border:1px solid var(--panel-line); background:var(--surface); color:var(--ink);
-  box-shadow:0 2px 8px #0002;
-  translate:-50% var(--pull-badge-position); opacity:var(--pull-opacity,0); scale:var(--pull-scale,1);
-  transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease
-}
-.pull-refresh svg { grid-area:1 / 1; width:18px; height:18px }
-.pull-refresh svg:first-child { rotate:var(--pull-turn,0turn) }
-.pull-refresh svg:nth-child(2) { opacity:0 }
-.pull-refresh span,.pull-refresh[data-state="feedback"] svg { display:none }
-.pull-refresh:is([data-state="ready"],[data-state="refreshing"],[data-state="success"]) {
-  border-color:transparent; background:var(--primary-fill); color:var(--primary-ink)
-}
-.pull-refresh:is([data-state="refreshing"],[data-state="success"]) svg:first-child {
-  animation:pull-refresh-spin 680ms linear infinite; transition:opacity 90ms ease-out
-}
-.pull-refresh[data-state="success"] svg:first-child { opacity:0 }
-.pull-refresh[data-state="success"] svg:nth-child(2) { opacity:1 }
-.pull-refresh[data-state="success"] svg:nth-child(2) path {
-  stroke-dasharray:1; stroke-dashoffset:0; animation:pull-refresh-check 170ms var(--ease) both
-}
-.pull-refresh[data-state="feedback"] span { display:block; padding-inline:12px; font-size:13px }
-@keyframes pull-refresh-spin { from { rotate:.5turn } to { rotate:1.5turn } }
-@keyframes pull-refresh-check { from { stroke-dashoffset:1 } }
-.list[data-pull-refresh] > .list-body > .list-content { translate:0 var(--pull-distance) }
-.list[data-pull-refresh="refreshing"] :is(.pull-refresh,.list-content) { transition:translate 190ms var(--ease) }
-.list[data-pull-refresh="success"] > .list-body > .list-content { transition:translate 280ms var(--ease) 120ms }
-.list[data-pull-refresh="settling"] > .list-body > .list-content { transition:translate 280ms var(--ease) }
-.list:is([data-pull-refresh="success"],[data-pull-refresh="settling"]) .pull-refresh {
-  --pull-badge-position:-24px; opacity:0; scale:.84;
-  transition:translate 240ms var(--ease),opacity 180ms ease-in,scale 240ms var(--ease)
-}
-.list[data-pull-refresh="success"] .pull-refresh { transition-delay:150ms,190ms,150ms }
-@media(prefers-reduced-motion:reduce) {
-  .list[data-pull-refresh] > .list-body > .list-content { translate:none }
-  .list[data-pull-refresh] .pull-refresh { --pull-badge-position:min(8px,var(--pull-badge-end)); scale:1 }
-  .list[data-pull-refresh="success"] .pull-refresh { opacity:1; transition-delay:0s }
-  .pull-refresh svg:first-child { rotate:none; animation:none!important }
-}
 @property --list-scrollbar-opacity {
   syntax:"<number>";
   inherits:true;
@@ -521,6 +479,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   margin-inline:calc(-1 * var(--list-inset))
 }
 .list-content { display:flow-root }
+@media(any-pointer:coarse) {
+  /* Let a downward pull at the top of a list reach the browser's refresh gesture. */
+  :root:not([data-platform="android"]) .list-body { overscroll-behavior-y:auto }
+}
+@media(pointer:coarse) {
+  :root:not([data-platform="android"]) { --list-header-touch:auto }
+}
 @media (any-hover:hover) and (forced-colors:none) {
   .list-body { --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity 160ms ease }
   .mouse-hover .list:hover>.list-body,
@@ -1511,7 +1476,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root {
     --board-gutter:12px;
     --board-gap:var(--board-gutter); --board-snap:x mandatory;
-    --list-width:100%; --list-header-touch:pan-x
+    --list-width:100%; --list-header-touch:auto
   }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }

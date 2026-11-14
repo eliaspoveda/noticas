@@ -373,7 +373,7 @@ function attachReorderDrag({
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
     const touch = event.pointerType === 'touch' && (tabs || (managedList && !directHandle)
-      || (lists && (isAndroid || matchMedia('(max-width:720px)').matches)));
+      || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);
   });

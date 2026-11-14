@@ -515,7 +515,7 @@ input.list-title-input[type="text"] {
 .list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
 .list-head>[data-action="list.menu"] { grid-area:1 / 2 }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost))
   .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }

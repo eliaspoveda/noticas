@@ -1654,6 +1654,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
   for (const { card, id, nextId } of rows.toReversed()) {
     card.removeAttribute('data-task');
     card.inert = true;
+    card.classList.remove('task-completing', 'task-reopening');
     card.classList.add(completed ? 'task-completing' : 'task-reopening');
     card.querySelector('[data-action="task.toggle"]').checked = completed;
     source.insertBefore(card, anchors.get(nextId) ?? null);

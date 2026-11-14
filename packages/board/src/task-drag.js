@@ -22,6 +22,7 @@ export function attachTaskDrag({
 }) {
   let drag = null;
   let settlePrevious;
+  let clearStatusFeedback;
   let confirmedArrow;
   const input = attachDragInput(board, {
     begin, move, up, finish, moveKeyboard, touch: true,
@@ -278,6 +279,7 @@ export function attachTaskDrag({
   }
   function begin() {
     settlePrevious?.();
+    clearStatusFeedback?.();
     confirmedArrow?.remove();
     confirmedArrow = null;
     onStart();
@@ -320,6 +322,9 @@ export function attachTaskDrag({
     drag = null;
     input.release();
     if (!previous.active) return;
+    const statusCards = !cancelled && previous.completed !== destination.completed ? [previous.element, ...previous.children
+      .map(({ element }) => element)
+      .filter(element => element.classList.contains('completed') !== destination.completed)] : [];
     for (const { preview } of previous.children) preview.remove();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
@@ -354,7 +359,7 @@ export function attachTaskDrag({
     if (previous.completedSource || destination.completed || previous.children.length) updateCompletedCounts();
     const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
-    const settle = () => {
+    const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       showTargetList(previous, null);
@@ -365,6 +370,9 @@ export function attachTaskDrag({
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
       else previous.arrow.remove();
       if (!previous.element.isConnected) return;
+      if (landed && placed && statusCards.length && !reducedMotion()) {
+        playStatusFeedback(statusCards, destination.completed);
+      }
       const focused = document.activeElement;
       if (previous.keyboard) {
         if (focused === document.body) previous.element.focus({ preventScroll: true });
@@ -375,11 +383,26 @@ export function attachTaskDrag({
     settlePrevious = settle;
     let remaining = childLandings.length + 1;
     const finishLanding = () => {
-      if (--remaining === 0) settle();
+      if (--remaining === 0) settle(true);
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding);
     if (placed) pulse(12);
+  }
+  function playStatusFeedback(cards, completed) {
+    const className = completed ? 'task-completing' : 'task-reopening';
+    for (const card of cards) card.classList.add(className);
+    const animations = cards.flatMap(card => card.getAnimations({ subtree: true }))
+      .filter(animation => animation instanceof CSSAnimation);
+    const clear = () => {
+      if (clearStatusFeedback !== clear) return;
+      clearStatusFeedback = null;
+      for (const card of cards) {
+        if (card.hasAttribute('data-task')) card.classList.remove(className);
+      }
+    };
+    clearStatusFeedback = clear;
+    Promise.allSettled(animations.map(animation => animation.finished)).then(clear);
   }
   function confirmNesting(arrow) {
     confirmedArrow = arrow;

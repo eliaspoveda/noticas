@@ -167,6 +167,9 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
   const previousLayout = fadingList ? fadingList.parentElement : app;
   const before = animateLayout && new Map(Array.from(previousLayout.querySelectorAll(layoutSelector),
     el => [layoutId(el), el.getBoundingClientRect()]));
+  const previousTabs = animateLayout && animateListSlide && (fadingList
+    ? document.querySelector('.list-tabs-outgoing') : app.querySelector('.list-tabs'));
+  const tabsBefore = previousTabs && captureListTabs(previousTabs);
   const lists = deletingList ? current()?.lists : null;
   const deletedIndex = lists?.findIndex(list => list.id === action.listId) ?? -1;
   const nextListId = deletedIndex >= 0 ? (lists[deletedIndex - 1] ?? lists[deletedIndex + 1])?.id : restoringId;
@@ -196,7 +199,16 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
       // Keep the gap visible before moving the remaining lists.
       const list = outgoing.querySelector(`[data-list="${CSS.escape(action.listId)}"]`);
       list.classList.add('list-deleting');
-      animateBoardExit(outgoing, list, { duration: listFadeDuration, hold: listGapDuration, onFinish: slide });
+      const tabName = previousTabs && listTabName(previousTabs, action.listId);
+      if (tabName) {
+        placeOutgoingSurface(previousTabs, tabsBefore.bounds, 'list-tabs-outgoing');
+        previousTabs.scrollLeft = tabsBefore.scrollLeft;
+      }
+      animateBoardExit(outgoing, list, {
+        duration: listFadeDuration, hold: listGapDuration, onFinish: slide,
+        tabStrip: tabName ? previousTabs : null,
+        tabToFade: tabName && (app.querySelector('.list-tabs') ? tabName : tabName.closest('.list-tab')),
+      });
     } else slide();
 
     function slide() {
@@ -216,12 +228,21 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
           ? listSlideTiming
           : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
+      const currentTabs = animateListSlide && app.querySelector('.list-tabs');
+      const tabSlides = tabsBefore && currentTabs ? slideListTabs(currentTabs, tabsBefore, restoringId) : [];
       if (restored) {
-        const delay = animations.length && animateListSlide ? listSlideTiming.duration + listGapDuration : 0;
+        const delay = animateListSlide && (animations.length || tabSlides.length)
+          ? listSlideTiming.duration + listGapDuration : 0;
         restored.inert = true;
-        const fade = restored.animate({ opacity: [fadeStart, 1] }, {
+        const timing = {
           delay, duration: listFadeDuration, easing: 'ease-in', fill: 'backwards',
-        });
+        };
+        const fade = restored.animate({ opacity: [fadeStart, 1] }, timing);
+        if (currentTabs) {
+          const tabName = listTabName(currentTabs, restoringId);
+          const tabToFade = tabsBefore?.indicator ? tabName : tabName?.closest('.list-tab');
+          tabToFade?.animate({ opacity: [fadeStart, 1] }, timing);
+        }
         const reveal = () => { restored.inert = false; };
         fade.finished.then(reveal, reveal);
       }
@@ -296,8 +317,46 @@ function selectCategory(id, onSelected = () => focusCategory(id), { promote = fa
   onSelected();
 }
 function listTab(id) {
-  return id ? document.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
+  return id ? app.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
 }
+function listTabName(strip, id) {
+  return strip.querySelector(`.list-tab[data-id="${CSS.escape(id)}"] .list-tab-name`);
+}
+
+function captureListTabs(strip) {
+  const indicator = strip.querySelector('.list-tab[aria-current] .list-tab-indicator');
+  return {
+    bounds: strip.getBoundingClientRect(),
+    scrollLeft: strip.scrollLeft,
+    indicator: indicator?.getBoundingClientRect(),
+    buttons: new Map(Array.from(strip.children, button => [button.dataset.id, button.getBoundingClientRect().left])),
+  };
+}
+
+function slideListTabs(strip, before, restoringId) {
+  const selected = strip.querySelector('.list-tab[aria-current]');
+  const marker = selected?.querySelector('.list-tab-indicator');
+  const target = marker?.getBoundingClientRect();
+  const animations = [];
+  let selectedShift = 0;
+  for (const button of strip.children) {
+    const oldLeft = before.buttons.get(button.dataset.id);
+    if (oldLeft === undefined || button.dataset.id === restoringId) continue;
+    const shift = oldLeft - button.getBoundingClientRect().left;
+    if (button === selected) selectedShift = shift;
+    if (shift) animations.push(button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming));
+  }
+  if (before.indicator?.width && target?.width) {
+    // The selected tab may be sliding under the indicator at the same time.
+    const shift = before.indicator.left - target.left - selectedShift;
+    const scale = before.indicator.width / target.width;
+    if (shift || scale !== 1) animations.push(marker.animate({
+      transform: [`translateX(${shift}px) scaleX(${scale})`, 'none'],
+    }, listSlideTiming));
+  }
+  return animations;
+}
+
 function showList(listId, options) {
   const tab = listTab(listId);
   if (tab) listNavigation.show(tab, options);
@@ -724,29 +783,38 @@ function captureListScroll(board) {
     body => [body.parentElement.dataset.list, body.scrollTop]));
 }
 
-function placeOutgoingBoard(outgoing, { left, top, width, height }, scrollLeft, listScroll) {
-  outgoing.removeAttribute('id');
-  outgoing.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+function placeOutgoingSurface(outgoing, { left, top, width, height }, className) {
   outgoing.setAttribute('aria-hidden', 'true');
   outgoing.inert = true;
-  outgoing.classList.add('board-outgoing');
+  outgoing.classList.add(className);
   Object.assign(outgoing.style, {
     left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
   });
   app.after(outgoing);
+}
+
+function placeOutgoingBoard(outgoing, bounds, scrollLeft, listScroll) {
+  outgoing.removeAttribute('id');
+  outgoing.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+  placeOutgoingSurface(outgoing, bounds, 'board-outgoing');
   outgoing.scrollLeft = scrollLeft;
   restoreListScroll(outgoing, listScroll);
 }
 
-function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish }) {
-  const fade = target.animate([{ opacity: 1 }, { opacity: 0 }], {
+function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabStrip, tabToFade }) {
+  const keyframes = { opacity: [1, 0] };
+  const timing = {
     duration, endDelay: hold, easing: 'ease-out', fill: 'forwards',
-  });
+  };
+  const fade = target.animate(keyframes, timing);
+  const tabFade = tabToFade?.animate(keyframes, timing);
   const settle = () => {
     if (settleBoardExit !== settle) return;
     settleBoardExit = null;
     outgoing.remove();
+    tabStrip?.remove();
     fade.cancel();
+    tabFade?.cancel();
   };
   settleBoardExit = settle;
   fade.finished.then(() => {

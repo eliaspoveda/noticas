@@ -206,7 +206,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function sync() {
-    if (motion || !strip.clientWidth || board.classList.contains('drag-active')) return;
+    if (motion || strip.inert || !strip.clientWidth || board.classList.contains('drag-active')) return;
     const previous = currentTab();
     const limit = scrollLimit();
     const scroll = board.scrollLeft;

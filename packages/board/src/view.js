@@ -40,7 +40,7 @@ function categoryNavigationHTML({ categories }, cat) {
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
-      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content" data-label="${label}">
+      data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
         <span class="category-name">${label}</span>
       </span></button>`;

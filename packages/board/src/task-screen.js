@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { animateTaskScreenFields, taskCardBounds } from './task-screen-motion.js';
+import { animateTaskScreenFields } from './task-screen-motion.js';
 import { button, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
 
 function taskCheckHTML(task) {
@@ -11,17 +11,7 @@ function taskCheckHTML(task) {
   </label>`;
 }
 
-function setTransitionOrigin(dialog, card) {
-  dialog.style.removeProperty('--task-screen-origin');
-  const bounds = taskCardBounds(card);
-  if (!bounds) return;
-  const { top, right, bottom, left } = bounds;
-  dialog.style.setProperty('--task-screen-origin',
-    `inset(${top}px calc(100% - ${right}px) calc(100% - ${bottom}px) ${left}px round 8px)`);
-}
-
 export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, move, restoreBoard, onClose, dismissOnBackdrop }) {
-  setTransitionOrigin(dialog, sourceCard);
   dialog.inert = false;
   dialog.setAttribute('aria-label', task.title);
   dialog.innerHTML = `
@@ -184,7 +174,6 @@ export function showTaskScreen({ dialog, sourceCard, list, task, lists, update, 
     }
 
     const destination = !action && restored?.dataset.listId === sourceCard.dataset.listId ? restored : null;
-    setTransitionOrigin(dialog, destination);
     animateTaskScreenFields(dialog, destination, title, check, false);
     // Keep the dialog in the top layer until the surface and fields have both finished moving.
     surface.inert = true;

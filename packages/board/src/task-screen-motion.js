@@ -1,6 +1,6 @@
 let finishFlight;
 
-export function taskCardBounds(card) {
+function taskCardBounds(card) {
   if (!card?.isConnected) return;
   const bounds = card.getBoundingClientRect();
   const list = card.closest('.list-body').getBoundingClientRect();

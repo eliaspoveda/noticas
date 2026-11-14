@@ -499,8 +499,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:var(--list-scrollbar-thumb) transparent;
   padding-bottom:max(calc(12px + env(safe-area-inset-bottom)),var(--list-bottom-clearance,0px));
   scroll-padding-bottom:max(env(safe-area-inset-bottom),var(--list-bottom-clearance,0px));
-  margin-inline:calc(-1 * var(--list-inset))
+  margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
 }
+:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost,>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+  .list-body { background:none }
 .list-content { display:flow-root }
 @media(any-pointer:coarse) {
   /* Let a downward pull at the top of a list reach the browser's refresh gesture. */

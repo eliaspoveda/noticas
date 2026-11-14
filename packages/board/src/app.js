@@ -9,6 +9,7 @@ import {
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
+import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
@@ -831,6 +832,7 @@ function observeListPadding(board, onResize) {
   const warning = document.querySelector('#storage-warning');
   if (!warning) return;
   const contents = [...board.querySelectorAll('.list-content')];
+  const refreshScrollbarHighlights = trackScrollbarHighlights(board);
   function updatePadding() {
     const warningBounds = warning.getBoundingClientRect();
     const floatingWarning = warningBounds.height && narrow.matches;
@@ -850,6 +852,7 @@ function observeListPadding(board, onResize) {
         style.setProperty('--list-bottom-clearance', clearance);
       }
     }
+    refreshScrollbarHighlights();
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);

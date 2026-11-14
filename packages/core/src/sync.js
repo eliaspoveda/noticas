@@ -48,7 +48,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     record = { workspace: emptyState(), revision: null, pending: null, sent: null };
   }
 
-  let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
+  let key, cloud, conflict, timer, refreshRequest, keyVerified = false, busy = false, deferred = false, stopped = false;
   let status = error ? { label: attention, mode: 'error', detail: error }
     : { label: 'Saved on this device', mode: 'waiting' };
   const table = () => client.from('noticas_workspaces');
@@ -98,6 +98,21 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
   function wake(delay = 0) {
     clearTimeout(timer);
     if (!stopped) timer = setTimeout(run, delay);
+  }
+
+  function refresh() {
+    if (stopped) return Promise.resolve(false);
+    if (refreshRequest) return refreshRequest.promise;
+    let resolve;
+    const promise = new Promise(finish => { resolve = finish; });
+    refreshRequest = { promise, resolve };
+    wake();
+    return promise;
+  }
+
+  function releaseSync() {
+    busy = false;
+    if (deferred) { deferred = false; wake(); }
   }
 
   function saveWorkspace(workspace, preferenceOnly = false) {
@@ -233,13 +248,17 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
 
   async function run() {
     if (busy) { deferred = true; return; }
-    if (blocked || !current() || conflict) return;
-    if (!navigator.onLine) {
-      setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
-      return;
-    }
+    // A pull during this run is handled by the next check, which will see the latest cloud revision.
+    const request = refreshRequest;
+    refreshRequest = null;
+    let applied = false;
     busy = true;
     try {
+      if (blocked || !current() || conflict) return;
+      if (!navigator.onLine) {
+        setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
+        return;
+      }
       cloud = await remoteRevision();
       if (blocked || !current()) return;
       if (!cloud && record.revision) {
@@ -275,14 +294,14 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         if (!workspace || blocked || !current()) return;
         if (record.pending) {
           const merged = reviewCloud(workspace, cloud);
-          if (merged && canApply()) apply(workspace, cloud, merged);
-        } else if (canApply()) apply(workspace, cloud);
+          if (merged && canApply()) applied = apply(workspace, cloud, merged);
+        } else if (canApply()) applied = apply(workspace, cloud);
       }
     } catch (error) {
       if (!stopped) report(error);
     } finally {
-      busy = false;
-      if (deferred) { deferred = false; wake(); }
+      request?.resolve(!stopped && !blocked && !readOnly && (applied || (status.mode === 'synced' && cloud === record.revision)));
+      releaseSync();
     }
   }
 
@@ -318,7 +337,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
       cloud = revision;
       wake();
     } finally {
-      busy = false;
+      releaseSync();
     }
   }
 
@@ -393,7 +412,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     get error() { return error; },
     get readOnly() { return readOnly; },
     get conflict() { return conflict; },
-    storageKey, legacyKey, saveWorkspace, resolve, resolveMerge, recoveries, wake, stale,
+    storageKey, legacyKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale,
     unlock(recoveryKey, creating) {
       return unlockKey(() => importRecoveryKey(recoveryKey, true), { creating });
     },
@@ -405,7 +424,12 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     async canApprovePairing() { return Boolean(await deviceKey(`${owner}.pairing`)); },
     pairingAnswer,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
-    stop() { stopped = true; clearTimeout(timer); },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      refreshRequest?.resolve(false);
+      refreshRequest = null;
+    },
     async start() {
       try { key = await deviceKey(owner); } catch { /* Local edits and exports remain available. */ }
       wake();

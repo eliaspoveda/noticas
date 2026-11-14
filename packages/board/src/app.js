@@ -9,6 +9,7 @@ import {
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
+import { attachPullToRefresh } from './pull-to-refresh.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
@@ -37,10 +38,11 @@ const searchHistoryLimit = 10;
 let recentSearches = [];
 let searchHistoryUnsaved = false;
 const activeLists = new Map();
+const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   passwordSync: account.passwordSync,
-  canApply: () => !activeInlineEdit && !menu && !activeSearch() && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging(),
+  canApply: canApplySync,
   applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
   changed: refreshStatus,
 }) : null;
@@ -2446,6 +2448,11 @@ if (!android) {
   restoreTaskScreen();
 }
 if (sync) {
+  attachPullToRefresh(app, {
+    canRefresh: canApplySync,
+    refresh: sync.refresh,
+    announce, pulse,
+  });
   account.prepareToLeave = () => {
     if (!saveOpenEdits()) return false;
     if (state !== sync.workspace) persist();

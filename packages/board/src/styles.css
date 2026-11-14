@@ -23,7 +23,7 @@
   --subtle:light-dark(#64686e,#9aa0a6);
   --task-ink:light-dark(#383b40,#c4c7c5);
   --hover-highlight:light-dark(#0000000a,#ffffff08);
-  --hover-highlight-transition:220ms ease;
+  --hover-highlight-transition:100ms ease;
   --scroll-thumb:light-dark(#a5a9ae,#777b80);
   --focus:var(--ink);
   --selected:light-dark(#dedede,#424242);

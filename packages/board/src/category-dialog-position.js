@@ -32,7 +32,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
     const initialHeight = viewport?.height;
     const initialScale = viewport?.scale;
 
-    return input => {
+    function track(input) {
       if (!viewport) return;
       const events = new AbortController();
       const { signal } = events;
@@ -57,7 +57,36 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
       viewport.addEventListener('scroll', update, { signal });
       editor.addEventListener('close', () => events.abort(), { signal, once: true });
       update();
-    };
+    }
+
+    function hideUntilKeyboardCloses(board) {
+      const nativeKeyboardOpen = () => document.documentElement.hasAttribute('data-native-keyboard-open');
+      const viewportInset = () => viewport?.scale === initialScale ? initialHeight - viewport?.height : 0;
+      if (!nativeKeyboardOpen() && !(viewportInset() > 64)) return;
+
+      const events = new AbortController();
+      const { signal } = events;
+      let frame;
+      const reveal = () => {
+        events.abort();
+        clearTimeout(timeout);
+        cancelAnimationFrame(frame);
+        board.removeAttribute('data-category-keyboard-closing');
+      };
+      // Restore the action even if an interrupted viewport transition never reports its final size.
+      const timeout = setTimeout(reveal, 600);
+      function check() {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          if (!nativeKeyboardOpen() && !(viewportInset() > 2)) reveal();
+        });
+      }
+
+      board.setAttribute('data-category-keyboard-closing', '');
+      viewport?.addEventListener('resize', check, { signal });
+      document.addEventListener('noticas-keyboardchange', check, { signal });
+    }
+    return { track, hideUntilKeyboardCloses };
   }
 
   window.addEventListener('resize', () => {

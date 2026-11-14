@@ -13,8 +13,13 @@ export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
 }
 
 export function storageWarningHTML(id) {
-  return `<div id="${id}" class="storage-warning" role="alert" hidden>
-    <span></span>${button('retry', 'Try saving again', null, 'text-button', 'hidden')}
+  return `<div id="${id}" class="storage-warning" hidden>
+    <div role="alert">
+      <strong hidden>${t.workspaceUpdatedInAnotherTab}</strong>
+      <span id="${id}-detail"></span>
+    </div>
+    ${button('retry', t.retrySave, null, 'text-button', 'hidden')}
+    ${button('workspace.reload', t.reloadWorkspace, null, 'text-button', `aria-describedby="${id}-detail" hidden`)}
   </div>`;
 }
 

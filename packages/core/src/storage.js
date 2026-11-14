@@ -5,7 +5,7 @@ export { serializeBackup, MAX_WORKSPACE_BYTES, WorkspaceLimitError } from './wor
 
 // Keep the original key so Noticas opens existing workspaces.
 export const STORAGE_KEY = 'still.local.v1';
-export const STORAGE_CONFLICT = 'Saved data changed in another tab. Reload to open the latest workspace. This session will not overwrite it.';
+export const STORAGE_CONFLICT = 'Your workspace was updated in another tab. Changes in this tab won’t be saved. Reload to continue.';
 
 export function workspaceStorageKeys(owner) {
   return { legacyKey: `noticas.account.${owner}.v1`, storageKey: `noticas.account.${owner}.sync.v1` };

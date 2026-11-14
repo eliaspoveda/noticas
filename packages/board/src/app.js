@@ -234,12 +234,17 @@ function dispatch(action, { render = true, message = '', focus = null } = {}) {
 }
 function refreshStatus() {
   const message = storageError || sync?.error || '';
+  const canReload = message === STORAGE_CONFLICT;
+  const detail = canReload ? t.unsavedTabChanges : message;
   const canRetry = Boolean(message) && !(sync?.readOnly ?? loaded?.readOnly);
   for (const warning of document.querySelectorAll('.storage-warning')) {
-    const [text, retry] = warning.children;
-    if (text.textContent !== message) text.textContent = message;
-    retry.toggleAttribute('hidden', !canRetry);
-    warning.toggleAttribute('hidden', !message);
+    const [copy, retry, reload] = warning.children;
+    const [title, text] = copy.children;
+    title.hidden = !canReload;
+    if (text.textContent !== detail) text.textContent = detail;
+    retry.hidden = !canRetry;
+    reload.hidden = !canReload;
+    warning.hidden = !message;
   }
   refreshSyncStatus();
 }
@@ -2045,6 +2050,7 @@ document.addEventListener('click', event => {
     case 'dialog.close': dismissDialog(); break;
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;
+    case 'workspace.reload': location.reload(); break;
     case 'retry': persist(); announce(storageError || t.saved); break;
   }
 });

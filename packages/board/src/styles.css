@@ -778,11 +778,15 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 @keyframes check-draw { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
 .task-text { min-width:0 }
-.task-title { --task-menu-size:28px; position:relative }
+.task-title {
+  --task-menu-size:28px;
+  /* The task border adds 1px to the title inset relative to the list header. */
+  --task-menu-inset:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px);
+  position:relative
+}
 .task-title>.icon-button {
   position:absolute; z-index:2; inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
-  /* The task border adds 1px to the title inset relative to the list header. */
-  inset-inline-end:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px);
+  inset-inline-end:var(--task-menu-inset);
   width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0;
   border-radius:8px; background-color:var(--surface)
 }
@@ -797,6 +801,19 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --hover-highlight-opacity:1; color:var(--ink)
 }
 .task-title>[data-action="task.menu"][aria-expanded="true"]::after { background:var(--hover) }
+.task-title-text { display:block }
+@media (width > 720px) {
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .task:is(:hover,:focus-within,:has([data-action="task.menu"][aria-expanded="true"])) .task-title-text,
+  :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
+    --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size));
+    /* Fade the first line beside the button and leave wrapped lines fully visible. */
+    mask:linear-gradient(var(--task-title-fade-direction,to right),#000 calc(var(--task-title-fade-end) - 18px),
+      transparent var(--task-title-fade-end)) top / 100% var(--task-title-line-height) no-repeat,
+      linear-gradient(#000,#000) bottom / 100% calc(100% - var(--task-title-line-height)) no-repeat
+  }
+  .task-title:dir(rtl) { --task-title-fade-direction:to left }
+}
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
 @media (hover:hover) and (not (any-pointer:coarse)) {

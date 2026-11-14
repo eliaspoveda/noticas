@@ -501,10 +501,16 @@ input.list-title-input[type="text"] {
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>[data-action="task.add"] {
   grid-column:1 / -1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
-  width:auto; min-height:44px; margin-inline:-8px; padding:0 9px; outline-offset:-2px;
+  position:relative; isolation:isolate; width:auto; min-height:44px; outline-offset:-2px;
+  margin-inline:calc(var(--task-highlight-inset) - var(--list-inset));
+  padding:0 calc(var(--list-inset) - var(--task-highlight-inset) + 1px);
   border-radius:var(--board-surface-radius); color:var(--task-ink); text-align:start; white-space:nowrap
 }
-.list-head>[data-action="task.add"] svg { justify-self:center; width:14px; height:14px }
+.list-head>[data-action="task.add"] svg {
+  /* The plus path only occupies the middle of its viewBox. Match the ring's visible size. */
+  justify-self:center; width:var(--task-circle-size); height:var(--task-circle-size); scale:1.5
+}
+.list-head>[data-action="task.add"]:hover { background:none; color:var(--task-ink) }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   .list:not(.list-drag-ghost,.task-drag-target) .list-head>[data-action="list.menu"] { opacity:0; visibility:hidden }
@@ -522,19 +528,22 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
-.task,.completed-toggle {
+:is(.task,.completed-toggle,.list-head) {
   --task-highlight-inset:6px;
+}
+.task,.completed-toggle {
   display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
   isolation:isolate
 }
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
-.task-highlight,.completed-toggle::after,.task-drag-ghost { border-radius:8px }
-.task-highlight,.completed-toggle::after {
+.task-highlight,.completed-toggle::after,.list-head>[data-action="task.add"]::after,.task-drag-ghost { border-radius:8px }
+.task-highlight,.completed-toggle::after,.list-head>[data-action="task.add"]::after {
   position:absolute; z-index:-1;
   background:var(--task-hover); opacity:var(--task-hover-opacity,0); pointer-events:none
 }
 .completed-toggle::after { content:''; inset:0 var(--task-highlight-inset) }
+.list-head>[data-action="task.add"]::after { content:''; inset:0 }
 .task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
   --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
@@ -543,11 +552,12 @@ input.list-title-input[type="text"] {
     var(--task-highlight-inline-end)
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .task-highlight,
-:where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))) .completed-toggle::after {
+:where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :is(.completed-toggle,.list-head>[data-action="task.add"])::after {
   transition:opacity 220ms ease
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle):hover {
+  :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-head>[data-action="task.add"]):hover {
   --task-hover-opacity:1
 }
 /* Match the drag preview's highlight before revealing the hovered card. */
@@ -556,7 +566,8 @@ input.list-title-input[type="text"] {
 }
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is([data-action="list.menu"],[data-action="task.menu"],.task-highlight),
-:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost)) .board .completed-toggle::after {
+:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+  .board :is(.completed-toggle,.list-head>[data-action="task.add"])::after {
   visibility:hidden
 }
 :where(body:has(>.category-tab.drag-ghost)) .board .list-head>.icon-button:hover {
@@ -1347,8 +1358,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     margin-inline:0 calc(-1 * var(--list-menu-overhang)); justify-content:center;
     padding:0; border-radius:50%; color:var(--subtle); outline-offset:3px
   }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] svg { width:20px; height:20px }
+  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] svg { width:20px; height:20px; scale:none }
   :root:not([data-platform="android"]) .list-head>[data-action="task.add"]>span { display:none }
+  :root:not([data-platform="android"]) .list-head>[data-action="task.add"]::after { content:none }
+  :root:not([data-platform="android"]) :where(body:not(:has(>.category-tab.drag-ghost)))
+    .list-head>[data-action="task.add"]:hover { background:var(--control-hover); color:var(--ink) }
   :root:not([data-platform="android"]) .board-navigation:not([hidden]) { display:flex }
   :root:not([data-platform="android"]) .board:has(+.board-navigation:not([hidden])) {
     padding-block-end:calc(var(--board-gutter) + var(--board-navigation-height) + 4px)

@@ -397,7 +397,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   --board-chevron-size:40px;
   --board-chevron-padding:2px;
   --board-navigation-width:calc(2 * (var(--board-chevron-size) + var(--board-chevron-padding)));
-  display:none; position:relative; flex:none; margin:0 var(--board-gutter) 12px
+  display:none; position:relative; flex:none; margin:0 var(--board-gutter) 9px
 }
 .board-scrollbar {
   --track-color:var(--control-hover); --thumb-color:var(--field-line);
@@ -417,7 +417,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-scrollbar:is(:hover,:focus-visible)>.board-scrollbar-thumb::before { background:var(--thumb-hover) }
 .board-scrollbar[data-dragging]>.board-scrollbar-thumb::before { background:var(--thumb-drag) }
 .board-navigation {
-  position:absolute; z-index:2; inset-inline-end:0; inset-block-end:0;
+  position:absolute; z-index:2; inset-inline-end:0; inset-block-end:3px;
   padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius); background:var(--surface);
   box-shadow:0 2px 8px light-dark(#0002,#0008)
 }

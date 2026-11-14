@@ -79,7 +79,7 @@ function attachReorderDrag({
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]' : tabs ? '.category-tab:not([hidden])' : '.list';
   const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
-  const placeholder = vertical ? 'category-drop-placeholder' : tabs ? 'tab-drop-placeholder' : 'drop-placeholder';
+  const placeholder = category ? 'category-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
   const liftOffset = tabs ? 5 : 0;
   const tilt = tabs ? ' rotate(1deg)' : '';
@@ -284,8 +284,7 @@ function attachReorderDrag({
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
-    // Keep the item hidden until its floating preview settles.
-    if (lists || category) previous.element.classList.add('drop-settling');
+    if (category) previous.element.classList.add('drop-settling');
     settleDragGhost(previous.ghost, destination, reducedMotion, settle);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!rejected) {

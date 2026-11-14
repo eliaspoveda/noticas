@@ -472,10 +472,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
   flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:2px
 }
-.list-scrolled>.list-head::after {
-  content:''; position:absolute; z-index:1; inset:auto calc(6px - var(--list-inset)) 0;
-  border-block-end:1px solid var(--panel-line); pointer-events:none
+.list-head::after {
+  content:''; position:absolute; z-index:1; inset:auto calc(1px - var(--list-inset)) 0;
+  border-block-end:1px solid color-mix(in srgb,var(--panel-line) 60%,transparent); pointer-events:none;
+  opacity:0; transition:opacity 160ms ease
 }
+.list-scrolled>.list-head::after { opacity:1 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain; scrollbar-color:var(--scroll-thumb) transparent;

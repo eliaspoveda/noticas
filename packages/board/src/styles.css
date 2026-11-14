@@ -467,8 +467,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-add-list svg { width:16px; height:16px }
 .board-add-list:is(:hover,:focus-visible) { background:var(--hover); color:var(--ink) }
 .list-head {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
   flex-shrink:0; min-height:54px; padding:6px 0 0; column-gap:2px
+}
+.list-scrolled>.list-head::after {
+  content:''; position:absolute; z-index:1; inset:auto calc(6px - var(--list-inset)) 0;
+  border-block-end:1px solid var(--panel-line); pointer-events:none
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 .list-body {

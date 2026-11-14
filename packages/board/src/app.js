@@ -803,9 +803,14 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   };
 }
 
+function updateListScrollState(body) {
+  body.parentElement.classList.toggle('list-scrolled', body.scrollTop > 0);
+}
+
 function restoreListScroll(board, offsets) {
   for (const body of board.querySelectorAll('.list-body')) {
     body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
+    updateListScrollState(body);
   }
 }
 
@@ -2407,6 +2412,7 @@ window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
+  if (event.target.matches?.('.list > .list-body')) updateListScrollState(event.target);
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));

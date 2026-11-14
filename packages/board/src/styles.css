@@ -654,7 +654,8 @@ input.list-title-input[type="text"] {
   }
 }
 .task a,.task-field-edit,.task-check input { cursor:inherit }
-.task.task-drop-placeholder { outline:none; box-shadow:none }
+/* A row sliding down can overlap the drop slot and take its hover during landing. */
+.task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) - var(--task-highlight-inset));

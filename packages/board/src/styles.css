@@ -340,7 +340,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
 }
 .category-panel {
-  --board-navigation-height:44px;
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }
 .list-navigation {
@@ -394,12 +393,16 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
 .board-scroll-controls {
-  display:none; flex:none; align-items:center; gap:12px; margin:0 var(--board-gutter) 8px
+  --board-chevron-size:40px;
+  --board-chevron-padding:2px;
+  --board-navigation-width:calc(2 * (var(--board-chevron-size) + var(--board-chevron-padding)));
+  display:none; position:relative; flex:none; margin:0 var(--board-gutter) 18px
 }
 .board-scrollbar {
   --track-color:var(--control-hover); --thumb-color:var(--field-line);
   --thumb-hover:var(--subtle); --thumb-drag:var(--ink);
-  position:relative; flex:1; min-width:0; height:16px; touch-action:none; user-select:none
+  position:relative; height:16px; margin-inline-end:calc(var(--board-navigation-width) + 12px);
+  touch-action:none; user-select:none
 }
 .board-scrollbar::before,.board-scrollbar-thumb::before {
   content:''; position:absolute; inset-inline:0; border-radius:999px; pointer-events:none
@@ -413,14 +416,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-scrollbar:is(:hover,:focus-visible)>.board-scrollbar-thumb::before { background:var(--thumb-hover) }
 .board-scrollbar[data-dragging]>.board-scrollbar-thumb::before { background:var(--thumb-drag) }
 .board-navigation {
-  flex:none;
-  height:var(--board-navigation-height); padding:2px; border-radius:var(--board-surface-radius); background:var(--surface);
+  position:absolute; z-index:2; inset-inline-end:0; inset-block-start:50%; translate:0 -50%;
+  padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius); background:var(--surface);
   box-shadow:0 2px 8px light-dark(#0002,#0008)
 }
 .board-navigation:not([hidden]) { display:flex }
 .board-navigation>.icon-button {
   --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
-  position:relative; border-radius:6px
+  position:relative; width:var(--board-chevron-size); height:var(--board-chevron-size); border-radius:6px
 }
 .board-navigation>.icon-button.pointer-pressed { color:var(--ink); --hover-highlight-opacity:1 }
 .board-navigation>.icon-button:is(.pointer-pressed,.key-pressed) {
@@ -1384,7 +1387,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @media(hover:none) {
   :root { --list-action-width:48px }
-  .category-panel { --board-navigation-height:52px }
+  .board-scroll-controls { --board-chevron-size:48px }
   .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
   .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:44px }
   .task { min-height:48px }
@@ -1446,8 +1449,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     margin-inline-end:calc(-1 * var(--list-menu-overhang))
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
-  :root:not([data-platform="android"]) .board-scroll-controls:has(>.board-scrollbar:not([hidden])) { display:flex }
+  :root:not([data-platform="android"]) .board-scroll-controls:has(>.board-scrollbar:not([hidden])) { display:block }
   :root:not([data-platform="android"]) .board { scrollbar-width:none }
+  :root:not([data-platform="android"]) .board:has(+.board-scroll-controls>.board-scrollbar:not([hidden])) {
+    padding-block-end:4px
+  }
 }
 @media(max-width:720px) {
   .task-title>[data-action="task.menu"] { display:none }

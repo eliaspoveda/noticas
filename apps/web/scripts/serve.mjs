@@ -25,7 +25,7 @@ http.createServer(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(root, `.${path.endsWith('/') ? `${path}index.html` : path}`);
     const relative = file.slice(root.length + 1);
-    const releaseAsset = hosted && /^releases\/[a-f0-9]{24}\/(?:index\.html|src\/[\w.-]+)$/.test(relative);
+    const releaseAsset = hosted && /^releases\/[a-f0-9]{24}\/(?:index\.html|favicon\.svg|src\/[\w.-]+)$/.test(relative);
     if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset)) {
       res.writeHead(404); res.end('Not found'); return;
     }

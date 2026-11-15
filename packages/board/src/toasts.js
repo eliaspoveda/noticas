@@ -1,0 +1,205 @@
+import { uid } from './core.js';
+import { keyboardFocus } from './focus.js';
+import { copy as t, escapeHTML as e } from './text.js';
+import { button, iconButton } from './view.js';
+
+function toastHTML(toast, messageId) {
+  const description = `aria-describedby="${messageId}"`;
+  return `<span id="${messageId}"${toast.error || toast.listMove ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
+    ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
+    ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
+}
+
+export function createToasts({ notification, app, categoryManager, reducedMotion, hideTooltip, placeOutgoingSurface, fallbackFocus }) {
+  const notificationHome = notification.parentElement;
+  const toastElements = new Map();
+  const toastLimit = 3;
+  const undoToastDuration = 3_000;
+  let toast = null;
+  let undoToasts = [];
+
+  function show(entry) {
+    toast = entry;
+    renderToast();
+  }
+
+  function clear(keepUndo) {
+    toast = null;
+    undoToasts = keepUndo ? undoToasts.filter(keepUndo) : [];
+  }
+
+  function stage(banner, dismissed) {
+    if (toast?.error || banner) toast = null;
+    if (dismissed) undoToasts = undoToasts.filter(entry => entry !== dismissed);
+    if (!banner) return;
+    banner.pending = true;
+    if (banner.undoAction) undoToasts.unshift(banner);
+    else toast = banner;
+  }
+
+  function reveal(banner, focus, focused) {
+    if (banner.undoAction ? !undoToasts.includes(banner) : toast !== banner) return false;
+    banner.pending = false;
+    let visible = 0;
+    undoToasts = undoToasts.filter(entry => entry.pending || ++visible <= toastLimit);
+    renderToast();
+    if (banner.undoAction && !undoToasts.includes(banner)) return false;
+    if (focus) requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const element = toastElements.get(banner);
+      if (element && (active === focused || (active === document.body && !focused?.isConnected))) {
+        const scope = banner.undoAction ? element : document;
+        scope.querySelector(focus)?.focus({ preventScroll: true });
+      }
+    });
+    return true;
+  }
+
+  function renderToast() {
+    const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
+    const wasInManager = notification.parentElement !== notificationHome;
+    const categoryActions = categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
+      ? categoryManager.querySelector('.dialog-actions') : null;
+    const sameSurface = notification.parentElement === (categoryActions?.parentElement ?? notificationHome);
+    const changed = entries.length !== toastElements.size
+      || entries.some((entry, index) => toastElements.get(entry) !== notification.children[index]);
+    const before = !reducedMotion() && changed
+      ? new Map(Array.from(toastElements.values(), element => [
+        element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
+      ])) : null;
+    const exitAnchor = wasInManager ? notification.parentElement : app;
+    if (categoryActions) {
+      if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
+    } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
+    if (!changed && sameSurface) return;
+    for (const [entry, element] of toastElements) {
+      if (entries.includes(entry)) continue;
+      entry.stopTimer?.();
+      hideTooltip(element);
+      toastElements.delete(entry);
+      const previous = before?.get(element);
+      if (previous?.bounds.width) fadeToast(element, previous, exitAnchor);
+      else element.remove();
+    }
+    for (const [index, entry] of entries.entries()) {
+      let element = toastElements.get(entry);
+      const entering = !element;
+      if (entering) {
+        element = document.createElement('div');
+        element.className = 'toast';
+        element.innerHTML = toastHTML(entry, `toast-message-${uid()}`);
+        toastElements.set(entry, element);
+      }
+      const position = notification.children[index];
+      if (element !== position) notification.insertBefore(element, position || null);
+      if (entering && entry.undoAction) startUndoToastTimer(entry, element);
+    }
+    const slides = [];
+    for (const element of toastElements.values()) {
+      element.getAnimations().find(animation => animation.id === 'toast-slide')?.cancel();
+      const previous = sameSurface && before?.get(element)?.bounds;
+      if (previous) slides.push([element, previous]);
+    }
+    for (const [element, previous] of slides) {
+      const bounds = element.getBoundingClientRect();
+      const shift = previous.top - bounds.top;
+      if (shift) {
+        const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
+          duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
+        });
+        slide.id = 'toast-slide';
+      }
+    }
+  }
+
+  function fadeToast(element, { bounds, opacity }, anchor) {
+    // Continue from the on-screen opacity and free the grid slot immediately.
+    element.getAnimations().forEach(animation => animation.cancel());
+    placeOutgoingSurface(element, bounds, 'toast-outgoing', anchor);
+    const fade = element.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
+    const remove = () => element.remove();
+    fade.finished.then(remove, remove);
+  }
+
+  function startUndoToastTimer(entry, element) {
+    const events = new AbortController();
+    const options = { signal: events.signal };
+    let remaining = entry.timeRemaining ?? undoToastDuration;
+    let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
+    let timeout, startedAt;
+
+    function pause() {
+      if (timeout === undefined) return;
+      clearTimeout(timeout);
+      timeout = undefined;
+      remaining = Math.max(0, remaining - (performance.now() - startedAt));
+    }
+
+    function update() {
+      if (events.signal.aborted) return;
+      const focused = document.activeElement;
+      if (document.hidden || hovering || (element.contains(focused) && focused.matches(keyboardFocus))) {
+        pause();
+      } else if (timeout === undefined) {
+        startedAt = performance.now();
+        timeout = setTimeout(() => dismissToast(entry), remaining);
+      }
+    }
+
+    for (const [type, inside] of [['pointerenter', true], ['pointerleave', false]]) {
+      element.addEventListener(type, event => {
+        if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+        hovering = inside;
+        update();
+      }, options);
+    }
+    element.addEventListener('focusin', update, options);
+    element.addEventListener('focusout', () => queueMicrotask(update), options);
+    document.addEventListener('visibilitychange', update, options);
+    entry.stopTimer = () => {
+      events.abort();
+      pause();
+      entry.timeRemaining = remaining;
+      delete entry.stopTimer;
+    };
+    update();
+  }
+
+  function dismissToast(entry) {
+    const element = toastElements.get(entry);
+    if (!element) return;
+    if (entry === toast) toast = null;
+    else undoToasts = undoToasts.filter(banner => banner !== entry);
+    if (element.contains(document.activeElement)) {
+      const focus = categoryManager.contains(element)
+        ? categoryManager.querySelector('[data-action="category.manage-close"]') : fallbackFocus();
+      focus?.focus({ preventScroll: true });
+    }
+    renderToast();
+  }
+
+  function dismissUndoToasts() {
+    if (!undoToasts.length) return;
+    undoToasts = [];
+    renderToast();
+  }
+
+  function toastFor(target) {
+    const element = target.closest('.toast');
+    for (const [entry, node] of toastElements) {
+      if (node === element) return entry;
+    }
+  }
+
+  return {
+    render: renderToast,
+    show,
+    stage,
+    reveal,
+    clear,
+    dismiss: dismissToast,
+    dismissUndo: dismissUndoToasts,
+    forTarget: toastFor,
+    findUndo: predicate => undoToasts.find(predicate),
+  };
+}

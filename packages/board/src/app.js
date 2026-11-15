@@ -1,11 +1,12 @@
 import {
-  transition, completedTasks, taskParents, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, toastHTML, workspaceHTML, categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, storageWarningHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, workspaceHTML,
+  categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, storageWarningHTML, reorderHandleHTML, workspaceLimitHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -19,14 +20,13 @@ import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
-import { showPairingApproval, showPairingCode } from './pairing-dialog.js';
-import { showPairingScanner } from './qr-camera.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
 import { accountMenuHTML, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
-import { aboutDetailsHTML } from './about.js';
+import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
+import { createToasts } from './toasts.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -42,9 +42,8 @@ const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !fin
   && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
-  passwordSync: account.passwordSync,
   canApply: canApplySync,
-  applyWorkspace(workspace) { state = workspace; toast = null; undoToasts = []; renderApp(); },
+  applyWorkspace(workspace) { state = workspace; toasts.clear(); renderApp(); },
   changed: refreshStatus,
 }) : null;
 const loaded = sync ? null : load(storage);
@@ -52,10 +51,6 @@ let state = sync?.workspace || loaded.state;
 let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let menuExit = null;
-let toast = null;
-let undoToasts = [];
-const toastLimit = 3;
-const undoToastDuration = 3_000;
 const listArrivals = new Map();
 let dialogReturn = null;
 let dialogMotion = [];
@@ -92,14 +87,15 @@ const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
-const notificationHome = notification.parentElement;
-const toastElements = new Map();
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
 });
 const categoryManager = document.querySelector('#category-manager');
+const toasts = createToasts({
+  notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,
+});
 const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories);
 const taskScreen = document.querySelector('#task-screen');
 const searchScreen = document.querySelector('#task-search-screen');
@@ -118,7 +114,7 @@ function announce(text) {
 }
 
 async function refreshAndroidWorkspace() {
-  if (!sync || !canApplySync() || searchScreen.open) return;
+  if (!sync || !canApplySync()) return;
   announce(t.refreshingLists);
   await sync.refresh();
   announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
@@ -156,8 +152,7 @@ function showWorkspaceLimit(message) {
   showActionError(message);
 }
 function showActionError(message) {
-  toast = { message, error: true, inCategoryManager: categoryManager.open };
-  renderToast();
+  toasts.show({ message, error: true, inCategoryManager: categoryManager.open });
   announce(message);
 }
 function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender } = {}) {
@@ -205,15 +200,9 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
-  if (toast?.error || banner) toast = null;
-  if (dismissBanner) undoToasts = undoToasts.filter(entry => entry !== dismissBanner);
-  if (banner) {
-    banner.pending = true;
-    if (banner.undoAction) undoToasts.unshift(banner);
-    else toast = banner;
-  }
+  toasts.stage(banner, dismissBanner);
   if (render) renderApp(banner ? null : focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
-  else renderToast();
+  else toasts.render();
   const motion = [];
   if (banner && menuExit) motion.push(menuExit.finished);
   if (!reduce.matches && banner?.inCategoryManager && categoryManager.open) {
@@ -286,30 +275,16 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
   const extraMotion = afterRender?.();
   if (extraMotion) motion.push(extraMotion);
-  if (motion.length) {
-    const focused = document.activeElement;
-    const finished = Promise.allSettled(motion);
-    if (banner) finished.then(() => finishBanner(focused));
-    else finishBanner(focused);
-  } else finishBanner(document.activeElement);
+  const focused = document.activeElement;
+  if (banner && motion.length) Promise.allSettled(motion).then(finishBanner);
+  else {
+    if (motion.length) void Promise.allSettled(motion);
+    finishBanner();
+  }
   return true;
 
-  function finishBanner(focused) {
-    if (banner) {
-      if (banner.undoAction ? !undoToasts.includes(banner) : toast !== banner) return;
-      banner.pending = false;
-      let visible = 0;
-      undoToasts = undoToasts.filter(entry => entry.pending || ++visible <= toastLimit);
-      renderToast();
-      if (banner.undoAction && !undoToasts.includes(banner)) return;
-      if (focus) requestAnimationFrame(() => {
-        const active = document.activeElement;
-        if (toastElements.has(banner) && (active === focused || (active === document.body && !focused?.isConnected))) {
-          const scope = banner.undoAction ? toastElements.get(banner) : document;
-          scope.querySelector(focus)?.focus({ preventScroll: true });
-        }
-      });
-    }
+  function finishBanner() {
+    if (banner && !toasts.reveal(banner, focus, focused)) return;
     if (message) announce(storageError ? `${message} ${storageError}` : message);
   }
 }
@@ -333,8 +308,7 @@ function refreshSyncStatus() {
   if (!sync) return;
   const { mode, label, detail } = sync.status;
   const needsReview = mode === 'conflict';
-  const needsAttention = ['setup', 'unlock', 'password', 'error'].includes(mode) && !storageError && !sync.error;
-  const canPair = !account.passwordSync && mode === 'synced';
+  const needsAttention = (mode === 'password' || mode === 'error') && !storageError && !sync.error;
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
   const message = needsReview ? t.syncReviewNotice : needsAttention ? detail || label
     : offline ? t.syncOfflineNotice : '';
@@ -344,9 +318,9 @@ function refreshSyncStatus() {
     if (text.textContent !== message) text.textContent = message;
     text.hidden = !message;
     notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
-    notice.hidden = !message && !canPair;
-    action.hidden = !needsReview && !needsAttention && !canPair;
-    const actionLabel = needsReview ? t.reviewChanges : canPair ? t.scanPairingCode : t.details;
+    notice.hidden = !message;
+    action.hidden = !needsReview && !needsAttention;
+    const actionLabel = needsReview ? t.reviewChanges : t.details;
     if (action.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
   const live = document.querySelector('#sync-announcer');
@@ -367,8 +341,7 @@ function selectCategory(id, onSelected = () => focusCategory(id), { promote = fa
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
-  toast = null;
-  undoToasts = undoToasts.filter(entry => entry.listMove);
+  toasts.clear(entry => entry.listMove);
   const previousPromotion = promotedCategoryId;
   promotedCategoryId = promote ? id : null;
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) {
@@ -648,7 +621,7 @@ function undoListMove(banner) {
   const source = state.categories.find(cat => cat.id === move.categoryId);
   const destination = state.categories.find(cat => cat.id === move.toCategoryId);
   const list = source?.lists.find(list => list.id === move.listId);
-  const latest = undoToasts.find(entry => entry.listMove?.listId === move.listId);
+  const latest = toasts.findUndo(entry => entry.listMove?.listId === move.listId);
   if (latest !== banner) return showActionError(t.undoLatestListMove);
   if (!destination) return showActionError(t.undoListMoveMissingCategory);
   if (!list) return showActionError(t.undoListMoveMissingList);
@@ -679,27 +652,27 @@ function undoListMove(banner) {
   }
 }
 
-function placeChildCards(list, children, preview = false) {
-  const listElement = app.querySelector(`[data-list="${list.id}"]`);
+function placeChildCards(listId, { active, completed, parents }, children, preview = false) {
+  const listElement = app.querySelector(`[data-list="${listId}"]`);
   const cards = new Map([...listElement.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
-  const parents = preview ? taskParents(list.tasks) : null;
   for (const [selector, orderedTasks] of [
-    ['.task-list', list.tasks.filter(task => !task.done)],
-    ['.completed-task-list', completedTasks(list.tasks)],
+    ['.task-list', active],
+    ['.completed-task-list', completed],
   ]) {
     const group = listElement.querySelector(selector);
     let next = null;
-    for (const task of orderedTasks.reverse()) {
+    for (let index = orderedTasks.length - 1; index >= 0; index--) {
+      const task = orderedTasks[index];
       const child = children.get(task.id);
       if (child) {
-        child.dataset.listId = list.id;
+        child.dataset.listId = listId;
         const checkbox = child.querySelector('[data-action="task.toggle"]');
         if (!preview && checkbox.checked !== task.done) {
           checkbox.checked = task.done;
           child.classList.toggle('completed', task.done);
           checkbox.setAttribute('aria-label', taskToggleLabel(task));
         }
-        if (parents) {
+        if (preview) {
           const parentId = parents.get(task.id);
           if (parentId) child.dataset.parentTask = parentId;
           else delete child.dataset.parentTask;
@@ -739,7 +712,8 @@ function taskDrop(taskId, listId, toListId, index, done, parentId) {
 function previewTaskChildren(taskId, listId, toListId, index, done, children) {
   const drop = taskDrop(taskId, listId, toListId, index, done, null);
   if (!drop) return false;
-  placeChildCards(previewTaskGroupMove(drop.source, drop.destination, drop.action), children, true);
+  const preview = previewTaskGroupMove(drop.source, drop.destination, drop.action);
+  placeChildCards(preview.id, groupTasks(preview.tasks), children, true);
   return true;
 }
 
@@ -757,13 +731,13 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
 
   for (const list of current().lists) {
     if (list.id !== listId && list.id !== toListId) continue;
+    const groups = groupTasks(list.tasks);
     if (list.id === toListId && childIds.size) {
       const children = new Map([...childIds].map(id => [id, app.querySelector(`[data-task="${id}"]`)]));
-      placeChildCards(list, children);
+      placeChildCards(list.id, groups, children);
     }
-    const parents = taskParents(list.tasks);
     for (const card of app.querySelectorAll(`[data-list="${list.id}"] [data-task]`)) {
-      const parent = parents.get(card.dataset.task);
+      const parent = groups.parents.get(card.dataset.task);
       if (parent) card.dataset.parentTask = parent;
       else delete card.dataset.parentTask;
       card.setAttribute('aria-describedby', parent ? 'task-move-help task-child-help' : 'task-move-help');
@@ -1027,7 +1001,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
-  renderToast();
+  toasts.render();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   const picker = document.querySelector('#desktop-category-picker');
@@ -1070,140 +1044,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   }
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
-function renderToast() {
-  const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
-  const wasInManager = notification.parentElement !== notificationHome;
-  const categoryActions = categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
-    ? categoryManager.querySelector('.dialog-actions') : null;
-  const sameSurface = notification.parentElement === (categoryActions?.parentElement ?? notificationHome);
-  const changed = entries.length !== toastElements.size
-    || entries.some((entry, index) => toastElements.get(entry) !== notification.children[index]);
-  const before = !reduce.matches && changed
-    ? new Map(Array.from(toastElements.values(), element => [
-      element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
-    ])) : null;
-  const exitAnchor = wasInManager ? notification.parentElement : app;
-  if (categoryActions) {
-    if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
-  } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
-  for (const [entry, element] of toastElements) {
-    if (entries.includes(entry)) continue;
-    entry.stopTimer?.();
-    hideTooltip(element);
-    toastElements.delete(entry);
-    const previous = before?.get(element);
-    if (previous?.bounds.width) fadeToast(element, previous, exitAnchor);
-    else element.remove();
-  }
-  for (const [index, entry] of entries.entries()) {
-    let element = toastElements.get(entry);
-    const entering = !element;
-    if (entering) {
-      element = document.createElement('div');
-      element.className = 'toast';
-      element.innerHTML = toastHTML(entry, `toast-message-${uid()}`);
-      toastElements.set(entry, element);
-    }
-    const position = notification.children[index];
-    if (element !== position) notification.insertBefore(element, position || null);
-    if (entering && entry.undoAction) startUndoToastTimer(entry, element);
-  }
-  if (!changed && sameSurface) return;
-  const slides = [];
-  for (const element of toastElements.values()) {
-    element.getAnimations().find(animation => animation.id === 'toast-slide')?.cancel();
-    const previous = sameSurface && before?.get(element)?.bounds;
-    if (previous) slides.push([element, previous]);
-  }
-  for (const [element, previous] of slides) {
-    const bounds = element.getBoundingClientRect();
-    const shift = previous.top - bounds.top;
-    if (shift) {
-      const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
-        duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
-      });
-      slide.id = 'toast-slide';
-    }
-  }
-}
-
-function fadeToast(element, { bounds, opacity }, anchor) {
-  // Continue from the on-screen opacity and free the grid slot immediately.
-  element.getAnimations().forEach(animation => animation.cancel());
-  placeOutgoingSurface(element, bounds, 'toast-outgoing', anchor);
-  const fade = element.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
-  const remove = () => element.remove();
-  fade.finished.then(remove, remove);
-}
-
-function startUndoToastTimer(entry, element) {
-  const events = new AbortController();
-  const options = { signal: events.signal };
-  let remaining = entry.timeRemaining ?? undoToastDuration;
-  let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
-  let timeout, startedAt;
-
-  function pause() {
-    if (timeout === undefined) return;
-    clearTimeout(timeout);
-    timeout = undefined;
-    remaining = Math.max(0, remaining - (performance.now() - startedAt));
-  }
-
-  function update() {
-    if (events.signal.aborted) return;
-    const focused = document.activeElement;
-    if (document.hidden || hovering || (element.contains(focused) && focused.matches(keyboardFocus))) {
-      pause();
-    } else if (timeout === undefined) {
-      startedAt = performance.now();
-      timeout = setTimeout(() => dismissToast(entry), remaining);
-    }
-  }
-
-  for (const [type, inside] of [['pointerenter', true], ['pointerleave', false]]) {
-    element.addEventListener(type, event => {
-      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
-      hovering = inside;
-      update();
-    }, options);
-  }
-  element.addEventListener('focusin', update, options);
-  element.addEventListener('focusout', () => queueMicrotask(update), options);
-  document.addEventListener('visibilitychange', update, options);
-  entry.stopTimer = () => {
-    events.abort();
-    pause();
-    entry.timeRemaining = remaining;
-    delete entry.stopTimer;
-  };
-  update();
-}
-
-function dismissToast(entry) {
-  const element = toastElements.get(entry);
-  if (!element) return;
-  if (entry === toast) toast = null;
-  else undoToasts = undoToasts.filter(banner => banner !== entry);
-  if (element.contains(document.activeElement)) {
-    const focus = categoryManager.contains(element)
-      ? categoryManager.querySelector('[data-action="category.manage-close"]') : settingsTrigger();
-    focus?.focus({ preventScroll: true });
-  }
-  renderToast();
-}
-
-function dismissUndoToasts() {
-  if (!undoToasts.length) return;
-  undoToasts = [];
-  renderToast();
-}
-
-function toastFor(target) {
-  const element = target.closest('.toast');
-  return [toast, ...undoToasts].find(entry => element && toastElements.get(entry) === element);
-}
-
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
   if (!animate) menuExit?.cancel();
   if (!menu) return;
@@ -1323,7 +1163,7 @@ function renderCategoryManager(focusId, action) {
       <span class="managed-category-name">${e(name)}</span>
       <div class="managed-category-actions">
         ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs, 'Rename')}
-        <button type="button" class="icon-button category-drag-handle" data-drag aria-label="${e(p.drag(name))}" aria-describedby="category-manager-drag-help"${state.categories.length === 1 ? ' disabled' : ''}>${icon('grip')}</button>
+        ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', state.categories.length === 1)}
       </div></li>`;
   });
   content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
@@ -1351,7 +1191,7 @@ function manageCategories() {
   refreshStatus();
   categoryDialogPosition.prepare();
   categoryManager.showModal();
-  renderToast();
+  toasts.render();
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
 }
@@ -1367,8 +1207,7 @@ function openListReorder(trigger) {
   listNavigation.interrupt();
   const rows = lists.map(({ id, name }) => `<li class="list-reorder-row" data-managed-list="${id}">
     <span>${e(name)}</span>
-    <button type="button" class="icon-button list-reorder-handle" data-drag aria-label="${e(p.drag(name))}"
-      aria-describedby="list-reorder-help">${icon('grip')}</button>
+    ${reorderHandleHTML(name, 'list-reorder-handle', 'list-reorder-help')}
   </li>`).join('');
   openDialog(`<div class="list-reorder">
     <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close', '', null)}</header>
@@ -1445,21 +1284,19 @@ function animateAccountPanelNavigation(from, direction, outgoing) {
     translate: [`${from.right - to.right}px ${from.top - to.top}px`, 'none'],
   }, timing));
 }
-function openDialog(content, returnTo, direction, layout) {
+function openDialog(content, returnTo, direction, { accountPanel = false } = {}) {
   closeTaskSearch(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
   if (categoryManager.open && categoryManager.contains(dialogReturn)) categoryManager.close();
   dialog.classList.remove('dialog-closing');
-  const navigating = Boolean(direction && dialog.open);
+  const navigating = Boolean(accountPanel && direction && dialog.open);
   // Start from the visible bounds if the user reverses direction mid-transition.
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
-  const accountPanel = layout === 'account-menu' || layout === 'account-panel';
-  const outgoing = from && accountPanel && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(from) : null;
+  const outgoing = from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(from) : null;
   cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
-  dialog.classList.toggle('account-menu-dialog', layout === 'account-menu');
   if (accountPanel) {
     dialog.dataset.panelTrigger = returnTo.dataset.action;
     positionAccountPanel(dialog, returnTo);
@@ -1468,27 +1305,7 @@ function openDialog(content, returnTo, direction, layout) {
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
-  if (from && accountPanel) animateAccountPanelNavigation(from, direction, outgoing);
-  else if (from) {
-    const to = dialog.getBoundingClientRect();
-    const x = from.left - to.left;
-    const y = from.top - to.top;
-    const scaleX = from.width / to.width;
-    const scaleY = from.height / to.height;
-    const slide = direction === 'back' ? -16 : 16;
-    const timing = { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' };
-    const transformOrigin = 'top left';
-    dialogMotion = [
-      dialog.animate([
-        { transform: `translate(${x}px,${y}px) scale(${scaleX},${scaleY})`, transformOrigin },
-        { transform: 'none', transformOrigin },
-      ], timing),
-      dialog.firstElementChild.animate([
-        { opacity: 0, translate: `${slide}px 0` },
-        { opacity: 1, translate: '0px 0' },
-      ], timing),
-    ];
-  }
+  if (from) animateAccountPanelNavigation(from, direction, outgoing);
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
@@ -1507,13 +1324,13 @@ function closeDialog(force = false) {
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? panelTrigger() : dialogReturn;
   dialogReturn = null;
-  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-menu-dialog', 'account-panel-dialog');
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-panel-dialog');
   delete dialog.dataset.panelTrigger;
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo)) {
     categoryManager.showModal();
-    renderToast();
+    toasts.render();
   }
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
@@ -1546,9 +1363,8 @@ function saveRecentSearches(queries) {
     searchHistoryUnsaved = false;
   } catch { searchHistoryUnsaved = true; }
 }
-function rememberSearch(input) {
-  const query = normalizeSearchQuery(input.value);
-  if (!searchTasks(state, query).length) return;
+function rememberSearch(query) {
+  if (!query) return;
   const key = query.toLowerCase();
   const others = readRecentSearches().filter(saved => saved.toLowerCase() !== key);
   saveRecentSearches([query, ...others].slice(0, searchHistoryLimit));
@@ -1565,13 +1381,13 @@ function renderTaskSearch(form) {
   results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
   results.hidden = !showHistory && !matches.length;
   results.scrollTop = 0;
+  return matches.length ? query : '';
 }
 function useRecentSearch(target) {
   const form = target.form;
   const input = form.querySelector('input');
   input.value = target.dataset.query;
-  rememberSearch(input);
-  renderTaskSearch(form);
+  rememberSearch(renderTaskSearch(form));
   input.focus({ preventScroll: true });
 }
 function deleteRecentSearch(target) {
@@ -1634,7 +1450,8 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   const surface = searchScreen.open ? searchScreen : form;
   const animateClose = animate && !reduce.matches;
   if (animateClose) surface.classList.add('search-closing');
-  rememberSearch(form.querySelector('input'));
+  const query = form.querySelector('input').value;
+  if (searchTasks(state, query).length) rememberSearch(normalizeSearchQuery(query));
   if (searchScreen.open && form.contains(document.activeElement)) document.activeElement.blur();
   form.inert = true;
   const finish = () => {
@@ -1761,7 +1578,7 @@ function categoryNameDialog(id = null, returnTo) {
   const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
     ${positioning ? 'data-category-name-editor' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
-    <p class="danger-text" data-workspace-limit role="alert" hidden></p>`;
+    ${workspaceLimitHTML}`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
@@ -1816,7 +1633,7 @@ function newListPage(categoryId, trigger) {
         <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" required autofocus
           autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
       </div>
-      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
+      ${workspaceLimitHTML}
     </div>
     <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
   </form>`, trigger);
@@ -2004,13 +1821,13 @@ function accountTrigger() {
 function panelTrigger() {
   return dialog.dataset.panelTrigger === 'settings' ? settingsTrigger() : accountTrigger();
 }
-function openAccountPanel(content, direction, layout = 'account-panel') {
-  openDialog(content, accountTrigger(), direction, layout);
+function openAccountPanel(content, direction) {
+  openDialog(content, accountTrigger(), direction, { accountPanel: true });
 }
 function openSettingsSurface(content, direction) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
-  openDialog(content, settingsTrigger(), direction, 'account-panel');
+  openDialog(content, settingsTrigger(), direction, { accountPanel: true });
 }
 function focusSettingsRow(returnAction) {
   const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
@@ -2018,7 +1835,7 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function showAccountMenu(returnAction) {
-  openAccountPanel(accountMenuHTML(), returnAction ? 'back' : undefined, 'account-menu');
+  openAccountPanel(accountMenuHTML(), returnAction ? 'back' : undefined);
   focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
@@ -2102,8 +1919,7 @@ function restoreWorkspace(workspace) {
   }
   storageError = '';
   state = workspace;
-  toast = null;
-  undoToasts = [];
+  toasts.clear();
   closeDialog(true);
   renderApp();
   focusCategory();
@@ -2423,7 +2239,7 @@ document.addEventListener('click', event => {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
     }); break;
     case 'category.add':
-      dismissUndoToasts();
+      toasts.dismissUndo();
       categoryNameDialog(null, target);
       break;
     case 'category.manage': manageCategories(); break;
@@ -2432,12 +2248,12 @@ document.addEventListener('click', event => {
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true }); break;
     case 'list.add':
-      dismissUndoToasts();
+      toasts.dismissUndo();
       addList(target);
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.reorder': openListReorder(menu.trigger); break;
-    case 'list.undo-move': undoListMove(toastFor(target)); break;
+    case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'list.menu': showMenu('list', id, target); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
@@ -2445,7 +2261,7 @@ document.addEventListener('click', event => {
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
-      dismissUndoToasts();
+      toasts.dismissUndo();
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else addTask(id);
       break;
@@ -2461,8 +2277,8 @@ document.addEventListener('click', event => {
     case 'task.open': openTaskScreen(task); break;
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
-    case 'undo': undo(toastFor(target)); break;
-    case 'toast.close': dismissToast(toastFor(target)); break;
+    case 'undo': undo(toasts.forTarget(target)); break;
+    case 'toast.close': toasts.dismiss(toasts.forTarget(target)); break;
     case 'backup.export':
       activeInlineEdit?.();
       backups.exportWorkspace(state);
@@ -2473,7 +2289,7 @@ document.addEventListener('click', event => {
       break;
     case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.about':
-      openSettingsPanel(action, compactDialogHTML(t.aboutNoticas, aboutDetailsHTML(), null, { headerBack: true }));
+      openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
       break;
     case 'account.recoveryCode':
@@ -2489,24 +2305,13 @@ document.addEventListener('click', event => {
         restore: content => openSettingsSurface(content, 'back'),
       });
       break;
-    case 'sync': {
-      const open = content => openDialog(content, target, 'forward');
+    case 'sync':
       activeInlineEdit?.();
-      if (!account.passwordSync && sync.status.mode === 'synced') {
-        showPairingScanner({
-          dialog, open, back: closeDialog,
-          approve: request => showPairingApproval({ client: account.client, sync, request, dialog, open }),
-        });
-        break;
-      }
       showSyncDialog({
         sync, workspace: state, dialog, close: closeDialog, download: backups.download,
         open: content => openDialog(content, target),
-        restore: content => openDialog(content, target, 'back'),
-        pair: back => showPairingCode({ client: account.client, sync, dialog, open, close: closeDialog, back, announce }),
       });
       break;
-    }
     case 'account.menu': showAccountMenu(); break;
     case 'settings': settings(); break;
     case 'account.switch':
@@ -2592,7 +2397,7 @@ dialog.addEventListener('cancel', event => {
 });
 categoryManager.addEventListener('close', () => {
   if (categoryManager.open) return;
-  renderToast();
+  toasts.render();
   if (categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
@@ -2642,8 +2447,7 @@ document.addEventListener('scroll', event => {
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
-  const keys = sync ? [sync.storageKey, sync.legacyKey] : [STORAGE_KEY];
-  if (event.key !== null && !keys.includes(event.key)) return;
+  if (event.key !== null && event.key !== (sync?.storageKey ?? STORAGE_KEY)) return;
   if (sync) sync.stale();
   else loaded.readOnly = true;
   storageError = STORAGE_CONFLICT;
@@ -2670,18 +2474,6 @@ if (sync) {
     if (!target?.closest('#app') || target.closest('textarea,input:not([type="checkbox"]),[contenteditable]')) return false;
     return (target.closest('.list-body')?.scrollTop ?? 0) < 1;
   }, refreshAndroidWorkspace);
-  account.showPairingApproval = request => {
-    const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
-    if (activeDialog) {
-      activeDialog.addEventListener('close', () => account.showPairingApproval(request), { once: true });
-    } else if (account.id) {
-      showPairingApproval({ client: account.client, sync, request, dialog, open: openDialog });
-    }
-  };
-  if (account.pairingRequest) {
-    account.showPairingApproval(account.pairingRequest);
-    account.pairingRequest = null;
-  }
   for (const event of ['online', 'offline']) window.addEventListener(event, () => {
     refreshSyncStatus();
     sync.wake();
@@ -2709,8 +2501,7 @@ android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   const receiveShare = () => receiveWebShare(showSharedTask, () => {
     const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
-    toast = { message };
-    renderToast();
+    toasts.show({ message });
     announce(message);
   });
   window.addEventListener('hashchange', receiveShare);

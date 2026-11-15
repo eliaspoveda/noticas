@@ -1,10 +1,10 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { compactDialogHTML } from './view.js';
-import { normalizeAccountEmail } from './core.js';
+import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
   changeAccountCredentials, createAccountCredentials, hasPasswordKey, minimumPasswordLength,
-  openRecoveryCode, trustedWorkspaceKey,
+  openRecoveryCode,
 } from './account-keys.js';
 
 const emailField = email => `
@@ -168,8 +168,8 @@ export function selfServiceForms({ panel, dialog, open, createClient, showSignIn
           if (error || !data.session) return errorMessage(error, t.codeRejected);
           if (!isCurrent()) return;
           if (recovering) {
-            if (!hasPasswordKey(data.user)) return t.accountNeedsRecreation;
-            const trusted = await trustedWorkspaceKey(data.user.id).catch(() => null);
+            if (!hasPasswordKey(data.user)) return t.accountNotesLocked;
+            const trusted = await trustedDeviceKey(data.user.id).catch(() => null);
             if (!isCurrent()) return;
             choosePassword(client, data.user, trusted, focusSelector);
             keepSession = true;

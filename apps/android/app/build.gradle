@@ -92,14 +92,10 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             root.file('../../packages/board/assets.mjs'), root.file('../../packages/board/auth-assets.mjs'),
             root.file('../../packages/board/favicon.svg'), root.file('../../packages/board/index.html'))
         if (flavor == 'personal') {
-            webInputs.from(root.file('../../packages/board/qrcode-generator.txt'))
             configPath.set(configFile)
             webInputs.from(configFile.map { root.file(it) })
             webInputs.from(root.file('node_modules/@supabase/supabase-js/dist/umd/supabase.js'),
-                root.file('node_modules/@supabase/supabase-js/LICENSE'),
-                root.file('node_modules/qrcode-generator/dist/qrcode.mjs'),
-                root.file('node_modules/jsqr/dist/jsQR.js'),
-                root.file('node_modules/jsqr/LICENSE'))
+                root.file('node_modules/@supabase/supabase-js/LICENSE'))
         }
         outputDirectory.set(layout.buildDirectory.dir("generated/noticas/${variant.name}"))
     }

@@ -1,12 +1,10 @@
 package com.grupico.noticas;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -20,7 +18,6 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -54,7 +51,6 @@ public final class MainActivity extends Activity {
     private static final String ENTRY = ORIGIN + "/index.html";
     private static final int OPEN_BACKUP = 1;
     private static final int SAVE_BACKUP = 2;
-    private static final int CAMERA = 3;
     private static final int MAX_SHARES = 4;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
 
@@ -66,7 +62,6 @@ public final class MainActivity extends Activity {
     private boolean boardReady;
     private boolean exportPending;
     private ValueCallback<Uri[]> fileChooser;
-    private PermissionRequest cameraRequest;
     private File pendingBackup;
 
     @Override
@@ -293,40 +288,6 @@ public final class MainActivity extends Activity {
                 notice("Android Files is unavailable.");
             }
             return true;
-        }
-
-        @Override
-        public void onPermissionRequest(PermissionRequest request) {
-            String[] resources = request.getResources();
-            if (!localOrigin(request.getOrigin()) || resources.length != 1
-                    || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) {
-                request.deny();
-            } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                request.grant(resources);
-            } else if (cameraRequest == null) {
-                cameraRequest = request;
-                requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
-            } else {
-                request.deny();
-            }
-        }
-
-        @Override
-        public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (cameraRequest == request) cameraRequest = null;
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(code, permissions, results);
-        if (code != CAMERA || cameraRequest == null) return;
-        PermissionRequest request = cameraRequest;
-        cameraRequest = null;
-        if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-        } else {
-            request.deny();
         }
     }
 

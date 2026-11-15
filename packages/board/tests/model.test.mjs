@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, completedTasks, taskParents, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -54,7 +54,7 @@ test('signed-in workspaces seed only when both local and cloud copies are absent
     try {
       sync.wake();
       await statusChanged;
-      assert.equal(sync.status.mode, revision ? 'unlock' : 'setup');
+      assert.equal(sync.status.mode, 'password');
       if (revision || saved) {
         assert.deepEqual(sync.workspace, emptyState());
         assert.deepEqual(applied, []);
@@ -238,13 +238,13 @@ test('new completions appear first and reopening restores the active order', () 
   assert.deepEqual(completedIds(workspace), ['send', 'review', 'file']);
   workspace = toggle(workspace, 'draft');
   assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
-  assert.equal(taskParents(tasks(workspace)).get('send'), 'draft');
+  assert.equal(groupTasks(tasks(workspace)).parents.get('send'), 'draft');
   workspace = parseBackup(serializeBackup(workspace));
   assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
 
   workspace = toggle(workspace, 'draft');
   assert.deepEqual(workspace, original);
-  assert.equal(taskParents(tasks(workspace)).get('send'), 'draft');
+  assert.equal(groupTasks(tasks(workspace)).parents.get('send'), 'draft');
 });
 
 test('dragging a completed task honors its drop position in the displayed order', () => {
@@ -322,11 +322,11 @@ test('task moves can set completion and order in one transition', () => {
   assert.deepEqual(reopened.categories[0].lists[1].tasks[0], task);
   assert.deepEqual(act(state, { ...move, index: NaN }), state);
 });
-test('legacy saves, backups, and sync records preserve task details and undo history', () => {
-  const task = { id: 'task', title: 'Keep this', body: 'With notes', done: true };
+test('v1 backup list keys preserve task details and undo history', () => {
+  const task = { id: 'task', title: 'Keep this', details: 'With notes', done: true };
   const list = { id: 'ideas', name: 'Ideas', tasks: [{ ...task, id: 'second' }] };
   const next = { id: 'next', name: 'Next', tasks: [{ ...task, id: 'active' }] };
-  const legacy = {
+  const v1 = {
     version: 1, selectedId: 'work', haptics: false,
     categories: [{ id: 'work', name: 'Work', columns: [next] }],
     trash: [
@@ -337,18 +337,18 @@ test('legacy saves, backups, and sync records preserve task details and undo his
       ] }, index: 1 },
     ],
   };
-  const raw = JSON.stringify(legacy);
+  const raw = JSON.stringify(v1);
   const storage = memory();
   storage.setItem(STORAGE_KEY, raw);
   const loaded = load(storage);
   assert.equal(loaded.raw, raw);
   assert.equal(loaded.state.categories[0].lists[0].id, 'next');
   assert.deepEqual(loaded.state.categories[0].lists[0].tasks[0], {
-    id: 'active', title: task.title, details: task.body, done: true,
+    id: 'active', title: task.title, details: task.details, done: true,
   });
   assert.equal(storage.getItem(STORAGE_KEY), raw);
 
-  const backup = { format: 'noticas-backup', version: 1, workspace: legacy };
+  const backup = { format: 'noticas-backup', version: 1, workspace: v1 };
   assert.deepEqual(parseBackup(JSON.stringify(backup)), loaded.state);
   assert.deepEqual(JSON.parse(serializeBackup(loaded.state)).workspace.categories[0].columns[0].tasks,
     loaded.state.categories[0].lists[0].tasks);
@@ -356,7 +356,7 @@ test('legacy saves, backups, and sync records preserve task details and undo his
   const owner = 'test-owner';
   const pending = crypto.randomUUID();
   const syncKey = `noticas.account.${owner}.sync.v1`;
-  storage.setItem(syncKey, JSON.stringify({ workspace: legacy, revision: null, pending, sent: null }));
+  storage.setItem(syncKey, JSON.stringify({ workspace: v1, revision: null, pending, sent: null }));
   const sync = createSync({ owner, storage });
   assert.deepEqual(sync.workspace, loaded.state);
   assert.ok(sync.saveWorkspace(sync.workspace, true));
@@ -369,7 +369,7 @@ test('legacy saves, backups, and sync records preserve task details and undo his
   for (let i = 0; i < 3; i++) restored = act(restored, { type: 'undo' });
   const restoredTasks = restored.categories[1].lists.flatMap(list => list.tasks);
   assert.deepEqual(restoredTasks.map(item => item.id), ['task', 'second', 'third']);
-  assert.ok(restoredTasks.every(item => item.details === task.body && !Object.hasOwn(item, 'body')));
+  assert.ok(restoredTasks.every(item => item.details === task.details));
   assert.ok(validateState(restored));
   assert.ok(save(storage, restored, loaded.raw).ok);
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), restored);
@@ -380,18 +380,6 @@ test('content, selection, haptic preference and order persist', () => {
   s = act(s, { type: 'haptics', enabled: true });
   s = act(s, { type: 'category.select', categoryId: s.categories[1].id });
   const storage = memory(); assert.equal(save(storage,s,null).ok,true); assert.deepEqual(load(storage).state,s);
-});
-test('older workspaces keep their content when the obsolete sidebar preference is removed', () => {
-  const state = initialState();
-  const storage = memory();
-  const legacy = JSON.stringify({ ...state, sidebarCollapsed: true });
-  storage.setItem(STORAGE_KEY, legacy);
-
-  const loaded = load(storage);
-  assert.deepEqual(loaded.state, state);
-  assert.equal(storage.getItem(STORAGE_KEY), legacy);
-  assert.equal(save(storage, loaded.state, loaded.raw).ok, true);
-  assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), state);
 });
 test('a backup round trip preserves workspace order, content, settings and undo history', () => {
   let workspace = exampleWorkspace();
@@ -467,7 +455,7 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   workspace = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'finished' });
   workspace = act(workspace, { type: 'task.add', listId: list.id, id: 'other', title: 'Unrelated task' });
   const tasks = state => state.categories[0].lists[0].tasks;
-  const parents = () => taskParents(tasks(workspace));
+  const parents = () => groupTasks(tasks(workspace)).parents;
   assert.equal(parents().get('child'), parentId);
   const toggle = { type: 'task.toggle', listId: list.id, taskId: parentId };
   workspace = act(workspace, toggle);
@@ -478,7 +466,7 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   const reopened = tasks(act(workspace, toggle));
   assert.deepEqual(reopened.map(task => task.id), ['other', parentId, 'child', 'finished']);
   assert.ok(reopened.every(task => !task.done && task.completedOrder === undefined));
-  assert.deepEqual([...taskParents(reopened)], [['child', parentId], ['finished', parentId]]);
+  assert.deepEqual([...groupTasks(reopened).parents], [['child', parentId], ['finished', parentId]]);
   const undoParentOnly = tasks(act(workspace, { ...toggle, reopenSubtaskIds: [] }));
   assert.deepEqual(completedTasks(undoParentOnly).map(task => task.id), ['child', 'finished']);
 
@@ -500,7 +488,7 @@ test('adding a subtask keeps the existing children in order and uses the saved t
   const tasks = updated.categories[0].lists[0].tasks;
   assert.deepEqual(tasks.map(task => task.id), ['draft', 'review', 'child', 'new-child', 'other']);
   assert.deepEqual(tasks[3], { id: 'new-child', title: 'New subtask', details: '', done: false, parentId: 'draft' });
-  assert.equal(taskParents(tasks).get('new-child'), 'draft');
+  assert.equal(groupTasks(tasks).parents.get('new-child'), 'draft');
   assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
   assert.deepEqual(act(updated, { ...add, taskId: 'child', id: 'nested' }), updated);
   assert.throws(() => act(original, { ...add, title: ' ' }));
@@ -520,7 +508,7 @@ test('creating a task saves its active and completed children together in order'
   assert.deepEqual(tasks.slice(0, 4).map(task => task.id), ['parent', 'first', 'second', 'third']);
   assert.equal(tasks[1].title, 'First child');
   assert.ok(tasks.slice(1, 4).every(task => task.parentId === 'parent'));
-  assert.deepEqual([...taskParents(tasks)], [['first', 'parent'], ['third', 'parent']]);
+  assert.deepEqual([...groupTasks(tasks).parents], [['first', 'parent'], ['third', 'parent']]);
   assert.equal(completedTasks(tasks)[0].id, 'second');
   assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
   assert.throws(() => act(original, { ...action, subtasks: [...action.subtasks, { title: ' ' }] }));
@@ -537,7 +525,7 @@ test('moving a task from its editor carries its open and completed subtasks to t
   const [source, destination] = workspace.categories[0].lists;
   assert.deepEqual(source.tasks.map(task => task.id), ['review']);
   assert.deepEqual(destination.tasks.map(task => task.id), ['draft', 'child', 'done', 'sketch']);
-  assert.equal(taskParents(destination.tasks).get('child'), 'draft');
+  assert.equal(groupTasks(destination.tasks).parents.get('child'), 'draft');
   assert.equal(destination.tasks.find(task => task.id === 'done').parentId, 'draft');
   assert.deepEqual(completedTasks(destination.tasks).map(task => task.id), ['done']);
   assert.ok(validateState(workspace));
@@ -555,7 +543,7 @@ test('reordering a parent moves its active children as a block and keeps complet
   const tasks = parseBackup(serializeBackup(moved)).categories[0].lists[0].tasks;
   assert.deepEqual(tasks.filter(task => !task.done).map(task => task.id), ['other', 'draft', 'child']);
   assert.deepEqual(completedTasks(tasks).map(task => task.id), ['review', 'done-child']);
-  assert.equal(taskParents(tasks).get('child'), 'draft');
+  assert.equal(groupTasks(tasks).parents.get('child'), 'draft');
   assert.equal(tasks.find(task => task.id === 'done-child').parentId, 'draft');
 });
 
@@ -581,15 +569,15 @@ test('dropping a parent into Completed completes its children and keeps the grou
   assert.deepEqual(preview, newList);
   assert.deepEqual(oldList.tasks.map(task => task.id), ['review']);
   assert.deepEqual(completedTasks(newList.tasks).map(task => task.id), ['first', 'draft', 'active-child', 'older', 'newer', 'last']);
-  assert.deepEqual([...taskParents(newList.tasks)], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
+  assert.deepEqual([...groupTasks(newList.tasks).parents], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
   assert.deepEqual(newList.tasks.filter(task => !task.done).map(task => task.id), ['sketch']);
   const reopened = act(moved, { type: 'task.toggle', listId: destination.id, taskId: 'draft', reopenSubtaskIds: ['active-child'] });
-  assert.equal(taskParents(reopened.categories[0].lists[1].tasks).get('active-child'), 'draft');
+  assert.equal(groupTasks(reopened.categories[0].lists[1].tasks).parents.get('active-child'), 'draft');
 
   const reopenMove = { ...move, listId: destination.id, toListId: destination.id, index: 0, done: false, completedIndex: undefined };
   const reopenedList = act(moved, reopenMove).categories[0].lists[1];
   assert.deepEqual(previewTaskGroupMove(newList, newList, reopenMove), reopenedList);
   assert.deepEqual(reopenedList.tasks.filter(task => !task.done).map(task => task.id), ['draft', 'active-child', 'older', 'newer', 'sketch']);
   assert.deepEqual(completedTasks(reopenedList.tasks).map(task => task.id), ['first', 'last']);
-  assert.deepEqual([...taskParents(reopenedList.tasks)], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
+  assert.deepEqual([...groupTasks(reopenedList.tasks).parents], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
 });

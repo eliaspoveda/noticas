@@ -11,11 +11,11 @@ export function accountMenuHTML() {
       ${accountAvatarHTML()}
       <strong>${e(account.email || t.account)}</strong>
     </div>
-    ${account.showSwitcher || account.passwordSync ? `<div class="settings-actions">
+    <div class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
         `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
-      ${account.passwordSync ? button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"') : ''}
-    </div>` : ''}
+      ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
+    </div>
     ${account.signOut || account.deleteAccount ? `<div class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import { createBackups } from '../src/backups.js';
-import { createSync, emptyState, parseBackup, workspaceStorageKeys } from '../src/core.js';
+import { createSync, emptyState, parseBackup, workspaceStorageKey } from '../src/core.js';
 import { copy } from '../src/text.js';
 
 const owner = 'backup-test';
-const { storageKey } = workspaceStorageKeys(owner);
+const storageKey = workspaceStorageKey(owner);
 const record = workspace => JSON.stringify({ workspace, revision: null, pending: null, sent: null });
 
 function setup(t, raw) {

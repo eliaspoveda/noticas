@@ -5,7 +5,7 @@ import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { createSync } from '../../core/src/sync.js';
-import { encryptWorkspace, decryptWorkspace, importRecoveryKey, newRecoveryKey } from '../../core/src/workspace-crypto.js';
+import { encryptWorkspace, decryptWorkspace, newWorkspaceKey } from '../../core/src/workspace-crypto.js';
 
 const act = (workspace, type, fields) => transition(workspace, { type, ...fields });
 const task = workspace => workspace.categories[0].lists[0].tasks.find(({ id }) => id === 'draft');
@@ -96,7 +96,7 @@ test('asks about contradictory reordering and keeps independent additions', () =
 test('encrypted sync merges from a persisted base and reviews a later overlapping edit', async t => {
   const owner = 'sync-test-owner';
   const base = exampleWorkspace();
-  const key = await importRecoveryKey(newRecoveryKey(), false);
+  const key = await newWorkspaceKey();
   let row;
   let beforeWrite;
   let dropResponse = false;

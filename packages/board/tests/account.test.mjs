@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { signOutAccount } from '../src/account.js';
 import { copy } from '../src/text.js';
-import { createSync, transition, workspaceStorageKeys } from '../src/core.js';
+import { createSync, transition, workspaceStorageKey } from '../src/core.js';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 
 test('sign-out keeps a task in the open workspace after a failed save and succeeds after saving it', async t => {
   const owner = 'sign-out-test';
-  const { storageKey } = workspaceStorageKeys(owner);
+  const storageKey = workspaceStorageKey(owner);
   const workspace = exampleWorkspace();
   const data = new Map([[storageKey, JSON.stringify({ workspace, revision: null, pending: null, sent: null })]]);
   let quotaExceeded = true;

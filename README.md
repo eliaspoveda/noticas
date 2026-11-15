@@ -40,7 +40,6 @@ Production runs on the `noticas` Cloudflare Worker and Supabase project `yvvuhiq
 
 - `SUPABASE_URL` is `https://yvvuhiqhqhaafekhdxvv.supabase.co`.
 - `SUPABASE_PUBLISHABLE_KEY` is the project's publishable key.
-- `NOTICAS_OWNER_ID` is the original owner's Supabase Auth user ID, used for existing sessions.
 
 If the release changes the database or account deletion function, run the applicable commands from the repository root before deploying the web app. Review the dry run before applying migrations.
 

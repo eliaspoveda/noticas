@@ -1,12 +1,11 @@
 import { aboutHTML } from './about.js';
 import { account, signOutAccount } from './account.js';
-import { ownerId as legacyOwnerId, supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
-import { deriveAccountKeys, normalizeAccountEmail, removeDeviceKey, workspaceStorageKeys } from './core.js';
-import { hasPasswordKey, rememberWorkspaceKey, unlockPasswordKey } from './account-keys.js';
+import { supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
+import { deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, workspaceStorageKey } from './core.js';
+import { hasPasswordKey, unlockPasswordKey } from './account-keys.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
-import { takePairingRequest } from './pairing.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { selfServiceForms } from './self-service-auth.js';
@@ -17,25 +16,14 @@ if (!isAndroid && /^\/releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/.test(locat
   history.replaceState(history.state, '', '/' + location.search + location.hash);
 }
 
-let pairingRequest = takePairingRequest();
-window.addEventListener('hashchange', () => {
-  const request = takePairingRequest();
-  if (!request) return;
-  if (account.showPairingApproval) account.showPairingApproval(request);
-  else pairingRequest = request;
-});
-
 const project = new URL(supabaseUrl).hostname.split('.')[0];
-const legacySessionKey = `sb-${project}-auth-token`;
-const activeKey = `${legacySessionKey}.active`;
-const deletionNoticeKey = `${legacySessionKey}.deletion-notice`;
-const rememberedPrefix = `${legacySessionKey}.account.`;
+const sessionPrefix = `sb-${project}-auth-token`;
+const activeKey = `${sessionPrefix}.active`;
+const deletionNoticeKey = `${sessionPrefix}.deletion-notice`;
+const rememberedPrefix = `${sessionPrefix}.account.`;
 const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-// Keep the original owner's storage key so existing installs stay signed in.
-const sessionKey = id => id === legacyOwnerId ? legacySessionKey : `${legacySessionKey}.${id}`;
+const sessionKey = id => `${sessionPrefix}.${id}`;
 const rememberedKey = id => rememberedPrefix + id;
-const legacyVerifiedKey = `noticas.account.${legacyOwnerId}.verified`;
-const legacyInitialKey = `noticas.account.${legacyOwnerId}.initial`;
 const app = document.querySelector('#app');
 const startupScreen = app.querySelector('.startup-screen');
 const switchError = '<p class="signin-error account-switch-error danger-text" role="alert"></p>';
@@ -43,7 +31,7 @@ const switchError = '<p class="signin-error account-switch-error danger-text" ro
 function createClient(id, autoRefreshToken = false) {
   return window.supabase.createClient(supabaseUrl, publishableKey, {
     auth: {
-      storageKey: id ? sessionKey(id) : `${legacySessionKey}.login.${crypto.randomUUID()}`,
+      storageKey: id ? sessionKey(id) : `${sessionPrefix}.login.${crypto.randomUUID()}`,
       persistSession: Boolean(id),
       autoRefreshToken,
       detectSessionInUrl: false,
@@ -71,18 +59,9 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
 }
 
 function rememberedAccount(id) {
-  const rawSession = localStorage.getItem(sessionKey(id));
-  if (!rawSession) return null;
+  if (!localStorage.getItem(sessionKey(id))) return null;
   const email = localStorage.getItem(rememberedKey(id));
-  if (email !== null) {
-    let passwordSync = false;
-    try { passwordSync = hasPasswordKey(JSON.parse(rawSession).user); } catch { /* The session check handles invalid storage. */ }
-    return { id, email, initial: [...email][0] || '', passwordSync };
-  }
-  if (id === legacyOwnerId && localStorage.getItem(legacyVerifiedKey) === '1') {
-    return { id, email: '', initial: localStorage.getItem(legacyInitialKey) || '' };
-  }
-  return null;
+  return email === null ? null : { id, email, initial: [...email][0] || '' };
 }
 
 function cachedWorkspaceProfile(id) {
@@ -91,30 +70,25 @@ function cachedWorkspaceProfile(id) {
     if (!profile) return null;
     const session = JSON.parse(localStorage.getItem(sessionKey(id)));
     if (typeof session?.access_token !== 'string' || !session.access_token || session.user?.id !== id || session.user.is_anonymous) return null;
-    const { legacyKey, storageKey } = workspaceStorageKeys(id);
-    if (localStorage.getItem(storageKey) !== null || localStorage.getItem(legacyKey) !== null) return profile;
+    if (localStorage.getItem(workspaceStorageKey(id)) !== null) return profile;
   } catch { /* Use the regular sign-in check if the cached session cannot be read. */ }
   return null;
 }
 
 function savedAccounts() {
   try {
-    const ids = new Set([legacyOwnerId]);
+    const ids = [];
     for (const key of Object.keys(localStorage)) {
       const id = key.slice(rememberedPrefix.length);
-      if (key.startsWith(rememberedPrefix) && userIdPattern.test(id)) ids.add(id);
+      if (key.startsWith(rememberedPrefix) && userIdPattern.test(id)) ids.push(id);
     }
-    return [...ids].map(rememberedAccount).filter(Boolean).sort((a, b) => a.email.localeCompare(b.email));
+    return ids.map(rememberedAccount).filter(Boolean).sort((a, b) => a.email.localeCompare(b.email));
   } catch { return []; }
 }
 
 function forgetAccount(id) {
   try {
     localStorage.removeItem(rememberedKey(id));
-    if (id === legacyOwnerId) {
-      localStorage.removeItem(legacyVerifiedKey);
-      localStorage.removeItem(legacyInitialKey);
-    }
     if (localStorage.getItem(activeKey) === id) localStorage.setItem(activeKey, '');
   } catch { /* Storage can be disabled. */ }
 }
@@ -140,9 +114,9 @@ function pinAccount(id) {
 
 function selectedAccount() {
   try {
-    const id = sessionStorage.getItem(activeKey) ?? localStorage.getItem(activeKey) ?? legacyOwnerId;
+    const id = sessionStorage.getItem(activeKey) ?? localStorage.getItem(activeKey) ?? '';
     return userIdPattern.test(id) ? id : '';
-  } catch { return legacyOwnerId; }
+  } catch { return ''; }
 }
 
 function authUnavailable(error) {
@@ -185,7 +159,7 @@ async function checkSession(id, client) {
     if (!error && data?.user?.id === id && !data.user.is_anonymous) {
       const email = data.user.email?.trim() || '';
       try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
-      return { profile: { id, email, initial: [...email][0] || '', passwordSync: hasPasswordKey(data.user) }, verified: true };
+      return { profile: { id, email, initial: [...email][0] || '' }, verified: true };
     }
   }
   if (!navigator.onLine || authUnavailable(error)) {
@@ -200,7 +174,6 @@ async function checkSession(id, client) {
 function leaveWorkspace() {
   account.closeWorkspace?.();
   account.id = null;
-  account.showPairingApproval = null;
   app.replaceChildren(startupScreen);
   if (!isAndroid) {
     const { noticasOverlay, noticasTask, ...entry } = history.state || {};
@@ -210,10 +183,9 @@ function leaveWorkspace() {
   location.reload();
 }
 
-async function openWorkspace({ id, email, initial, passwordSync = false }, client, { verifyInBackground = false } = {}) {
+async function openWorkspace({ id, email, initial }, client, { verifyInBackground = false } = {}) {
   pinAccount(id);
-  Object.assign(account, { id, email, initial, client, passwordSync, pairingRequest, verifySession: verifyInBackground ? verifySession : null });
-  pairingRequest = null;
+  Object.assign(account, { id, email, initial, client, verifySession: verifyInBackground ? verifySession : null });
   let verified = false;
   let verification;
   let deleting = false;
@@ -314,14 +286,11 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
   }
 }
 
-async function activate(profile, client) {
+function activate(id) {
   if (account.prepareToLeave && !account.prepareToLeave()) return t.accountSaveBeforeSwitch;
-  selectAccount(profile.id);
+  selectAccount(id);
   if (account.id) leaveWorkspace();
-  else if (pairingRequest) {
-    // Keep the pairing request, which has already been removed from the URL.
-    await openWorkspace(profile, client);
-  } else location.reload();
+  else location.reload();
   return '';
 }
 
@@ -340,14 +309,14 @@ function bindChoices(surface) {
   for (const choice of choices) choice.onclick = async () => {
     const isOpen = () => choice.isConnected && (surface === app || surface.open);
     const id = choice.dataset.accountId;
-    const client = createClient(id, Boolean(pairingRequest));
+    const client = createClient(id);
     for (const control of choices) control.disabled = true;
     for (const action of actions) action.disabled = true;
     alert.textContent = '';
     try {
       const { profile, message } = await checkSession(id, client);
       if (!isOpen()) return;
-      alert.textContent = profile ? await activate(profile, client) : message || t.accountSessionExpired;
+      alert.textContent = profile ? activate(profile.id) : message || t.accountSessionExpired;
     } catch {
       alert.textContent = t.accountSwitchFailed;
     } finally {
@@ -421,7 +390,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
       }
       const id = data.user.id;
       if (!hasPasswordKey(data.user)) {
-        alert.textContent = t.accountNeedsRecreation;
+        alert.textContent = t.accountNotesLocked;
         return;
       }
       const workspaceKey = await unlockPasswordKey(data.user, wrappingKey).catch(() => null);
@@ -430,13 +399,13 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
         alert.textContent = t.accountNotesLocked;
         return;
       }
-      try { await rememberWorkspaceKey(id, workspaceKey); }
+      try { await rememberDeviceKey(id, workspaceKey); }
       catch {
         alert.textContent = t.accountKeyStorageFailed;
         return;
       }
       if (!canContinue()) return;
-      target = account.id === id ? account.client : createClient(id, Boolean(pairingRequest));
+      target = account.id === id ? account.client : createClient(id);
       const { data: restored, error: restoreError } = await target.auth.setSession(data.session);
       if (restoreError || restored.user?.id !== id || !localStorage.getItem(sessionKey(id))) {
         alert.textContent = t.signInUnavailable;
@@ -445,9 +414,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
       saved = true;
       const address = restored.user.email?.trim() || '';
       localStorage.setItem(rememberedKey(id), address);
-      if (canContinue()) alert.textContent = await activate({
-        id, email: address, initial: [...address][0] || '', passwordSync: true,
-      }, target);
+      if (canContinue()) alert.textContent = activate(id);
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
@@ -489,7 +456,7 @@ function showSignIn(message = '', details) {
       <span>© ${new Date().getFullYear()} Grupico</span>
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
     </footer>
-    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML()}</dialog>
+    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>
   </main>`;
   const about = app.querySelector('#signin-about');
   app.querySelector('#signin-about-button').onclick = () => {
@@ -512,7 +479,7 @@ function showSignIn(message = '', details) {
 
 const selectedId = selectedAccount();
 if (selectedId) {
-  const cached = !pairingRequest && cachedWorkspaceProfile(selectedId);
+  const cached = cachedWorkspaceProfile(selectedId);
   const client = createClient(selectedId, true);
   if (cached) await openWorkspace(cached, client, { verifyInBackground: true });
   else {

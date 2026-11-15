@@ -86,16 +86,18 @@ function prependCompletedTasks(tasks, group) {
 
 // A child belongs to the preceding root in its visible group. Keep the saved
 // link when a parent is temporarily absent so completion and deletion Undo can restore it.
-export function taskParents(tasks) {
+export function groupTasks(tasks) {
+  const active = tasks.filter(task => !task.done);
+  const completed = completedTasks(tasks);
   const parents = new Map();
-  for (const group of [tasks.filter(task => !task.done), completedTasks(tasks)]) {
+  for (const group of [active, completed]) {
     let root;
     for (const task of group) {
       if (root && task.parentId === root) parents.set(task.id, root);
       else root = task.id;
     }
   }
-  return parents;
+  return { active, completed, parents };
 }
 
 export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
@@ -104,7 +106,6 @@ export const taskChildren = (tasks, parentId) => tasks.filter(task => task.paren
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 24;
-const STORED_LIST_NAME_LIMIT = 32;
 const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
@@ -315,7 +316,7 @@ export function transition(current, action) {
       }
       if (action.parentId) item.parentId = action.parentId;
       else delete item.parentId;
-      if (item.parentId && !taskParents(destination.tasks).has(item.id)) delete item.parentId;
+      if (item.parentId && !groupTasks(destination.tasks).parents.has(item.id)) delete item.parentId;
       break;
     }
     case 'undo': {
@@ -353,7 +354,7 @@ export function validateState(s) {
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
-  const listOk = c => c && id(c.id) && name(c.name, STORED_LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
+  const listOk = c => c && id(c.id) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;

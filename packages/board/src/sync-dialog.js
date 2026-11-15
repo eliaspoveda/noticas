@@ -1,4 +1,4 @@
-import { newRecoveryKey, taskCount, serializeBackup } from './core.js';
+import { taskCount, serializeBackup } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 
@@ -66,32 +66,14 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
 }
 
 export function showSyncDialog(options) {
-  const { sync, workspace, dialog, open, close, download, back, restore, pair, scan } = options;
-  const { label, mode, detail } = sync.status;
+  const { sync, workspace, dialog, open, close, download } = options;
+  const { label, detail } = sync.status;
   const conflict = sync.conflict;
-  const recoveryKey = mode === 'setup' ? newRecoveryKey() : '';
-  const usesRecoveryKey = Boolean(recoveryKey) || mode === 'unlock';
   const review = conflict?.issues;
   let controls = '';
   let primary = '<button type="button" class="primary-button" id="sync-retry">Check sync</button>';
 
-  if (recoveryKey) {
-    controls = `<p class="dialog-description">Save this recovery key in your password manager. It lets you unlock your notes if you lose access to your devices.</p>
-      <div><label class="field-label" for="sync-key">Recovery key</label>
-        <div class="sync-key-row">
-          <input id="sync-key" value="${recoveryKey}" readonly>
-          <button type="button" class="text-button" id="sync-copy-key">Copy key</button>
-        </div>
-      </div>
-      <label class="preference"><span>I saved my recovery key</span><input type="checkbox" required></label>`;
-    primary = '<button type="submit" class="primary-button">Enable encrypted sync</button>';
-  } else if (mode === 'unlock') {
-    controls = `<p class="dialog-description">Use a phone that already has access to your notes, or enter your recovery key below.</p>
-      <button type="button" class="secondary-button" id="sync-pair">Show pairing code</button>
-      <div><label class="field-label" for="sync-key">Recovery key</label>
-        <input id="sync-key" type="password" required spellcheck="false" autocapitalize="off" autocomplete="off"></div>`;
-    primary = '<button type="submit" class="primary-button">Unlock workspace</button>';
-  } else if (conflict) {
+  if (conflict) {
     const description = review
       ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.'
       : `${conflict.limit ? '' : conflict.first
@@ -113,14 +95,10 @@ export function showSyncDialog(options) {
   const content = `
     ${detail ? `<p class="dialog-description">${e(detail)}</p>` : ''}
     ${controls}
-    <p class="danger-text" id="sync-error" role="alert" hidden></p>
-    ${scan ? `<button type="button" class="secondary-button" id="sync-scan" aria-haspopup="dialog">${t.scanPairingCode}</button>` : ''}`;
-  const dismiss = back ? '' : button('dialog.close', t.cancel, null, 'secondary-button');
-  const actions = dismiss + primary;
+    <p class="danger-text" id="sync-error" role="alert" hidden></p>`;
+  const actions = button('dialog.close', t.cancel, null, 'secondary-button') + primary;
   const title = review ? t.reviewChanges : conflict ? 'Choose a workspace' : label;
-  open(compactDialogHTML(title, content, actions, {
-    wide: true, form: usesRecoveryKey || Boolean(review), headerBack: Boolean(back),
-  }));
+  open(compactDialogHTML(title, content, actions, { wide: true, form: Boolean(review) }));
   dialog.querySelector('#dialog-title').focus();
 
   function showError(message) {
@@ -129,32 +107,7 @@ export function showSyncDialog(options) {
     alert.textContent = message;
   }
   const form = dialog.querySelector('form');
-  if (back) dialog.querySelector('[data-action="dialog.back"]').onclick = back;
-  for (const [id, show] of [['sync-pair', pair], ['sync-scan', scan]]) {
-    const control = dialog.querySelector(`#${id}`);
-    if (!control) continue;
-    control.onclick = () => show(returnToPanel(dialog, control, restore));
-  }
   if (form) dialog.addEventListener('close', () => form.remove(), { once: true });
-  const copyKey = dialog.querySelector('#sync-copy-key');
-  if (copyKey) copyKey.onclick = async () => {
-    try { await navigator.clipboard.writeText(recoveryKey); copyKey.textContent = 'Key copied'; }
-    catch { form.querySelector('#sync-key').select(); }
-  };
-  if (usesRecoveryKey) form.onsubmit = async event => {
-    event.preventDefault();
-    const submit = form.querySelector('button[type=submit]');
-    if (submit.disabled) return;
-    submit.disabled = true;
-    try {
-      await sync.unlock(form.querySelector('#sync-key').value, Boolean(recoveryKey));
-      if (form.isConnected && dialog.open) close();
-    } catch (error) {
-      if (form.isConnected && dialog.open) showError(error.message);
-    } finally {
-      submit.disabled = false;
-    }
-  };
   const retry = dialog.querySelector('#sync-retry');
   if (retry) retry.onclick = () => { close(); sync.wake(); };
 

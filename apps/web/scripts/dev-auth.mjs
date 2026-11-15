@@ -9,9 +9,8 @@ const network = 'noticas-dev-auth';
 const bindOption = 'com.docker.network.bridge.host_binding_ipv4';
 const loopback = '127.0.0.1';
 const supabaseUrl = `http://${loopback}:56421`;
-const ownerId = '223db623-5da8-4fa6-ad77-7e98cbc98e07';
 const accounts = [
-  { id: ownerId, email: 'owner-encrypted@noticas.test' },
+  { id: '223db623-5da8-4fa6-ad77-7e98cbc98e07', email: 'owner-encrypted@noticas.test' },
   { id: '80ebdb66-d227-49b4-aa5c-401c57cc7383', email: 'second-encrypted@noticas.test' },
 ];
 const password = 'noticas-local-test';
@@ -66,5 +65,5 @@ export async function localAuth() {
 
   console.log(`Local test accounts: ${accounts.map(({ email }) => email).join(', ')} (password: ${password})`);
   console.log(`Local verification and password reset emails: ${mailpitUrl}`);
-  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, ownerId, signupEnabled: true, passwordResetEnabled: true };
+  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, signupEnabled: true, passwordResetEnabled: true };
 }

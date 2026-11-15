@@ -198,7 +198,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-recoveries { display:grid; gap:8px }
 .sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
 .sync-recoveries h3 { font-size:16px }
-.pairing-code img { display:block; width:min(100%,240px); height:auto; margin:0 auto; background:white; image-rendering:pixelated }
 .category-navigation { flex:1; min-width:0; display:flex; align-self:stretch; align-items:center; gap:8px }
 .category-actions {
   --action-gap:8px;
@@ -1036,7 +1035,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 16px 8px }
-.compact-dialog-body :is(#pairing-link,#share-title,#share-details,#share-destination,#share-category,#share-list) {
+.compact-dialog-body :is(#share-title,#share-details,#share-destination,#share-category,#share-list) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .share-error:empty { position:absolute }
@@ -1056,8 +1055,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   #share-destination option:focus-visible { background:var(--paper) }
   .mouse-hover #share-destination option:hover { background:var(--hover-highlight) }
 }
-.qr-preview { display:block; width:100%; max-height:min(38dvh,280px); border-radius:12px; background:var(--surface); object-fit:contain }
-.qr-preview[hidden] { display:none }
 #task-screen { background:transparent }
 #task-screen:not(:has(.fullscreen-primary-action)) { inset:0; width:100%; height:100dvh }
 #task-screen[open] { display:flex; flex-direction:column; animation:none }
@@ -1246,7 +1243,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-body:has(>.account-menu) { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
-.compact-dialog-body :is(#category-title,input[type="file"],#sync-key,#pairing-recovery-key) {
+.compact-dialog-body :is(#category-title,input[type="file"]) {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .compact-dialog>.dialog-actions {
@@ -1256,12 +1253,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog>.dialog-actions>.signin-auth-actions { margin:0 }
 .compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
 .compact-dialog>.dialog-actions>button[hidden] { display:none }
-.compact-dialog-body>:is(#sync-pair,#sync-scan) { justify-self:start }
-.sync-key-row { display:flex; align-items:center; gap:8px }
-.sync-key-row>input { flex:1; min-width:0 }
-.sync-key-row>button { flex:none; min-height:44px; padding:0 4px; white-space:nowrap; text-decoration:underline }
+.recovery-code-row { display:flex; align-items:center; gap:8px }
+.recovery-code-row>input { flex:1; min-width:0 }
+.recovery-code-row>button { flex:none; min-height:44px; padding:0 4px; white-space:nowrap; text-decoration:underline }
 .compact-dialog-body>.danger-text { margin:0 }
-#pairing-status:empty { position:absolute }
 .compact-dialog .discard-prompt { margin:0 }
 .compact-dialog .discard-prompt>div { flex-wrap:wrap }
 #editor[open]:has(>.new-list-page) { animation:none }

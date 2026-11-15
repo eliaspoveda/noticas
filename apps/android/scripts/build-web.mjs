@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
-import { authenticatedIndex, copyAuthAssets } from '../../../packages/board/auth-assets.mjs';
+import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
 
 const [, , mode, outputArg] = process.argv;
 if (!['demo', 'personal'].includes(mode) || !outputArg) {
@@ -20,12 +20,7 @@ if (personal) {
     throw new Error('Build apps/web in hosted mode, or set NOTICAS_CONFIG to its generated auth-config.js.');
   });
   // Read the hosted build's public values without executing the input file.
-  const fields = [
-    ['supabaseUrl', /^https:\/\/[a-z0-9]+\.supabase\.co$/],
-    ['publishableKey', /^sb_publishable_[\w-]+$/],
-    ['ownerId', /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i],
-  ];
-  config = Object.fromEntries(fields.map(([name, pattern]) => {
+  config = Object.fromEntries(Object.entries(hostedAuthFields).map(([name, pattern]) => {
     const match = source.match(new RegExp('^export const ' + name + ' = ("[^"\\n]*");$', 'm'));
     const value = match && JSON.parse(match[1]);
     if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`Invalid public Noticas config field: ${name}`);

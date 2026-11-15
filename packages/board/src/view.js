@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { completedTasks, taskParents } from './core.js';
+import { groupTasks } from './core.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -11,6 +11,13 @@ export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);
 }
+
+export function reorderHandleHTML(name, className, helpId, disabled = false) {
+  return `<button type="button" class="icon-button ${className}" data-drag aria-label="${e(p.drag(name))}"
+    aria-describedby="${helpId}"${disabled ? ' disabled' : ''}>${icon('grip')}</button>`;
+}
+
+export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit role="alert" hidden></p>';
 
 export function storageWarningHTML(id) {
   return `<div id="${id}" class="storage-warning" hidden>
@@ -117,13 +124,19 @@ export function taskToggleLabel(task) {
   return task.done ? p.reopen(task.title) : p.complete(task.title);
 }
 
+export function taskCheckHTML(task, action) {
+  const mark = `<span>${icon('task-check')}</span>`;
+  if (!task) return `<span class="task-check" aria-hidden="true">${mark}</span>`;
+  return `<label class="task-check">
+    <input type="checkbox"${action ? ` data-action="${action}"` : ''} ${task.done ? 'checked' : ''} aria-label="${e(taskToggleLabel(task))}">
+    ${mark}
+  </label>`;
+}
+
 export function taskHTML(task, listId, parentId) {
   return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
-    <label class="task-check">
-      <input type="checkbox" data-action="task.toggle" ${task.done ? 'checked' : ''} aria-label="${e(taskToggleLabel(task))}">
-      <span>${icon('task-check')}</span>
-    </label>
+    ${taskCheckHTML(task, 'task.toggle')}
     <div class="task-text">
       <span class="task-highlight" aria-hidden="true"></span>
       <div class="task-title">
@@ -147,7 +160,7 @@ function taskPromptFieldHTML(field, hint) {
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
-      <span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>
+      ${taskCheckHTML()}
       <div class="task-text">
         <span class="task-highlight" aria-hidden="true"></span>
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}
@@ -157,9 +170,7 @@ export function taskDraftHTML() {
 }
 
 function listHTML(list, expanded) {
-  const parents = taskParents(list.tasks);
-  const active = list.tasks.filter(task => !task.done);
-  const completed = completedTasks(list.tasks);
+  const { active, completed, parents } = groupTasks(list.tasks);
   const attrs = `data-id="${list.id}"`;
   return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-label="${e(list.name)}">
     <header class="list-head">
@@ -251,18 +262,11 @@ export function recentSearchesHTML(queries) {
   }).join('');
 }
 
-export function toastHTML(toast, messageId) {
-  const description = `aria-describedby="${messageId}"`;
-  return `<span id="${messageId}"${toast.error || toast.listMove ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
-    ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
-    ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
-}
-
 export function compactDialogHTML(title, body, actions, {
-  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, hideTitle = false,
+  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false,
 } = {}) {
   const tag = form ? 'form' : 'div';
-  const heading = `<h2 id="${titleId}" tabindex="-1"${hideTitle ? ' class="sr-only"' : ''}>${e(title)}</h2>`;
+  const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
   const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
   const close = headerClose ? iconButton('dialog.close', t.close, 'close', 'data-dialog-control="close"', null) : '';
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">

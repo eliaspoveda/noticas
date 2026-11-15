@@ -28,7 +28,7 @@ Deno.serve(async request => {
     return Response.json({ error: 'Sign in required' }, { status: 401, headers });
   }
 
-  // A hard delete cascades to the encrypted workspace, pairing request, and Auth sessions.
+  // A hard delete cascades to the encrypted workspace, recovery envelope, and Auth sessions.
   const { error } = await admin.auth.admin.deleteUser(user.id, false);
   if (error && error.code !== 'user_not_found') {
     console.error('Account deletion failed', error.code ?? error.status);

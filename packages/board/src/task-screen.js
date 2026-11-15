@@ -2,14 +2,9 @@ import { icon } from './icons.js';
 import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
-import { button, compactDialogHTML, iconButton, resizeTaskInput, storageWarningHTML, taskToggleLabel } from './view.js';
-
-function taskCheckHTML(task) {
-  return `<label class="task-check">
-    <input type="checkbox" aria-label="${e(taskToggleLabel(task))}" ${task.done ? 'checked' : ''}>
-    <span>${icon('task-check')}</span>
-  </label>`;
-}
+import {
+  button, compactDialogHTML, iconButton, resizeTaskInput, storageWarningHTML, taskCheckHTML, taskToggleLabel, workspaceLimitHTML,
+} from './view.js';
 
 export function showTaskScreen({
   dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
@@ -27,8 +22,7 @@ export function showTaskScreen({
         </header>
         ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
         <div class="task-screen-title">
-          ${isDraft ? `<span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>`
-            : taskCheckHTML(task)}
+          ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
@@ -40,18 +34,18 @@ export function showTaskScreen({
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
           <label class="task-screen-subtask-draft" hidden>
-            <span class="task-check" aria-hidden="true"><span>${icon('task-check')}</span></span>
+            ${taskCheckHTML()}
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
         </div>
-        <p class="danger-text" data-workspace-limit role="alert" hidden></p>
+        ${workspaceLimitHTML}
       </div>
       ${storageWarningHTML('task-screen-warning')}
       ${isDraft ? button('task.save-draft', t.saveTask, null, 'primary-button fullscreen-primary-action', 'disabled') : ''}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
-      <p class="danger-text" data-workspace-limit role="alert" hidden></p>
+      ${workspaceLimitHTML}
       <div class="task-list-choices"></div>
     </dialog>
     ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">

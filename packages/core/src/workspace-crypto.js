@@ -13,17 +13,6 @@ const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceA
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-export const randomSecret = () => encode(crypto.getRandomValues(new Uint8Array(32)));
-export const newRecoveryKey = () => 'noticas-v1.' + randomSecret();
-
-export async function importRecoveryKey(value, extractable = false) {
-  const match = /^noticas-v1\.([\w-]{43})$/.exec(value.trim());
-  if (!match) throw new Error('Enter the full Noticas recovery key.');
-  const bytes = decode(match[1]);
-  if (encode(bytes) !== match[1]) throw new Error('Check the recovery key and try again.');
-  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', extractable, ['encrypt', 'decrypt']);
-}
-
 function parameters(iv, context) {
   return { name: 'AES-GCM', iv, additionalData: encoder.encode(context) };
 }
@@ -74,7 +63,10 @@ export function newWorkspaceKey() {
   return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, workspaceKeyUsages);
 }
 
-export const newRecoveryCode = () => `noticas-recovery-v1.${randomSecret()}`;
+export function newRecoveryCode() {
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  return `noticas-recovery-v1.${encode(secret)}`;
+}
 
 export async function importRecoveryCode(code) {
   const match = /^noticas-recovery-v1\.([\w-]{43})$/.exec(code.trim());
@@ -101,23 +93,12 @@ export async function openWorkspaceKey(envelope, wrappingKey, context) {
 export async function prepareDeviceKey(key) {
   const wrappingKey = await crypto.subtle.generateKey({ name: 'AES-KW', length: 256 }, false, ['wrapKey', 'unwrapKey']);
   const wrapped = await crypto.subtle.wrapKey('raw', key, wrappingKey, 'AES-KW');
-  const pairing = { wrappingKey, wrapped };
   const localKey = await crypto.subtle.unwrapKey('raw', wrapped, wrappingKey, 'AES-KW', 'AES-GCM', false, workspaceKeyUsages);
-  return { localKey, pairing };
+  return { localKey, wrappedKey: { wrappingKey, wrapped } };
 }
 
 export function unwrapDeviceKey({ wrappingKey, wrapped }) {
   return crypto.subtle.unwrapKey('raw', wrapped, wrappingKey, 'AES-KW', 'AES-GCM', true, workspaceKeyUsages);
-}
-
-export async function sealPairingKey(key, owner, { id, secret }) {
-  const transferKey = await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, ['wrapKey']);
-  return sealWorkspaceKey(key, transferKey, `noticas.pair.v1:${owner}:${id}`);
-}
-
-export async function openPairingKey(envelope, owner, { id, secret }) {
-  const transferKey = await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, ['unwrapKey']);
-  return openWorkspaceKey(envelope, transferKey, `noticas.pair.v1:${owner}:${id}`);
 }
 
 function keyTransaction(mode, run) {
@@ -136,18 +117,30 @@ function keyTransaction(mode, run) {
   });
 }
 
-// IndexedDB can remember a non-extractable CryptoKey across offline reloads.
-export function deviceKey(owner, key, pairing) {
-  return keyTransaction(key ? 'readwrite' : 'readonly', store => {
-    const request = key ? store.put(key, owner) : store.get(owner);
-    if (pairing) store.put(pairing, `${owner}.pairing`);
+// Keep the stored ID used by password reset and recovery codes.
+const wrappedDeviceKeyId = owner => `${owner}.pairing`;
+
+export function deviceKey(owner) {
+  return keyTransaction('readonly', store => store.get(owner));
+}
+
+export async function rememberDeviceKey(owner, key) {
+  const { localKey, wrappedKey } = await prepareDeviceKey(key);
+  return keyTransaction('readwrite', store => {
+    const request = store.put(localKey, owner);
+    store.put(wrappedKey, wrappedDeviceKeyId(owner));
     return request;
   });
 }
 
+export async function trustedDeviceKey(owner) {
+  const saved = await keyTransaction('readonly', store => store.get(wrappedDeviceKeyId(owner)));
+  return saved ? unwrapDeviceKey(saved) : null;
+}
+
 export function removeDeviceKey(owner) {
   return keyTransaction('readwrite', store => {
-    store.delete(`${owner}.pairing`);
+    store.delete(wrappedDeviceKeyId(owner));
     return store.delete(owner);
   });
 }

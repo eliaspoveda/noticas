@@ -7,19 +7,8 @@ export { serializeBackup, MAX_WORKSPACE_BYTES, WorkspaceLimitError } from './wor
 export const STORAGE_KEY = 'still.local.v1';
 export const STORAGE_CONFLICT = 'Your workspace was updated in another tab. Changes in this tab won’t be saved. Reload to continue.';
 
-export function workspaceStorageKeys(owner) {
-  return { legacyKey: `noticas.account.${owner}.v1`, storageKey: `noticas.account.${owner}.sync.v1` };
-}
-
-function normalizeTask(task) {
-  // Carry existing task text into the renamed field when opening a workspace.
-  if (!task || !Object.hasOwn(task, 'body')) return;
-  if (!Object.hasOwn(task, 'details')) task.details = task.body;
-  delete task.body;
-}
-
-function normalizeList(list) {
-  if (Array.isArray(list?.tasks)) list.tasks.forEach(normalizeTask);
+export function workspaceStorageKey(owner) {
+  return `noticas.account.${owner}.sync.v1`;
 }
 
 function normalizeCategory(category) {
@@ -27,7 +16,6 @@ function normalizeCategory(category) {
     if (!Object.hasOwn(category, 'lists')) category.lists = category.columns;
     delete category.columns;
   }
-  if (Array.isArray(category?.lists)) category.lists.forEach(normalizeList);
 }
 
 export function normalizeWorkspace(state) {
@@ -38,21 +26,14 @@ export function normalizeWorkspace(state) {
   if (Array.isArray(state?.trash)) {
     for (const entry of state.trash) {
       if (entry?.kind === 'category') normalizeCategory(entry.entity);
-      else if (entry?.kind === 'list' || entry?.kind === 'column') {
-        entry.kind = 'list';
-        normalizeList(entry.entity);
-      } else if (entry?.kind === 'task') {
-        normalizeTask(entry.entity);
-        if (Object.hasOwn(entry, 'columnId')) {
-          if (!Object.hasOwn(entry, 'listId')) entry.listId = entry.columnId;
-          delete entry.columnId;
-        }
+      else if (entry?.kind === 'column') entry.kind = 'list';
+      else if (entry?.kind === 'task' && Object.hasOwn(entry, 'columnId')) {
+        if (!Object.hasOwn(entry, 'listId')) entry.listId = entry.columnId;
+        delete entry.columnId;
       }
     }
   }
   if (!validateState(state)) throw new Error('The workspace data is invalid.');
-  // Older workspaces stored a preference for the sidebar that tabs replaced.
-  delete state.sidebarCollapsed;
   if (!state.categories.some(c => c.id === state.selectedId)) state.selectedId = state.categories[0]?.id ?? null;
   encodeWorkspaceData(serializeBackup(state));
   return state;

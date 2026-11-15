@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   emptyState, parseBackup, serializeBackup, transition, validateState,
   MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, WorkspaceLimitError,
-  decryptWorkspace, encryptWorkspace, importRecoveryKey, newRecoveryKey,
+  decryptWorkspace, encryptWorkspace, newWorkspaceKey,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
@@ -62,7 +62,7 @@ test('UTF-8 backup bytes, encrypted bytes and the database constraint share a bo
   assert.throws(() => transition(board, { type: 'task.add', listId: 'notes', title: 'New' }), /1 MiB/);
   assert.throws(() => transition(board, { type: 'task.edit', listId: 'notes', taskId: tasks[0].id, title: 'Task', details: `${tasks[0].details}界` }), /1 MiB/);
 
-  const key = await importRecoveryKey(newRecoveryKey());
+  const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
   const ciphertext = await encryptWorkspace(key, 'owner', revision, board);
   assert.equal(Buffer.byteLength(ciphertext), MAX_WORKSPACE_CIPHERTEXT_BYTES);

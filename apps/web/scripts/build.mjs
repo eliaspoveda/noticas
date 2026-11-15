@@ -1,17 +1,16 @@
 import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
-import { authenticatedIndex, copyAuthAssets } from '../../../packages/board/auth-assets.mjs';
+import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
-const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, NOTICAS_OWNER_ID } = process.env;
+const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = process.env;
 
 if (hosted) {
-  if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SUPABASE_URL || '')) throw new Error('Set SUPABASE_URL to the project’s HTTPS origin.');
-  if (!/^sb_publishable_[\w-]+$/.test(SUPABASE_PUBLISHABLE_KEY || '')) throw new Error('Set SUPABASE_PUBLISHABLE_KEY to a Supabase publishable key.');
-  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(NOTICAS_OWNER_ID || '')) throw new Error('Set NOTICAS_OWNER_ID to the owner’s Supabase user ID.');
+  if (!hostedAuthFields.supabaseUrl.test(SUPABASE_URL)) throw new Error('Set SUPABASE_URL to the project’s HTTPS origin.');
+  if (!hostedAuthFields.publishableKey.test(SUPABASE_PUBLISHABLE_KEY)) throw new Error('Set SUPABASE_PUBLISHABLE_KEY to a Supabase publishable key.');
 }
 
 await rm(output, { recursive: true, force: true });
@@ -23,7 +22,7 @@ if (hosted) {
   const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
   await copyAuthAssets(output, {
-    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY, ownerId: NOTICAS_OWNER_ID,
+    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY,
     signupEnabled: true,
     passwordResetEnabled: true,
   });

@@ -1,11 +1,8 @@
-import { assertWorkspaceLimits, emptyState } from './model.js';
-import { load, save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKeys } from './storage.js';
+import { assertWorkspaceLimits, emptyState, initialState } from './model.js';
+import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
 import { MAX_WORKSPACE_BYTES, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
-import {
-  deviceKey, encryptWorkspace, decryptWorkspace, importRecoveryKey,
-  openPairingKey, prepareDeviceKey, sealPairingKey, unwrapDeviceKey,
-} from './workspace-crypto.js';
+import { deviceKey, encryptWorkspace, decryptWorkspace } from './workspace-crypto.js';
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
@@ -13,20 +10,15 @@ const attention = 'Sync needs attention';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
 const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
 
-export function createSync({ storage, owner, client, verifySession, passwordSync, applyWorkspace, canApply, changed }) {
-  const { legacyKey, storageKey } = workspaceStorageKeys(owner);
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed }) {
+  const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
-  let legacy, raw, record, error = '', readOnly = false, blocked = false;
+  let raw, record, error = '', readOnly = false, blocked = false;
   let hasWorkspace = false;
   try {
     raw = storage.getItem(storageKey);
     if (raw === null) {
-      legacy = load(storage, legacyKey);
-      if (legacy.readOnly) throw new Error();
-      record = {
-        workspace: legacy.fresh ? emptyState() : legacy.state,
-        revision: null, pending: legacy.fresh ? null : crypto.randomUUID(), sent: null,
-      };
+      record = { workspace: emptyState(), revision: null, pending: null, sent: null };
     } else {
       if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
       record = JSON.parse(raw);
@@ -39,7 +31,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         catch { delete record.base; }
       } else delete record.base;
     }
-    hasWorkspace = raw !== null || !legacy.fresh;
+    hasWorkspace = raw !== null;
   } catch (failure) {
     error = failure instanceof WorkspaceLimitError
       ? `${failure.message} Your saved data is still in browser storage.`
@@ -67,7 +59,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
   function current() {
     if (stopped || readOnly) return false;
     try {
-      if (storage.getItem(storageKey) === raw && (raw !== null || storage.getItem(legacyKey) === legacy.raw)) return true;
+      if (storage.getItem(storageKey) === raw) return true;
     } catch {
       error = 'Browser storage is unavailable. Keep this tab open and try saving again.';
       blocked = true;
@@ -169,8 +161,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
       }
       key = null;
       keyVerified = false;
-      if (passwordSync) needsPassword();
-      else setStatus('Unlock sync', 'unlock', 'Enter the recovery key for this cloud workspace.');
+      needsPassword();
       return null;
     }
   }
@@ -265,20 +256,19 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
         return;
       }
       // Wait for the cloud check so a new device does not seed an existing account.
-      if (!cloud && raw === null && legacy.fresh) {
-        if (!canApply() || !commit({ ...record, workspace: legacy.state })) return;
+      if (!cloud && raw === null) {
+        if (!canApply() || !commit({ ...record, workspace: initialState() })) return;
         applyWorkspace(record.workspace);
       }
       if (!key) {
-        if (passwordSync) needsPassword();
-        else setStatus(cloud ? 'Unlock sync' : 'Set up sync', cloud ? 'unlock' : 'setup');
+        needsPassword();
         return;
       }
       if (cloud && cloud === record.sent) {
         const workspace = await openCloud(cloud);
         if (workspace && !blocked && current()) acknowledge(cloud, workspace);
       } else if (cloud === record.revision) {
-        // Open the current snapshot to verify a remembered key or seed a legacy pending edit's base.
+        // Open the current snapshot to verify a remembered key or recover a missing merge base.
         if (cloud && (!keyVerified || (record.pending && !record.base))) {
           const workspace = await openCloud(cloud);
           if (!workspace || blocked || !current()) return;
@@ -302,57 +292,6 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
       releaseSync();
       request?.finish();
     }
-  }
-
-  async function verifyKey(candidate, revision) {
-    const encrypted = revision && await remoteWorkspace(revision);
-    if (!encrypted) throw new Error('The cloud workspace changed. Try again.');
-    try { await decryptWorkspace(candidate, owner, encrypted); }
-    catch (error) {
-      if (error instanceof WorkspaceLimitError) throw error;
-      throw new Error('This key could not unlock the cloud workspace.');
-    }
-  }
-
-  async function unlockKey(getCandidate, { creating = false, signal } = {}) {
-    if (busy || !current()) throw new Error('Sync is busy. Try again in a moment.');
-    busy = true;
-    try {
-      const candidate = await getCandidate();
-      const revision = await remoteRevision().catch(() => { throw new Error('Connect to the internet and try again.'); });
-      if (creating && revision) {
-        cloud = revision;
-        setStatus('Unlock sync', 'unlock');
-        throw new Error('Another device set up sync first. Close this dialog and enter its recovery key.');
-      }
-      if (!creating) await verifyKey(candidate, revision);
-      const { localKey, pairing } = await prepareDeviceKey(candidate);
-      signal?.throwIfAborted();
-      if (!current()) throw new Error(error || 'Sign in again to continue.');
-      try { await deviceKey(owner, localKey, pairing); }
-      catch { throw new Error('This browser could not remember the recovery key. Check its site storage settings.'); }
-      key = localKey;
-      keyVerified = !creating;
-      cloud = revision;
-      wake();
-    } finally {
-      releaseSync();
-    }
-  }
-
-  async function pairingAnswer(request, recoveryKey, signal) {
-    let candidate;
-    if (recoveryKey) {
-      candidate = await importRecoveryKey(recoveryKey, true);
-      await unlockKey(() => candidate, { signal });
-    } else {
-      const saved = await deviceKey(`${owner}.pairing`);
-      if (!saved) throw new Error('Enter your recovery key to enable pairing on this browser.');
-      candidate = await unwrapDeviceKey(saved);
-      await verifyKey(candidate, await remoteRevision());
-    }
-    signal.throwIfAborted();
-    return sealPairingKey(candidate, owner, request);
   }
 
   function resolve(choice, expected) {
@@ -411,17 +350,7 @@ export function createSync({ storage, owner, client, verifySession, passwordSync
     get error() { return error; },
     get readOnly() { return readOnly; },
     get conflict() { return conflict; },
-    storageKey, legacyKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale,
-    unlock(recoveryKey, creating) {
-      return unlockKey(() => importRecoveryKey(recoveryKey, true), { creating });
-    },
-    async acceptPairing(request, envelope, signal) {
-      if (busy) return false;
-      await unlockKey(() => openPairingKey(envelope, owner, request), { signal });
-      return true;
-    },
-    async canApprovePairing() { return Boolean(await deviceKey(`${owner}.pairing`)); },
-    pairingAnswer,
+    storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
     stop() {
       stopped = true;

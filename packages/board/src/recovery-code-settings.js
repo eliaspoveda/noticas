@@ -12,7 +12,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
     <div id="recovery-code-fields" hidden>
       <p class="dialog-description">Save this code in your password manager before continuing.</p>
       <label class="field-label" for="new-recovery-code">New recovery code</label>
-      <div class="sync-key-row">
+      <div class="recovery-code-row">
         <input id="new-recovery-code" type="text" readonly autocomplete="off" spellcheck="false">
         <button type="button" id="copy-recovery-code" class="text-button">Copy code</button>
       </div>

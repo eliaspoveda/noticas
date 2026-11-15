@@ -4,7 +4,6 @@ const cacheName = prefix + VERSION;
 const scope = new URL(self.registration.scope);
 const releasePath = new URL('releases/', scope).pathname;
 const releasePage = /^releases\/[a-f0-9]{24}(?:\/(?:index\.html)?)?$/;
-const legacyPath = new URL('src/', scope).pathname;
 const assets = SHELL.map(path => new URL(path, scope).href);
 const shell = new URL(`releases/${VERSION}/`, scope).href;
 const staticAssets = new Set(assets.filter(url => !new URL(url).pathname.startsWith(releasePath)));
@@ -89,7 +88,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(navigate(request));
     event.waitUntil(cleanOldCaches().catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));
-  } else if (url.pathname.startsWith(releasePath) || url.pathname.startsWith(legacyPath)) {
+  } else if (url.pathname.startsWith(releasePath)) {
     event.respondWith(caches.match(request).then(response => response || fetch(request)));
   } else if (staticAssets.has(url.href)) {
     event.respondWith(caches.match(request, { cacheName }).then(response => response || fetch(request)));

@@ -1,6 +1,6 @@
 import {
-  deriveAccountKeys, deviceKey, importRecoveryCode, newWorkspaceKey, normalizeAccountEmail,
-  openWorkspaceKey, prepareDeviceKey, sealWorkspaceKey, unwrapDeviceKey,
+  deriveAccountKeys, importRecoveryCode, newWorkspaceKey, normalizeAccountEmail,
+  openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
 } from './core.js';
 
 const passwordEnvelopeField = 'noticas_password_key';
@@ -28,16 +28,6 @@ export function unlockPasswordKey(user, wrappingKey) {
   return openWorkspaceKey(user.user_metadata[passwordEnvelopeField], wrappingKey, passwordContext(user.email));
 }
 
-export async function rememberWorkspaceKey(owner, key) {
-  const { localKey, pairing } = await prepareDeviceKey(key);
-  await deviceKey(owner, localKey, pairing);
-}
-
-export async function trustedWorkspaceKey(owner) {
-  const saved = await deviceKey(`${owner}.pairing`);
-  return saved ? unwrapDeviceKey(saved) : null;
-}
-
 function recoveryRow(client, owner) {
   return client.from('noticas_recovery_codes').select('wrapped_key').eq('user_id', owner).maybeSingle();
 }
@@ -58,7 +48,7 @@ export async function openRecoveryCode(client, owner, code) {
 }
 
 export async function prepareRecoveryCode(owner, code) {
-  const key = await trustedWorkspaceKey(owner);
+  const key = await trustedDeviceKey(owner);
   if (!key) throw new Error('Sign in again on this device before creating a recovery code.');
   return sealWorkspaceKey(key, await importRecoveryCode(code), recoveryContext(owner));
 }

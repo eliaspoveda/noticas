@@ -194,7 +194,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .account-avatar svg { display:block; width:15px; height:15px }
 .icon-button>.account-avatar { width:24px; height:24px }
 .task-search {
-  --search-width:min(30vw,240px);
+  --search-width:320px;
   --search-results-gutter:10px;
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
   transition:width 220ms var(--ease),margin-inline-end 220ms var(--ease),opacity 160ms ease
@@ -211,7 +211,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-field>[data-action="search.close"] { display:none }
 .search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
-  position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
+  position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:8px var(--search-results-gutter);
   border:1px solid var(--panel-line); border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
@@ -234,6 +234,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   margin-inline-end:0; opacity:1; transition:none
 }
 @media(prefers-reduced-motion:no-preference) {
+  .search-panel:not([hidden]):has(>[data-action="search.clear-recent"]:not([hidden])) {
+    animation:search-history-in 160ms ease-out
+  }
   #task-search-screen { transition:opacity 200ms var(--ease) }
   #task-search-screen .task-search { transition:translate 200ms var(--ease) }
   #task-search-screen.search-screen-closing { opacity:0; transition:opacity 170ms ease-in }
@@ -243,6 +246,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
     #task-search-screen[open] .task-search { translate:12px }
   }
 }
+@keyframes search-history-in { from { opacity:0 } }
 :root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }

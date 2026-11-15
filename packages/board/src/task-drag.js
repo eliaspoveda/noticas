@@ -293,6 +293,8 @@ export function attachTaskDrag({
     delete parent.dataset.parentTask;
     ghost.append(parent);
     for (const child of drag.children) {
+      // Children in the other status section stay there instead of joining the lifted stack.
+      if (child.element.parentElement !== drag.source) continue;
       child.ghost = copyTaskCard(child.element);
       child.ghost.dataset.parentTask = drag.element.dataset.task;
       ghost.append(child.ghost);
@@ -302,7 +304,7 @@ export function attachTaskDrag({
   function separateChildLandings({ element: parent, children, ghost: group, mouse }) {
     // Capture the starting positions before taking any rows out of the floating group.
     const separate = children
-      .filter(({ element }) => element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task)
+      .filter(({ element, ghost }) => ghost && (element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task))
       .map(({ element, ghost }) => ({ element, row: ghost, top: ghost.querySelector('.task-highlight').getBoundingClientRect().top }));
     if (!separate.length) return [];
     const { left } = group.getBoundingClientRect();

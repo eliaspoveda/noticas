@@ -570,7 +570,7 @@ test('dragging a parent previews its children in both sections and restores reje
 
     f.lift('a1');
     assert.equal(f.floating[0].classList.contains('task-drag-group'), true);
-    assert.equal(f.floating[0].children.length, 3);
+    assert.equal(f.floating[0].children.length, 2);
     assert.equal(f.floating[0].children[1].dataset.parentTask, 'a1');
     assert.equal(source.active.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
     assert.equal(source.completed.children.filter(card => card.classList.contains('task-drop-child')).length, 1);

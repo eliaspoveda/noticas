@@ -9,7 +9,6 @@ const paths = {
   'chevron-down': '<path d="m7 10 5 5 5-5"/>',
   'chevron-left': '<path d="m14 7-5 5 5 5"/>',
   'chevron-right': '<path d="m10 7 5 5-5 5"/>',
-  details: '<path d="M3 6h18M3 12h18M3 18h11"/>',
   subtask: '<path d="M5 4v11h14m-5-5 5 5-5 5"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',

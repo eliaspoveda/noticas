@@ -103,6 +103,14 @@ export function groupTasks(tasks) {
 export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
+function addSubtasks(tasks, parent, subtasks) {
+  if (!subtasks.length || !canAddSubtasks(parent, tasks)) return;
+  const children = subtasks.map(fields => ({ id: fields.id || uid(), ...taskValue(fields), done: false, parentId: parent.id }));
+  let index = tasks.indexOf(parent) + 1;
+  while (index < tasks.length && (tasks[index].parentId === parent.id || tasks[index].done)) index++;
+  tasks.splice(index, 0, ...children);
+}
+
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 24;
@@ -265,15 +273,13 @@ export function transition(current, action) {
       list.tasks.unshift(task, ...children);
       break;
     }
-    case 'task.subtask.add': {
-      if (!item || !canAddSubtasks(item, list.tasks)) break;
-      const task = { id: action.id || uid(), ...taskValue(action), done: false, parentId: item.id };
-      let index = list.tasks.indexOf(item) + 1;
-      while (index < list.tasks.length && (list.tasks[index].parentId === item.id || list.tasks[index].done)) index++;
-      list.tasks.splice(index, 0, task);
+    case 'task.subtask.add': if (item) addSubtasks(list.tasks, item, [action]); break;
+    case 'task.edit': {
+      if (!item) break;
+      Object.assign(item, taskValue(action));
+      if (action.subtasks) addSubtasks(list.tasks, item, action.subtasks);
       break;
     }
-    case 'task.edit': if (item) Object.assign(item, taskValue(action)); break;
     case 'task.toggle': {
       if (!item) break;
       const children = taskChildren(list.tasks, item.id);

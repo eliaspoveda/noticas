@@ -33,6 +33,7 @@
   --primary-fill:light-dark(#303030,#e3e3e3);
   --primary-ink:light-dark(#fff,#232323);
   --danger:light-dark(#a32722,#f2b8b5);
+  --task-title-error:light-dark(#c51d2b,#ff626c);
   --danger-ink:light-dark(#fff,#601410);
   --discard:light-dark(#fceceb,#3e3030);
   --discard-line:light-dark(#ce9391,#8c6564);
@@ -734,6 +735,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --task-title-line-height:24px;
 }
 .task {
+  --task-child-indent:34px;
   --task-detail-size:14px;
   --task-detail-line-height:20px;
   --task-detail-spacing:2px;
@@ -743,7 +745,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
-  --task-indent:34px;
+  --task-indent:var(--task-child-indent);
   margin-inline-start:var(--task-indent)
 }
 /* Tighten the preceding row as soon as the nesting arrow is shown. */
@@ -814,11 +816,17 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   inherits:true;
   initial-value:transparent
 }
+@property --task-title-tint {
+  syntax:"<percentage>";
+  inherits:true;
+  initial-value:0%
+}
 .task-check>span {
   --task-ring-size:var(--task-circle-size);
   --task-ring-stroke:1.9px;
   --task-ring-color:currentColor;
-  color:light-dark(#444746,#c4c7c5); width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
+  color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),light-dark(#444746,#c4c7c5));
+  width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
   place-content:center; pointer-events:none; transition:background-color 150ms,--task-ring-color 150ms
 }
 /* The ring reaches the SVG edges, where rounding to device pixels can clip its stroke. */
@@ -934,14 +942,16 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 [data-action="task.open"] { display:none }
 .task-field a { position:relative; z-index:1 }
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
-  display:block; width:100%; min-height:0; max-height:none; margin:0; padding:0; border:0;
+  display:block; width:100%; min-height:0; max-height:none; margin:0;
+  padding:var(--task-field-padding-block,0px) 0; border:0;
   border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit;
   resize:none; overflow:hidden; cursor:text
 }
 .task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
 .task-prompt-input::placeholder { opacity:0 }
 .task-input-hint {
-  position:absolute; top:0; left:0; color:var(--muted); pointer-events:none; user-select:none;
+  position:absolute; top:var(--task-field-padding-block,0px); left:0;
+  color:var(--muted); pointer-events:none; user-select:none;
   opacity:0; transition:opacity 120ms ease-out
 }
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
@@ -951,8 +961,25 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 .task-details-prompt:not([inert]) { grid-template-rows:1fr; opacity:1 }
 .task-details-prompt>div { min-height:0; overflow:hidden }
+.task-subtask-prompt {
+  --task-text-offset:calc(var(--task-circle-size) + var(--task-circle-gap));
+  position:relative; margin-block-start:6px;
+  margin-inline-start:calc(var(--task-child-indent) - var(--task-text-offset));
+  color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
+}
+.task-subtask-prompt .task-field textarea { padding-inline-start:var(--task-text-offset) }
+.task-subtask-prompt .task-input-hint { left:auto; inset-inline-start:var(--task-text-offset) }
+.task-subtask-prompt > .task-check {
+  position:absolute; inset-block-start:0; inset-inline-start:0; pointer-events:none;
+  width:var(--task-circle-size); height:var(--task-title-line-height); margin:0; padding:0
+}
+.task-subtask-prompt > .task-check > span { align-self:center; margin-block-start:0 }
+@media(max-width:720px) { .task-subtask-prompt { display:none } }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
+.task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
+.task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
+.task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task-text,#task-screen textarea,.list-head>.task-add-button { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
@@ -1077,6 +1104,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 .task-screen-panel {
+  --task-screen-check-column:22px;
+  --task-screen-title-gap:16px;
+  --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap));
   flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:56px;
   padding:0 20px 20px; border-radius:20px; background:var(--surface)
 }
@@ -1092,7 +1122,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   margin-inline:-20px; padding:8px 8px 0; background:var(--surface)
 }
 .task-screen-panel .icon-button { width:48px; height:48px }
-.task-screen-panel .icon-button svg,.task-screen-details svg { width:22px; height:22px }
+.task-screen-panel .icon-button svg { width:22px; height:22px }
 [data-action="task.screen-menu"] svg { transform:rotate(90deg) }
 .task-screen-list {
   flex-direction:row-reverse; min-height:44px; max-width:100%; margin:6px 0 12px;
@@ -1103,39 +1133,24 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
   resize:none; padding:0; border:0; border-radius:4px; overflow-wrap:anywhere
 }
-#task-screen textarea[name="title"] { min-height:44px; font-size:24px; line-height:1.3 }
-.task-screen-details {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:16px;
-  margin-top:8px; color:var(--muted)
+#task-screen textarea[name="title"] {
+  min-height:44px; font-size:24px; line-height:1.3;
+  color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
-.task-screen-details svg { margin-top:13px }
+.task-screen-details { display:block; margin-block-start:8px }
+.task-screen-details,.task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
 #task-screen textarea[name="details"] {
   min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
 }
 #task-screen textarea::placeholder { color:var(--muted) }
-.task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]) {
-  display:grid; grid-template-columns:22px minmax(0,1fr); align-items:start; gap:16px
+#task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
+.task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
+  display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:10px
 }
-.task-screen-subtask-group {
-  --subtask-indent:38px;
-  --subtask-column-gap:10px;
-  --subtask-entry-indent:var(--subtask-indent);
-  position:relative
-}
-.task-screen-subtask-group:has(.task-screen-subtask) {
-  --subtask-entry-indent:calc(var(--subtask-indent) + 22px + var(--subtask-column-gap))
-}
-.task-screen-subtask-group > svg {
-  position:absolute; inset-block-start:13px; inset-inline-start:0; width:22px; height:22px;
-  color:var(--muted); pointer-events:none
-}
-.task-screen-subtask-group:not(:has(.task-screen-subtask,button:not([hidden]),label:not([hidden]))) > svg { display:none }
-.task-screen-subtasks { list-style:none; margin:0; padding:0; padding-inline-start:var(--subtask-indent) }
-.task-screen-subtask,.task-screen-subtask-draft:not([hidden]) { column-gap:var(--subtask-column-gap) }
-.task-screen-add-subtask { padding-inline-start:var(--subtask-entry-indent) }
-.task-screen-subtask-draft { padding-inline-start:var(--subtask-indent) }
+.task-screen-title { column-gap:var(--task-screen-title-gap) }
+.task-screen-subtasks { list-style:none; margin:0; padding:0 }
 .task-screen-add-subtask:not([hidden]) {
-  justify-content:flex-start; width:100%; min-height:48px; padding-block:0; padding-inline-end:0;
+  align-items:center; width:100%; min-height:48px; padding:0;
   border-radius:4px; color:var(--muted); font-size:16px; text-align:start
 }
 .task-screen-add-subtask[hidden] { display:none }
@@ -1148,9 +1163,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .task-screen-panel .task-check > span { align-self:center; margin-top:0 }
 .task-screen-title .task-check { height:44px }
-.task-screen-title span.task-check { pointer-events:none }
+.task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:6px }
-:is(.task-screen-subtask,.task-screen-subtask-draft) .task-check { margin-inline-start:-12px; padding-inline-start:12px }
+.task-screen-subtask-group .task-check { margin-inline-start:-12px; padding-inline-start:12px }
 #task-screen-warning { margin:0 20px max(12px,env(safe-area-inset-bottom)) }
 #task-list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
@@ -1520,6 +1535,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     --task-detail-size:12px;
     --task-detail-line-height:16px;
     --task-detail-spacing:0px
+  }
+  :root:not([data-platform="android"]) :is(.task-details-prompt p,.task-draft p,p.task-field.is-editing) {
+    --task-detail-size:14px;
+    --task-detail-line-height:24px;
+    --task-detail-spacing:6px;
+    --task-field-padding-block:4px
   }
   :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head) {
     --task-ring-size:17px

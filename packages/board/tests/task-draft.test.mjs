@@ -61,6 +61,7 @@ async function fixture() {
             container.replaceChildren = input => { container.input = input; };
             container.after = error => { card.error = error; error.remove = () => { card.error = null; }; };
             Object.defineProperty(container, 'outerHTML', { set(html) {
+              if (doc.activeElement === container.input) doc.activeElement = doc.body;
               container.html = html;
               container.input = null;
               if (field === 'details') renderDetails(html);
@@ -91,10 +92,32 @@ async function fixture() {
             card.html = markup;
             renderDetails(markup);
           } });
-          const check = node(), toggle = node();
+          function subtaskContainer() {
+            const container = node();
+            container.replaceChildren = () => { container.lastElementChild = null; };
+            container.insertAdjacentHTML = (position, markup) => {
+              assert.equal(position, 'beforeend');
+              assert.match(markup, /class="task-subtask-prompt"/);
+              const placeholder = markup.match(/placeholder="([^"]+)"/)[1];
+              const input = Object.assign(node(), { value: '', placeholder });
+              container.lastElementChild = { querySelector: () => input, remove: container.replaceChildren };
+            };
+            return container;
+          }
+          const check = node(), toggle = node(), text = node(), subtasks = subtaskContainer();
+          text.insertAdjacentHTML = (position, markup) => {
+            assert.equal(position, 'beforeend');
+            assert.match(markup, /class="task-subtask-inputs"/);
+            text.lastElementChild = subtasks;
+            subtasks.remove = () => { text.lastElementChild = null; };
+          };
           card.querySelector = selector => {
+            if (selector === '.task-text') return text;
+            if (selector === '.task-subtask-inputs') return subtasks;
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) return inputs[name];
+            if (selector === '.task-title>.task-field') return fields.title.container;
+            if (selector === '.task-text>p.task-field') return fields.details.container;
             if (selector === '.task-details-prompt') return card.details;
             if (selector === '.inline-edit-error') return card.error;
             if (selector === '.task-check') return check;
@@ -158,7 +181,6 @@ test('abandoned new tasks leave saved data and undo history untouched', async t 
     ['empty title on blur', '', 'blur'],
     ['whitespace title on blur', '  \n ', 'blur'],
     ['Escape after typing', 'An unfinished idea', 'Escape'],
-    ['empty title on save', '', 'Enter'],
     ['page exit without a title', '', 'pagehide'],
   ]) await t.test(name, async () => {
     const f = await fixture();
@@ -187,7 +209,7 @@ test('title and details can be filled in either order before saving', async t =>
       const title = f.add();
       const details = f.list.firstElementChild.querySelector('[name="details"]');
       assert.equal(details.value, '');
-      assert.equal(details.placeholder, 'Details (optional)');
+      assert.equal(details.placeholder, 'Details');
       if (firstField === 'title') title.value = 'Untitled task';
       f.blur(title, details);
       details.value = 'Add some detail';
@@ -204,6 +226,77 @@ test('title and details can be filled in either order before saving', async t =>
       assert.equal(f.writes(), 1);
     } finally { f.cleanup(); }
   });
+});
+
+test('saving a draft with only details asks for a title and preserves the details', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    f.key(title, 'Enter');
+    assert.equal(title.attributes.get('aria-invalid'), 'true');
+    const details = f.list.firstElementChild.querySelector('[name="details"]');
+    f.blur(title, details);
+    details.value = 'Keep these details';
+    f.blur(details);
+    assert.equal(f.doc.activeElement, title);
+    assert.equal(details.value, 'Keep these details');
+    assert.equal(f.writes(), 0);
+    title.value = 'New task';
+    title.emit('input');
+    assert.equal(title.attributes.has('aria-invalid'), false);
+    f.key(title, 'Enter');
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Keep these details');
+  } finally { f.cleanup(); }
+});
+
+test('Escape closes an untitled draft after a failed save without writing anything', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    const details = f.list.firstElementChild.querySelector('[name="details"]');
+    details.value = 'Unsaved details';
+    f.key(title, 'Enter');
+    assert.equal(title.attributes.get('aria-invalid'), 'true');
+    f.key(title, 'Escape');
+    assert.equal(f.list.cards.length, 0);
+    assert.deepEqual(f.saved(), f.original);
+    assert.equal(f.writes(), 0);
+  } finally { f.cleanup(); }
+});
+
+test('several subtasks can be entered before saving a new desktop task', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    const group = f.list.firstElementChild.querySelector('.task-subtask-inputs');
+    const trailingInput = () => group.lastElementChild.querySelector('textarea');
+    const first = trailingInput();
+    assert.equal(first.placeholder, 'Add subtask');
+    f.blur(title, first);
+    first.value = '  First subtask  ';
+    first.emit('input');
+    const second = trailingInput();
+    assert.notEqual(second, first);
+    f.key(first, 'Enter');
+    assert.equal(f.doc.activeElement, second);
+    second.value = 'Second subtask';
+    second.emit('input');
+    f.key(second, 'Enter');
+    assert.equal(f.doc.activeElement, trailingInput());
+    assert.equal(f.writes(), 0);
+    f.key(trailingInput(), 'Enter');
+    assert.equal(f.doc.activeElement, title);
+    assert.equal(title.attributes.get('aria-invalid'), 'true');
+    assert.equal(f.writes(), 0);
+    title.value = 'Parent task';
+    f.key(title, 'Enter');
+    const [parent, ...children] = f.saved().categories[0].lists[0].tasks.slice(0, 3);
+    assert.equal(parent.title, 'Parent task');
+    assert.deepEqual(children.map(child => child.title), ['First subtask', 'Second subtask']);
+    assert.ok(children.every(child => child.parentId === parent.id));
+    assert.match(f.list.firstElementChild.html, new RegExp(`data-parent-task="${parent.id}"`));
+    assert.equal(f.writes(), 1);
+  } finally { f.cleanup(); }
 });
 
 test('named drafts save once at the top on blur, keyboard save, or page exit', async t => {
@@ -277,7 +370,7 @@ test('editing a title reveals an empty details and saves both fields together', 
     const title = f.editTitle(card);
     assert.equal(card.details.inert, false);
     const details = card.details.querySelector('textarea');
-    assert.equal(details.placeholder, 'Details (optional)');
+    assert.equal(details.placeholder, 'Details');
     title.value = 'New title';
     f.blur(title, details);
     details.value = 'Cancelled details';
@@ -301,5 +394,38 @@ test('editing a title reveals an empty details and saves both fields together', 
     assert.equal(saved.details, 'Added details');
     assert.equal(card.details, null);
     assert.equal(f.writes(), 2);
+  } finally { f.cleanup(); }
+});
+
+test('editing a task with saved details opens both fields in one edit', async () => {
+  const f = await fixture();
+  try {
+    const draft = f.add();
+    const card = f.list.firstElementChild;
+    draft.value = 'Saved task';
+    card.querySelector('[name="details"]').value = 'Saved details';
+    f.blur(draft);
+
+    const title = f.editTitle(card);
+    const details = card.fields.details.container.input;
+    assert.equal(details.value, 'Saved details');
+    title.value = 'Updated title';
+    f.blur(title, details);
+    details.value = 'Updated details';
+    assert.equal(f.writes(), 1);
+    f.key(details, 'Enter');
+    const [saved] = f.saved().categories[0].lists[0].tasks;
+    assert.equal(saved.title, 'Updated title');
+    assert.equal(saved.details, 'Updated details');
+    assert.equal(f.writes(), 2);
+
+    f.doc.emit('click', { target: card.fields.details.trigger });
+    const reopened = card.fields.details.container.input;
+    assert.equal(f.doc.activeElement, reopened);
+    reopened.value = '';
+    f.key(reopened, 'Escape');
+    assert.equal(f.doc.activeElement, card.fields.details.trigger);
+    assert.equal(f.writes(), 2);
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Updated details');
   } finally { f.cleanup(); }
 });

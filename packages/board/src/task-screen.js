@@ -3,7 +3,8 @@ import { canAddSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
 import {
-  button, compactDialogHTML, iconButton, resizeTaskInput, storageWarningHTML, taskCheckHTML, taskToggleLabel, workspaceLimitHTML,
+  button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
+  storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 
 export function showTaskScreen({
@@ -26,22 +27,23 @@ export function showTaskScreen({
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          ${icon('details')}
-          <textarea name="details" aria-label="${t.details}" placeholder="${t.detailsPlaceholder}" rows="1" maxlength="10000"></textarea>
+          <textarea name="details" aria-label="${t.details}" placeholder="${t.details}" rows="1" maxlength="10000"></textarea>
         </label>
         <div class="task-screen-subtask-group">
-          ${icon('subtask')}
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
-          ${button('task.subtask.add', t.addSubtasks, null, 'task-screen-add-subtask', canAddSubtasks(task, list.tasks) ? '' : 'hidden')}
+          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${canAddSubtasks(task, list.tasks) ? '' : ' hidden'}>
+            ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
+          </button>
           <label class="task-screen-subtask-draft" hidden>
             ${taskCheckHTML()}
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
         </div>
+        <span class="sr-only" data-title-error role="status"></span>
         ${workspaceLimitHTML}
       </div>
       ${storageWarningHTML('task-screen-warning')}
-      ${isDraft ? button('task.save-draft', t.saveTask, null, 'primary-button fullscreen-primary-action', 'disabled') : ''}
+      ${isDraft ? button('task.save-draft', t.saveTask, null, 'primary-button fullscreen-primary-action') : ''}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
@@ -63,6 +65,7 @@ export function showTaskScreen({
   const picker = dialog.querySelector('#task-list-picker');
   const confirmation = dialog.querySelector('#task-discard-confirmation');
   const saveButton = dialog.querySelector('[data-action="task.save-draft"]');
+  const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const choices = picker.querySelector('.task-list-choices');
   const subtasks = dialog.querySelector('.task-screen-subtasks');
@@ -81,6 +84,9 @@ export function showTaskScreen({
   let closing = false;
   const events = new AbortController();
   const { signal } = events;
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && (
+    details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())
+  ), signal) : null;
 
   function apply(action, message) {
     if (!update(action, message)) return false;
@@ -148,6 +154,7 @@ export function showTaskScreen({
     draftRow.hidden = true;
     draft.value = '';
     addSubtask.hidden = false;
+    updateUnloadGuard?.();
   }
 
   function commitDraft() {
@@ -170,9 +177,22 @@ export function showTaskScreen({
     return commitTask() && commitSubtasks();
   }
 
+  function showTitleError() {
+    showTaskTitleRequired(title, message => { titleError.textContent = message; });
+  }
+
+  function clearTitleError() {
+    title.removeAttribute('aria-invalid');
+    titleError.textContent = '';
+  }
+
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
     if (isDraft) {
+      if (action === 'save' && !title.value.trim()) {
+        showTitleError();
+        return false;
+      }
       if (picker.open && fromHistory) {
         picker.close();
         return false;
@@ -182,7 +202,7 @@ export function showTaskScreen({
         const children = draftSubtasks.filter(subtask => subtask.title);
         const fields = { title: title.value.trim(), details: details.value.trim(), subtasks: children };
         if (action === 'save') {
-          if (!fields.title || !create(list, fields)) return false;
+          if (!create(list, fields)) return false;
           edited = true;
         } else if (fields.title || fields.details || children.length) {
           if (confirmation.open) confirmation.close();
@@ -192,6 +212,7 @@ export function showTaskScreen({
       }
     } else if (!commit()) return false;
     closing = true;
+    updateUnloadGuard?.();
     stopOpening?.();
     if (picker.open) picker.close();
     if (confirmation?.open) confirmation.close();
@@ -225,14 +246,17 @@ export function showTaskScreen({
     else close();
   };
 
+  title.addEventListener('input', () => { if (title.value.trim()) clearTitleError(); }, { signal });
   if (isDraft) {
-    title.addEventListener('input', () => { saveButton.disabled = !title.value.trim(); }, { signal });
     saveButton.addEventListener('click', () => close('save'), { signal });
     confirmation.querySelector('[data-keep-task]').addEventListener('click', () => confirmation.close(), { signal });
     confirmation.querySelector('[data-discard-task]').addEventListener('click', () => close('discard'), { signal });
     dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
   } else {
-    title.addEventListener('blur', () => { if (!title.value.trim()) title.value = saved.title; }, { signal });
+    title.addEventListener('blur', () => {
+      if (!title.value.trim()) title.value = saved.title;
+      clearTitleError();
+    }, { signal });
     title.addEventListener('change', commitTask, { signal });
     details.addEventListener('change', commitTask, { signal });
   }
@@ -240,6 +264,7 @@ export function showTaskScreen({
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
       if (isDraft) close('save');
+      else if (!title.value.trim()) showTitleError();
       else title.blur();
     }
   }, { signal });

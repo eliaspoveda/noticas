@@ -1,12 +1,13 @@
 import {
-  transition, completedTasks, groupTasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, canAddSubtasks, completedTasks, groupTasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskToggleLabel, workspaceHTML,
-  categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, storageWarningHTML, reorderHandleHTML, workspaceLimitHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskSubtaskGroupHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML,
+  categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
+  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -156,7 +157,7 @@ function showActionError(message) {
   announce(message);
 }
 function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender } = {}) {
-  if (render) activeInlineEdit?.();
+  if (render && activeInlineEdit?.() === false) return false;
   const undone = action.type === 'undo' ? state.trash.find(entry => entry.entity.id === action.deletedId) : null;
   const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
@@ -447,23 +448,16 @@ function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.open"]')?.setAttribute('aria-label', p.openTask(task.title));
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
-function handleInlineEditKey(event, finish) {
-  if (event.isComposing) return;
-  if (event.key === 'Escape' || event.key === 'Enter') {
-    event.preventDefault();
-    event.stopPropagation();
-    finish(event.key === 'Escape' ? { cancel: true, focus: true } : { submit: true });
-  }
-}
 function watchInlineEdit(inputs, finish) {
   const events = new AbortController();
   const { signal } = events;
+  const fields = new Set();
   let outsidePointer = null;
   const capture = { capture: true, signal };
-  const finishIfBlurred = () => { if (!inputs.includes(document.activeElement)) finish(); };
+  const finishIfBlurred = () => { if (!fields.has(document.activeElement)) return finish(); };
   // Keep the fields in place until an outside click has reached its target.
   document.addEventListener('pointerdown', event => {
-    if (event.isPrimary && !inputs.includes(event.target)) outsidePointer = event.pointerId;
+    if (event.isPrimary && !fields.has(event.target)) outsidePointer = event.pointerId;
   }, capture);
   const releasePointer = event => {
     if (event.pointerId !== outsidePointer) return;
@@ -474,40 +468,93 @@ function watchInlineEdit(inputs, finish) {
   };
   document.addEventListener('pointerup', releasePointer, capture);
   document.addEventListener('pointercancel', releasePointer, capture);
-  document.addEventListener('click', finishIfBlurred, capture);
-  for (const input of inputs) {
+  document.addEventListener('click', event => {
+    if (finishIfBlurred() === false) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, capture);
+  function addInput(input, onEnter) {
+    fields.add(input);
     input.addEventListener('blur', event => {
-      if (outsidePointer === null && !inputs.includes(event.relatedTarget)) finish();
+      if (outsidePointer === null && !fields.has(event.relatedTarget)) finish();
     }, { signal });
-    input.addEventListener('keydown', event => handleInlineEditKey(event, finish), { signal });
+    input.addEventListener('keydown', event => {
+      if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') finish({ cancel: true, focus: true });
+      else if (!onEnter?.()) finish({ submit: true });
+    }, { signal });
   }
-  return { signal, abort: () => events.abort() };
+  for (const input of inputs) addInput(input);
+  return { signal, addInput, abort: () => events.abort() };
 }
-function editTaskField(trigger) {
-  activeInlineEdit?.();
-  const card = trigger.closest('[data-task]');
-  const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state.selectedId;
-  const findTask = () => state.categories.find(c => c.id === categoryId)?.lists.find(c => c.id === listId)?.tasks.find(task => task.id === taskId);
-  const task = findTask(), field = trigger.dataset.field;
-  if (!task) return;
-  closeMenu(false);
-  const element = trigger.closest('.task-field');
-  const prompt = field === 'title' && !task.details ? card.querySelector('.task-details-prompt') : null;
-  const detailsInput = prompt?.querySelector('textarea');
+function watchSubtaskInputs(group, events) {
+  const inputs = [];
+  function addInput() {
+    group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
+    const input = group.lastElementChild.querySelector('textarea');
+    const index = inputs.length;
+    inputs.push(input);
+    input.removeAttribute('aria-describedby');
+    input.setAttribute('aria-description', t.subtaskInputHelp);
+    events.addInput(input, () => {
+      const next = inputs[index + 1];
+      if (!next && !input.value.trim()) return false;
+      (next ?? addInput()).focus();
+      return true;
+    });
+    input.addEventListener('input', () => {
+      resizeTaskInput(input);
+      if (input === inputs.at(-1) && input.value.trim()) addInput();
+    }, { signal: events.signal });
+    resizeTaskInput(input);
+    return input;
+  }
+  group.replaceChildren();
+  addInput();
+  return () => inputs.map(input => input.value.trim()).filter(Boolean).map(title => ({ title }));
+}
+function taskEditInput(task, field) {
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
   input.rows = 1;
   input.maxLength = field === 'title' ? 300 : 10000;
   input.required = field === 'title';
   input.value = task[field];
-  input.placeholder = field === 'details' ? t.detailsPlaceholder : t.titlePlaceholder;
+  input.placeholder = field === 'details' ? t.details : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
   input.setAttribute('aria-keyshortcuts', 'Enter Escape');
+  return input;
+}
+function editTaskField(trigger) {
+  activeInlineEdit?.();
+  if (activeInlineEdit) return;
+  const card = trigger.closest('[data-task]');
+  const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state.selectedId;
+  const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
+  const findTask = () => findList()?.tasks.find(task => task.id === taskId);
+  const task = findTask(), field = trigger.dataset.field;
+  if (!task) return;
+  closeMenu(false);
+  const titleField = card.querySelector('.task-title>.task-field');
+  const prompt = card.querySelector('.task-details-prompt');
+  const detailsField = prompt || card.querySelector('.task-text>p.task-field');
+  const titleInput = taskEditInput(task, 'title');
+  const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
+  const input = field === 'title' ? titleInput : detailsInput;
+  let subtaskGroup, readSubtasks;
+  if (!narrow.matches && canAddSubtasks(task, findList().tasks)) {
+    const text = card.querySelector('.task-text');
+    text.insertAdjacentHTML('beforeend', taskSubtaskGroupHTML);
+    subtaskGroup = text.lastElementChild;
+  }
   const clearError = () => {
     card.querySelector('.inline-edit-error')?.remove();
-    input.removeAttribute('aria-invalid');
-    input.setAttribute('aria-describedby', 'inline-edit-help');
+    titleInput.removeAttribute('aria-invalid');
+    titleInput.setAttribute('aria-describedby', 'inline-edit-help');
   };
   const showError = message => {
     clearError();
@@ -515,59 +562,81 @@ function editTaskField(trigger) {
     error.className = 'inline-edit-error';
     error.id = `inline-error-${taskId}`;
     error.textContent = message;
-    element.after(error);
-    input.setAttribute('aria-invalid', 'true');
-    input.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
+    titleField.after(error);
+    titleInput.setAttribute('aria-invalid', 'true');
+    titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
     announce(message);
   };
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const latest = findTask();
     if (!latest) return;
-    const value = input.value.trim();
-    const invalid = !cancel && field === 'title' && !value;
-    if (invalid && (focus || submit)) {
-      showError(t.inlineTitleRequired);
-      input.focus({ preventScroll: true });
-      return;
+    const value = titleInput.value.trim();
+    const invalid = !cancel && !value;
+    const details = detailsInput.value.trim();
+    const subtasks = cancel ? [] : readSubtasks?.() ?? [];
+    if (invalid && (focus || submit || details !== latest.details || subtasks.length)) {
+      showTaskTitleRequired(titleInput, announce);
+      return false;
     }
     clearError();
-    const title = field === 'title' && value ? value : latest.title;
-    const details = detailsInput ? detailsInput.value.trim() : field === 'details' ? value : latest.details;
-    if (!cancel && (title !== latest.title || details !== latest.details)) {
-      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details }, { render: false, message: 'Task updated.' })) return;
+    const title = value || latest.title;
+    const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
+    if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
+      const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
+      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks }, { render: false, message })) return;
     }
     activeInlineEdit = null;
     events.abort();
     if (invalid) showError(t.inlineTitleKept);
     const updated = findTask();
-    element.outerHTML = taskFieldHTML(updated, field);
-    if (prompt) {
-      if (updated.details) prompt.outerHTML = taskFieldHTML(updated, 'details');
-      else {
-        prompt.inert = true;
-        detailsInput.value = '';
-        resizeTaskInput(detailsInput);
-      }
+    titleField.outerHTML = taskFieldHTML(updated, 'title');
+    if (!prompt || updated.details) detailsField.outerHTML = taskFieldHTML(updated, 'details');
+    else {
+      prompt.inert = true;
+      detailsInput.value = '';
+      resizeTaskInput(detailsInput);
     }
+    subtaskGroup?.remove();
     updateTaskLabels(card, updated);
-    if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
+    const childCard = newSubtasks.length && insertSubtaskCards(findList(), newSubtasks, card.closest('.list'));
+    if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
+    else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
   }
   clearError();
   activeInlineEdit = finish;
-  element.classList.add('is-editing');
-  element.replaceChildren(input);
-  resizeTaskInput(input);
-  const events = watchInlineEdit(detailsInput ? [input, detailsInput] : [input], finish);
-  if (prompt) {
-    resizeTaskInput(detailsInput);
-    detailsInput.addEventListener('input', () => resizeTaskInput(detailsInput), { signal: events.signal });
-    prompt.inert = false;
+  titleField.classList.add('is-editing');
+  titleField.replaceChildren(titleInput);
+  if (!prompt) {
+    detailsField.classList.add('is-editing');
+    detailsField.replaceChildren(detailsInput);
   }
+  resizeTaskInput(titleInput);
+  resizeTaskInput(detailsInput);
+  const events = watchInlineEdit([titleInput, detailsInput], finish);
+  titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+  detailsInput.addEventListener('input', () => resizeTaskInput(detailsInput), { signal: events.signal });
+  if (subtaskGroup) readSubtasks = watchSubtaskInputs(subtaskGroup, events);
+  watchUntitledDraftUnload(card, titleInput,
+    () => detailsInput.value.trim() !== task.details || readSubtasks?.().length, events.signal);
+  if (prompt) prompt.inert = false;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
-  input.addEventListener('input', () => { clearError(); resizeTaskInput(input); });
+}
+function insertSubtaskCards(list, subtasks, listElement) {
+  const { active, parents } = groupTasks(list.tasks);
+  const subtaskId = subtasks[0].id;
+  const index = active.findIndex(task => task.id === subtaskId);
+  if (index < 0) return;
+  const group = listElement.querySelector('.task-list');
+  const end = index + subtasks.length;
+  const next = active[end];
+  const nextCard = next && group.querySelector(`[data-task="${next.id}"]`);
+  const rows = active.slice(index, end).map(task => taskHTML(task, list.id, parents.get(task.id))).join('');
+  if (nextCard) nextCard.insertAdjacentHTML('beforebegin', rows);
+  else group.insertAdjacentHTML('beforeend', rows);
+  return group.querySelector(`[data-task="${subtaskId}"]`);
 }
 function moveList(listId, index, { render = false } = {}) {
   const lists = current()?.lists ?? [];
@@ -1722,6 +1791,7 @@ function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
   if (!list) return;
   activeInlineEdit?.();
+  if (activeInlineEdit) return;
   closeMenu(false);
   const id = uid(), categoryId = state.selectedId;
   const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
@@ -1733,13 +1803,19 @@ function addTask(listId) {
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
+    const subtasks = cancel ? [] : readSubtasks();
+    if (!cancel && !title && (submit || details || subtasks.length)) {
+      showTaskTitleRequired(titleInput, announce);
+      return false;
+    }
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: 'Task added.' })) return;
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks }, { render: false, message: 'Task added.' })) return;
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
-      const [task] = current().lists.find(list => list.id === listId).tasks;
-      draft.outerHTML = taskHTML(task, listId);
+      const { tasks } = current().lists.find(list => list.id === listId);
+      const [task, ...children] = tasks.slice(0, 1 + subtasks.length);
+      draft.outerHTML = taskHTML(task, listId) + children.map(child => taskHTML(child, listId, task.id)).join('');
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       draft.inert = true;
@@ -1751,12 +1827,19 @@ function addTask(listId) {
     }
   }
   activeInlineEdit = finish;
-  const events = watchInlineEdit([titleInput, detailsInput], finish);
-  for (const input of [titleInput, detailsInput]) {
+  const inputs = [titleInput, detailsInput];
+  const events = watchInlineEdit(inputs, finish);
+  titleInput.removeAttribute('aria-invalid');
+  titleInput.addEventListener('input', () => {
+    if (titleInput.value.trim()) titleInput.removeAttribute('aria-invalid');
+  }, { signal: events.signal });
+  for (const input of inputs) {
     input.value = '';
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
+  const readSubtasks = watchSubtaskInputs(draft.querySelector('.task-subtask-inputs'), events);
+  watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
@@ -2218,7 +2301,14 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) closeTaskSearch(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
-    if (narrow.matches && !event.target.closest('a, button, input, label, textarea')) openTaskScreen(event.target.closest('[data-task]'));
+    if (!event.target.closest('a, button, input, label, textarea')) {
+      const card = event.target.closest('[data-task]');
+      if (narrow.matches) openTaskScreen(card);
+      else {
+        const title = card?.querySelector('[data-field="title"]');
+        if (title) editTaskField(title);
+      }
+    }
     return;
   }
   dragController?.cancel();

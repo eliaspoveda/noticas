@@ -104,7 +104,7 @@ function listNavigationHTML(lists) {
 
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
-    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.detailsPlaceholder)}</div></div>`;
+    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
@@ -118,6 +118,64 @@ export function taskFieldHTML(task, field) {
 export function resizeTaskInput(input) {
   input.style.height = '0';
   input.style.height = `${input.scrollHeight}px`;
+}
+
+export function watchUntitledDraftUnload(scope, title, hasContent, signal) {
+  const needsConfirmation = () => !title.value.trim() && hasContent();
+  const confirmUnload = event => {
+    if (!needsConfirmation()) return;
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  function update() {
+    if (needsConfirmation()) window.addEventListener('beforeunload', confirmUnload, { signal });
+    else window.removeEventListener('beforeunload', confirmUnload);
+  }
+  scope.addEventListener('input', update, { signal });
+  update();
+  return update;
+}
+
+export function showTaskTitleRequired(input, announce) {
+  input.setAttribute('aria-invalid', 'true');
+  input.focus();
+  announce(t.taskTitleRequired);
+  const row = input.parentElement;
+  if (!row?.animate) return;
+  const circle = input.closest('.task')?.querySelector(':scope > .task-check');
+  const parts = circle ? [row, circle] : [row];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fadeDuration = 240;
+  const holdDuration = 4000;
+  const duration = holdDuration + 2 * fadeDuration;
+  const tints = parts.map(part => {
+    for (const animation of part.getAnimations()) {
+      if (animation.id === 'task-title-shake' || animation.id === 'task-title-tint') animation.cancel();
+    }
+    const tint = part.animate([
+      { '--task-title-tint': '0%' },
+      { '--task-title-tint': '100%', offset: fadeDuration / duration },
+      { '--task-title-tint': '100%', offset: 1 - fadeDuration / duration },
+      { '--task-title-tint': '0%' },
+    ], { id: 'task-title-tint', duration });
+    if (!reducedMotion) {
+      part.animate({ translate: ['0', '-4px', '4px', '-3px', '2px', '0'] },
+        { id: 'task-title-shake', duration: fadeDuration });
+    }
+    return tint;
+  });
+  const typing = new AbortController();
+  input.addEventListener('input', () => {
+    for (const tint of tints) {
+      if (tint.playState === 'idle' || tint.playState === 'finished') continue;
+      const part = tint.effect.target;
+      const currentTint = getComputedStyle(part).getPropertyValue('--task-title-tint');
+      tint.cancel();
+      part.animate([{ '--task-title-tint': currentTint }, { '--task-title-tint': '0%' }],
+        { id: 'task-title-tint', duration: fadeDuration });
+    }
+  }, { once: true, signal: typing.signal });
+  void Promise.allSettled(tints.map(tint => tint.finished)).then(() => typing.abort());
 }
 
 export function taskToggleLabel(task) {
@@ -148,14 +206,22 @@ export function taskHTML(task, listId, parentId) {
   </article>`;
 }
 
-function taskPromptFieldHTML(field, hint) {
-  const tag = field === 'title' ? 'h3' : 'p';
-  const limits = field === 'title' ? 'maxlength="300" required' : 'maxlength="10000"';
+function taskPromptFieldHTML(field, hint, label = hint) {
+  const tag = field === 'title' ? 'h3' : field === 'details' ? 'p' : 'div';
+  const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="300"${field === 'title' ? ' required' : ''}`;
   return `<${tag} class="task-field"><textarea class="task-prompt-input"
-    name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${hint}"
+    name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${label}"
     aria-describedby="inline-edit-help" aria-keyshortcuts="Enter Escape"></textarea><span
     class="task-input-hint" aria-hidden="true">${hint}</span></${tag}>`;
 }
+
+export function taskSubtaskPromptHTML() {
+  return `<div class="task-subtask-prompt">
+    ${taskPromptFieldHTML('subtask', t.addSubtask, t.subtaskTitle)}${taskCheckHTML()}
+  </div>`;
+}
+
+export const taskSubtaskGroupHTML = '<div class="task-subtask-inputs"></div>';
 
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
@@ -163,7 +229,8 @@ export function taskDraftHTML() {
       ${taskCheckHTML()}
       <div class="task-text">
         <span class="task-highlight" aria-hidden="true"></span>
-        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.detailsPlaceholder)}
+        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
+        ${taskSubtaskGroupHTML}
       </div>
     </article>
   </div>`;

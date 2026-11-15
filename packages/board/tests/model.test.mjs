@@ -494,6 +494,24 @@ test('adding a subtask keeps the existing children in order and uses the saved t
   assert.throws(() => act(original, { ...add, title: ' ' }));
 });
 
+test('editing a task saves its new subtasks in order with the title and details', () => {
+  const original = exampleWorkspace();
+  const action = {
+    type: 'task.edit', listId: 'today', taskId: 'draft', title: 'Updated task', details: 'Updated details',
+    subtasks: [{ id: 'child', title: ' New subtask ' }, { id: 'another', title: 'Second subtask' }],
+  };
+  const tasks = act(original, action).categories[0].lists[0].tasks;
+  const parent = tasks.find(task => task.id === 'draft');
+  assert.equal(parent.title, action.title);
+  assert.equal(parent.details, action.details);
+  assert.deepEqual(tasks.filter(task => task.parentId === 'draft'), [
+    { id: 'child', parentId: 'draft', title: 'New subtask', details: '', done: false },
+    { id: 'another', parentId: 'draft', title: 'Second subtask', details: '', done: false },
+  ]);
+  assert.throws(() => act(original, { ...action, subtasks: [...action.subtasks, { title: ' ' }] }));
+  assert.notEqual(original.categories[0].lists[0].tasks.find(task => task.id === 'draft').title, action.title);
+});
+
 test('creating a task saves its active and completed children together in order', () => {
   const original = exampleWorkspace();
   const action = {

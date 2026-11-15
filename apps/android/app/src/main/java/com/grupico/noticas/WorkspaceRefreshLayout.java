@@ -22,7 +22,8 @@ final class WorkspaceRefreshLayout extends SwipeRefreshLayout {
         density = getResources().getDisplayMetrics().density;
         setEnabled(false);
         setOnChildScrollUpCallback((layout, child) -> !canPull || web.canScrollVertically(-1));
-        addView(web);
+        // WebView collapses CSS viewport heights when its layout height is WRAP_CONTENT.
+        addView(web, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
     @Override

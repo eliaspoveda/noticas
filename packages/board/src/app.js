@@ -38,7 +38,7 @@ const searchHistoryLimit = 10;
 let recentSearches = [];
 let searchHistoryUnsaved = false;
 const activeLists = new Map();
-const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !searchScreen.open
+const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !finishSearchClose && !searchScreen.open
   && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
@@ -990,7 +990,7 @@ function updateSelectedCategory(previous, cat) {
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId } = {}) {
-  if (searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
+  if (finishSearchClose || searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   const crossfade = switchingCategory && !reduce.matches && !settleBoardExit;
@@ -1646,12 +1646,23 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   }
   const form = activeSearch();
   if (!form) return false;
+  const panel = form.querySelector('.search-panel');
+  const animateClose = animate && !reduce.matches;
+  const fadeHistory = animateClose && !panel.hidden && !form.querySelector('[data-action="search.clear-recent"]').hidden;
+  if (fadeHistory) form.classList.add('search-history-closing');
   rememberSearch(form.querySelector('input'));
   if (searchScreen.open && form.contains(document.activeElement)) document.activeElement.blur();
   form.inert = true;
+  let historyFade;
+  const hidePanel = () => {
+    panel.hidden = true;
+    form.classList.remove('search-history-closing');
+    historyFade?.cancel();
+    historyFade = null;
+  };
   const finish = () => {
     finishSearchClose = null;
-    form.querySelector('.search-panel').hidden = true;
+    hidePanel();
     form.querySelector('.search-results').replaceChildren();
     const trigger = document.querySelector('[data-action="search"]');
     if (searchScreen.open) {
@@ -1665,17 +1676,26 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
     if (onClose) queueMicrotask(onClose);
     sync?.wake();
   };
-  if (animate && searchScreen.open && !reduce.matches) {
-    searchScreen.classList.add('search-screen-closing');
-    const [animation] = searchScreen.getAnimations();
-    if (animation) {
-      finishSearchClose = finish;
-      const settle = () => { if (finishSearchClose === finish) finish(); };
-      animation.finished.then(settle, settle);
-      return true;
+  const afterAnimation = (animation, next) => {
+    finishSearchClose = finish;
+    const settle = () => { if (finishSearchClose === finish) next(); };
+    animation.finished.then(settle, settle);
+  };
+  const closeBar = () => {
+    if (historyFade) hidePanel();
+    if (animateClose && searchScreen.open) {
+      searchScreen.classList.add('search-screen-closing');
+      const [animation] = searchScreen.getAnimations();
+      if (animation) return afterAnimation(animation, finish);
     }
-  }
-  finish();
+    finish();
+  };
+  if (fadeHistory) {
+    const opacity = getComputedStyle(panel).opacity;
+    panel.getAnimations().forEach(animation => animation.cancel());
+    historyFade = panel.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-in', fill: 'forwards' });
+    afterAnimation(historyFade, closeBar);
+  } else closeBar();
   return true;
 }
 function revealTask(card, block = 'nearest') {

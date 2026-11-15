@@ -72,7 +72,10 @@ function categoryNavigationHTML({ categories }, cat) {
         <div class="search-panel" hidden>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
           <ul class="search-results" role="list" hidden></ul>
-          ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}" hidden`)}
+          <div class="search-history-footer" hidden>
+            <div class="menu-divider" role="separator"></div>
+            ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}"`)}
+          </div>
         </div>
       </form>
       ${iconButton('settings', t.settings, 'gear', dialogAttrs, null)}

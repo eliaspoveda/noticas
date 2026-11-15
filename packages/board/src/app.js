@@ -1560,7 +1560,7 @@ function renderTaskSearch(form) {
   const showHistory = !value.trim() && recentSearches.length > 0;
   const results = form.querySelector('.search-results');
   form.querySelector('.search-panel').hidden = !query && !showHistory;
-  form.querySelector('[data-action="search.clear-recent"]').hidden = !showHistory;
+  form.querySelector('.search-history-footer').hidden = !showHistory;
   form.querySelector('.search-status').hidden = !query || matches.length > 0;
   results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
   results.hidden = !showHistory && !matches.length;

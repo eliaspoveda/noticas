@@ -200,6 +200,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transition:width 220ms var(--ease),margin-inline-end 220ms var(--ease),opacity 160ms ease
 }
 .task-search:is(:not([inert]),.search-history-closing) { width:var(--search-width); margin-inline-end:0; opacity:1 }
+.task-search:not([inert]) { transition:opacity 160ms ease-out }
 .search-field { overflow:hidden }
 .search-field input[type="search"] {
   display:block; min-width:0; padding:8px 10px; border:0; border-radius:8px; background:var(--surface)
@@ -234,19 +235,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   margin-inline-end:0; opacity:1; transition:none
 }
 @media(prefers-reduced-motion:no-preference) {
-  .search-panel:not([hidden]):has(>[data-action="search.clear-recent"]:not([hidden])) {
-    animation:search-history-in 160ms ease-out
-  }
   #task-search-screen { transition:opacity 200ms var(--ease) }
-  #task-search-screen .task-search { transition:translate 200ms var(--ease) }
   #task-search-screen.search-screen-closing { opacity:0; transition:opacity 170ms ease-in }
   #task-search-screen.search-screen-closing .task-search { translate:12px; transition:translate 170ms ease-in }
   @starting-style {
     #task-search-screen[open] { opacity:0 }
-    #task-search-screen[open] .task-search { translate:12px }
   }
 }
-@keyframes search-history-in { from { opacity:0 } }
 :root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }

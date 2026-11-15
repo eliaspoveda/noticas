@@ -654,7 +654,6 @@ function editTaskField(trigger) {
     const updated = findTask();
     const animate = !reduce.matches;
     const detailsLeaving = animate && inlineDetailsLayout(prompt?.querySelector('p') ?? detailsField, detailsInput);
-    const paddingBlockEnd = animate && newSubtasks.length && getComputedStyle(subtaskAnchor).paddingBlockEnd;
     if (detailsLeaving && prompt) {
       const height = prompt.getBoundingClientRect().height - parseFloat(detailsLeaving.marginBlockStart);
       detailsLeaving.height = `${Math.max(0, height)}px`;
@@ -673,11 +672,7 @@ function editTaskField(trigger) {
     const childCards = newSubtasks.length ? insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor) : [];
     const [childCard] = childCards;
     if (subtaskEditor) {
-      if (animate && childCard) {
-        // Give the saved rows space as the outgoing draft rows collapse.
-        subtaskAnchor.animate([{ paddingBlockEnd }, {}], inlineEditTiming);
-        animateTaskRows(childCards, true, 0, inlineEditTiming);
-      }
+      if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
       collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
     }
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
@@ -1902,22 +1897,12 @@ function animateSavedTaskDraft(card, last, before) {
   if (card !== last) {
     const firstChild = card.nextElementSibling;
     const firstChildTop = firstChild.querySelector('h3').getBoundingClientRect().top;
-    const paddingBlockStart = getComputedStyle(firstChild).paddingBlockStart;
     const shift = before.firstChildTop - firstChildTop;
-    card.animate({ marginBlockEnd: [`${shift}px`, '0px'] }, inlineEditTiming);
-    // Draft inputs use the roomier spacing until they settle into the saved rows.
-    for (let child = firstChild; child !== last;) {
-      child = child.nextElementSibling;
-      child.animate([{ paddingBlockStart }, {}], inlineEditTiming);
-    }
+    if (shift > 0) card.animate({ marginBlockEnd: [`${shift}px`, '0px'] }, inlineEditTiming);
   }
   const savedHeight = last.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
   const remaining = before.height - savedHeight;
-  if (Math.abs(remaining) < .5) return;
-  if (remaining < 0) {
-    last.animate({ marginBlockEnd: [`${remaining}px`, '0px'] }, inlineEditTiming);
-    return;
-  }
+  if (remaining < .5) return;
   // The saved rows are already in place. Collapse only the remaining draft space.
   last.insertAdjacentHTML('afterend', inlineSubtasksHTML);
   const panel = last.nextElementSibling;

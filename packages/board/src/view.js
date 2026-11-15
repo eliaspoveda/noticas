@@ -194,9 +194,9 @@ export function taskCheckHTML(task, action) {
 export function taskHTML(task, listId, parentId) {
   return `<article class="task ${task.done ? 'completed' : ''}" data-task="${task.id}" data-list-id="${listId}"${parentId ? ` data-parent-task="${parentId}"` : ''}
     tabindex="0" aria-label="${e(p.dragTask(task.title))}" aria-describedby="task-move-help${parentId ? ' task-child-help' : ''}">
+    <span class="task-highlight" aria-hidden="true"></span>
     ${taskCheckHTML(task, 'task.toggle')}
     <div class="task-text">
-      <span class="task-highlight" aria-hidden="true"></span>
       <div class="task-title">
         ${taskFieldHTML(task, 'title')}
         ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
@@ -228,9 +228,9 @@ export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
+      <span class="task-highlight" aria-hidden="true"></span>
       ${taskCheckHTML()}
       <div class="task-text">
-        <span class="task-highlight" aria-hidden="true"></span>
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
         <div class="task-subtask-inputs"></div>
       </div>

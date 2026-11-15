@@ -613,7 +613,7 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
-:is(.task,.list-head) {
+.list-head {
   --task-highlight-inset:6px;
   --task-highlight-block-padding:8px;
 }
@@ -667,25 +667,13 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --hover-highlight-opacity:0
 }
 .task-highlight {
-  /* Center the highlight on the text, independent of the completion hit area. */
-  --task-highlight-inline-end:calc(-1px - var(--list-inset));
-  inset-block:calc(-1 * var(--task-highlight-block-padding));
-  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
-    var(--task-highlight-inline-end)
+  /* The row's transparent border separates adjacent highlights. */
+  inset-inline:-1px
 }
 .task-highlight,.task-drag-ghost { border-radius:0 }
 .task[data-parent-task] .task-highlight {
-  inset-inline:calc(-1 * (var(--task-circle-size) + var(--task-circle-gap) + 6px)) -6px;
+  inset-inline:calc(var(--list-inset) - 6px);
   border-radius:8px
-}
-/* Keep the open details prompt clear of the next subtask's highlight. */
-@media (hover:hover) {
-  .task:not([data-parent-task]):has(.task-field.is-editing):has(+ .task[data-parent-task]:not([hidden])) .task-highlight {
-    inset-block-end:-1px
-  }
-  .task[data-parent-task]:has(.task-details-prompt:not([inert]) textarea:placeholder-shown):has(+ .task[data-parent-task]:not([hidden])) .task-highlight {
-    inset-block-end:calc(var(--subtask-spacing-reduction,7px) - var(--task-highlight-block-padding) + 2px)
-  }
 }
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
@@ -760,9 +748,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --task-detail-spacing:2px
 }
 .task,.task-subtask-prompt {
-  --task-row-padding:7px;
+  --task-row-padding:8px;
   position:relative;
-  padding:var(--task-row-padding) var(--list-inset); padding-block-start:var(--task-row-top-padding,var(--task-row-padding));
+  padding:var(--task-row-padding) var(--list-inset);
   border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
@@ -770,20 +758,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --task-indent:var(--task-child-indent);
   margin-inline-start:var(--task-indent)
 }
-.task[data-parent-task]:not([hidden]) + .task[data-parent-task] {
-  --task-row-top-padding:calc(var(--task-row-padding) - var(--subtask-spacing-reduction,7px))
-}
-/* Keep parent and subtask rows close, including while previewing a drop. */
-.task:is([data-task],.task-completing,.task-reopening):not([data-parent-task]):has(
-  + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
-) {
-  padding-block-end:2px
-}
-.task:not([data-parent-task]):has(+ .task>.task-drop-nesting-arrow.is-visible) {
-  --task-highlight-block-padding:3px
-}
 .task-drop-nesting-arrow {
-  position:absolute; inset-block-start:var(--task-row-top-padding,var(--task-row-padding));
+  position:absolute; inset-block-start:var(--task-row-padding);
   inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
@@ -791,7 +767,6 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-drop-nesting-arrow.is-confirmed { color:var(--ink) }
 @media(prefers-reduced-motion:no-preference) {
   .task-drop-nesting-arrow:not(.is-confirmed) { transform:translateX(-4px) }
-  /* Leaving the nesting threshold changes the row height, so only animate entry. */
   .task-drop-nesting-arrow.is-visible {
     transform:translateX(0);
     transition:opacity 150ms ease,transform 150ms var(--ease)
@@ -807,7 +782,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
     calc(var(--list-inset) + var(--task-drag-gutter-end));
-  padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
+  /* The ghost sits inside the source row's top and bottom borders. */
+  padding-block:calc(var(--task-row-padding) - 1px);
   min-height:0
 }
 .task.task-drag-ghost[data-parent-task] { padding-inline:6px; border-radius:8px }
@@ -832,11 +808,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   display:flex; flex-direction:column;
   padding-inline:var(--task-drag-gutter-start) var(--task-drag-gutter-end)
 }
-.task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }
 .task-check {
   --task-check-height:32px;
   width:calc(var(--task-circle-size) + var(--task-circle-gap)); height:var(--task-check-height);
-  margin-top:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
+  margin-block:calc((var(--task-title-line-height) - var(--task-check-height)) / 2);
   display:grid; place-items:center start; position:relative
 }
 .task-check input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0 }
@@ -1007,7 +982,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
 /* Follow focus into a new subtask instead of retaining the original row's highlight. */
-.list:has(.task-subtask-prompt textarea:focus) .task:has(.task-field.is-editing) {
+.list:has(.task-subtask-prompt textarea:focus) :is(.task:has(.task-field.is-editing),.task-draft>.task) {
   --hover-highlight-opacity:0
 }
 .list:has(.task-subtask-prompt textarea:focus) .task-details-prompt:has(textarea:placeholder-shown) {
@@ -1015,7 +990,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 .task-subtask-prompt::before {
   content:''; position:absolute; z-index:-1; pointer-events:none;
-  inset-block:-1px; inset-inline:-6px; border-radius:8px;
+  inset:0 -6px; border-radius:8px;
   background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
 }
 .task-subtask-prompt:has(textarea:focus)::before { opacity:1 }
@@ -1551,39 +1526,17 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .board-navigation { --board-chevron-size:48px }
   .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
   .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:44px }
-  .task,.task-subtask-prompt { min-height:48px }
-  .task[data-parent-task]:not([hidden]) + .task[data-parent-task] {
-    --subtask-spacing-reduction:6px;
-    min-height:44px
+  .task,.task-subtask-prompt {
+    /* Keep one title line and the 1px borders in a 48px row. */
+    --task-row-padding:calc((46px - var(--task-title-line-height)) / 2)
   }
-  .task-check {
+  :is(.task,.task-subtask-prompt)>.task-check {
     --task-check-height:48px;
     --task-check-extension:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
-    width:44px; margin-top:-7px;
+    width:44px;
     /* Grow toward the gutter so the title remains a separate tap target. */
     margin-inline-start:calc(-1 * var(--task-check-extension));
     padding-inline-start:var(--task-check-extension)
-  }
-  .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
-  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden]))>.task-check {
-    --task-check-height:44px;
-    margin-block-end:4px
-  }
-  /* Keep the full completion hit area without letting it set the group spacing. */
-  :is(.task[data-task]:not([data-parent-task]),.task-drag-group>.task:first-child):has(
-    + .task[data-parent-task], + .task>.task-drop-nesting-arrow.is-visible
-  ) .task-check {
-    margin-block-end:-4px
-  }
-  :is(.task[data-parent-task],.task-subtask-prompt):has(
-    + :is(.task[data-parent-task],.task-subtask-prompt):not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
-  ) {
-    --task-highlight-block-padding:1px;
-    padding-block-end:0
-  }
-  /* Match the tighter spacing after a saved subtask without resizing that row as the editor opens. */
-  .task[data-parent-task]+.task-inline-subtasks .task-subtask-editor {
-    margin-block-start:calc(-1 * var(--task-row-padding))
   }
   .completed-toggle { min-height:44px }
 }

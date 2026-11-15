@@ -127,12 +127,11 @@ export function attachTaskDrag({
       gutterStart: rtl ? rightGutter : leftGutter, gutterEnd: rtl ? leftGutter : rightGutter };
   }
   function sizeGhostToHighlight(task, rect = ghostRect(task)) {
-    const { element, ghost, highlight, children } = task;
+    const { element, ghost, children } = task;
     ghost.style.width = `${rect.width}px`;
     ghost.style.setProperty('--task-drag-gutter-start', `${rect.gutterStart}px`);
     ghost.style.setProperty('--task-drag-gutter-end', `${rect.gutterEnd}px`);
     if (!children.length) {
-      ghost.style.setProperty('--task-highlight-block-padding', `${-highlight.offsetTop}px`);
       ghost.style.height = `${rect.height}px`;
       if (element.dataset.parentTask) ghost.dataset.parentTask = element.dataset.parentTask;
       else delete ghost.dataset.parentTask;

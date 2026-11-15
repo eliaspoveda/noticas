@@ -687,6 +687,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
+.task:has(.task-field.is-editing),
 .task:has(.task-title>[data-action="task.menu"][aria-expanded="true"]) {
   --hover-highlight-opacity:1
 }

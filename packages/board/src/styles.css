@@ -94,6 +94,7 @@ svg { width:20px; height:20px; flex-shrink:0 }
   outline:2px solid var(--focus);
   outline-offset:3px
 }
+.subtask-enter-focus:focus-visible { outline:none }
 :where(textarea,input:not([type]),input:is([type="text"],[type="search"],[type="email"],[type="password"])):focus {
   caret-color:var(--focus)
 }

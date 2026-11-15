@@ -15,7 +15,7 @@ import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { keyboardFocus } from './focus.js';
+import { focusSubtaskInput, keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
@@ -448,7 +448,7 @@ function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.open"]')?.setAttribute('aria-label', p.openTask(task.title));
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
-function watchInlineEdit(inputs, finish) {
+function watchInlineEdit(inputs, finish, onEnter) {
   const events = new AbortController();
   const { signal } = events;
   const fields = new Set();
@@ -487,7 +487,7 @@ function watchInlineEdit(inputs, finish) {
       else if (!onEnter?.()) finish({ submit: true });
     }, { signal });
   }
-  for (const input of inputs) addInput(input);
+  for (const input of inputs) addInput(input, onEnter);
   return { signal, addInput, abort: () => events.abort() };
 }
 function watchSubtaskInputs(group, events) {
@@ -502,7 +502,7 @@ function watchSubtaskInputs(group, events) {
     events.addInput(input, () => {
       const next = inputs[index + 1];
       if (!next && !input.value.trim()) return false;
-      (next ?? addInput()).focus();
+      focusSubtaskInput(next ?? addInput());
       return true;
     });
     input.addEventListener('input', () => {
@@ -694,7 +694,11 @@ function editTaskField(trigger) {
   }
   resizeTaskInput(titleInput);
   resizeTaskInput(detailsInput);
-  const events = watchInlineEdit([titleInput, detailsInput], finish);
+  const events = watchInlineEdit([titleInput, detailsInput], finish, () => {
+    if (!subtaskEditor || card.dataset.parentTask !== subtaskParentId || subtaskAnchor !== card || !titleInput.value.trim()) return false;
+    focusSubtaskInput(subtaskEditor.querySelector('textarea'));
+    return true;
+  });
   titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
   const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
   detailsInput.addEventListener('input', () => {

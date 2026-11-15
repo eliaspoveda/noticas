@@ -1,5 +1,11 @@
 export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
 
+export function focusSubtaskInput(input) {
+  input.classList.add('subtask-enter-focus');
+  input.addEventListener('blur', () => input.classList.remove('subtask-enter-focus'), { once: true });
+  input.focus();
+}
+
 // Scripted focus can inherit :focus-visible from a text field after a click.
 const root = document.documentElement;
 let pointerInput = false;

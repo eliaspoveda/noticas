@@ -2,6 +2,7 @@ import { icon } from './icons.js';
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
+import { focusSubtaskInput } from './focus.js';
 import {
   button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
@@ -134,7 +135,13 @@ export function showTaskScreen({
     field.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
-      if (commitTitle()) field.blur();
+      if (!commitTitle()) return;
+      if (!row.nextElementSibling && subtaskParentId) {
+        addSubtask.hidden = true;
+        draftRow.hidden = false;
+        if (!autoSize) resizeTaskInput(draft);
+        focusSubtaskInput(draft);
+      } else field.blur();
     }, { signal });
     check.addEventListener('change', () => {
       const message = check.checked ? t.taskCompleted : t.taskReopened;

@@ -492,9 +492,10 @@ function watchInlineEdit(inputs, finish, onEnter) {
 }
 function watchSubtaskInputs(group, events) {
   const inputs = [];
-  function addInput() {
+  function addInput(animate = false) {
     group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
-    const input = group.lastElementChild.querySelector('textarea');
+    const row = group.lastElementChild;
+    const input = row.querySelector('textarea');
     const index = inputs.length;
     inputs.push(input);
     input.removeAttribute('aria-describedby');
@@ -502,14 +503,21 @@ function watchSubtaskInputs(group, events) {
     events.addInput(input, () => {
       const next = inputs[index + 1];
       if (!next && !input.value.trim()) return false;
-      focusSubtaskInput(next ?? addInput());
+      focusSubtaskInput(next ?? addInput(true));
       return true;
     });
     input.addEventListener('input', () => {
       resizeTaskInput(input);
-      if (input === inputs.at(-1) && input.value.trim()) addInput();
+      if (input === inputs.at(-1) && input.value.trim()) addInput(true);
     }, { signal: events.signal });
     resizeTaskInput(input);
+    if (animate && !reduce.matches) {
+      const height = row.getBoundingClientRect().height;
+      row.animate([
+        { height: '0px', paddingBlock: '0px', borderBlockWidth: '0px', opacity: 0, overflow: 'hidden' },
+        { height: `${height}px`, opacity: 1, overflow: 'hidden' },
+      ], inlineEditTiming);
+    }
     return input;
   }
   group.replaceChildren();

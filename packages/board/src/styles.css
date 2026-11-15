@@ -678,6 +678,15 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   inset-inline:calc(-1 * (var(--task-circle-size) + var(--task-circle-gap) + 6px)) -6px;
   border-radius:8px
 }
+/* Keep the open details prompt clear of the next subtask's highlight. */
+@media (hover:hover) {
+  .task:not([data-parent-task]):has(.task-field.is-editing):has(+ .task[data-parent-task]:not([hidden])) .task-highlight {
+    inset-block-end:-1px
+  }
+  .task[data-parent-task]:has(.task-details-prompt:not([inert]) textarea:placeholder-shown):has(+ .task[data-parent-task]:not([hidden])) .task-highlight {
+    inset-block-end:calc(var(--subtask-spacing-reduction,7px) - var(--task-highlight-block-padding) + 2px)
+  }
+}
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
@@ -997,6 +1006,19 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   padding-inline:0; border-inline:0;
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
+/* Follow focus into a new subtask instead of retaining the original row's highlight. */
+.list:has(.task-subtask-prompt textarea:focus) .task:has(.task-field.is-editing) {
+  --hover-highlight-opacity:0
+}
+.list:has(.task-subtask-prompt textarea:focus) .task-details-prompt:has(textarea:placeholder-shown) {
+  grid-template-rows:0fr; opacity:0
+}
+.task-subtask-prompt::before {
+  content:''; position:absolute; z-index:-1; pointer-events:none;
+  inset-block:-1px; inset-inline:-6px; border-radius:8px;
+  background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
+}
+.task-subtask-prompt:has(textarea:focus)::before { opacity:1 }
 .task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:has(textarea:placeholder-shown),.task-screen-add-subtask,
   .task-screen-subtask-draft:has(textarea:placeholder-shown))>.task-check>span {

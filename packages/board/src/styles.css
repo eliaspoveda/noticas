@@ -1051,7 +1051,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   padding:0 20px 20px; border-radius:20px; background:var(--surface)
 }
 .task-screen-surface:has(>.fullscreen-primary-action) {
-  display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr)
+  display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr); row-gap:8px
 }
 .task-screen-surface:has(>.fullscreen-primary-action) > .task-screen-panel {
   --save-clearance:72px;

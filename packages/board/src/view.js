@@ -207,16 +207,10 @@ export function categoryPanelHTML(cat, expandedCompleted) {
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
         ${contents}
       </div>
-      ${cat?.lists.length > 1 ? `<div class="board-scroll-controls">
-        <div class="board-scrollbar" role="scrollbar" tabindex="0" aria-label="${t.scrollLists}"
-          aria-controls="board" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
-          <span class="board-scrollbar-thumb"></span>
-        </div>
-        <div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
-          ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
-          ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
-          <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
-        </div>
+      ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
+        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
+        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
+        <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
       </div>` : ''}
     </div>`;
 }

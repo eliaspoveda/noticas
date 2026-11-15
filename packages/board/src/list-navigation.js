@@ -6,32 +6,20 @@ const repeatInterval = 25;
 const isEditing = target => target?.isContentEditable || target?.closest('input, textarea, select, #task-search');
 const hasModifier = event => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
-export function attachBoardNavigation(board, controls, scrollbar, reducedMotion, canUseArrowKeys) {
+export function attachBoardNavigation(board, controls, reducedMotion, canUseArrowKeys) {
   const [previous, next] = controls.children;
-  const thumb = scrollbar.firstElementChild;
   const keyButtons = new Map([['ArrowLeft', previous], ['ArrowRight', next]]);
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
   let pointerPress;
-  let scrollbarDrag;
   let repeatInput;
   let repeatTimer;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
+  const canScroll = () => board.clientWidth > 0 && scrollLimit() > 0;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
   let motion;
 
-  function syncScrollbar() {
-    const limit = scrollLimit();
-    scrollbar.hidden = limit <= 0;
-    if (scrollbar.hidden) return;
-    const percent = 100 * clamp(board.scrollLeft) / limit;
-    scrollbar.style.setProperty('--thumb-position', `${percent}%`);
-    scrollbar.style.setProperty('--thumb-size', `${100 * board.clientWidth / board.scrollWidth}%`);
-    scrollbar.setAttribute('aria-valuenow', Math.round(percent));
-  }
-
   function sync() {
-    syncScrollbar();
     if (board.classList.contains('drag-active')) return;
     const limit = scrollLimit();
     const position = motion?.destination ?? board.scrollLeft;
@@ -88,7 +76,7 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
   function handleKey(event) {
     const button = keyButtons.get(event.key);
     if (!button || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
-        || !scrollbar.clientWidth || board.classList.contains('drag-active')) return;
+        || !canScroll() || board.classList.contains('drag-active')) return;
     event.preventDefault();
     if (event.repeat || button.getAttribute('aria-disabled') === 'true') return;
     button.classList.add('key-pressed');
@@ -112,7 +100,7 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
     const direction = Number(button.dataset.direction);
     function repeat() {
       const canRepeat = keyButtons.has(input)
-        ? scrollbar.clientWidth && canUseArrowKeys() && !isEditing(document.activeElement)
+        ? canScroll() && canUseArrowKeys() && !isEditing(document.activeElement)
         : controls.clientWidth;
       if (!canRepeat || board.classList.contains('drag-active')) {
         stopRepeat(input);
@@ -169,71 +157,9 @@ export function attachBoardNavigation(board, controls, scrollbar, reducedMotion,
   }, { capture: true, signal });
   window.addEventListener('blur', releasePresses, { signal });
 
-  function clearScrollbarProximity() {
-    scrollbar.removeAttribute('data-mouse-near');
-  }
-
-  function updateScrollbarProximity(event) {
-    if (event.pointerType !== 'mouse' || !scrollbar.clientWidth) {
-      clearScrollbarProximity();
-      return;
-    }
-    const { left, right, top } = scrollbar.getBoundingClientRect();
-    scrollbar.toggleAttribute('data-mouse-near',
-      event.clientX >= left && event.clientX < right && event.clientY >= top - 8 && event.clientY < top);
-  }
-
-  board.addEventListener('pointermove', updateScrollbarProximity, { capture: true, passive: true, signal });
-  board.addEventListener('pointerleave', clearScrollbarProximity, { passive: true, signal });
-  window.addEventListener('blur', clearScrollbarProximity, { signal });
-  window.addEventListener('resize', clearScrollbarProximity, { signal });
-
-  function dragScrollbar(event) {
-    const track = scrollbar.getBoundingClientRect();
-    const travel = track.width - thumb.getBoundingClientRect().width;
-    if (travel <= 0) return;
-    const offset = event.clientX - track.left - scrollbarDrag.offset;
-    board.scrollLeft = clamp(offset / travel * scrollLimit());
-  }
-
-  scrollbar.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || scrollbarDrag || board.classList.contains('drag-active')) return;
-    cancel();
-    const bounds = thumb.getBoundingClientRect();
-    const onThumb = event.target === thumb;
-    scrollbarDrag = { id: event.pointerId, offset: onThumb ? event.clientX - bounds.left : bounds.width / 2 };
-    scrollbar.setPointerCapture(event.pointerId);
-    scrollbar.setAttribute('data-dragging', '');
-    if (!onThumb) dragScrollbar(event);
-  }, { signal });
-  scrollbar.addEventListener('pointermove', event => {
-    if (event.pointerId === scrollbarDrag?.id) dragScrollbar(event);
-  }, { signal });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    scrollbar.addEventListener(type, event => {
-      if (event.pointerId !== scrollbarDrag?.id) return;
-      scrollbarDrag = null;
-      scrollbar.removeAttribute('data-dragging');
-    }, { signal });
-  }
-  scrollbar.addEventListener('keydown', event => {
-    if (hasModifier(event) || event.isComposing || !canUseArrowKeys() || board.classList.contains('drag-active')) return;
-    switch (event.key) {
-      case 'ArrowLeft': move(-1); break;
-      case 'ArrowRight': move(1); break;
-      case 'PageUp': scrollTo(clamp((motion?.destination ?? board.scrollLeft) - board.clientWidth)); break;
-      case 'PageDown': scrollTo(clamp((motion?.destination ?? board.scrollLeft) + board.clientWidth)); break;
-      case 'Home': scrollTo(0); break;
-      case 'End': scrollTo(scrollLimit()); break;
-      default: return;
-    }
-    event.preventDefault();
-  }, { signal });
-
   board.addEventListener('scroll', () => {
-    if (motion) syncScrollbar();
-    else sync();
-  }, { passive: true });
+    if (!motion) sync();
+  }, { passive: true, signal });
   board.addEventListener('pointerdown', cancel, { capture: true, passive: true });
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();

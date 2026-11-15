@@ -1631,54 +1631,34 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   }
   const form = activeSearch();
   if (!form) return false;
-  const panel = form.querySelector('.search-panel');
+  const surface = searchScreen.open ? searchScreen : form;
   const animateClose = animate && !reduce.matches;
-  const fadeHistory = animateClose && !panel.hidden && !form.querySelector('[data-action="search.clear-recent"]').hidden;
-  if (fadeHistory) form.classList.add('search-history-closing');
+  if (animateClose) surface.classList.add('search-closing');
   rememberSearch(form.querySelector('input'));
   if (searchScreen.open && form.contains(document.activeElement)) document.activeElement.blur();
   form.inert = true;
-  let historyFade;
-  const hidePanel = () => {
-    panel.hidden = true;
-    form.classList.remove('search-history-closing');
-    historyFade?.cancel();
-    historyFade = null;
-  };
   const finish = () => {
     finishSearchClose = null;
-    hidePanel();
+    form.querySelector('.search-panel').hidden = true;
     form.querySelector('.search-results').replaceChildren();
     const trigger = document.querySelector('[data-action="search"]');
     if (searchScreen.open) {
       searchScreen.close();
-      searchScreen.classList.remove('search-screen-closing');
       trigger.after(form);
     }
+    surface.classList.remove('search-closing');
     trigger.setAttribute('aria-expanded', 'false');
     if (restoreFocus) trigger.focus({ preventScroll: true });
     releaseOverlayHistory();
     if (onClose) queueMicrotask(onClose);
     sync?.wake();
   };
-  const afterAnimation = (animation, next) => {
+  const [fade] = animateClose ? surface.getAnimations() : [];
+  if (fade) {
     finishSearchClose = finish;
-    const settle = () => { if (finishSearchClose === finish) next(); };
-    animation.finished.then(settle, settle);
-  };
-  const closeBar = () => {
-    if (historyFade) hidePanel();
-    if (animateClose && searchScreen.open) {
-      searchScreen.classList.add('search-screen-closing');
-      const [animation] = searchScreen.getAnimations();
-      if (animation) return afterAnimation(animation, finish);
-    }
-    finish();
-  };
-  if (fadeHistory) {
-    historyFade = panel.animate({ opacity: [1, 0] }, { duration: 160, easing: 'ease-in', fill: 'forwards' });
-    afterAnimation(historyFade, closeBar);
-  } else closeBar();
+    const settle = () => { if (finishSearchClose === finish) finish(); };
+    fade.finished.then(settle, settle);
+  } else finish();
   return true;
 }
 function revealTask(card, block = 'nearest') {

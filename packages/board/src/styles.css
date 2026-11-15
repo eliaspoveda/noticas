@@ -196,11 +196,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .task-search {
   --search-width:320px;
   --search-results-gutter:10px;
-  order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
-  transition:width 220ms var(--ease),margin-inline-end 220ms var(--ease),opacity 160ms ease
+  order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0
 }
-.task-search:is(:not([inert]),.search-history-closing) { width:var(--search-width); margin-inline-end:0; opacity:1 }
-.task-search:not([inert]) { transition:opacity 160ms ease-out }
+.task-search:is(:not([inert]),.search-closing) { width:var(--search-width); margin-inline-end:0 }
+.task-search:not([inert]) { opacity:1; transition:opacity 160ms ease-out }
+.task-search.search-closing { transition:opacity 160ms ease-in }
 .search-field { overflow:hidden }
 .search-field input[type="search"] {
   display:block; min-width:0; padding:8px 10px; border:0; border-radius:8px; background:var(--surface)
@@ -236,8 +236,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 @media(prefers-reduced-motion:no-preference) {
   #task-search-screen { transition:opacity 200ms var(--ease) }
-  #task-search-screen.search-screen-closing { opacity:0; transition:opacity 170ms ease-in }
-  #task-search-screen.search-screen-closing .task-search { translate:12px; transition:translate 170ms ease-in }
+  #task-search-screen.search-closing { opacity:0; transition:opacity 170ms ease-in }
   @starting-style {
     #task-search-screen[open] { opacity:0 }
   }

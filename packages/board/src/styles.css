@@ -221,7 +221,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
   background:var(--paper); box-shadow:none; overflow:hidden
 }
-#task-search-screen { --search-result-highlight:var(--hover) }
 #task-search-screen[open] { animation:none }
 #task-search-screen::backdrop { background:transparent }
 #editor:has(>.new-list-page)::backdrop { background:var(--paper) }
@@ -261,12 +260,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .search-results>li:not(:last-child) { padding-block-end:4px }
 .search-result {
+  --hover-highlight:var(--selected);
   display:grid; gap:3px; width:100%; min-height:44px; padding:10px 6px; border-radius:8px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
 .search-result:active,
 :where(:root:not(.pointer-focus)) .search-result:focus-visible {
-  background:var(--search-result-highlight,var(--paper))
+  --hover-highlight-opacity:1
 }
 .search-result:focus-visible { outline-offset:-2px }
 .search-history-heading {
@@ -287,7 +287,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta { font-size:12px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
-  color:var(--ink); background:var(--selected); border-radius:2px
+  color:#211600; background:light-dark(#ffdb70,#b88938); border-radius:2px
 }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
@@ -1583,6 +1583,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content {
     forced-color-adjust:none; color:HighlightText
   }
+  .search-result::after { forced-color-adjust:none; background:none; border:1px solid Highlight }
   .search-result mark {
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }

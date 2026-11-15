@@ -270,7 +270,8 @@ export function attachTaskDrag({
         }
         anchor ??= element;
         const preview = copyTaskCard(element);
-        preview.classList.add('task-drop-placeholder', 'task-drop-child');
+        preview.classList.add('task-drop-child');
+        if (group === drag.source) preview.classList.add('task-drop-placeholder');
         drag.children.push({ element, preview, anchor });
         drag.childPreviews.set(element.dataset.task, preview);
       }
@@ -403,8 +404,8 @@ export function attachTaskDrag({
     const parentId = previous.element.dataset.parentTask;
     const nested = placed && parentId && parentId !== previous.parentId;
     if (!nested) previous.arrow.classList.remove('is-visible');
-    for (const { element } of previous.children) {
-      element.classList.add('task-drop-placeholder', 'task-drop-child');
+    for (const { element, ghost } of previous.children) {
+      if (ghost) element.classList.add('task-drop-placeholder', 'task-drop-child');
       element.hidden = false;
     }
     if (previous.completedSource) {

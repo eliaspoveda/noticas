@@ -574,6 +574,7 @@ test('dragging a parent previews its children in both sections and restores reje
     assert.equal(f.floating[0].children[1].dataset.parentTask, 'a1');
     assert.equal(source.active.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
     assert.equal(source.completed.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
+    assert.equal(source.completed.children.find(card => card.classList.contains('task-drop-child')).classList.contains('task-drop-placeholder'), false);
     assert.equal(activeChild.hidden, true);
     assert.equal(completedChild.hidden, true);
     assert.match(f.announcements.at(-1), /2 child tasks/);
@@ -582,6 +583,7 @@ test('dragging a parent previews its children in both sections and restores reje
     assert.deepEqual(f.order()[1], ['b-parent', 'b1', 'a1']);
     assert.equal(destination.active.children.at(-1).classList.contains('task-drop-child'), true);
     assert.equal(destination.completed.children[0].classList.contains('task-drop-child'), true);
+    assert.equal(destination.completed.children[0].classList.contains('task-drop-placeholder'), false);
     assert.equal(f.elements.get('a1').lastElementChild.classList.contains('is-visible'), false);
     f.key('ArrowUp');
     assert.deepEqual(f.order()[1], ['a1', 'b-parent', 'b1']);

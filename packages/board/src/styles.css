@@ -731,6 +731,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
     transition:grid-template-rows 230ms var(--ease),opacity 180ms ease,content-visibility 230ms allow-discrete
   }
   .completed-section[open]::details-content { grid-template-rows:minmax(0,1fr); opacity:1 }
+  /* The list edge animates the height of sections opened during a drag. */
+  :where(body:has(>.task-drag-ghost)) .board .completed-section::details-content { transition:opacity 180ms ease }
 }
 :is(.task,.list-head) {
   --task-circle-size:20px;

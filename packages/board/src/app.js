@@ -850,9 +850,10 @@ function observeListPadding(board, onResize) {
       const body = content.parentElement;
       const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
         ? `${extra}px` : '';
-      // Measure overflow before counting the extra space below the card.
-      const overflowing = mobile && !hasListScrollbar && body.scrollHeight - body.clientHeight
-        > (parseFloat(getComputedStyle(body).getPropertyValue('--list-end-gap')) || 0);
+      const style = mobile && !hasListScrollbar && getComputedStyle(body);
+      // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
+      const overflowing = style && Math.round(content.offsetHeight + parseFloat(style.paddingBottom)) - body.clientHeight
+        > (parseFloat(style.getPropertyValue('--list-end-gap')) || 0);
       return { body, clearance, overflowing };
     });
     for (const { body, clearance, overflowing } of listMeasurements) {

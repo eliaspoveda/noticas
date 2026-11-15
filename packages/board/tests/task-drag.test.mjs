@@ -49,12 +49,8 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   const elements = new Map();
   for (const [id, ids] of [['a', ['a1', 'a2', 'a3']], ['b', ['b1']], ['c', []]]) {
     const makeList = () => ({ children: [], querySelectorAll() { return this.children.filter(element => element.dataset.task); },
-      get childElementCount() { return this.children.length; },
       get offsetHeight() { return this.children.length * 100; },
       get scrollHeight() { return this.offsetHeight; },
-      matches(selector) { return selector === '.task-list' && this === active; },
-      getAnimations() { return []; },
-      animate() { animations++; },
       insertBefore(element, next) {
         if (element.parentElement) element.parentElement.children.splice(element.parentElement.children.indexOf(element), 1);
         const index = this.children.indexOf(next);
@@ -63,7 +59,12 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
       },
     });
     const active = makeList(), completed = makeList();
-    const scroller = { scrollTop: 0, getBoundingClientRect: () => ({ top: 154, bottom: 600 }) };
+    const scroller = { scrollTop: 0, style: { paddingBottom: '0px' }, getBoundingClientRect: () => ({ top: 154, bottom: 600 }),
+      get offsetHeight() { return active.offsetHeight + (section.open ? completed.offsetHeight : 0); },
+      get clientHeight() { return this.offsetHeight; },
+      querySelector() { return this; },
+      animate() { return { cancel() {} }; },
+    };
     const label = { textContent: '' };
     const summary = {
       animations: [],
@@ -88,9 +89,15 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
       },
     };
     const list = { dataset: { list: id }, classList: classes(), clientTop: 1, active,
-      completed, section, scroller,
+      completed, section, scroller, resizeAnimations: [],
+      get offsetHeight() { return this.previewHeight ?? 74 + scroller.offsetHeight + summary.offsetHeight; },
+      animate(frames) {
+        const animation = { frames, finished: Promise.resolve(), cancel() { list.previewHeight = undefined; } };
+        this.resizeAnimations.push(animation);
+        return animation;
+      },
       querySelector(selector) { if (selector === '.list-body') return scroller; return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
-      getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100 }; },
+      getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100, bottom: 600 }; },
     };
     active.list = completed.list = list;
     active.parentElement = list;
@@ -357,6 +364,26 @@ test('the Completed heading makes space for an active drag gap and moves back on
     f.key('Escape');
     assert.deepEqual(heading.animations.at(-1), [{ transform: 'translateY(100px)' }, { transform: 'translateY(0)' }]);
     assert.equal(f.commits.length, 0);
+    await Promise.resolve();
+  } finally { f.cleanup(); }
+});
+
+test('both populated lists resize from their current height when a drag reverses', async () => {
+  const f = fixture({ reduced: false });
+  try {
+    const [source, destination] = f.board.lists;
+    f.lift('a1');
+    f.key('ArrowRight');
+    assert.deepEqual(source.resizeAnimations.at(-1).frames.height, ['374px', '274px']);
+    assert.deepEqual(destination.resizeAnimations.at(-1).frames.height, ['174px', '274px']);
+
+    source.previewHeight = 300;
+    destination.previewHeight = 250;
+    f.key('ArrowLeft');
+    assert.deepEqual(source.resizeAnimations.at(-1).frames.height, ['300px', '374px']);
+    assert.deepEqual(destination.resizeAnimations.at(-1).frames.height, ['250px', '174px']);
+    assert.equal(f.commits.length, 0);
+    f.key('Escape');
     await Promise.resolve();
   } finally { f.cleanup(); }
 });

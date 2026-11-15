@@ -4,6 +4,7 @@ import { phrases as p } from './text.js';
 
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
+const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 
 function copyTaskCard(element) {
@@ -26,6 +27,7 @@ export function attachTaskDrag({
   let settlePrevious;
   let clearStatusFeedback;
   let confirmedArrow;
+  const listResizes = new Map();
   const input = attachDragInput(board, {
     begin, move, up, finish, moveKeyboard, touch: true,
     arrowKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
@@ -73,35 +75,42 @@ export function attachTaskDrag({
       const dy = old.top - top;
       if (Math.abs(dy) > 1) element.animate([
         { transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' },
-      ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      ], TASK_LAYOUT_MOTION);
+    }
+  }
+  function listHeights(...candidates) {
+    return new Map(Array.from(new Set(candidates), list => [list, list.offsetHeight]));
+  }
+  function resizeLists(before) {
+    for (const list of before.keys()) {
+      const previous = listResizes.get(list);
+      previous?.edge.cancel();
+      previous?.viewport.cancel();
+      listResizes.delete(list);
+    }
+    const sizes = Array.from(before, ([list, height]) => {
+      const body = scrollerFor(list);
+      const contentHeight = body.querySelector('.list-content').offsetHeight;
+      const padding = parseFloat(getComputedStyle(body).paddingBottom);
+      return { list, height, target: list.offsetHeight, body, bodyHeight: body.offsetHeight,
+        fits: Math.round(contentHeight + padding) <= body.clientHeight };
+    });
+    for (const { list, height, target, body, bodyHeight, fits } of sizes) {
+      if (height === target) continue;
+      // Let the card edge move while the scroller uses the drop slot's final layout.
+      const viewportStyle = { minHeight: `${bodyHeight}px`, ...(fits && { overflow: 'visible' }) };
+      const viewport = body.animate([viewportStyle, viewportStyle], TASK_LAYOUT_MOTION);
+      const edge = list.animate({ height: [`${height}px`, `${target}px`] }, TASK_LAYOUT_MOTION);
+      const resize = { edge, viewport };
+      listResizes.set(list, resize);
+      const clear = () => { if (listResizes.get(list) === resize) listResizes.delete(list); };
+      edge.finished.then(clear, clear);
     }
   }
   function location() {
     const list = listFor(drag.element);
     const taskGroup = drag.element.parentElement;
     return { list, taskGroup, completed: taskGroup === taskGroupFor(list, true), index: tasks(taskGroup).indexOf(drag.element) };
-  }
-  function movePlaceholder(element, destination, next, animate = true) {
-    const source = element.parentElement;
-    const heights = new Map();
-    if (animate && source !== destination && !reducedMotion()) {
-      for (const taskGroup of [source, destination]) {
-        if (!taskGroup.matches('.task-list') || taskGroup.childElementCount !== (taskGroup === source ? 1 : 0)) continue;
-        const completed = taskGroupFor(taskGroup.parentElement, true).parentElement.getBoundingClientRect();
-        if (completed.bottom > completed.top) continue;
-        heights.set(taskGroup, taskGroup.offsetHeight);
-        taskGroup.getAnimations().forEach(animation => animation.cancel());
-      }
-    }
-    destination.insertBefore(element, next);
-    for (const [taskGroup, height] of heights) {
-      const targetHeight = taskGroup.offsetHeight;
-      if (height === targetHeight) continue;
-      taskGroup.animate([
-        { height: `${height}px`, overflow: 'clip' },
-        { height: `${targetHeight}px`, overflow: 'clip' },
-      ], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    }
   }
   function ghostRect({ element, highlight, children }) {
     const rect = highlight.getBoundingClientRect();
@@ -150,20 +159,23 @@ export function attachTaskDrag({
     drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
     if (previous.taskGroup === taskGroup && previous.index === index) return;
     const before = reducedMotion() ? null : positions();
+    const heights = before && previous.taskGroup !== taskGroup &&
+      (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
       drag.revealed = completed && !section.open ? section : null;
       if (drag.revealed) drag.revealed.open = true;
     }
-    movePlaceholder(drag.element, taskGroup, others[index] ?? null, !drag.children.length);
+    taskGroup.insertBefore(drag.element, others[index] ?? null);
     if (drag.children.length && !previewChildren(drag.element.dataset.task, drag.listId, list.dataset.list,
       index, completed, drag.childPreviews)) {
-      movePlaceholder(drag.element, drag.source, drag.next, false);
+      drag.source.insertBefore(drag.element, drag.next);
       restoreChildPreviews();
     }
-    sizeGhostToHighlight(drag);
     if (completed || previous.completed || drag.children.length) updateCompletedCounts();
+    if (heights) resizeLists(heights);
+    sizeGhostToHighlight(drag);
     if (before) flip(before, drag.element);
     if (drag.keyboard) drag.element.focus({ preventScroll: true });
     const name = list.querySelector('h2').textContent;
@@ -225,7 +237,8 @@ export function attachTaskDrag({
       const oldY = scroller?.scrollTop;
       if (scroller) {
         const bounds = scroller.getBoundingClientRect();
-        scroller.scrollTop += speed(drag.y, bounds.top, bounds.bottom, 60) * delta * .75;
+        const bottom = Math.min(bounds.bottom, list.getBoundingClientRect().bottom);
+        scroller.scrollTop += speed(drag.y, bounds.top, bottom, 60) * delta * .75;
       }
       if (oldX !== board.scrollLeft || oldY !== scroller?.scrollTop) preview();
     }
@@ -342,6 +355,7 @@ export function attachTaskDrag({
     input.release();
     if (!previous.active) return;
     const before = reducedMotion() ? null : positions();
+    const heights = before && listHeights(previous.list, destination.list);
     const statusCards = !cancelled && previous.completed !== destination.completed ? [previous.element, ...previous.children
       .map(({ element }) => element)
       .filter(element => element.classList.contains('completed') !== destination.completed)] : [];
@@ -362,7 +376,7 @@ export function attachTaskDrag({
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
       else delete previous.element.dataset.parentTask;
-      movePlaceholder(previous.element, previous.source, previous.next, !previous.children.length);
+      previous.source.insertBefore(previous.element, previous.next);
       if (previous.revealed) previous.revealed.open = false;
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
@@ -378,6 +392,7 @@ export function attachTaskDrag({
       if (placed && !tasks(taskGroupFor(previous.list, true)).length) previous.completedSource.open = false;
     }
     if (previous.completedSource || destination.completed || previous.children.length) updateCompletedCounts();
+    if (heights) resizeLists(heights);
     if (before) flip(before, previous.element);
     const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);

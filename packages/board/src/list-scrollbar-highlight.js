@@ -1,6 +1,7 @@
 export function trackScrollbarHighlights(board) {
   const highlights = new Set();
   let painted = new Set();
+  let paintedHighlights = new Set();
   let frame = null;
 
   function schedule() {
@@ -10,7 +11,8 @@ export function trackScrollbarHighlights(board) {
   function paint() {
     frame = null;
     if (!board.isConnected) return;
-    const gutters = new Map();
+    const lists = new Map();
+    const nextHighlights = new Set();
     for (const highlight of highlights) {
       const body = highlight.closest('.list-body');
       if (!board.contains(body) || highlight.closest('.task-drop-placeholder')) {
@@ -27,29 +29,28 @@ export function trackScrollbarHighlights(board) {
       else if (!opacity) highlights.delete(highlight);
       if (!opacity || style.visibility !== 'visible') continue;
 
-      if (!gutters.has(body)) {
-        const { direction, paddingInlineEnd } = getComputedStyle(body);
-        const padding = parseFloat(paddingInlineEnd);
-        gutters.set(body, {
-          width: body.offsetWidth - body.clientWidth + padding,
-          edge: body.clientLeft || (padding && direction === 'rtl') ? 'left' : 'right',
+      if (!lists.has(body)) {
+        const { paddingInlineEnd } = getComputedStyle(body);
+        lists.set(body, {
+          hasGutter: body.offsetWidth > body.clientWidth || parseFloat(paddingInlineEnd) > 0,
           top: body.getBoundingClientRect().top,
           bands: [],
         });
       }
-      const { width, edge, top: bodyTop, bands } = gutters.get(body);
-      if (!width) continue;
+      const { hasGutter, top: bodyTop, bands } = lists.get(body);
+      if (!hasGutter) continue;
       const { top, height } = highlight.getBoundingClientRect();
-      const fill = isSearchCue ? style.backgroundColor : 'var(--hover-highlight)';
+      const fill = isSearchCue ? 'var(--search-target-cue-fill)' : 'var(--hover-highlight)';
       const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
-      // Paint the scroller's background behind the thumb.
-      const band = `linear-gradient(${color},${color}) ${edge} ${top - bodyTop}px / ${width}px ${height}px no-repeat`;
+      // Paint the row and gutter together so their edges cannot round to different pixels.
+      const band = `linear-gradient(${color},${color}) left ${top - bodyTop}px / 100% ${height}px no-repeat`;
       if (isSearchCue) bands.unshift(band);
       else bands.push(band);
+      nextHighlights.add(highlight);
     }
 
     const next = new Set();
-    for (const [body, { bands }] of gutters) {
+    for (const [body, { bands }] of lists) {
       if (!bands.length) continue;
       body.style.setProperty('--task-scrollbar-highlight', bands.join(','));
       next.add(body);
@@ -58,6 +59,13 @@ export function trackScrollbarHighlights(board) {
       if (!next.has(body)) body.style.removeProperty('--task-scrollbar-highlight');
     }
     painted = next;
+    for (const highlight of paintedHighlights) {
+      if (!nextHighlights.has(highlight)) highlight.removeAttribute('data-scrollbar-highlight');
+    }
+    for (const highlight of nextHighlights) {
+      if (!paintedHighlights.has(highlight)) highlight.setAttribute('data-scrollbar-highlight', '');
+    }
+    paintedHighlights = nextHighlights;
   }
 
   function trackTransition(event) {

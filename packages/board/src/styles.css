@@ -29,6 +29,7 @@
   --focus:var(--ink);
   --selected:light-dark(#dedede,#424242);
   --search-match-fill:light-dark(#ffdb70,#b88938);
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
   --primary-fill:light-dark(#303030,#e3e3e3);
   --primary-ink:light-dark(#fff,#232323);
   --danger:light-dark(#a32722,#f2b8b5);
@@ -656,6 +657,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   inset-inline:calc(-1 * (var(--task-highlight-inset) + var(--task-indent,0px))) calc(-1 * var(--task-highlight-inset));
   background:var(--hover-highlight)
 }
+.list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight]::before,
+.completed-toggle[data-scrollbar-highlight]::after { background:none }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
   :is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
@@ -1272,9 +1275,10 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .search-target-cue {
   position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));
   pointer-events:none; opacity:0;
-  background:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
+  background:var(--search-target-cue-fill);
   border-inline-start:3px solid var(--search-match-fill)
 }
+.search-target-cue[data-scrollbar-highlight] { background:none }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
 #category-manager[open] { animation-name:category-manager-in }
@@ -1586,6 +1590,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .drag-ghost { will-change:auto }
 }
 @media(forced-colors:active) {
+  :root { --search-target-cue-fill:transparent }
   button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
   .list-head>[data-action="task.add"] { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }

@@ -152,7 +152,7 @@ a { color:inherit; text-underline-offset:3px }
 .account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
 .mouse-hover .icon-button:hover:where(:enabled:not([data-action="account.menu"],[aria-disabled="true"])),
-.mouse-hover .search-history-heading button:enabled:hover {
+.mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
 }
 #app { height:100dvh }
@@ -212,7 +212,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:8px var(--search-results-gutter);
-  border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
+  border:1px solid var(--panel-line); border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
 :is(#task-search-screen,#editor:has(>.new-list-page),#task-screen:has(.fullscreen-primary-action)) {
@@ -275,13 +275,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 [data-action="search.open"]:active { --hover-highlight:var(--selected) }
 .search-result:focus-visible { outline-offset:-2px }
-.search-history-heading {
-  display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px;
-  margin-inline:var(--search-results-gutter); padding-inline-start:6px
+[data-action="search.clear-recent"] {
+  flex:none; align-self:flex-end; margin-inline-end:var(--search-results-gutter);
+  min-height:44px; padding-inline:8px; border-radius:8px; color:var(--muted)
 }
-.search-history-heading[hidden] { display:none }
-.search-history-heading h2 { margin:0; color:var(--muted); font-size:13px; font-weight:600 }
-.search-history-heading button { min-height:44px; padding-inline:8px; border-radius:8px; color:var(--muted) }
+[data-action="search.clear-recent"][hidden] { display:none }
 .search-history-row {
   position:relative; isolation:isolate;
   display:flex; align-items:center; gap:4px; padding-inline-end:var(--search-results-gutter)
@@ -293,8 +291,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-history-row>.search-result>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .search-history-row .icon-button { flex:none; width:44px; height:44px }
 .search-history-row .icon-button svg { width:16px; height:16px }
-.search-history-heading button:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
-.search-history-heading button:active { background:var(--control-hover) }
+[data-action="search.clear-recent"]:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
+[data-action="search.clear-recent"]:active { background:var(--control-hover) }
 .search-result-title { font-weight:600; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:13px; line-height:1.4 }
 .search-result-meta { font-size:12px }

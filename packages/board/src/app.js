@@ -66,7 +66,7 @@ let dragController;
 let categoryDrag;
 let boardNavigation;
 let listNavigation;
-let listPaddingObserver;
+let listPadding;
 let categoryOverflow;
 let promotedCategoryId;
 let settleBoardExit;
@@ -917,7 +917,7 @@ function observeListPadding(board, onResize) {
   }
   observer.observe(warning);
   updatePadding();
-  return observer;
+  return { observer, refreshScrollbarHighlights };
 }
 
 function captureListScroll(board) {
@@ -998,7 +998,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   settleListReturn?.();
   boardNavigation?.dispose();
   listNavigation?.dispose();
-  listPaddingObserver?.disconnect();
+  listPadding?.observer.disconnect();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -1045,7 +1045,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const boardControls = document.querySelector('.board-navigation');
   boardNavigation = !isAndroid && boardControls
     ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
-  listPaddingObserver = observeListPadding(board, boardNavigation?.sync);
+  listPadding = observeListPadding(board, boardNavigation?.sync);
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -1560,7 +1560,7 @@ function renderTaskSearch(form) {
   const showHistory = !value.trim() && recentSearches.length > 0;
   const results = form.querySelector('.search-results');
   form.querySelector('.search-panel').hidden = !query && !showHistory;
-  form.querySelector('.search-history-heading').hidden = !showHistory;
+  form.querySelector('[data-action="search.clear-recent"]').hidden = !showHistory;
   form.querySelector('.search-status').hidden = !query || matches.length > 0;
   results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
   results.hidden = !showHistory && !matches.length;
@@ -1687,6 +1687,7 @@ function openSearchResult({ categoryId, id }) {
     const fade = cue.animate({ opacity: [1, 0] }, {
       delay: 1000, duration: reduce.matches ? 0 : 300, fill: 'backwards', easing: 'ease-out',
     });
+    listPadding?.refreshScrollbarHighlights(cue);
     const remove = () => cue.remove();
     fade.finished.then(remove, remove);
   };

@@ -18,10 +18,11 @@ export function trackScrollbarHighlights(board) {
         continue;
       }
       const isCompletedToggle = highlight.matches('.completed-toggle');
+      const isSearchCue = highlight.matches('.search-target-cue');
       const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : null);
       const opacity = Number(style.opacity);
       const fading = highlight.getAnimations({ subtree: isCompletedToggle })
-        .some(animation => animation.transitionProperty === 'opacity');
+        .some(animation => isSearchCue || animation.transitionProperty === 'opacity');
       if (fading) schedule();
       else if (!opacity) highlights.delete(highlight);
       if (!opacity || style.visibility !== 'visible') continue;
@@ -39,9 +40,12 @@ export function trackScrollbarHighlights(board) {
       const { width, edge, top: bodyTop, bands } = gutters.get(body);
       if (!width) continue;
       const { top, height } = highlight.getBoundingClientRect();
-      const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
+      const fill = isSearchCue ? style.backgroundColor : 'var(--hover-highlight)';
+      const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
       // Paint the scroller's background behind the thumb.
-      bands.push(`linear-gradient(${color},${color}) ${edge} ${top - bodyTop}px / ${width}px ${height}px no-repeat`);
+      const band = `linear-gradient(${color},${color}) ${edge} ${top - bodyTop}px / ${width}px ${height}px no-repeat`;
+      if (isSearchCue) bands.unshift(band);
+      else bands.push(band);
     }
 
     const next = new Set();
@@ -72,9 +76,12 @@ export function trackScrollbarHighlights(board) {
   board.addEventListener('scroll', () => {
     if (highlights.size) schedule();
   }, true);
-  return () => {
-    for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
-      highlights.add(highlight);
+  return cue => {
+    if (cue) highlights.add(cue);
+    else {
+      for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
+        highlights.add(highlight);
+      }
     }
     if (highlights.size || painted.size) schedule();
   };

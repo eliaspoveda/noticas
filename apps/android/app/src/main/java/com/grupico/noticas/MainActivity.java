@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
     private WorkspaceRefreshLayout refreshLayout;
     private WebMessagePort port;
     private boolean keyboardVisible;
+    private int bottomSafeInset;
     private boolean boardReady;
     private boolean exportPending;
     private ValueCallback<Uri[]> fileChooser;
@@ -188,7 +189,13 @@ public final class MainActivity extends Activity {
         private void apply(WindowInsets insets) {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             setKeyboardVisible(keyboard != null || keyboardBottom > bars.bottom || insets.isVisible(WindowInsets.Type.ime()));
-            frame.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboardBottom));
+            frame.setPadding(bars.left, bars.top, bars.right, keyboardBottom);
+            // Let the WebView draw behind the navigation bar, and pass on the part the keyboard doesn't cover.
+            int safeInset = Math.max(0, bars.bottom - keyboardBottom);
+            if (bottomSafeInset != safeInset) {
+                bottomSafeInset = safeInset;
+                sendBottomSafeInset();
+            }
         }
     }
 
@@ -200,6 +207,12 @@ public final class MainActivity extends Activity {
 
     private void sendKeyboardVisibility() {
         if (port != null) port.postMessage(new WebMessage("{\"type\":\"keyboard\",\"visible\":" + keyboardVisible + "}"));
+    }
+
+    private void sendBottomSafeInset() {
+        if (port == null) return;
+        float cssPixels = bottomSafeInset / getResources().getDisplayMetrics().density;
+        port.postMessage(new WebMessage("{\"type\":\"bottomSafeInset\",\"value\":" + cssPixels + "}"));
     }
 
     private static boolean localOrigin(Uri uri) {
@@ -259,6 +272,7 @@ public final class MainActivity extends Activity {
             });
             view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
             sendKeyboardVisibility();
+            sendBottomSafeInset();
         }
 
         @Override

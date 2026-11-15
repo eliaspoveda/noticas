@@ -45,6 +45,7 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --board-gutter:18px;
   --board-bottom-inset:12px;
+  --safe-area-bottom:var(--android-bottom-inset,env(safe-area-inset-bottom));
   --board-surface-radius:10px;
   --category-tab-min-height:32px;
   --toolbar-highlight-size:36px;
@@ -106,7 +107,7 @@ a { color:inherit; text-underline-offset:3px }
 .app-status {
   display:flex; align-items:center; overflow:auto;
   padding:calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
-    calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))
+    calc(24px + var(--safe-area-bottom)) calc(24px + env(safe-area-inset-left))
 }
 .app-status-content { flex:none; width:min(100%,360px); margin:auto; text-align:center }
 .app-status h1 { margin:0; font-size:clamp(24px,5vw,30px); line-height:1.15; letter-spacing:-.025em }
@@ -128,7 +129,7 @@ a { color:inherit; text-underline-offset:3px }
 }
 @keyframes show-startup-status { to { visibility:visible } }
 .signin-page { padding:clamp(20px,5vw,64px); overflow:auto }
-.signin-landing { padding-block-end:calc(16px + env(safe-area-inset-bottom)) }
+.signin-landing { padding-block-end:calc(16px + var(--safe-area-bottom)) }
 .signin-layout { width:min(100%,360px); margin:auto }
 .signin-footer {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 16px;
@@ -451,7 +452,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .board-navigation {
   --board-chevron-size:36px; --board-chevron-padding:2px;
   display:none; position:absolute; z-index:2;
-  inset-inline-end:var(--board-bottom-inset); inset-block-end:var(--board-bottom-inset);
+  inset-inline-end:var(--board-bottom-inset); inset-block-end:calc(var(--board-bottom-inset) + var(--android-bottom-inset,0px));
   padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius); background:var(--surface);
   box-shadow:0 2px 8px light-dark(#0002,#0008)
 }
@@ -512,8 +513,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
-  padding-bottom:calc(max(calc(12px + env(safe-area-inset-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
-  scroll-padding-bottom:calc(max(env(safe-area-inset-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  padding-bottom:calc(max(calc(12px + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
 }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost,>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
@@ -1037,7 +1038,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #editor:has(>.list-reorder) {
   position:fixed; inset:auto 0 0; width:min(100%,720px); max-width:none; margin:0 auto; overflow:hidden;
   max-height:85dvh; border:0; border-radius:26px 26px 0 0;
-  padding:12px env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  padding:12px env(safe-area-inset-right) calc(20px + var(--safe-area-bottom)) env(safe-area-inset-left);
   background:var(--hover); box-shadow:none
 }
 #editor[open]:has(>.list-reorder) { animation:list-reorder-in 180ms var(--ease) }
@@ -1047,7 +1048,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   from { translate:var(--list-reorder-exit-start,none) }
   to { translate:0 100% }
 }
-.list-reorder { display:flex; flex-direction:column; max-height:calc(85dvh - 32px - env(safe-area-inset-bottom)) }
+.list-reorder { display:flex; flex-direction:column; max-height:calc(85dvh - 32px - var(--safe-area-bottom)) }
 .list-reorder>header { display:flex; align-items:center; justify-content:space-between; padding:0 16px 8px 24px }
 .list-reorder h2 { margin:0; outline:none; font-size:14px; font-weight:500; letter-spacing:normal; color:var(--muted) }
 .list-reorder-rows {
@@ -1171,7 +1172,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
   max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
-  margin:0; padding:0 env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  margin:0; padding:0 env(safe-area-inset-right) calc(20px + var(--safe-area-bottom)) env(safe-area-inset-left);
   border:0; border-radius:26px 26px 0 0; background:var(--panel); overflow:hidden; box-shadow:none
 }
 #task-list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in 180ms var(--ease) }
@@ -1201,7 +1202,7 @@ dialog.account-panel-dialog {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 dialog.account-panel-dialog::backdrop { background:transparent }
-:root[data-platform="android"] dialog.account-panel-dialog { padding:0 }
+:root[data-platform="android"] dialog.account-panel-dialog { padding:0 0 var(--safe-area-bottom) }
 .account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
 .account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
 .account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:8px 20px 24px }
@@ -1407,7 +1408,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .discard-prompt p { font-size:13px; color:var(--muted) }
 .discard-prompt>div { display:flex; justify-content:flex-end; gap:8px }
 .toast-stack {
-  position:fixed; bottom:calc(24px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); z-index:40;
+  position:fixed; bottom:calc(24px + var(--safe-area-bottom)); left:50%; transform:translateX(-50%); z-index:40;
   display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:8px; width:max-content;
   max-width:min(560px,calc(100vw - 32px)); pointer-events:none
 }
@@ -1590,10 +1591,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     border-end-start-radius:0; border-end-end-radius:0;
     /* The bottom of the card travels with the end of the task content. */
     clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
-      calc(var(--list-end-gap) + env(safe-area-inset-bottom) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
+      calc(var(--list-end-gap) + var(--safe-area-bottom) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
   }
   .list-head h2 { font-size:18px }
-  body { --storage-warning-bottom:calc(16px + env(safe-area-inset-bottom)) }
+  body { --storage-warning-bottom:calc(16px + var(--safe-area-bottom)) }
   .storage-warning:not([hidden]) {
     flex-direction:column; align-items:flex-start; gap:12px;
     padding:16px; border-radius:12px; font-size:14px

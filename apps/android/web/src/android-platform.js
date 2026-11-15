@@ -9,7 +9,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text, visible } = JSON.parse(data);
+    const { type, id, text, visible, value } = JSON.parse(data);
+    if (type === 'bottomSafeInset') {
+      document.documentElement.style.setProperty('--android-bottom-inset', `${value}px`);
+      return;
+    }
     if (type === 'keyboard') {
       document.documentElement.toggleAttribute('data-native-keyboard-open', visible);
       document.dispatchEvent(new Event('noticas-keyboardchange'));

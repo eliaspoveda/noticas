@@ -2,8 +2,15 @@
 
 .desktop-category-navigation { display:none }
 .category-picker { display:flex }
+.board { padding-bottom:0 }
 
-.signin-page { min-height:100dvh; display:grid; place-items:center; padding:24px; overflow:auto }
+dialog { inset-block-end:var(--safe-area-bottom); max-height:calc(100dvh - 24px - var(--safe-area-bottom)) }
+dialog:has(>.compact-dialog) { --compact-dialog-height:calc(100dvh - 24px - var(--safe-area-bottom)) }
+:is(#task-search-screen,#editor:has(>.new-list-page),.task-screen-surface) { padding-bottom:var(--safe-area-bottom) }
+
+.signin-page {
+  min-height:100dvh; display:grid; place-items:center; padding:24px; padding-bottom:calc(24px + var(--safe-area-bottom)); overflow:auto
+}
 .signin-page:has(>.signin-footer) { grid-template-rows:1fr auto }
 .signin-card {
   --signin-autofill-background:var(--surface);

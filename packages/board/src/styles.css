@@ -265,10 +265,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:grid; gap:3px; width:100%; min-height:44px; padding:10px 6px; border-radius:8px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
-[data-action="search.open"] {
-  --hover-highlight:var(--selected);
-  padding-inline:calc(var(--search-results-gutter) + 6px); border-radius:0
-}
+[data-action="search.open"] { padding-inline:calc(var(--search-results-gutter) + 6px); border-radius:0 }
 [data-action="search.open"]::after { border-radius:0 }
 .search-results>li+li>[data-action="search.open"] { padding-block-start:14px }
 .search-results>li:not(:last-child)>[data-action="search.open"] { padding-block-end:14px }
@@ -276,6 +273,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 :where(:root:not(.pointer-focus)) :is([data-action="search.open"]:focus-visible,.search-history-row:has(>.search-result:focus-visible)) {
   --hover-highlight-opacity:1
 }
+[data-action="search.open"]:active,
+:where(:root:not(.pointer-focus)) [data-action="search.open"]:focus-visible { --hover-highlight:var(--selected) }
 .search-result:focus-visible { outline-offset:-2px }
 .search-history-heading {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px;

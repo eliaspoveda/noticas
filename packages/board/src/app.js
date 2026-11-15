@@ -2208,7 +2208,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
     anchors.set(id, card);
   }
 
-  const delay = 1200;
+  const delay = completed ? 600 : 1200;
   const outgoing = rows.map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   if (firstCompletion || lastReopening) {

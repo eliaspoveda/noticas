@@ -55,6 +55,7 @@ let menuExit = null;
 let toast = null;
 let undoToasts = [];
 const toastLimit = 3;
+const undoToastDuration = 10_000;
 const listArrivals = new Map();
 let dialogReturn = null;
 let dialogMotion = [];
@@ -1087,6 +1088,7 @@ function renderToast() {
   } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
   for (const [entry, element] of toastElements) {
     if (entries.includes(entry)) continue;
+    entry.stopTimer?.();
     hideTooltip(element);
     toastElements.delete(entry);
     const previous = before?.get(element);
@@ -1095,7 +1097,8 @@ function renderToast() {
   }
   for (const [index, entry] of entries.entries()) {
     let element = toastElements.get(entry);
-    if (!element) {
+    const entering = !element;
+    if (entering) {
       element = document.createElement('div');
       element.className = 'toast';
       element.innerHTML = toastHTML(entry, `toast-message-${uid()}`);
@@ -1103,6 +1106,7 @@ function renderToast() {
     }
     const position = notification.children[index];
     if (element !== position) notification.insertBefore(element, position || null);
+    if (entering && entry.undoAction) startUndoToastTimer(entry, element);
   }
   if (!changed && sameSurface) return;
   const slides = [];
@@ -1130,6 +1134,63 @@ function fadeToast(element, { bounds, opacity }, anchor) {
   const fade = element.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
   const remove = () => element.remove();
   fade.finished.then(remove, remove);
+}
+
+function startUndoToastTimer(entry, element) {
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  let remaining = entry.timeRemaining ?? undoToastDuration;
+  let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
+  let timeout, startedAt;
+
+  function pause() {
+    if (timeout === undefined) return;
+    clearTimeout(timeout);
+    timeout = undefined;
+    remaining = Math.max(0, remaining - (performance.now() - startedAt));
+  }
+
+  function update() {
+    if (events.signal.aborted) return;
+    const focused = document.activeElement;
+    if (document.hidden || hovering || (element.contains(focused) && focused.matches(keyboardFocus))) {
+      pause();
+    } else if (timeout === undefined) {
+      startedAt = performance.now();
+      timeout = setTimeout(() => dismissToast(entry), remaining);
+    }
+  }
+
+  for (const [type, inside] of [['pointerenter', true], ['pointerleave', false]]) {
+    element.addEventListener(type, event => {
+      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+      hovering = inside;
+      update();
+    }, options);
+  }
+  element.addEventListener('focusin', update, options);
+  element.addEventListener('focusout', () => queueMicrotask(update), options);
+  document.addEventListener('visibilitychange', update, options);
+  entry.stopTimer = () => {
+    events.abort();
+    pause();
+    entry.timeRemaining = remaining;
+    delete entry.stopTimer;
+  };
+  update();
+}
+
+function dismissToast(entry) {
+  const element = toastElements.get(entry);
+  if (!element) return;
+  if (entry === toast) toast = null;
+  else undoToasts = undoToasts.filter(banner => banner !== entry);
+  if (element.contains(document.activeElement)) {
+    const focus = categoryManager.contains(element)
+      ? categoryManager.querySelector('[data-action="category.manage-close"]') : settingsTrigger();
+    focus?.focus({ preventScroll: true });
+  }
+  renderToast();
 }
 
 function dismissUndoToasts() {
@@ -2402,16 +2463,7 @@ document.addEventListener('click', event => {
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toastFor(target)); break;
-    case 'toast.close': {
-      const banner = toastFor(target);
-      if (toast === banner) toast = null;
-      else undoToasts = undoToasts.filter(entry => entry !== banner);
-      const focus = categoryManager.contains(target)
-        ? categoryManager.querySelector('[data-action="category.manage-close"]') : settingsTrigger();
-      focus?.focus({ preventScroll: true });
-      renderToast();
-      break;
-    }
+    case 'toast.close': dismissToast(toastFor(target)); break;
     case 'backup.export':
       activeInlineEdit?.();
       backups.exportWorkspace(state);

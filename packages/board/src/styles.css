@@ -1374,6 +1374,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   max-width:100%; min-width:0; pointer-events:auto; animation:toast-in 260ms var(--ease)
 }
 @keyframes toast-in { from { opacity:0; translate:0 6px } }
+.toast.toast-outgoing { position:fixed; z-index:39; max-width:none; animation:none; pointer-events:none }
 #category-manager .toast-stack {
   position:static; transform:none; align-self:center; flex:none;
   margin:0 16px 12px; max-width:calc(100% - 32px)

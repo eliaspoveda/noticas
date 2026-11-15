@@ -924,14 +924,14 @@ function captureListScroll(board) {
     body => [body.parentElement.dataset.list, body.scrollTop]));
 }
 
-function placeOutgoingSurface(outgoing, { left, top, width, height }, className) {
+function placeOutgoingSurface(outgoing, { left, top, width, height }, className, anchor = app) {
   outgoing.setAttribute('aria-hidden', 'true');
   outgoing.inert = true;
   outgoing.classList.add(className);
   Object.assign(outgoing.style, {
     left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
   });
-  app.after(outgoing);
+  anchor.after(outgoing);
 }
 
 function placeOutgoingBoard(outgoing, bounds, scrollLeft, listScroll) {
@@ -1071,16 +1071,27 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
 }
 function renderToast() {
   const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
-  const categoryActions = categoryManager.open && entries.some(entry => entry.inCategoryManager)
+  const wasInManager = notification.parentElement !== notificationHome;
+  const categoryActions = categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
     ? categoryManager.querySelector('.dialog-actions') : null;
+  const sameSurface = notification.parentElement === (categoryActions?.parentElement ?? notificationHome);
+  const changed = entries.length !== toastElements.size
+    || entries.some((entry, index) => toastElements.get(entry) !== notification.children[index]);
+  const before = !reduce.matches && changed
+    ? new Map(Array.from(toastElements.values(), element => [
+      element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
+    ])) : null;
+  const exitAnchor = wasInManager ? notification.parentElement : app;
   if (categoryActions) {
     if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
   } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
   for (const [entry, element] of toastElements) {
     if (entries.includes(entry)) continue;
     hideTooltip(element);
-    element.remove();
     toastElements.delete(entry);
+    const previous = before?.get(element);
+    if (previous?.bounds.width) fadeToast(element, previous, exitAnchor);
+    else element.remove();
   }
   for (const [index, entry] of entries.entries()) {
     let element = toastElements.get(entry);
@@ -1093,6 +1104,32 @@ function renderToast() {
     const position = notification.children[index];
     if (element !== position) notification.insertBefore(element, position || null);
   }
+  if (!changed && sameSurface) return;
+  const slides = [];
+  for (const element of toastElements.values()) {
+    element.getAnimations().find(animation => animation.id === 'toast-slide')?.cancel();
+    const previous = sameSurface && before?.get(element)?.bounds;
+    if (previous) slides.push([element, previous]);
+  }
+  for (const [element, previous] of slides) {
+    const bounds = element.getBoundingClientRect();
+    const shift = previous.top - bounds.top;
+    if (shift) {
+      const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
+        duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
+      });
+      slide.id = 'toast-slide';
+    }
+  }
+}
+
+function fadeToast(element, { bounds, opacity }, anchor) {
+  // Continue from the on-screen opacity and free the grid slot immediately.
+  element.getAnimations().forEach(animation => animation.cancel());
+  placeOutgoingSurface(element, bounds, 'toast-outgoing', anchor);
+  const fade = element.animate({ opacity: [opacity, 0] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
+  const remove = () => element.remove();
+  fade.finished.then(remove, remove);
 }
 
 function dismissUndoToasts() {
@@ -2369,8 +2406,9 @@ document.addEventListener('click', event => {
       const banner = toastFor(target);
       if (toast === banner) toast = null;
       else undoToasts = undoToasts.filter(entry => entry !== banner);
-      if (categoryManager.contains(target)) categoryManager.querySelector('[data-action="category.manage-close"]').focus();
-      else settingsTrigger()?.focus();
+      const focus = categoryManager.contains(target)
+        ? categoryManager.querySelector('[data-action="category.manage-close"]') : settingsTrigger();
+      focus?.focus({ preventScroll: true });
       renderToast();
       break;
     }

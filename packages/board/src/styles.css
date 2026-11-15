@@ -946,7 +946,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .popover-backdrop { position:fixed; inset:0; z-index:102; touch-action:none }
 .popover-menu {
   position:fixed; z-index:103; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
-  box-shadow:var(--panel-shadow); border:1px solid var(--panel-line); border-radius:var(--panel-radius);
+  box-shadow:var(--panel-shadow); border-radius:var(--panel-radius);
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
@@ -1026,7 +1026,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   #share-destination,#share-destination::picker(select) { appearance:base-select }
   #share-destination::picker(select) {
     margin-block:6px; padding:8px 10px; color:var(--ink); background:var(--panel);
-    border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
+    border:0; border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
   #share-destination option {
     min-height:44px; padding:8px 6px; border-radius:8px; overflow-wrap:anywhere;
@@ -1180,7 +1180,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
-    border:1px solid var(--panel-line); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
+    border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(>form,>.compact-dialog-wide) {
     --compact-dialog-width:480px
@@ -1195,7 +1195,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     display:none
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
-    height:auto; max-height:calc(var(--compact-dialog-height) - 2px)
+    height:auto; max-height:var(--compact-dialog-height)
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
     padding-block:20px 6px
@@ -1591,7 +1591,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
-  button,.list,.popover-menu,dialog,.toast { border:1px solid ButtonText }
+  button,.list,dialog,.toast { border:1px solid ButtonText }
   .list-head>[data-action="task.add"] { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }

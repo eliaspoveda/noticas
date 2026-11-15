@@ -914,7 +914,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-title-text { display:block }
 @media (width > 720px) {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .task:is(:hover,:focus-within,:has([data-action="task.menu"][aria-expanded="true"])) .task-title-text,
+    .task:is(:hover,:has([data-action="task.menu"][aria-expanded="true"])) .task-title-text,
+  :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .task:is(:focus-visible,:has(:focus-visible)) .task-title-text,
   :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
     --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size));
     /* Fade the first line beside the button and leave wrapped lines fully visible. */
@@ -934,7 +936,11 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
     transition:background 140ms,box-shadow 140ms,color 140ms,opacity var(--hover-highlight-transition)
   }
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .task:not(:hover,:focus-within) .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+    .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .task:hover .task-title>.icon-button,
+  :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+    .task:is(:focus-visible,:has(:focus-visible)) .task-title>.icon-button { opacity:1; pointer-events:auto }
 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }

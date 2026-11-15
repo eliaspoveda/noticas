@@ -214,7 +214,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:8px var(--search-results-gutter);
-  border:1px solid var(--panel-line); border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
+  border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
 :is(#task-search-screen,#editor:has(>.new-list-page),#task-screen:has(.fullscreen-primary-action)) {
@@ -250,7 +250,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #task-search-screen [data-action="search.close"]>svg { width:28px; height:28px }
 #task-search-screen .search-panel:not([hidden]) {
   position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
-  border:0; border-radius:0; background:none; box-shadow:none
+  border-radius:0; background:none; box-shadow:none
 }
 #task-search-screen .search-panel:has(.search-results:not([hidden])) { margin-inline:calc(-1 * var(--search-results-gutter)) }
 #task-search-screen .search-results { flex:1; padding-block-end:8px }

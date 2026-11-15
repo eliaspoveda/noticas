@@ -1565,11 +1565,12 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   finish();
   return true;
 }
-function revealTask(card) {
+function revealTask(card, block = 'nearest') {
   const completed = card.closest('.completed-section');
   if (completed) completed.open = true;
   showList(card.dataset.listId);
-  card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const alignment = block === 'center' && card.offsetHeight > card.closest('.list-body').clientHeight ? 'start' : block;
+  card.scrollIntoView({ block: alignment, inline: 'nearest', behavior: 'instant' });
 }
 function openSearchResult({ categoryId, id }) {
   const revealResult = () => {
@@ -1578,10 +1579,23 @@ function openSearchResult({ categoryId, id }) {
     if (!card) return;
     card.classList.add('search-target');
     card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
-    revealTask(card);
+    revealTask(card, 'center');
     card.focus({ preventScroll: true });
+
+    const cue = document.createElement('span');
+    cue.className = 'search-target-cue';
+    cue.setAttribute('aria-hidden', 'true');
+    card.append(cue);
+    const fade = cue.animate({ opacity: [1, 0] }, {
+      delay: 1000, duration: reduce.matches ? 0 : 300, fill: 'backwards', easing: 'ease-out',
+    });
+    const remove = () => cue.remove();
+    fade.finished.then(remove, remove);
   };
-  closeTaskSearch(false, { onClose: () => selectCategory(categoryId, revealResult) });
+  closeTaskSearch(false, { onClose: () => {
+    app.querySelector('.search-target-cue')?.remove();
+    selectCategory(categoryId, revealResult);
+  } });
 }
 function dismissDialog() {
   if (accountActionPending) return;

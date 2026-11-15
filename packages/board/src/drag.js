@@ -289,16 +289,24 @@ function attachReorderDrag({
     }
     onFinish();
     const destination = dragRect(previous.element);
+    const alignWithBoard = () => {
+      const current = dragRect(previous.element);
+      previous.ghost.style.translate = `${current.left - destination.left}px ${current.top - destination.top}px`;
+    };
     const settle = () => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
+      if (lists) board.removeEventListener('scroll', alignWithBoard);
       previous.ghost.remove();
       previous.element.classList.remove(placeholder, 'drop-settling');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
     if (category) previous.element.classList.add('drop-settling');
-    settleDragGhost(previous.ghost, destination, reducedMotion, settle);
+    if (lists) board.addEventListener('scroll', alignWithBoard, { passive: true });
+    // Give the title time to paint at full size before revealing the live list.
+    const hold = lists ? 32 : 0;
+    settleDragGhost(previous.ghost, destination, reducedMotion, settle, undefined, hold);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!rejected) {
       if (!inPlace) onDrop(previous.element.dataset[idKey], index);

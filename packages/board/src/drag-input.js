@@ -107,13 +107,14 @@ export function liftedDragTransform(left, top, offsetX, offsetY) {
   return `translate3d(${left}px, ${top}px, 0) translate(calc(${offsetX}px * (1 - ${scale})), calc(${offsetY}px * (1 - ${scale}))) scale(${scale})`;
 }
 
-export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = 'cubic-bezier(.2,.8,.2,1)') {
+export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = 'cubic-bezier(.2,.8,.2,1)', hold = 0) {
   if (reducedMotion()) return settle();
   const transform = getComputedStyle(ghost).transform;
   ghost.classList.add('drag-ghost-settling');
-  const animation = ghost.animate([
-    { transform },
-    { transform: `translate3d(${rect.left}px, ${rect.top}px, 0)` },
-  ], { duration: 160, easing, fill: 'forwards' });
+  const duration = 160;
+  const landing = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+  const frames = [{ transform, easing }, { transform: landing, offset: duration / (duration + hold) }];
+  if (hold) frames.push({ transform: landing });
+  const animation = ghost.animate(frames, { duration: duration + hold, fill: 'forwards' });
   animation.finished.then(settle, settle);
 }

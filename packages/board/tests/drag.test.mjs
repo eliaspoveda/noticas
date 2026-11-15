@@ -103,7 +103,11 @@ test('pointer drop animates neighbors, follows pointer, edge-scrolls, and commit
     f.tick(1); f.tick(33); assert.ok(f.board.scrollLeft > 0);
     f.doc.emit('pointerup', { pointerId: 2 });
     assert.equal(f.commits.length, 1); assert.ok(f.animations() > 1);
+    f.board.scrollLeft += 24;
+    f.board.emit('scroll');
+    assert.equal(f.floating[0].style.translate, '-24px 0px');
     await Promise.resolve(); assert.equal(f.floating.length, 0);
+    assert.equal(f.board.handlers.get('scroll').size, 0);
     assert.equal(f.controller.isDragging(), false);
   } finally { f.cleanup(); }
 });

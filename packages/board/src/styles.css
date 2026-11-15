@@ -45,7 +45,7 @@
   --board-gutter:18px;
   --board-bottom-inset:12px;
   --board-surface-radius:10px;
-  --category-pill-height:32px;
+  --category-tab-min-height:32px;
   --toolbar-highlight-size:36px;
   --list-inset:8px;
   --list-action-width:36px;
@@ -96,7 +96,7 @@ svg { width:20px; height:20px; flex-shrink:0 }
 }
 button:disabled:focus { outline:none }
 a { color:inherit; text-underline-offset:3px }
-.sr-only,.icon-button:not([data-action="task.add"])>span:not(.account-avatar) {
+.sr-only,.icon-button>span:not(.account-avatar) {
   position:absolute; width:1px; height:1px; padding:0; margin:-1px;
   overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0
 }
@@ -172,7 +172,7 @@ a { color:inherit; text-underline-offset:3px }
 .account-switch-error { margin:0 }
 .account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
-.mouse-hover .icon-button:hover:where(:enabled:not([data-action="account.menu"],[aria-disabled="true"])),
+.mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not([data-action="account.menu"],[aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
 }
@@ -338,7 +338,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab[hidden] { display:none }
 .category-tab-content,.category-picker-label {
-  align-items:center; min-width:0; min-height:var(--category-pill-height); padding:6px 14px
+  align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:6px 14px
 }
 .category-tab-content {
   --category-drop-background:var(--selected);
@@ -573,14 +573,14 @@ input.list-title-input[type="text"] {
   min-height:40px; border:1px solid transparent; border-radius:4px; padding:4px 0;
   font:inherit; background:transparent; caret-color:var(--ink)
 }
-.list-head>.icon-button,.category-navigation [data-action="category.add"] {
+.list-head>:is(.icon-button,.task-add-button),.category-navigation [data-action="category.add"] {
   height:36px; width:var(--list-action-width); min-width:var(--list-action-width)
 }
-.list-head>.icon-button,.category-navigation [data-action="category.add"],.category-tab-actions>[data-action="category.manage"] {
+.list-head>:is(.icon-button,.task-add-button),.category-navigation [data-action="category.add"],.category-tab-actions>[data-action="category.manage"] {
   color:var(--subtle)
 }
 .list-head>.icon-button svg { width:20px; height:20px }
-.list-head>[data-action="task.add"] {
+.list-head>.task-add-button {
   --task-add-menu-space:calc(var(--list-action-width) + var(--list-head-gap) + var(--list-inset) - var(--task-highlight-inset));
   grid-area:1 / 1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
   position:relative; isolation:isolate; width:auto; min-height:44px; outline-offset:-2px;
@@ -588,11 +588,11 @@ input.list-title-input[type="text"] {
   padding:0 calc(var(--list-inset) - var(--task-highlight-inset) + 1px);
   border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap
 }
-.list-head>[data-action="task.add"] svg {
+.list-head>.task-add-button svg {
   /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
   justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
 }
-.list-head:where(:has(.list-title-input))>[data-action="task.add"] { display:none }
+.list-head:where(:has(.list-title-input))>.task-add-button { display:none }
 .list-head>[data-action="list.menu"] { grid-area:1 / 2; z-index:1; border-radius:8px }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
@@ -643,7 +643,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .cat
 body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) .category-actions>[data-action="account.menu"] {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
-.list-head>[data-action="task.add"]::after {
+.list-head>.task-add-button::after {
   --task-add-highlight-outset:calc(var(--task-highlight-inset) + var(--task-add-border-width,0px));
   block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));
   margin-block:auto; border-radius:0;
@@ -656,7 +656,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   transition:opacity var(--hover-highlight-transition),var(--chevron-scale-transition)
 }
 :where(.mouse-hover) :where(
-  button:enabled:not([aria-disabled="true"],.task-field-edit,.list-reorder-handle,.list-title-drag,
+  button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
@@ -681,7 +681,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
-  :is(.completed-toggle,.list-head>[data-action="task.add"],.list-reorder-row)::after {
+  :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {
   transition:none
 }
 :where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
@@ -689,7 +689,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task:has(.task-title>[data-action="task.menu"][aria-expanded="true"]) {
   --hover-highlight-opacity:1
 }
-:where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>[data-action="task.add"] {
+:where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>.task-add-button {
   --hover-highlight-opacity:0
 }
 /* Match the drag preview's highlight before revealing the hovered item. */
@@ -700,10 +700,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
   .board :is([data-action="task.menu"],.task-highlight),
 :where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
-  .board :is(.completed-toggle,.list-head>[data-action="task.add"])::after {
+  .board :is(.completed-toggle,.list-head>.task-add-button)::after {
   visibility:hidden
 }
-:where(body:has(>.category-tab.drag-ghost)) .board .list-head>.icon-button:hover {
+:where(body:has(>.category-tab.drag-ghost)) .board .list-head>:is(.icon-button,.task-add-button):hover {
   background:none; color:var(--subtle); transition:none
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
@@ -775,7 +775,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
     .task-drop-nesting-arrow.is-visible { opacity:0; transform:translateX(-4px) }
   }
 }
-.task a,.task-field-edit,.task-check input { cursor:inherit }
+.task a,.task-field-trigger,.task-check input { cursor:inherit }
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
@@ -929,7 +929,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   .task-title { --task-menu-size:44px }
 }
 .task-field { position:relative }
-.task-field-edit { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
+.task-field-trigger { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
 [data-action="task.open"] { display:none }
 .task-field a { position:relative; z-index:1 }
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
@@ -952,8 +952,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-details-prompt>div { min-height:0; overflow:hidden }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
-.task-text,#task-screen textarea,.list-head>[data-action="task.add"] { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
-:is(.task h3,.list-head>[data-action="task.add"]) {
+.task-text,#task-screen textarea,.list-head>.task-add-button { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
+:is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
 }
 .task h3 { margin:0; white-space:pre-wrap }
@@ -1035,9 +1035,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 16px 8px }
-.compact-dialog-body :is(#share-title,#share-details,#share-destination,#share-category,#share-list) {
-  min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
-}
 .share-error:empty { position:absolute }
 #share-destination {
   width:100%; font:inherit; font-size:16px; color:var(--ink); border:1px solid var(--field-line)
@@ -1243,7 +1240,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-body:has(>.account-menu) { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
-.compact-dialog-body :is(#category-title,input[type="file"]) {
+.compact-dialog-body .dialog-field {
   min-height:42px; padding:8px 10px; border-radius:6px; background:var(--paper)
 }
 .compact-dialog>.dialog-actions {
@@ -1538,7 +1535,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) { --list-inset:17px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .list-head h2:has(>.list-title-drag) { display:block }
-  :root:not([data-platform="android"]) .list-head>[data-action="task.add"] {
+  :root:not([data-platform="android"]) .list-head>.task-add-button {
     --task-add-menu-space:0px;
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline-end:calc(var(--task-highlight-inset) - var(--list-inset))
@@ -1608,7 +1605,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
   button,.list,dialog,.toast { border:1px solid ButtonText }
-  .list-head>[data-action="task.add"] { --task-add-border-width:1px }
+  .list-head>.task-add-button { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-haptics input:checked+.settings-switch { border-color:Highlight }

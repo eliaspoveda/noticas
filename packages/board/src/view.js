@@ -110,8 +110,8 @@ export function taskFieldHTML(task, field) {
   const content = linkify(task[field]);
   const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
   const open = field === 'title'
-    ? `<button type="button" class="task-field-edit" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '';
-  const edit = `<button type="button" class="task-field-edit" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
+    ? `<button type="button" class="task-field-trigger" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '';
+  const edit = `<button type="button" class="task-field-trigger" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;
   return `<${tag} class="task-field">${text}${open}${edit}</${tag}>`;
 }
 
@@ -177,7 +177,7 @@ function listHTML(list, expanded) {
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
-      ${iconButton('task.add', t.addTask, 'plus', attrs, '')}
+      ${button('task.add', t.addTask, 'plus', 'task-add-button', attrs)}
     </header>
     <div class="list-body">
       <div class="list-scrollbar-track">

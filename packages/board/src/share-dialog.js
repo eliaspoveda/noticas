@@ -19,17 +19,17 @@ export function showSharedTaskDialog({ text, finishShare, state, category, dialo
   const destinations = groups.flatMap(category => category.lists.map(list => ({ categoryId: category.id, listId: list.id })));
   const destinationPicker = destinations.length
     ? `<div><label class="field-label" for="share-destination">Save to</label>
-      <select id="share-destination" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
+      <select id="share-destination" class="dialog-field" name="destination">${groups.map(category => `<optgroup label="${e(category.name)}">${category.lists.map(list =>
         `<option value="${e(list.id)}"${list.id === firstDestination ? ' selected' : ''}>${e(list.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>`
     : `${state.categories.length ? '' : `<div><label class="field-label" for="share-category">New category</label>
-        <input id="share-category" name="categoryName" maxlength="${CATEGORY_NAME_LIMIT}" value="Inbox" required></div>`}
+        <input id="share-category" class="dialog-field" name="categoryName" maxlength="${CATEGORY_NAME_LIMIT}" value="Inbox" required></div>`}
       <div><label class="field-label" for="share-list">New list${category ? ` in ${e(category.name)}` : ''}</label>
-        <input id="share-list" name="listName" maxlength="${LIST_NAME_LIMIT}" value="To do" required></div>`;
+        <input id="share-list" class="dialog-field" name="listName" maxlength="${LIST_NAME_LIMIT}" value="To do" required></div>`;
   const content = `
     <div><label class="field-label" for="share-title">Title</label>
-      <input id="share-title" name="title" value="${e(title)}" maxlength="300" required></div>
+      <input id="share-title" class="dialog-field" name="title" value="${e(title)}" maxlength="300" required></div>
     <div><label class="field-label" for="share-details">Details</label>
-      <textarea id="share-details" name="details" maxlength="10000" rows="3">${e(details)}</textarea></div>
+      <textarea id="share-details" class="dialog-field" name="details" maxlength="10000" rows="3">${e(details)}</textarea></div>
     ${destinationPicker}
     <p class="danger-text share-error" role="alert"></p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}

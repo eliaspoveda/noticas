@@ -484,7 +484,7 @@ export function attachTaskDrag({
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
     const element = event.target.closest('[data-task]');
-    if (!element || event.target.closest('a, button:not(.task-field-edit), input, label, textarea, select')) return;
+    if (!element || event.target.closest('a, button:not(.task-field-trigger), input, label, textarea, select')) return;
     if (element.querySelector('.task-inline-input')) { announce('Finish editing this task before moving it.'); return; }
     const touch = event.pointerType === 'touch';
     const mouse = event.pointerType === 'mouse';

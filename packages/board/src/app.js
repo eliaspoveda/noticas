@@ -1575,7 +1575,7 @@ function categoryNameDialog(id = null, returnTo) {
   const original = entity?.name || '';
   const heading = entity ? t.renameCategory : t.newCategory;
   const positioning = categoryDialogPosition.prepareEditor();
-  const field = `<input id="category-title" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
+  const field = `<input id="category-title" class="dialog-field" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
     ${positioning ? 'data-category-name-editor' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
     ${workspaceLimitHTML}`;

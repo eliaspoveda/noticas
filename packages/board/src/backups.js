@@ -30,7 +30,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     const content = `
       <p id="restore-detail" class="dialog-description"><strong>${e(email || t.saved)}</strong><br>${t.restoreDetail}</p>
       <div><label class="field-label" for="backup-file">${t.backupFile}</label>
-        <input type="file" id="backup-file" accept=".json,application/json" aria-describedby="restore-detail"></div>
+        <input type="file" id="backup-file" class="dialog-field" accept=".json,application/json" aria-describedby="restore-detail"></div>
       <div class="danger-text backup-restore-error" role="alert"></div>`;
     const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
     openPanel('backup.restore', compactDialogHTML(t.restoreFromBackup, content, actions, { wide: true, headerBack: true }));

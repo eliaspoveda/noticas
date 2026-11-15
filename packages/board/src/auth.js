@@ -7,6 +7,7 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { takePairingRequest } from './pairing.js';
+import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { selfServiceForms } from './self-service-auth.js';
 import './focus.js';
@@ -308,7 +309,7 @@ async function openWorkspace({ id, email, initial, passwordSync = false }, clien
   } catch (error) {
     account.id = null;
     account.initial = '';
-    app.innerHTML = '<main id="main" class="signin-page" tabindex="-1"><p role="alert">Noticas couldn’t open your workspace. <a href="">Reload Noticas</a></p></main>';
+    showRecovery(app, 'workspace');
     console.error(error);
   }
 }

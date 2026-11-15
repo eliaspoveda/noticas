@@ -102,9 +102,29 @@ a { color:inherit; text-underline-offset:3px }
 }
 .skip-link { position:fixed; top:-100px; left:16px; background:var(--surface); padding:12px; z-index:1000 }
 .skip-link:focus { top:12px }
-.startup-screen { display:grid; place-items:center; padding:24px }
-.startup-status { color:var(--muted); visibility:hidden; animation:show-startup-status 1ms 500ms forwards }
-.startup-screen:has(noscript>p) .startup-status { display:none }
+.app-status {
+  display:flex; align-items:center; overflow:auto;
+  padding:calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))
+}
+.app-status-content { flex:none; width:min(100%,360px); margin:auto; text-align:center }
+.app-status h1 { margin:0; font-size:clamp(24px,5vw,30px); line-height:1.15; letter-spacing:-.025em }
+.app-status p { margin:12px 0 0; color:var(--muted); font-size:16px; line-height:1.5 }
+.app-status .startup-status { margin:0 }
+.app-status-action.primary-button {
+  display:inline-flex; align-items:center; justify-content:center; min-height:48px;
+  max-width:100%; margin-top:24px; border:1px solid transparent;
+  font-weight:600; white-space:normal; text-decoration:none; touch-action:manipulation
+}
+.app-status-action:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.startup-screen:not(:has(noscript>h1)) .app-status-content {
+  visibility:hidden; animation:show-startup-status 1ms 500ms forwards
+}
+.startup-screen:has(noscript>h1) .startup-status { display:none }
+@media(forced-colors:active) {
+  .app-status-action.primary-button { border-color:LinkText }
+  .app-status-action:focus-visible { outline-color:Highlight }
+}
 @keyframes show-startup-status { to { visibility:visible } }
 .signin-page { padding:clamp(20px,5vw,64px); overflow:auto }
 .signin-landing { padding-block-end:calc(16px + env(safe-area-inset-bottom)) }
@@ -960,8 +980,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .category-picker-menu [role="menuitemradio"] { justify-content:space-between }
-.category-picker-menu [role="menuitemradio"]>svg {
-  order:1; flex:none; width:16px; height:16px; color:var(--ink)
+.category-picker-menu [role="menuitemradio"][aria-checked="true"]>svg {
+  order:1; flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
@@ -1321,7 +1341,7 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 }
 .managed-categories .drop-settling { background:transparent; transition:background-color 160ms ease }
 #category-manager>.category-drag-ghost { background:var(--panel); border-top-color:transparent }
-.managed-category-actions [data-action="category.delete"] { color:var(--danger) }
+:is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { color:var(--danger) }
 #category-manager-warning { border-radius:8px; margin:12px 0 }
 .danger-button { min-height:40px; padding:10px 20px; background:var(--danger); color:var(--danger-ink); border-radius:20px; font-size:14px }
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }

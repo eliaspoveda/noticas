@@ -2,6 +2,7 @@ import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/pro
 import { createHash } from 'node:crypto';
 import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets } from '../../../packages/board/auth-assets.mjs';
+import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
@@ -45,9 +46,23 @@ if (hosted) {
   // The Android personal build reads the public configuration at this path.
   await mkdir(`${output}/src`);
   await cp(`${output}/${release}/src/auth-config.js`, `${output}/src/auth-config.js`);
+  const shareErrors = Object.fromEntries(['emptyShare', 'failedShare'].map(kind => [
+    kind, `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Noticas</title>
+  <link rel="stylesheet" href="./${release}/src/styles.css">
+</head>
+<body><div id="app">${recoveryHTML(kind)}</div></body>
+</html>`,
+  ]));
   await writeFile(`${output}/sw.js`, [
     `const VERSION = ${JSON.stringify(version)};`,
     `const SHELL = ${JSON.stringify([`${release}/`, releaseFavicon, ...staticAssets, ...sourceAssets.map(file => `${release}/src/${file}`)])};`,
+    `const SHARE_ERRORS = ${JSON.stringify(shareErrors)};`,
     worker,
   ].join('\n'));
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);

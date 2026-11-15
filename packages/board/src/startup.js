@@ -1,13 +1,14 @@
-import { initializeTheme } from './theme.js';
+import { showRecovery } from './recovery.js';
 
 const app = document.querySelector('#app');
 const authenticated = document.querySelector('script[data-authenticated]');
 
 try {
+  const { initializeTheme } = await import('./theme.js');
   initializeTheme();
   if (authenticated) await import('./auth.js');
   else await import('./app.js');
 } catch (error) {
-  app.innerHTML = '<main id="main" class="signin-page" tabindex="-1"><p role="alert">Noticas couldn’t start. <a href="">Reload Noticas</a></p></main>';
+  showRecovery(app, 'startup');
   console.error(error);
 }

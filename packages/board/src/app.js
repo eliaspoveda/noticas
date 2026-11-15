@@ -1319,11 +1319,11 @@ function renderCategoryManager(focusId, action) {
   const rows = state.categories.map(({ id, name }) => {
     const attrs = `data-id="${id}"`;
     return `<li data-managed-category="${id}">
-      <button type="button" class="icon-button category-drag-handle" data-drag aria-label="${e(p.drag(name))}" aria-describedby="category-manager-drag-help"${state.categories.length === 1 ? ' disabled' : ''}>${icon('grip')}</button>
+      ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}
       <span class="managed-category-name">${e(name)}</span>
       <div class="managed-category-actions">
         ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs, 'Rename')}
-        ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}
+        <button type="button" class="icon-button category-drag-handle" data-drag aria-label="${e(p.drag(name))}" aria-describedby="category-manager-drag-help"${state.categories.length === 1 ? ' disabled' : ''}>${icon('grip')}</button>
       </div></li>`;
   });
   content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`

@@ -48,13 +48,20 @@ async function cleanExpiredShares() {
   }));
 }
 
+function shareError(kind) {
+  return new Response(SHARE_ERRORS[kind], {
+    status: 400,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
 async function acceptShare(request) {
   try {
     const fields = await request.formData();
     const parts = ['title', 'text', 'url'].map(name => fields.get(name))
       .filter(value => typeof value === 'string').map(value => value.trim().slice(0, 10301)).filter(Boolean);
     const text = [...new Set(parts)].join('\n').slice(0, 10301);
-    if (!text) return new Response('Share some text or a link to add a task to Noticas.', { status: 400 });
+    if (!text) return shareError('emptyShare');
 
     const id = crypto.randomUUID();
     const cache = await caches.open(shareCacheName);
@@ -63,7 +70,7 @@ async function acceptShare(request) {
     }));
     return Response.redirect(new URL(`#share=${id}`, scope).href, 303);
   } catch {
-    return new Response('Noticas couldn’t open this share. Try sharing the text or link again.', { status: 400 });
+    return shareError('failedShare');
   }
 }
 

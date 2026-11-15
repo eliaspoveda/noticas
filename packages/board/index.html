@@ -18,9 +18,15 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <div id="app">
-    <main id="main" class="startup-screen" tabindex="-1">
-      <p class="startup-status" role="status">Opening Noticas…</p>
-      <noscript><p role="alert">Noticas needs JavaScript to keep your tasks on this device.</p></noscript>
+    <main id="main" class="app-status startup-screen" tabindex="-1">
+      <div class="app-status-content">
+        <p class="startup-status" role="status">Opening Noticas…</p>
+        <noscript>
+          <h1>JavaScript is turned off</h1>
+          <p>Enable JavaScript in your browser to use Noticas.</p>
+          <a class="primary-button app-status-action" href="">Reload Noticas</a>
+        </noscript>
+      </div>
     </main>
   </div>
   <div id="toast" class="toast-stack"></div>

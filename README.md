@@ -12,7 +12,7 @@ Open [Noticas on the web](https://noticas.grupico.com) or install the personal A
 
 ## Web development
 
-Use Node.js 22 or later. From `apps/web`, run `npm ci`, then `npm run dev` with Docker running. Open [127.0.0.1:4173](http://127.0.0.1:4173/). Sign in with `owner-encrypted@noticas.test` or `second-encrypted@noticas.test` and password `noticas-local-test`. For signup and reset codes, open [Mailpit](http://127.0.0.1:56424/).
+Use Node.js 22 or later. From `apps/web`, run `npm ci`, then `npm run dev` with Docker running. Open [127.0.0.1:4173](http://127.0.0.1:4173/). The default accounts are `owner-encrypted@noticas.test` and `second-encrypted@noticas.test`, both with password `noticas-local-test`. To use a different owner email and password, set `NOTICAS_LOCAL_EMAIL` and `NOTICAS_LOCAL_PASSWORD` in the gitignored `apps/web/.env.local` before starting the server. For signup and reset codes, open [Mailpit](http://127.0.0.1:56424/).
 
 - `npm run dev:offline` runs without sign-in or Docker. `PORT=4175 npm run dev` selects a different web port.
 - `npm test` runs the shared regression tests.

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -613,4 +613,21 @@ test('dropping a parent into Completed completes its children and keeps the grou
   assert.deepEqual(reopenedList.tasks.filter(task => !task.done).map(task => task.id), ['draft', 'active-child', 'older', 'newer', 'sketch']);
   assert.deepEqual(completedTasks(reopenedList.tasks).map(task => task.id), ['first', 'last']);
   assert.deepEqual([...groupTasks(reopenedList.tasks).parents], [['active-child', 'draft'], ['older', 'draft'], ['newer', 'draft']]);
+});
+
+
+test('list sorting preserves manual order and keeps subtasks with their parents', () => {
+  const task = (id, title, extra = {}) => ({ id, title, details: '', done: false, ...extra });
+  const tasks = [task('z', 'Zebra'), task('zc', 'child', { parentId: 'z' }), task('a', 'apple'),
+    task('d', 'Delta', { done: true, completedOrder: 2 }), task('b', 'Beta', { done: true, completedOrder: 1 })];
+  assert.deepEqual(sortedTaskGroups(tasks, 'name').active.map(t => t.id), ['a', 'z', 'zc']);
+  assert.deepEqual(sortedTaskGroups(tasks, 'name').completed.map(t => t.id), ['b', 'd']);
+  assert.deepEqual(sortedTaskGroups(tasks, 'manual').active.map(t => t.id), ['z', 'zc', 'a']);
+  assert.deepEqual(tasks.map(t => t.id), ['z', 'zc', 'a', 'd', 'b']);
+  const state = initialState();
+  const list = state.categories[0].lists[0];
+  const changed = act(state, { type: 'list.sort', listId: list.id, sortOrder: 'name' });
+  assert.equal(changed.categories[0].lists[0].sortOrder, 'name');
+  assert.ok(validateState(changed));
+  assert.equal(parseBackup(serializeBackup(changed)).categories[0].lists[0].sortOrder, 'name');
 });

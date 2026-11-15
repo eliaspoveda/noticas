@@ -100,6 +100,23 @@ export function groupTasks(tasks) {
   return { active, completed, parents };
 }
 
+// Sort each visible group without separating subtasks from their parent.
+export function sortedTaskGroups(tasks, sortOrder) {
+  const groups = groupTasks(tasks);
+  if (sortOrder !== 'name') return groups;
+  const compare = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+  const sort = items => {
+    const blocks = [];
+    for (const task of items) {
+      if (groups.parents.has(task.id)) blocks.at(-1).push(task);
+      else blocks.push([task]);
+    }
+    blocks.sort((a, b) => compare(a[0], b[0]));
+    return blocks.flatMap(([root, ...children]) => [root, ...children.sort(compare)]);
+  };
+  return { ...groups, active: sort(groups.active), completed: sort(groups.completed) };
+}
+
 export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
@@ -252,6 +269,7 @@ export function transition(current, action) {
     }
     case 'list.add': if (category) category.lists.push(createList(nameValue(action.name, LIST_NAME_LIMIT), [], action.id || undefined)); break;
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
+    case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
     case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
     case 'list.move': {
@@ -370,7 +388,7 @@ export function validateState(s) {
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
-  const listOk = c => c && id(c.id) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
+  const listOk = c => c && id(c.id) && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;

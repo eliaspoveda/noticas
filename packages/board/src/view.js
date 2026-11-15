@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { groupTasks } from './core.js';
+import { sortedTaskGroups } from './core.js';
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -239,9 +239,9 @@ export function taskDraftHTML() {
 }
 
 function listHTML(list, expanded) {
-  const { active, completed, parents } = groupTasks(list.tasks);
+  const { active, completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder);
   const attrs = `data-id="${list.id}"`;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>

@@ -1044,10 +1044,17 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
+.list-sort-menu { min-width:min(180px,calc(100vw - 16px)) }
+.menu-section-label { padding:8px 6px 2px; color:var(--muted); font-size:12px }
 .category-picker-menu [role="menuitemradio"] { justify-content:space-between }
 .category-picker-menu [role="menuitemradio"][aria-checked="true"]>svg {
   order:1; flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
+.list-sort-menu [role="group"] { margin-inline-start:12px }
+.list-sort-menu [role="menuitemradio"]>svg {
+  flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
+}
+.list-sort-menu [role="menuitemradio"][aria-checked="false"]>svg { visibility:hidden }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
 .category-overflow-menu [data-action="category.select"]>span {

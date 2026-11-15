@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, groupTasks, parentForNewSubtasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, sortedTaskGroups, parentForNewSubtasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -164,7 +164,8 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const deletingList = action.type === 'list.delete';
   const compact = compactCategories();
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
-  const layoutSelector = undoKind === 'task' ? '[data-task]'
+  const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
+    : undoKind === 'task' ? '[data-task]'
     : deletingList && !compact ? '.list, .board-add-list'
     : transferringList || deletingList || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab:not([hidden])' : null;
@@ -232,20 +233,25 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
 
     function slide() {
       const animations = [];
+      const sortingTasks = action.type === 'list.sort';
       // Keep scroll snap from using the lists' translated positions as snap points.
       board?.classList.add('list-layout-moving');
       const restored = restoringId && document.getElementById(`board-list-${restoringId}`);
-      for (const el of app.querySelectorAll(layoutSelector)) {
+      for (const [index, el] of [...app.querySelectorAll(layoutSelector)].entries()) {
         if (el === restored) continue;
         const old = before.get(layoutId(el));
         const rect = el.getBoundingClientRect();
+        if (sortingTasks && (!old?.height || !rect.height)) continue;
         if (!old) animations.push(el.animate([{ opacity: .4, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 200 }));
         else if (old.top !== rect.top || old.left !== rect.left) animations.push(el.animate([
           { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` },
           { transform: 'translate(0,0)' },
         ], animateListSlide
           ? listSlideTiming
-          : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+          : sortingTasks
+            ? { duration: Math.min(720, 520 + Math.abs(old.top - rect.top) * .35),
+              delay: Math.min(72, index * 9), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }
+            : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
       const fadedTabId = showExit ? action.listId : null;
@@ -683,6 +689,7 @@ function editTaskField(trigger) {
       if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
       collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
     }
+    refreshSortedTaskCards(listId);
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
     else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
@@ -733,6 +740,20 @@ function editTaskField(trigger) {
   if (prompt) prompt.inert = false;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
+}
+function refreshSortedTaskCards(listId) {
+  const list = current()?.lists.find(item => item.id === listId);
+  if (list?.sortOrder !== 'name') return;
+  const element = app.querySelector(`[data-list="${listId}"]`);
+  if (!element) return;
+  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  for (const [selector, tasks] of [['.task-list', groups.active], ['.completed-task-list', groups.completed]]) {
+    const container = element.querySelector(selector);
+    for (const task of tasks) {
+      const card = container.querySelector(`[data-task="${task.id}"]`);
+      if (card) container.append(card);
+    }
+  }
 }
 function insertSubtaskCards(list, subtasks, listElement, editor) {
   const { active, parents } = groupTasks(list.tasks);
@@ -865,6 +886,9 @@ function placeChildCards(listId, { active, completed, parents }, children, previ
 }
 
 function taskDrop(taskId, listId, toListId, index, done, parentId) {
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
+    return null;
+  }
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
@@ -898,6 +922,10 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
 }
 
 function moveTask(taskId, listId, toListId, index, done, parentId) {
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
+    announce('Choose My order to move tasks.');
+    return false;
+  }
   const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
   if (!drop) return false;
   const { destination, task, action, changesStatus, peers, childIds } = drop;
@@ -1293,7 +1321,16 @@ function showMenu(kind, id, trigger, point) {
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
+    if (list) el.classList.add('list-sort-menu');
+    const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
+      <div class="menu-section-label" role="presentation">Sort by</div>
+      <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name']].map(([order, label]) => {
+        const selected = (list.sortOrder || 'manual') === order;
+        return button('list.set-sort', label, 'check', '',
+          `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
+      }).join('')}</div>` : '';
     el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : 'Rename', null, '', attrs)
+      + sortOptions
       + (list && compactCategories() && current().lists.length > 1
         ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
@@ -1976,6 +2013,7 @@ function addTask(listId) {
         const last = children.length ? activeTasks.querySelector(`[data-task="${children.at(-1).id}"]`) : card;
         animateSavedTaskDraft(card, last, before);
       }
+      refreshSortedTaskCards(listId);
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
       collapseInlinePanel(draft, () => draft.remove());
@@ -2503,6 +2541,8 @@ document.addEventListener('click', event => {
     case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'list.menu': showMenu('list', id, target); break;
+    case 'list.set-sort': dispatch({ type: 'list.sort', listId: id, sortOrder: target.dataset.sortOrder },
+      { focus: `[data-list="${id}"] [data-action="list.menu"]` }); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;

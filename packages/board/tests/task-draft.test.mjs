@@ -43,6 +43,7 @@ async function fixture() {
   function listFor(id) {
     if (!lists.has(id)) {
       lists.set(id, {
+        ...eventTarget(),
         cards: [],
         get firstElementChild() { return this.cards[0]; },
         querySelector(selector) {
@@ -104,15 +105,17 @@ async function fixture() {
             };
             return container;
           }
-          const check = node(), toggle = node(), text = node(), subtasks = subtaskContainer();
-          text.insertAdjacentHTML = (position, markup) => {
-            assert.equal(position, 'beforeend');
-            assert.match(markup, /class="task-subtask-inputs"/);
-            text.lastElementChild = subtasks;
-            subtasks.remove = () => { text.lastElementChild = null; };
+          const check = node(), toggle = node(), subtasks = subtaskContainer();
+          card.parentElement = list;
+          card.insertAdjacentHTML = (position, markup) => {
+            assert.equal(position, 'afterend');
+            assert.match(markup, /\btask-subtask-inputs\b/);
+            card.nextElementSibling = {
+              querySelector: () => subtasks,
+              remove: () => { card.nextElementSibling = null; },
+            };
           };
           card.querySelector = selector => {
-            if (selector === '.task-text') return text;
             if (selector === '.task-subtask-inputs') return subtasks;
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) return inputs[name];

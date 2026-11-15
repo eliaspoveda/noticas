@@ -1553,11 +1553,11 @@ function rememberSearch(input) {
   const others = readRecentSearches().filter(saved => saved.toLowerCase() !== key);
   saveRecentSearches([query, ...others].slice(0, searchHistoryLimit));
 }
-function renderTaskSearch(form) {
+function renderTaskSearch(form, allowHistory = true) {
   const value = form.querySelector('input').value;
   const query = normalizeSearchQuery(value);
   const matches = query ? searchTasks(state, query) : [];
-  const showHistory = !value.trim() && recentSearches.length > 0;
+  const showHistory = allowHistory && !value.trim() && recentSearches.length > 0;
   const results = form.querySelector('.search-results');
   form.querySelector('.search-panel').hidden = !query && !showHistory;
   form.querySelector('[data-action="search.clear-recent"]').hidden = !showHistory;
@@ -1594,7 +1594,9 @@ function showTaskSearch(trigger) {
   const form = document.querySelector('#task-search');
   const input = form.querySelector('input');
   const results = form.querySelector('.search-results');
-  input.oninput = () => renderTaskSearch(form);
+  let historyReady = false;
+  const render = () => renderTaskSearch(form, historyReady);
+  input.oninput = render;
   form.onsubmit = event => {
     event.preventDefault();
     results.querySelector('[data-action="search.open"]')?.click();
@@ -1613,7 +1615,7 @@ function showTaskSearch(trigger) {
   };
   form.reset();
   recentSearches = readRecentSearches();
-  renderTaskSearch(form);
+  render();
   form.inert = false;
   trigger.setAttribute('aria-expanded', 'true');
   if (isAndroid || narrow.matches) {
@@ -1622,6 +1624,19 @@ function showTaskSearch(trigger) {
     positionFullScreenDialog(searchScreen);
   }
   input.focus({ preventScroll: true });
+  const showHistoryWhenReady = () => {
+    if (!form.isConnected || form.inert || input.oninput !== render) return;
+    const opening = reduce.matches ? [] : form.getAnimations()
+      .concat(searchScreen.open ? searchScreen.getAnimations() : [])
+      .filter(animation => animation.playState !== 'finished');
+    if (opening.length) {
+      Promise.allSettled(opening.map(animation => animation.finished)).then(showHistoryWhenReady);
+      return;
+    }
+    historyReady = true;
+    if (!input.value.trim()) render();
+  };
+  showHistoryWhenReady();
   trackOverlayHistory();
 }
 function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) {

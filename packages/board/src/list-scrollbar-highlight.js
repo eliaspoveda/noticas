@@ -19,6 +19,11 @@ export function trackScrollbarHighlights(board) {
         highlights.delete(highlight);
         continue;
       }
+      // Indented rows have their own inset, rounded highlight; do not paint a full-width band.
+      if (highlight.matches('.task-highlight') && highlight.closest('.task[data-parent-task]')) {
+        highlights.delete(highlight);
+        continue;
+      }
       const isCompletedToggle = highlight.matches('.completed-toggle');
       const isSearchCue = highlight.matches('.search-target-cue');
       const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : null);

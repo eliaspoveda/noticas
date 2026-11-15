@@ -22,11 +22,11 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     const classList = classes();
     classList.add(...classNames);
     return {
-      classList, dataset: { ...dataset }, children: [], style: { setProperty(name, value) { this[name] = value; } },
+      classList, dataset: { ...dataset }, children: [], animations: [], style: { setProperty(name, value) { this[name] = value; } },
       setAttribute() {}, removeAttribute(name) { if (name === 'data-task') delete this.dataset.task; }, querySelectorAll() { return []; },
       append(element) { this.children.push(element); },
       cloneNode() { return copyNode(this.dataset, this.classList.values); },
-      animate() { animations++; return { finished: Promise.resolve() }; },
+      animate(frames, options) { animations++; this.animations.push({ frames, options }); return { finished: Promise.resolve() }; },
       remove() {
         const children = this.parentElement?.children ?? floating;
         const index = children.indexOf(this);
@@ -488,7 +488,7 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
-    assert.equal(f.floating[0].style.width, '290px');
+    assert.equal(f.floating[0].style.width, '268px');
     assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);
@@ -515,6 +515,32 @@ test('the nesting arrow confirms a newly accepted parent after landing', async (
       assert.equal(child.lastElementChild, undefined);
     } finally { f.cleanup(); }
   }
+});
+
+test('indent and outdent animate the floating card shape during landing', async () => {
+  const f = fixture({ reduced: false });
+  try {
+    f.lift('a2');
+    f.doc.emit('keydown', { key: 'ArrowRight', shiftKey: true });
+    let ghost = f.floating[0];
+    f.key('Enter');
+    assert.equal(ghost.animations.length, 2);
+    assert.equal(ghost.animations[0].options.duration, 160);
+    await Promise.resolve();
+
+    f.lift('a2');
+    f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
+    ghost = f.floating[0];
+    f.key('Enter');
+    assert.equal(ghost.animations.length, 2);
+    await Promise.resolve();
+
+    f.lift('a2');
+    ghost = f.floating[0];
+    f.key('Enter');
+    assert.equal(ghost.animations.length, 1);
+    await Promise.resolve();
+  } finally { f.cleanup(); }
 });
 
 test('dragging a parent previews its children in both sections and restores rejected drops', () => {

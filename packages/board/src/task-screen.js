@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { canAddSubtasks, taskChildren, uid } from './core.js';
+import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
 import {
@@ -11,6 +11,7 @@ export function showTaskScreen({
   dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
 }) {
   const isDraft = Boolean(create);
+  let subtaskParentId = parentForNewSubtasks(task, list.tasks)?.id;
   dialog.inert = false;
   dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
   dialog.innerHTML = `
@@ -31,7 +32,7 @@ export function showTaskScreen({
         </label>
         <div class="task-screen-subtask-group">
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
-          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${canAddSubtasks(task, list.tasks) ? '' : ' hidden'}>
+          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
           </button>
           <label class="task-screen-subtask-draft" hidden>
@@ -148,7 +149,9 @@ export function showTaskScreen({
     if (!autoSize && dialog.open) resizeTaskInput(field);
   }
 
-  for (const child of taskChildren(list.tasks, task.id)) addSubtaskRow(child);
+  for (const child of taskChildren(list.tasks, subtaskParentId ?? task.id)) {
+    if (child.id !== task.id) addSubtaskRow(child);
+  }
 
   function closeDraft() {
     draftRow.hidden = true;
@@ -162,7 +165,7 @@ export function showTaskScreen({
     const title = draft.value.trim();
     if (title) {
       const subtask = { id: uid(), title, details: '', done: false };
-      if (!isDraft && !apply({ type: 'task.subtask.add', taskId: task.id, ...subtask }, t.subtaskAdded)) return false;
+      if (!isDraft && !apply({ type: 'task.subtask.add', taskId: subtaskParentId, ...subtask }, t.subtaskAdded)) return false;
       addSubtaskRow(subtask);
     }
     closeDraft();
@@ -307,6 +310,13 @@ export function showTaskScreen({
     if (destination.id !== list.id) {
       if (!isDraft) {
         if (!commit() || !move(destination)) return;
+        if (subtaskParentId !== task.id) {
+          // The moved task is now a root, so its former siblings stay in the original list.
+          subtaskParentId = task.id;
+          subtasks.replaceChildren();
+          subtaskEdits.length = 0;
+          for (const child of taskChildren(list.tasks, task.id)) addSubtaskRow(child);
+        }
         addSubtask.hidden = false;
         edited = true;
       }

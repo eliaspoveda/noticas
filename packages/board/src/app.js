@@ -1,11 +1,11 @@
 import {
-  transition, canAddSubtasks, completedTasks, groupTasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, parentForNewSubtasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, taskSubtaskGroupHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML,
   categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
@@ -530,14 +530,48 @@ function taskEditInput(task, field) {
   return input;
 }
 const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
+
+function inlineDetailsLayout(field, text = field) {
+  const { marginBlockStart } = getComputedStyle(field);
+  const { fontSize, lineHeight, height, paddingBlock } = getComputedStyle(text);
+  return { marginBlockStart, fontSize, lineHeight, height, paddingBlock };
+}
 
 function animateInlineDetails(field, input, before) {
   if (!before) return () => {};
   const { marginBlockStart, ...textStyle } = before;
   // Animate the occupied space so the rows and list edge below follow the field.
   const spacing = field.animate([{ marginBlockStart }, {}], inlineEditTiming);
-  const text = input.animate([{ ...textStyle, paddingBlock: '0px' }, {}], inlineEditTiming);
+  const text = input.animate([textStyle, {}], inlineEditTiming);
   return () => { spacing.cancel(); text.cancel(); };
+}
+
+function animateClosingInlinePanel(panel, height) {
+  const track = 'minmax(0,1fr)';
+  return panel.animate([
+    { height: `${height}px`, opacity: 1, gridTemplateRows: track },
+    { height: '0px', opacity: 0, gridTemplateRows: track },
+  ], inlineEditCloseTiming);
+}
+
+function animateClosedInlineDetails(card, before) {
+  const details = card.querySelector('.task-text>p.task-field');
+  if (details) {
+    details.animate([{ ...before, overflow: 'clip' }, { overflow: 'clip' }], inlineEditCloseTiming);
+  } else {
+    const height = parseFloat(before.height) + parseFloat(before.marginBlockStart);
+    animateClosingInlinePanel(card.querySelector('.task-details-prompt'), height);
+  }
+}
+
+function collapseInlinePanel(panel, onCollapsed) {
+  panel.inert = true;
+  const gridTransition = () => panel.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');
+  const collapse = !reduce.matches && gridTransition();
+  const finish = () => { if (panel.inert) onCollapsed(); };
+  if (collapse) collapse.finished.then(finish, () => { if (!gridTransition()) finish(); });
+  else finish();
 }
 
 function editTaskField(trigger) {
@@ -549,6 +583,7 @@ function editTaskField(trigger) {
   const findTask = () => findList()?.tasks.find(task => task.id === taskId);
   const task = findTask(), field = trigger.dataset.field;
   if (!task) return;
+  const subtaskParentId = parentForNewSubtasks(task, findList().tasks)?.id;
   closeMenu(false);
   const titleField = card.querySelector('.task-title>.task-field');
   const prompt = card.querySelector('.task-details-prompt');
@@ -556,20 +591,25 @@ function editTaskField(trigger) {
   const titleInput = taskEditInput(task, 'title');
   const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
   const input = field === 'title' ? titleInput : detailsInput;
-  let detailsBefore;
-  if (!prompt && !reduce.matches) {
-    const { fontSize, lineHeight, height, marginBlockStart } = getComputedStyle(detailsField);
-    detailsBefore = { fontSize, lineHeight, height, marginBlockStart };
+  const detailsBefore = !prompt && !reduce.matches && inlineDetailsLayout(detailsField);
+  if (prompt) detailsInput.value = '';
+  if (!reduce.matches) {
+    detailsField.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
   }
   let subtaskAnchor = card;
   let subtaskEditor, readSubtasks;
-  if (!narrow.matches && canAddSubtasks(task, findList().tasks)) {
-    while (subtaskAnchor.nextElementSibling?.dataset.parentTask === taskId) {
+  if (!narrow.matches && subtaskParentId) {
+    // A completed subtask can be shown apart from the rest of its group.
+    if (subtaskParentId !== taskId && card.dataset.parentTask !== subtaskParentId) {
+      const parentCard = card.closest('.list').querySelector(`[data-task="${subtaskParentId}"]:not([hidden])`);
+      if (parentCard && !parentCard.closest('.completed-section:not([open])')) subtaskAnchor = parentCard;
+    }
+    while (subtaskAnchor.nextElementSibling?.dataset.parentTask === subtaskParentId) {
       subtaskAnchor = subtaskAnchor.nextElementSibling;
     }
-    subtaskAnchor.insertAdjacentHTML('afterend', `<div class="task-inline-subtasks"><div>
-      <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
-    </div></div>`);
+    if (!subtaskAnchor.nextElementSibling?.matches('.task-inline-subtasks[inert]')) {
+      subtaskAnchor.insertAdjacentHTML('afterend', inlineSubtasksHTML);
+    }
     subtaskEditor = subtaskAnchor.nextElementSibling;
   }
   const clearError = () => {
@@ -605,22 +645,41 @@ function editTaskField(trigger) {
     const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
     if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
       const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
-      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks }, { render: false, message })) return;
+      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks, subtaskParentId },
+        { render: false, message })) return;
     }
     activeInlineEdit = null;
     events.abort();
     if (invalid) showError(t.inlineTitleKept);
     const updated = findTask();
-    titleField.outerHTML = taskFieldHTML(updated, 'title');
-    if (!prompt || updated.details) detailsField.outerHTML = taskFieldHTML(updated, 'details');
-    else {
-      prompt.inert = true;
-      detailsInput.value = '';
-      resizeTaskInput(detailsInput);
+    const animate = !reduce.matches;
+    const detailsLeaving = animate && inlineDetailsLayout(prompt?.querySelector('p') ?? detailsField, detailsInput);
+    const paddingBlockEnd = animate && newSubtasks.length && getComputedStyle(subtaskAnchor).paddingBlockEnd;
+    if (detailsLeaving && prompt) {
+      const height = prompt.getBoundingClientRect().height - parseFloat(detailsLeaving.marginBlockStart);
+      detailsLeaving.height = `${Math.max(0, height)}px`;
     }
-    subtaskEditor?.remove();
+    titleField.outerHTML = taskFieldHTML(updated, 'title');
+    if (!prompt || updated.details) {
+      detailsField.outerHTML = taskFieldHTML(updated, 'details');
+      if (detailsLeaving) animateClosedInlineDetails(card, detailsLeaving);
+    } else {
+      collapseInlinePanel(prompt, () => {
+        detailsInput.value = '';
+        resizeTaskInput(detailsInput);
+      });
+    }
     updateTaskLabels(card, updated);
-    const childCard = newSubtasks.length && insertSubtaskCards(findList(), newSubtasks, card.closest('.list'));
+    const childCards = newSubtasks.length ? insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor) : [];
+    const [childCard] = childCards;
+    if (subtaskEditor) {
+      if (animate && childCard) {
+        // Give the saved rows space as the outgoing draft rows collapse.
+        subtaskAnchor.animate([{ paddingBlockEnd }, {}], inlineEditTiming);
+        animateTaskRows(childCards, true, 0, inlineEditTiming);
+      }
+      collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
+    }
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
     else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
@@ -644,6 +703,10 @@ function editTaskField(trigger) {
   }, { signal: events.signal });
   if (subtaskEditor) {
     readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
+    subtaskEditor.inert = false;
+    if (!reduce.matches) {
+      subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
+    }
     if (subtaskAnchor !== card) {
       // Existing subtasks have their own controls between these two editor fields.
       const firstSubtaskInput = subtaskEditor.querySelector('textarea');
@@ -656,25 +719,28 @@ function editTaskField(trigger) {
       }
     }
   }
-  watchUntitledDraftUnload(subtaskEditor ? card.parentElement : card, titleInput,
+  let editScope = card;
+  if (subtaskEditor) editScope = card.parentElement === subtaskAnchor.parentElement ? card.parentElement : card.closest('.list');
+  watchUntitledDraftUnload(editScope, titleInput,
     () => detailsInput.value.trim() !== task.details || readSubtasks?.().length, events.signal);
   if (prompt) prompt.inert = false;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
-function insertSubtaskCards(list, subtasks, listElement) {
+function insertSubtaskCards(list, subtasks, listElement, editor) {
   const { active, parents } = groupTasks(list.tasks);
   const subtaskId = subtasks[0].id;
   const index = active.findIndex(task => task.id === subtaskId);
-  if (index < 0) return;
+  if (index < 0) return [];
   const group = listElement.querySelector('.task-list');
   const end = index + subtasks.length;
   const next = active[end];
-  const nextCard = next && group.querySelector(`[data-task="${next.id}"]`);
+  const nextCard = next ? group.querySelector(`[data-task="${next.id}"]`) : null;
+  const insertionPoint = editor?.parentElement === group && editor.nextElementSibling === nextCard ? editor : nextCard;
   const rows = active.slice(index, end).map(task => taskHTML(task, list.id, parents.get(task.id))).join('');
-  if (nextCard) nextCard.insertAdjacentHTML('beforebegin', rows);
+  if (insertionPoint) insertionPoint.insertAdjacentHTML('beforebegin', rows);
   else group.insertAdjacentHTML('beforeend', rows);
-  return group.querySelector(`[data-task="${subtaskId}"]`);
+  return subtasks.map(({ id }) => group.querySelector(`[data-task="${id}"]`));
 }
 function moveList(listId, index, { render = false } = {}) {
   const lists = current()?.lists ?? [];
@@ -1213,7 +1279,7 @@ function showMenu(kind, id, trigger, point) {
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
-    el.innerHTML = button(`${kind}.rename`, 'Rename', null, '', attrs)
+    el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : 'Rename', null, '', attrs)
       + (list && compactCategories() && current().lists.length > 1
         ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
@@ -1827,6 +1893,39 @@ function editListTitle(listId, { added = false } = {}) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
+function animateSavedTaskDraft(card, last, before) {
+  animateClosedInlineDetails(card, before.details);
+  if (card !== last) {
+    const firstChild = card.nextElementSibling;
+    const firstChildTop = firstChild.querySelector('h3').getBoundingClientRect().top;
+    const paddingBlockStart = getComputedStyle(firstChild).paddingBlockStart;
+    const shift = before.firstChildTop - firstChildTop;
+    card.animate({ marginBlockEnd: [`${shift}px`, '0px'] }, inlineEditTiming);
+    // Draft inputs use the roomier spacing until they settle into the saved rows.
+    for (let child = firstChild; child !== last;) {
+      child = child.nextElementSibling;
+      child.animate([{ paddingBlockStart }, {}], inlineEditTiming);
+    }
+  }
+  const savedHeight = last.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
+  const remaining = before.height - savedHeight;
+  if (Math.abs(remaining) < .5) return;
+  if (remaining < 0) {
+    last.animate({ marginBlockEnd: [`${remaining}px`, '0px'] }, inlineEditTiming);
+    return;
+  }
+  // The saved rows are already in place. Collapse only the remaining draft space.
+  last.insertAdjacentHTML('afterend', inlineSubtasksHTML);
+  const panel = last.nextElementSibling;
+  panel.inert = true;
+  panel.querySelector('.task-subtask-inputs').append(before.sparePrompt);
+  const closing = animateClosingInlinePanel(panel, remaining);
+  const shift = before.spareTop - before.sparePrompt.getBoundingClientRect().top;
+  before.sparePrompt.animate({ translate: [`0 ${shift}px`, 'none'] }, inlineEditTiming);
+  const remove = () => { if (panel.inert) panel.remove(); };
+  void closing.finished.then(remove, remove);
+}
+
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
   if (!list) return;
@@ -1840,6 +1939,7 @@ function addTask(listId) {
   const draft = activeTasks.firstElementChild;
   const titleInput = draft.querySelector('[name="title"]');
   const detailsInput = draft.querySelector('[name="details"]');
+  const subtaskGroup = draft.querySelector('.task-subtask-inputs');
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
@@ -1855,13 +1955,26 @@ function addTask(listId) {
     if (saveDraft) {
       const { tasks } = current().lists.find(list => list.id === listId);
       const [task, ...children] = tasks.slice(0, 1 + subtasks.length);
+      const height = !reduce.matches && draft.getBoundingClientRect().height;
+      let before;
+      if (height) {
+        const firstChild = [...subtaskGroup.querySelectorAll('textarea')].find(input => input.value.trim());
+        const sparePrompt = subtaskGroup.lastElementChild;
+        before = {
+          height, details: inlineDetailsLayout(detailsInput.parentElement, detailsInput), sparePrompt,
+          firstChildTop: firstChild?.getBoundingClientRect().top,
+          spareTop: sparePrompt.getBoundingClientRect().top,
+        };
+      }
       draft.outerHTML = taskHTML(task, listId) + children.map(child => taskHTML(child, listId, task.id)).join('');
+      if (before) {
+        const card = activeTasks.querySelector(`[data-task="${id}"]`);
+        const last = children.length ? activeTasks.querySelector(`[data-task="${children.at(-1).id}"]`) : card;
+        animateSavedTaskDraft(card, last, before);
+      }
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
-      draft.inert = true;
-      const collapse = !reduce.matches && draft.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');
-      if (collapse) collapse.finished.then(() => { if (draft.inert) draft.remove(); }, () => {});
-      else draft.remove();
+      collapseInlinePanel(draft, () => draft.remove());
       if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
@@ -1878,7 +1991,7 @@ function addTask(listId) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
-  const readSubtasks = watchSubtaskInputs(draft.querySelector('.task-subtask-inputs'), events);
+  const readSubtasks = watchSubtaskInputs(subtaskGroup, events);
   watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
@@ -2051,14 +2164,14 @@ function restoreWorkspace(workspace) {
 }
 const taskMoveTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
 
-function animateTaskRows(cards, entering, delay = 0) {
+function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTiming) {
   const heights = cards.map(card => card.getBoundingClientRect().height);
   return cards.map((card, index) => {
     // Change the occupied space and clip the row at the same rate.
     const collapsed = { marginBlockEnd: `-${heights[index]}px`, clipPath: 'inset(0 0 100%)' };
     const expanded = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
     const frames = entering ? [collapsed, expanded] : [expanded, collapsed];
-    return card.animate(frames, { ...taskMoveTiming, delay });
+    return card.animate(frames, { ...timing, delay });
   });
 }
 
@@ -2145,9 +2258,9 @@ function toggleTask(task, completed) {
   const childIds = new Set(taskChildren(list.tasks, taskId).map(child => child.id));
   const peers = [...task.parentElement.querySelectorAll(':scope > [data-task]')];
   const moving = card => card === task || childIds.has(card.dataset.task);
-  const rows = peers.filter(moving).map(card => ({
-    card, id: card.dataset.task, nextId: card.nextElementSibling?.dataset.task,
-  }));
+  const rows = peers.flatMap((card, index) => moving(card) ? [{
+    card, id: card.dataset.task, nextId: peers[index + 1]?.dataset.task,
+  }] : []);
   const animate = !reduce.matches && (completed || task.closest('.completed-section[open]'));
   const scrollTop = task.closest('.list-body').scrollTop;
   let focus = animate ? null : `[data-task="${taskId}"] input`;

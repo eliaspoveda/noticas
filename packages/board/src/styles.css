@@ -22,6 +22,7 @@
   --field-line:light-dark(#73777c,#8e918f);
   --subtle:light-dark(#64686e,#9aa0a6);
   --task-ink:light-dark(#383b40,#c4c7c5);
+  --task-placeholder:light-dark(#6c6f74,#85898f);
   --hover-highlight:light-dark(#0000000d,#ffffff0b);
   --hover-highlight-transition:100ms ease;
   --scroll-thumb:light-dark(#a5a9ae,#777b80);
@@ -615,7 +616,7 @@ input.list-title-input[type="text"] {
   --task-highlight-inset:6px;
   --task-highlight-block-padding:8px;
 }
-.task,.completed-toggle {
+.task,.task-subtask-prompt,.completed-toggle {
   display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   isolation:isolate
 }
@@ -672,6 +673,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
     var(--task-highlight-inline-end)
 }
 .task-highlight,.task-drag-ghost { border-radius:0 }
+.task[data-parent-task] .task-highlight {
+  inset-inline:calc(-1 * (var(--task-circle-size) + var(--task-circle-gap) + 6px)) -6px;
+  border-radius:8px
+}
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
@@ -741,24 +746,34 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --task-child-indent:34px;
   --task-detail-size:14px;
   --task-detail-line-height:20px;
-  --task-detail-spacing:2px;
+  --task-detail-spacing:2px
+}
+.task,.task-subtask-prompt {
+  --task-row-padding:7px;
   position:relative;
-  padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
+  padding:var(--task-row-padding) var(--list-inset); padding-block-start:var(--task-row-top-padding,var(--task-row-padding));
+  border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
 .task[data-parent-task] {
   --task-indent:var(--task-child-indent);
   margin-inline-start:var(--task-indent)
 }
-/* Tighten the preceding row as soon as the nesting arrow is shown. */
+.task[data-parent-task]:not([hidden]) + .task[data-parent-task] {
+  --task-row-top-padding:calc(var(--task-row-padding) - var(--subtask-spacing-reduction,7px))
+}
+/* Keep parent and subtask rows close, including while previewing a drop. */
 .task:is([data-task],.task-completing,.task-reopening):not([data-parent-task]):has(
   + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
 ) {
-  --task-highlight-block-padding:3px;
   padding-block-end:2px
 }
+.task:not([data-parent-task]):has(+ .task>.task-drop-nesting-arrow.is-visible) {
+  --task-highlight-block-padding:3px
+}
 .task-drop-nesting-arrow {
-  position:absolute; inset-block-start:7px; inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
+  position:absolute; inset-block-start:var(--task-row-top-padding,var(--task-row-padding));
+  inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
@@ -784,6 +799,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
   min-height:0
 }
+.task.task-drag-ghost[data-parent-task] { padding-inline:6px; border-radius:8px }
 .task-drag-ghost { background-color:var(--surface) }
 .task-drag-ghost.mouse-drag::before {
   content:''; position:absolute; inset:0; z-index:-1;
@@ -959,7 +975,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-prompt-input::placeholder { opacity:0 }
 .task-input-hint {
   position:absolute; top:var(--task-field-padding-block,0px); left:0;
-  color:var(--muted); pointer-events:none; user-select:none;
+  color:var(--task-placeholder); pointer-events:none; user-select:none;
   opacity:0; transition:opacity 120ms ease-out
 }
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
@@ -967,32 +983,30 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   display:grid; grid-template-rows:0fr; opacity:0;
   transition:grid-template-rows 200ms var(--ease),opacity 160ms ease
 }
-.task-details-prompt:not([inert]),.task-inline-subtasks { grid-template-rows:1fr; opacity:1 }
+:is(.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:1fr; opacity:1 }
 :is(.task-details-prompt,.task-inline-subtasks)>div { min-height:0; overflow:hidden }
 @starting-style {
-  .task-inline-subtasks { grid-template-rows:0fr; opacity:0 }
+  .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
 }
-.task.task-subtask-editor { min-height:0; padding-block:0 7px }
+.task.task-subtask-editor { min-height:0; padding-block:0; border-block:0 }
 .task-subtask-editor>.task-text { grid-column:2 }
 .task-subtask-prompt {
-  --task-text-offset:calc(var(--task-circle-size) + var(--task-circle-gap));
-  position:relative; margin-block-start:6px;
-  margin-inline-start:calc(var(--task-child-indent) - var(--task-text-offset));
+  margin-inline-start:calc(var(--task-child-indent) - var(--task-circle-size) - var(--task-circle-gap));
+  padding-inline:0; border-inline:0;
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
-.task-subtask-prompt .task-field textarea { padding-inline-start:var(--task-text-offset) }
-.task-subtask-prompt .task-input-hint { left:auto; inset-inline-start:var(--task-text-offset) }
-.task-subtask-prompt > .task-check {
-  position:absolute; inset-block-start:0; inset-inline-start:0; pointer-events:none;
-  width:var(--task-circle-size); height:var(--task-title-line-height); margin:0; padding:0
+.task-subtask-prompt>.task-check { pointer-events:none }
+:where(.task-subtask-prompt:has(textarea:placeholder-shown),.task-screen-add-subtask,
+  .task-screen-subtask-draft:has(textarea:placeholder-shown))>.task-check>span {
+  color:var(--task-placeholder)
 }
-.task-subtask-prompt > .task-check > span { align-self:center; margin-block-start:0 }
 @media(max-width:720px) { .task-subtask-prompt { display:none } }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:7px; color:var(--danger); font-size:12px; line-height:1.5 }
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
 .task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
+.task p.task-field>.task-inline-input::placeholder { color:var(--task-placeholder); opacity:1 }
 .task-text,#task-screen textarea,.list-head>.task-add-button { font-family:"Google Sans",Arial,"Helvetica Neue",sans-serif }
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
@@ -1155,7 +1169,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen textarea[name="details"] {
   min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
 }
-#task-screen textarea::placeholder { color:var(--muted) }
+#task-screen textarea:not([name="title"])::placeholder { color:var(--task-placeholder); opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:10px
@@ -1164,7 +1178,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-subtasks { list-style:none; margin:0; padding:0 }
 .task-screen-add-subtask:not([hidden]) {
   align-items:center; width:100%; min-height:48px; padding:0;
-  border-radius:4px; color:var(--muted); font-size:16px; text-align:start
+  border-radius:4px; color:var(--task-placeholder); font-size:16px; text-align:start
 }
 .task-screen-add-subtask[hidden] { display:none }
 #task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
@@ -1513,7 +1527,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .board-navigation { --board-chevron-size:48px }
   .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
   .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:44px }
-  .task { min-height:48px }
+  .task,.task-subtask-prompt { min-height:48px }
+  .task[data-parent-task]:not([hidden]) + .task[data-parent-task] {
+    --subtask-spacing-reduction:6px;
+    min-height:44px
+  }
   .task-check {
     --task-check-height:48px;
     --task-check-extension:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
@@ -1523,17 +1541,25 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     padding-inline-start:var(--task-check-extension)
   }
   .task-check>span { align-self:start; margin-top:calc(7px + (var(--task-title-line-height) - var(--task-ring-size)) / 2) }
+  .task[data-parent-task]:has(+ .task[data-parent-task]:not([hidden]))>.task-check {
+    --task-check-height:44px;
+    margin-block-end:4px
+  }
   /* Keep the full completion hit area without letting it set the group spacing. */
   :is(.task[data-task]:not([data-parent-task]),.task-drag-group>.task:first-child):has(
     + .task[data-parent-task], + .task>.task-drop-nesting-arrow.is-visible
   ) .task-check {
     margin-block-end:-4px
   }
-  .task[data-parent-task]:has(
-    + .task[data-parent-task]:not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
+  :is(.task[data-parent-task],.task-subtask-prompt):has(
+    + :is(.task[data-parent-task],.task-subtask-prompt):not([hidden]), + .task>.task-drop-nesting-arrow.is-visible
   ) {
     --task-highlight-block-padding:1px;
     padding-block-end:0
+  }
+  /* Match the tighter spacing after a saved subtask without resizing that row as the editor opens. */
+  .task[data-parent-task]+.task-inline-subtasks .task-subtask-editor {
+    margin-block-start:calc(-1 * var(--task-row-padding))
   }
   .completed-toggle { min-height:44px }
 }

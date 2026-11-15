@@ -217,11 +217,13 @@ function taskPromptFieldHTML(field, hint, label = hint) {
 
 export function taskSubtaskPromptHTML() {
   return `<div class="task-subtask-prompt">
-    ${taskPromptFieldHTML('subtask', t.addSubtask, t.subtaskTitle)}${taskCheckHTML()}
+    ${taskCheckHTML()}${taskPromptFieldHTML('subtask', t.addSubtask, t.subtaskTitle)}
   </div>`;
 }
 
-export const taskSubtaskGroupHTML = '<div class="task-subtask-inputs"></div>';
+export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
+  <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
+</div></div>`;
 
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
@@ -230,7 +232,7 @@ export function taskDraftHTML() {
       <div class="task-text">
         <span class="task-highlight" aria-hidden="true"></span>
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
-        ${taskSubtaskGroupHTML}
+        <div class="task-subtask-inputs"></div>
       </div>
     </article>
   </div>`;

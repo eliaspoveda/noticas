@@ -114,6 +114,9 @@ export function attachTaskDrag({
   }
   function ghostRect({ element, highlight, children }) {
     const rect = highlight.getBoundingClientRect();
+    if (!children.length && element.dataset.parentTask) {
+      return { left: rect.left, width: rect.width, top: rect.top, height: rect.height, gutterStart: 0, gutterEnd: 0 };
+    }
     const { left, right, width } = scrollerFor(listFor(element)).getBoundingClientRect();
     // The hover band includes the scrollbar gutter, outside the row's content.
     const leftGutter = Math.max(0, rect.left - left);
@@ -364,6 +367,10 @@ export function attachTaskDrag({
     drag = null;
     input.release();
     if (!previous.active) return;
+    const ghostStyle = !reducedMotion() && !previous.children.length ? getComputedStyle(previous.ghost) : null;
+    const ghostShape = ghostStyle && Object.fromEntries(
+      ['width', 'height', 'paddingInlineStart', 'paddingInlineEnd', 'paddingBlockStart', 'borderRadius'].map(property => [property, ghostStyle[property]])
+    );
     const before = reducedMotion() ? null : positions();
     const heights = before && listHeights(previous.list, destination.list);
     const statusCards = !cancelled && previous.completed !== destination.completed ? [previous.element, ...previous.children
@@ -406,6 +413,11 @@ export function attachTaskDrag({
     if (before) flip(before, previous.element);
     const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
+    if (ghostShape && (previous.element.dataset.parentTask ?? null) !== previous.parentId) {
+      const destinationStyle = getComputedStyle(previous.ghost);
+      const destinationShape = Object.fromEntries(Object.keys(ghostShape).map(property => [property, destinationStyle[property]]));
+      previous.ghost.animate([ghostShape, destinationShape], { ...TASK_LAYOUT_MOTION, easing: TASK_LANDING_EASING });
+    }
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;

@@ -103,6 +103,11 @@ export function groupTasks(tasks) {
 export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
+export function parentForNewSubtasks(task, tasks) {
+  const parent = tasks.find(candidate => candidate.id === task.parentId) ?? task;
+  return canAddSubtasks(parent, tasks) ? parent : null;
+}
+
 function addSubtasks(tasks, parent, subtasks) {
   if (!subtasks.length || !canAddSubtasks(parent, tasks)) return;
   const children = subtasks.map(fields => ({ id: fields.id || uid(), ...taskValue(fields), done: false, parentId: parent.id }));
@@ -277,7 +282,12 @@ export function transition(current, action) {
     case 'task.edit': {
       if (!item) break;
       Object.assign(item, taskValue(action));
-      if (action.subtasks) addSubtasks(list.tasks, item, action.subtasks);
+      if (action.subtasks?.length) {
+        const parent = action.subtaskParentId ? parentForNewSubtasks(item, list.tasks) : item;
+        if (parent && (!action.subtaskParentId || parent.id === action.subtaskParentId)) {
+          addSubtasks(list.tasks, parent, action.subtasks);
+        }
+      }
       break;
     }
     case 'task.toggle': {

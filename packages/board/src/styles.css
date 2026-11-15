@@ -194,6 +194,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .icon-button>.account-avatar { width:24px; height:24px }
 .task-search {
   --search-width:min(30vw,240px);
+  --search-results-gutter:10px;
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0;
   transition:width 220ms var(--ease),margin-inline-end 220ms var(--ease),opacity 160ms ease
 }
@@ -210,9 +211,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-field input:focus-visible { outline-offset:-2px }
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:max(100%,320px); display:flex; flex-direction:column;
-  max-height:min(55dvh,480px); overflow:hidden; padding:8px 10px;
+  max-height:min(55dvh,480px); overflow:hidden; padding:8px var(--search-results-gutter);
   border:1px solid var(--panel-line); border-radius:var(--panel-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
+.search-panel:has([data-action="search.open"]) { padding-inline:0 }
 :is(#task-search-screen,#editor:has(>.new-list-page),#task-screen:has(.fullscreen-primary-action)) {
   inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
   width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
@@ -226,7 +228,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #task-search-screen::backdrop { background:transparent }
 #editor:has(>.new-list-page)::backdrop { background:var(--paper) }
 #task-search-screen .task-search {
-  display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--board-gutter) 0;
+  --search-results-gutter:var(--board-gutter);
+  display:flex; flex-direction:column; gap:8px; width:100%; height:100%; padding:8px var(--search-results-gutter) 0;
   margin-inline-end:0; opacity:1; transition:none
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -250,21 +253,23 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
   border:0; border-radius:0; background:none; box-shadow:none
 }
+#task-search-screen .search-panel:has([data-action="search.open"]) { margin-inline:calc(-1 * var(--search-results-gutter)) }
 #task-search-screen .search-results { flex:1; padding-block-end:8px }
 .search-status { margin:0; padding:8px 10px; color:var(--muted); line-height:1.45 }
 .search-results {
   list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
   scrollbar-width:thin
 }
-.search-results>li+li {
-  border-block-start:1px solid var(--panel-line); padding-block-start:4px
-}
-.search-results>li:not(:last-child) { padding-block-end:4px }
+.search-results>li+li { border-block-start:1px solid var(--panel-line) }
 .search-result {
   --hover-highlight:var(--selected);
   display:grid; gap:3px; width:100%; min-height:44px; padding:10px 6px; border-radius:8px;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
+[data-action="search.open"] { padding-inline:calc(var(--search-results-gutter) + 6px); border-radius:0 }
+[data-action="search.open"]::after { border-radius:0 }
+.search-results>li+li>[data-action="search.open"] { padding-block-start:14px }
+.search-results>li:not(:last-child)>[data-action="search.open"] { padding-block-end:14px }
 .search-result:active,
 :where(:root:not(.pointer-focus)) .search-result:focus-visible {
   --hover-highlight-opacity:1
@@ -277,6 +282,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-history-heading h2 { margin:0; color:var(--muted); font-size:13px; font-weight:600 }
 .search-history-heading button { min-height:44px; padding-inline:8px; border-radius:8px; color:var(--muted) }
 .search-history-row { display:flex; align-items:center; gap:4px }
+.search-history-row+.search-history-row { padding-block-start:4px }
+.search-history-row:not(:last-child) { padding-block-end:4px }
 .search-history-row .search-result { flex:1; min-width:0 }
 .search-history-row .search-result>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .search-history-row .icon-button { flex:none; width:44px; height:44px }

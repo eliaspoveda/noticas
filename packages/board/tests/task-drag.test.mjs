@@ -440,7 +440,9 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     const box = child.getBoundingClientRect();
     child.highlight.getBoundingClientRect = () => {
       const rect = child.getBoundingClientRect();
-      return { ...rect, right: rect.right - 12, width: rect.width - 12, height: child.dataset.parentTask ? 104 : rect.height - 6 };
+      const indent = child.dataset.parentTask ? 45 : 0;
+      return { ...rect, left: rect.left + indent, right: rect.right - 12,
+        width: rect.width - indent - 12, height: child.dataset.parentTask ? 104 : rect.height - 6 };
     };
     const y = box.top + 20;
     const startX = box.left + 20;
@@ -488,7 +490,8 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
-    assert.equal(f.floating[0].style.width, '268px');
+    assert.equal(f.floating[0].style.width, '245px');
+    assert.equal(f.floating[0].style['--task-drag-gutter-end'], '22px');
     assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);

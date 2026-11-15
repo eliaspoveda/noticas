@@ -1,3 +1,9 @@
+function roundedLeadingBand(width, height, radius, color, opacity, rtl) {
+  // Extend the rounded rectangle past the trailing edge and let the SVG crop it square.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect x="${rtl ? -radius : 0}" width="${width + radius}" height="${height}" rx="${radius}" fill="${color}" opacity="${opacity}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 export function trackScrollbarHighlights(board) {
   const highlights = new Set();
   let painted = new Set();
@@ -19,11 +25,7 @@ export function trackScrollbarHighlights(board) {
         highlights.delete(highlight);
         continue;
       }
-      // Indented rows have their own inset, rounded highlight; do not paint a full-width band.
-      if (highlight.matches('.task-highlight') && highlight.closest('.task[data-parent-task]')) {
-        highlights.delete(highlight);
-        continue;
-      }
+      const isIndented = highlight.matches('.task[data-parent-task] > .task-highlight');
       const isCompletedToggle = highlight.matches('.completed-toggle');
       const isSearchCue = highlight.matches('.search-target-cue');
       const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : null);
@@ -38,17 +40,28 @@ export function trackScrollbarHighlights(board) {
         const { paddingInlineEnd } = getComputedStyle(body);
         lists.set(body, {
           hasGutter: body.offsetWidth > body.clientWidth || parseFloat(paddingInlineEnd) > 0,
-          top: body.getBoundingClientRect().top,
+          rect: body.getBoundingClientRect(),
           bands: [],
         });
       }
-      const { hasGutter, top: bodyTop, bands } = lists.get(body);
+      const { hasGutter, rect: bodyRect, bands } = lists.get(body);
       if (!hasGutter) continue;
-      const { top, height } = highlight.getBoundingClientRect();
-      const fill = isSearchCue ? 'var(--search-target-cue-fill)' : 'var(--hover-highlight)';
-      const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
+      const { left, right, top, height } = highlight.getBoundingClientRect();
+      const y = top - bodyRect.top;
       // Paint the row and gutter together so their edges cannot round to different pixels.
-      const band = `linear-gradient(${color},${color}) left ${top - bodyTop}px / 100% ${height}px no-repeat`;
+      let band;
+      if (isIndented) {
+        const rtl = style.direction === 'rtl';
+        const width = rtl ? right - bodyRect.left : bodyRect.right - left;
+        if (width <= 0 || height <= 0) continue;
+        const radius = parseFloat(style.borderStartStartRadius);
+        const image = roundedLeadingBand(width, height, radius, style.color, opacity, rtl);
+        band = `${image} ${rtl ? 'left' : 'right'} ${y}px / ${width}px ${height}px no-repeat`;
+      } else {
+        const fill = isSearchCue ? 'var(--search-target-cue-fill)' : 'var(--hover-highlight)';
+        const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
+        band = `linear-gradient(${color},${color}) left ${y}px / 100% ${height}px no-repeat`;
+      }
       if (isSearchCue) bands.unshift(band);
       else bands.push(band);
       nextHighlights.add(highlight);

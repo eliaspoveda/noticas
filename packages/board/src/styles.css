@@ -52,7 +52,7 @@
   --toolbar-highlight-size:36px;
   --list-inset:8px;
   --list-action-width:36px;
-  --list-menu-overhang:8px;
+  --list-menu-overhang:0px;
   font-family:Arial,"Helvetica Neue",sans-serif;
   font-size:14px;
   color:var(--ink);
@@ -597,7 +597,10 @@ input.list-title-input[type="text"] {
   justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
 }
 .list-head:where(:has(.list-title-input))>.task-add-button { display:none }
-.list-head>[data-action="list.menu"] { grid-area:1 / 2; z-index:1; border-radius:8px }
+.list-head>[data-action="list.menu"] {
+  grid-area:1 / 2; z-index:1; border-radius:8px;
+  margin-inline-end:calc(-1 * var(--list-menu-overhang))
+}
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:41; width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:12px 0 }
 .control-tooltip.above { padding-block:0 12px }
@@ -672,8 +675,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 .task-highlight,.task-drag-ghost { border-radius:0 }
 .task[data-parent-task] .task-highlight {
-  inset-inline:calc(var(--list-inset) - 6px);
-  border-radius:8px
+  inset-inline-start:calc(var(--list-inset) - 6px);
+  border-start-start-radius:8px; border-end-start-radius:8px;
+  color:var(--hover-highlight); background:currentColor
 }
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
@@ -786,7 +790,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   padding-block:calc(var(--task-row-padding) - 1px);
   min-height:0
 }
-.task.task-drag-ghost[data-parent-task] { padding-inline:6px; border-radius:8px }
+.task.task-drag-ghost[data-parent-task] {
+  padding-inline:6px calc(var(--list-inset) + var(--task-drag-gutter-end));
+  border-start-start-radius:8px; border-end-start-radius:8px
+}
 .task-drag-ghost { background-color:var(--surface) }
 .task-drag-ghost.mouse-drag::before {
   content:''; position:absolute; inset:0; z-index:-1;
@@ -896,8 +903,9 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-text { min-width:0 }
 .task-title {
   --task-menu-size:28px;
-  /* The task border adds 1px to the title inset relative to the list header. */
-  --task-menu-inset:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px);
+  /* The title sits one border and one scrollbar gutter inside the header edge. */
+  --task-menu-inset:calc((var(--list-action-width) - var(--task-menu-size)) / 2
+    - var(--list-menu-overhang) - var(--list-menu-gutter,var(--task-drag-gutter-end,0px)) - 1px);
   position:relative
 }
 .task-title>.icon-button {
@@ -906,7 +914,6 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0;
   border-radius:8px
 }
-.task-title:has(>.is-editing)>.icon-button { visibility:hidden }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title>[data-action="task.menu"]::after { background:light-dark(#00000014,#ffffff14) }
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
@@ -916,7 +923,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task-title-text { display:block }
 @media (width > 720px) {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .task:is(:hover,:has([data-action="task.menu"][aria-expanded="true"])) .task-title-text,
+    .task:is(:hover,:has(.task-field.is-editing,[data-action="task.menu"][aria-expanded="true"])) .task-title-text,
   :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task:is(:focus-visible,:has(:focus-visible)) .task-title-text,
   :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
@@ -940,7 +947,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
-    .task:hover .task-title>.icon-button,
+    .task:is(:hover,:has(.task-field.is-editing)) .task-title>.icon-button,
   :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task:is(:focus-visible,:has(:focus-visible)) .task-title>.icon-button { opacity:1; pointer-events:auto }
 }
@@ -956,6 +963,11 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   padding:var(--task-field-padding-block,0px) 0; border:0;
   border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit;
   resize:none; overflow:hidden; cursor:text
+}
+@media (width > 720px) {
+  .task-title textarea.task-inline-input {
+    padding-inline-end:max(0px,calc(var(--task-menu-inset) + var(--task-menu-size) + 4px))
+  }
 }
 .task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
 .task-prompt-input::placeholder { opacity:0 }
@@ -1570,16 +1582,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   :root:not([data-platform="android"]) .task p a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
-  :root:not([data-platform="android"]) { --list-inset:17px }
+  :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .list-head h2:has(>.list-title-drag) { display:block }
   :root:not([data-platform="android"]) .list-head>.task-add-button {
     --task-add-menu-space:0px;
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline-end:calc(var(--task-highlight-inset) - var(--list-inset))
-  }
-  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] {
-    margin-inline-end:calc(-1 * var(--list-menu-overhang))
   }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }

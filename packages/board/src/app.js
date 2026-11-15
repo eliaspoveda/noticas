@@ -933,6 +933,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
       settleListReturn?.();
       settleTaskStatus?.();
       closeMenu(false);
+      listPadding?.refreshScrollbarHighlights();
     },
   };
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
@@ -941,6 +942,8 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
       onPreview: (id, index) => listNavigation?.previewOrder(id, index), onFinish }),
     attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren,
+      // Hover can stay on the same row through a drop, so its opacity may never transition.
+      onSettle: () => listPadding?.refreshScrollbarHighlights(),
       onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
@@ -1026,11 +1029,15 @@ function observeListPadding(board, onResize) {
       // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
       const overflowing = style && Math.round(content.offsetHeight + parseFloat(style.paddingBottom)) - body.clientHeight
         > (parseFloat(style.getPropertyValue('--list-end-gap')) || 0);
-      return { body, clearance, overflowing };
+      const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
+      return { body, clearance, overflowing, menuGutter };
     });
-    for (const { body, clearance, overflowing } of listMeasurements) {
+    for (const { body, clearance, overflowing, menuGutter } of listMeasurements) {
       const { style } = body;
       if (!hasListScrollbar) body.parentElement.toggleAttribute('data-overflowing', overflowing);
+      if (style.getPropertyValue('--list-menu-gutter') !== menuGutter) {
+        style.setProperty('--list-menu-gutter', menuGutter);
+      }
       if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         style.setProperty('--list-bottom-clearance', clearance);
       }

@@ -21,7 +21,7 @@ function copyTaskCard(element) {
 export function attachTaskDrag({
   board, onDrop, announce, reducedMotion, pulse,
   getChildIds = () => [], previewChildren = () => true, canStart = () => true, onStart = () => {},
-  onListPreview = () => {}, onFinish = () => {},
+  onListPreview = () => {}, onFinish = () => {}, onSettle = () => {},
 }) {
   let drag = null;
   let settlePrevious;
@@ -114,17 +114,19 @@ export function attachTaskDrag({
   }
   function ghostRect({ element, highlight, children }) {
     const rect = highlight.getBoundingClientRect();
-    if (!children.length && element.dataset.parentTask) {
-      return { left: rect.left, width: rect.width, top: rect.top, height: rect.height, gutterStart: 0, gutterEnd: 0 };
-    }
     const { left, right, width } = scrollerFor(listFor(element)).getBoundingClientRect();
     // The hover band includes the scrollbar gutter, outside the row's content.
     const leftGutter = Math.max(0, rect.left - left);
     const rightGutter = Math.max(0, right - rect.right);
     const rtl = getComputedStyle(highlight).direction === 'rtl';
+    const gutterEnd = rtl ? leftGutter : rightGutter;
+    if (!children.length && element.dataset.parentTask) {
+      return { left: rtl ? left : rect.left, width: rect.width + gutterEnd, top: rect.top, height: rect.height,
+        gutterStart: 0, gutterEnd };
+    }
     // The joined placeholder starts at the row edge, above the individual text highlight.
     return { left, width, top: children.length ? element.getBoundingClientRect().top : rect.top, height: rect.height,
-      gutterStart: rtl ? rightGutter : leftGutter, gutterEnd: rtl ? leftGutter : rightGutter };
+      gutterStart: rtl ? rightGutter : leftGutter, gutterEnd };
   }
   function sizeGhostToHighlight(task, rect = ghostRect(task)) {
     const { element, ghost, children } = task;
@@ -425,6 +427,7 @@ export function attachTaskDrag({
       previous.element.classList.remove('task-drop-placeholder');
       for (const { ghost } of childLandings) ghost.remove();
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
+      onSettle();
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
       else previous.arrow.remove();
       if (!previous.element.isConnected) return;

@@ -38,7 +38,7 @@ export function showTaskScreen({
           </button>
           <label class="task-screen-subtask-draft" hidden>
             ${taskCheckHTML()}
-            <textarea aria-label="${t.subtaskTitle}" placeholder="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
+            <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
         </div>
         <span class="sr-only" data-title-error role="status"></span>
@@ -111,7 +111,7 @@ export function showTaskScreen({
     row.className = 'task-screen-subtask';
     row.dataset.taskId = subtask.id;
     row.innerHTML = `${taskCheckHTML(subtask)}
-      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.subtaskTitle}"` : ''}></textarea>`;
+      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');
     field.value = subtask.title;

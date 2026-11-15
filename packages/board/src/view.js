@@ -70,9 +70,9 @@ function categoryNavigationHTML({ categories }, cat) {
           <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
         </div>
         <div class="search-panel" hidden>
-          ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}" hidden`)}
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
           <ul class="search-results" role="list" hidden></ul>
+          ${button('search.clear-recent', t.clearRecentSearches, null, '', `aria-label="${t.clearRecentSearchesLabel}" hidden`)}
         </div>
       </form>
       ${iconButton('settings', t.settings, 'gear', dialogAttrs, null)}

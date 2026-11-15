@@ -319,15 +319,24 @@ export function transition(current, action) {
       break;
     }
     case 'undo': {
-      const last = trash.at(-1);
-      if (!last) break;
-      const parentCategory = categories.find(c => c.id === last.categoryId);
-      const parentList = parentCategory?.lists.find(c => c.id === last.listId);
-      const items = last.kind === 'category' ? categories : last.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
+      const entryIndex = action.deletedId === undefined ? trash.length - 1
+        : trash.findIndex(entry => entry.entity.id === action.deletedId);
+      if (entryIndex < 0) break;
+      const entry = trash[entryIndex];
+      const parentCategory = categories.find(c => c.id === entry.categoryId);
+      const parentList = parentCategory?.lists.find(c => c.id === entry.listId);
+      const items = entry.kind === 'category' ? categories : entry.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
       if (!items) throw new Error('Restore the containing category or list first.');
-      items.splice(Math.min(last.index, items.length), 0, last.entity);
-      state.selectedId = last.kind === 'category' ? last.entity.id : last.categoryId;
-      trash.pop();
+      let index = entry.index;
+      // Replay later deletions from this collection with the restored item present.
+      for (const later of trash.slice(entryIndex + 1)) {
+        if (later.kind !== entry.kind || later.categoryId !== entry.categoryId || later.listId !== entry.listId) continue;
+        if (later.index < index) index--;
+        else later.index++;
+      }
+      items.splice(Math.min(index, items.length), 0, entry.entity);
+      state.selectedId = entry.kind === 'category' ? entry.entity.id : entry.categoryId;
+      trash.splice(entryIndex, 1);
       break;
     }
     case 'haptics': state.haptics = Boolean(action.enabled); break;

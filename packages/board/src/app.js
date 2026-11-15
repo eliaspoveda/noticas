@@ -44,7 +44,7 @@ const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   passwordSync: account.passwordSync,
   canApply: canApplySync,
-  applyWorkspace(workspace) { state = workspace; toast = null; renderApp(); },
+  applyWorkspace(workspace) { state = workspace; toast = null; undoToasts = []; renderApp(); },
   changed: refreshStatus,
 }) : null;
 const loaded = sync ? null : load(storage);
@@ -53,6 +53,8 @@ let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let menuExit = null;
 let toast = null;
+let undoToasts = [];
+const toastLimit = 3;
 const listArrivals = new Map();
 let dialogReturn = null;
 let dialogMotion = [];
@@ -90,7 +92,7 @@ const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const notificationHome = notification.parentElement;
-let renderedToastHTML = '';
+const toastElements = new Map();
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
   dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
@@ -150,17 +152,16 @@ function showWorkspaceLimit(message) {
     alert.textContent = message;
     return;
   }
-  // Let the action restore its previous undo notification before showing the error.
-  queueMicrotask(() => {
-    const previous = toast?.limit ? toast.previous : toast;
-    toast = { ...previous, message, limit: true, previous, pending: false };
-    renderToast();
-    announce(message);
-  });
+  showActionError(message);
 }
-function dispatch(action, { render = true, message = '', focus = null, banner, arrival, afterRender } = {}) {
+function showActionError(message) {
+  toast = { message, error: true, inCategoryManager: categoryManager.open };
+  renderToast();
+  announce(message);
+}
+function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender } = {}) {
   if (render) activeInlineEdit?.();
-  const undone = action.type === 'undo' ? state.trash.at(-1) : null;
+  const undone = action.type === 'undo' ? state.trash.find(entry => entry.entity.id === action.deletedId) : null;
   const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
   const deletingList = action.type === 'list.delete';
@@ -197,21 +198,21 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
   try { state = transition(state, action); persist(action.type === 'category.select'); }
   catch (error) {
     if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
+    else if (action.type === 'undo') showActionError(error.message);
     else announce(error.message);
     return false;
   }
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
-  if (toast?.limit) {
-    toast = toast.previous;
-    if (!render) renderToast();
-  }
-  if (banner !== undefined) {
-    if (banner) banner.pending = true;
-    toast = banner;
-    if (!render) renderToast();
+  if (toast?.error || banner) toast = null;
+  if (dismissBanner) undoToasts = undoToasts.filter(entry => entry !== dismissBanner);
+  if (banner) {
+    banner.pending = true;
+    if (banner.undoAction) undoToasts.unshift(banner);
+    else toast = banner;
   }
   if (render) renderApp(banner ? null : focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
+  else renderToast();
   const motion = [];
   if (banner && menuExit) motion.push(menuExit.finished);
   if (!reduce.matches && banner?.inCategoryManager && categoryManager.open) {
@@ -294,13 +295,17 @@ function dispatch(action, { render = true, message = '', focus = null, banner, a
 
   function finishBanner(focused) {
     if (banner) {
+      if (banner.undoAction ? !undoToasts.includes(banner) : toast !== banner) return;
       banner.pending = false;
-      if (toast !== banner) return;
+      let visible = 0;
+      undoToasts = undoToasts.filter(entry => entry.pending || ++visible <= toastLimit);
       renderToast();
+      if (banner.undoAction && !undoToasts.includes(banner)) return;
       if (focus) requestAnimationFrame(() => {
         const active = document.activeElement;
-        if (toast === banner && (active === focused || (active === document.body && !focused?.isConnected))) {
-          document.querySelector(focus)?.focus({ preventScroll: true });
+        if (toastElements.has(banner) && (active === focused || (active === document.body && !focused?.isConnected))) {
+          const scope = banner.undoAction ? toastElements.get(banner) : document;
+          scope.querySelector(focus)?.focus({ preventScroll: true });
         }
       });
     }
@@ -361,7 +366,8 @@ function selectCategory(id, onSelected = () => focusCategory(id), { promote = fa
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
-  if (!toast?.listMove) toast = null;
+  toast = null;
+  undoToasts = undoToasts.filter(entry => entry.listMove);
   const previousPromotion = promotedCategoryId;
   promotedCategoryId = promote ? id : null;
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) {
@@ -635,28 +641,30 @@ function moveListToCategory(listId, toCategoryId, arrival) {
   });
 }
 
-function undoListMove() {
-  const move = toast?.listMove;
+function undoListMove(banner) {
+  const move = banner?.listMove;
   if (!move) return;
   const source = state.categories.find(cat => cat.id === move.categoryId);
   const destination = state.categories.find(cat => cat.id === move.toCategoryId);
   const list = source?.lists.find(list => list.id === move.listId);
-  if (!destination || !list) {
-    toast = null;
-    return renderToast();
-  }
+  const latest = undoToasts.find(entry => entry.listMove?.listId === move.listId);
+  if (latest !== banner) return showActionError(t.undoLatestListMove);
+  if (!destination) return showActionError(t.undoListMoveMissingCategory);
+  if (!list) return showActionError(t.undoListMoveMissingList);
   if (dispatch({ type: 'list.move', ...move, selectDestination: true }, {
-    banner: null,
+    dismissBanner: banner,
     afterRender: showRestoredList,
   })) pulse();
 
   function showRestoredList() {
     const board = app.querySelector('#board');
-    board.focus({ preventScroll: true });
+    const focus = categoryManager.open ? categoryManager.querySelector('[data-action="category.manage-close"]') : board;
+    focus.focus({ preventScroll: true });
     const restored = board.querySelector(`[data-list="${list.id}"]`);
     if (!restored) return;
     showList(list.id);
     restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+    if (categoryManager.open) return;
     const handle = restored.querySelector('[data-drag]');
     const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}:not([hidden])`);
     if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
@@ -1062,29 +1070,40 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function renderToast() {
-  const visibleToast = toast?.pending ? null : toast;
-  const categoryActions = visibleToast?.inCategoryManager && categoryManager.open
+  const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
+  const categoryActions = categoryManager.open && entries.some(entry => entry.inCategoryManager)
     ? categoryManager.querySelector('.dialog-actions') : null;
   if (categoryActions) {
     if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
   } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
-  if (visibleToast) {
-    const html = toastHTML(visibleToast, state.trash.length > 0);
-    if (html !== renderedToastHTML) {
-      hideTooltip(notification);
-      notification.innerHTML = html;
-      renderedToastHTML = html;
+  for (const [entry, element] of toastElements) {
+    if (entries.includes(entry)) continue;
+    hideTooltip(element);
+    element.remove();
+    toastElements.delete(entry);
+  }
+  for (const [index, entry] of entries.entries()) {
+    let element = toastElements.get(entry);
+    if (!element) {
+      element = document.createElement('div');
+      element.className = 'toast';
+      element.innerHTML = toastHTML(entry, `toast-message-${uid()}`);
+      toastElements.set(entry, element);
     }
-  } else hideTooltip(notification);
-  notification.inert = !visibleToast;
-  notification.classList.toggle('toast-pending', Boolean(toast?.pending));
-  notification.classList.toggle('toast-visible', Boolean(visibleToast));
+    const position = notification.children[index];
+    if (element !== position) notification.insertBefore(element, position || null);
+  }
 }
 
-function dismissUndoToast() {
-  if (!toast?.undoAction) return;
-  toast = toast.limit ? { message: toast.message, limit: true, previous: null } : null;
+function dismissUndoToasts() {
+  if (!undoToasts.length) return;
+  undoToasts = [];
   renderToast();
+}
+
+function toastFor(target) {
+  const element = target.closest('.toast');
+  return [toast, ...undoToasts].find(entry => element && toastElements.get(entry) === element);
 }
 
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
@@ -1827,7 +1846,7 @@ function removeEntity(kind, id, returnTo) {
   const doRemove = () => {
     if (dialog.open) closeDialog(true);
     const banner = {
-      message: p.deleted(entity.name), undoAction: 'undo',
+      message: p.deleted(entity.name), undoAction: 'undo', deletedId: entity.id,
       inCategoryManager: kind === 'category' && categoryManager.open,
     };
     const index = state.categories.indexOf(cat);
@@ -1973,6 +1992,7 @@ function restoreWorkspace(workspace) {
   storageError = '';
   state = workspace;
   toast = null;
+  undoToasts = [];
   closeDialog(true);
   renderApp();
   focusCategory();
@@ -2235,14 +2255,15 @@ function deleteTask(card) {
   const { task: taskId, listId } = card.dataset;
   const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   if (!task) return;
-  const banner = { message: p.deleted(task.title), undoAction: 'undo' };
-  dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '#toast [data-action="undo"]' });
+  const banner = { message: p.deleted(task.title), undoAction: 'undo', deletedId: taskId };
+  dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '.toast-undo' });
 }
 
-function undo() {
-  const deleted = state.trash.at(-1);
+function undo(banner) {
+  if (!banner) return;
+  const deleted = state.trash.find(entry => entry.entity.id === banner.deletedId);
   if (!deleted) return;
-  if (!dispatch({ type: 'undo' }, { banner: null })) return;
+  if (!dispatch({ type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner })) return;
   pulse();
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');
@@ -2291,7 +2312,7 @@ document.addEventListener('click', event => {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
     }); break;
     case 'category.add':
-      dismissUndoToast();
+      dismissUndoToasts();
       categoryNameDialog(null, target);
       break;
     case 'category.manage': manageCategories(); break;
@@ -2300,12 +2321,12 @@ document.addEventListener('click', event => {
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true }); break;
     case 'list.add':
-      dismissUndoToast();
+      dismissUndoToasts();
       addList(target);
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.reorder': openListReorder(menu.trigger); break;
-    case 'list.undo-move': undoListMove(); break;
+    case 'list.undo-move': undoListMove(toastFor(target)); break;
     case 'list.menu': showMenu('list', id, target); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
@@ -2313,7 +2334,7 @@ document.addEventListener('click', event => {
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
-      dismissUndoToast();
+      dismissUndoToasts();
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else addTask(id);
       break;
@@ -2329,13 +2350,16 @@ document.addEventListener('click', event => {
     case 'task.open': openTaskScreen(task); break;
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
-    case 'undo': undo(); break;
-    case 'toast.close':
-      toast = toast?.limit ? toast.previous : null;
+    case 'undo': undo(toastFor(target)); break;
+    case 'toast.close': {
+      const banner = toastFor(target);
+      if (toast === banner) toast = null;
+      else undoToasts = undoToasts.filter(entry => entry !== banner);
       if (categoryManager.contains(target)) categoryManager.querySelector('[data-action="category.manage-close"]').focus();
       else settingsTrigger()?.focus();
       renderToast();
       break;
+    }
     case 'backup.export':
       activeInlineEdit?.();
       backups.exportWorkspace(state);

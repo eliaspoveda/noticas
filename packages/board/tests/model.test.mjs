@@ -190,6 +190,39 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('individual deletions can be undone out of order without changing the original task order', () => {
+  const workspace = initialState();
+  const [list] = workspace.categories[0].lists;
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  list.tasks = ids.map(id => ({ id, title: id, details: '', done: false }));
+  const deleted = ['c', 'a', 'd'].reduce((state, taskId) =>
+    act(state, { type: 'task.delete', listId: list.id, taskId }), workspace);
+
+  for (const order of [['c', 'a', 'd'], ['d', 'c', 'a'], ['a', 'd', 'c']]) {
+    let state = deleted;
+    const remaining = new Set(['b', 'e']);
+    for (const deletedId of order) {
+      state = act(state, { type: 'undo', deletedId });
+      remaining.add(deletedId);
+      assert.deepEqual(state.categories[0].lists[0].tasks.map(task => task.id), ids.filter(id => remaining.has(id)));
+      assert.ok(validateState(state));
+    }
+    assert.deepEqual(state, workspace);
+  }
+});
+
+test('a targeted Undo can be retried after restoring its containing list', () => {
+  const workspace = initialState();
+  const [list] = workspace.categories[0].lists;
+  const [task] = list.tasks;
+  const deletion = act(workspace, { type: 'task.delete', listId: list.id, taskId: task.id });
+  const bothDeleted = act(deletion, { type: 'list.delete', listId: list.id });
+  const undoTask = { type: 'undo', deletedId: task.id };
+  assert.throws(() => act(bothDeleted, undoTask), /Restore the containing category or list first/);
+  const restoredList = act(bothDeleted, { type: 'undo', deletedId: list.id });
+  assert.deepEqual(act(restoredList, undoTask), workspace);
+  assert.deepEqual(act(restoredList, { type: 'undo', deletedId: 'missing' }), restoredList);
+});
 test('new completions appear first and reopening restores the active order', () => {
   const original = exampleWorkspace();
   const list = original.categories[0].lists[0];

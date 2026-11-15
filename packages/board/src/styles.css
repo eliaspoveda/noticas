@@ -619,7 +619,6 @@ input.list-title-input[type="text"] {
 }
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
-.task-drag-ghost { border-radius:8px }
 .task-highlight,
 :where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.settings-haptics)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
@@ -665,19 +664,13 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 }
 .task-highlight {
   /* Center the highlight on the text, independent of the completion hit area. */
-  --task-highlight-inline-end:calc(var(--task-highlight-inset) - var(--list-inset) - 1px);
+  --task-highlight-inline-end:calc(-1px - var(--list-inset));
   inset-block:calc(-1 * var(--task-highlight-block-padding));
-  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap))
+  inset-inline:calc(var(--task-highlight-inline-end) - var(--task-circle-size) - var(--task-circle-gap) - var(--task-indent,0px))
     var(--task-highlight-inline-end)
 }
-.list-body .task:not(.task-drop-placeholder) .task-highlight { background:none }
-.list-body .task:not(.task-drop-placeholder) .task-highlight::before {
-  /* Extend the paint to the list edges while keeping the drag preview's bounds. */
-  content:''; position:absolute; inset-block:0;
-  inset-inline:calc(-1 * (var(--task-highlight-inset) + var(--task-indent,0px))) calc(-1 * var(--task-highlight-inset));
-  background:var(--hover-highlight)
-}
-.list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight]::before,
+.task-highlight,.task-drag-ghost { border-radius:0 }
+.list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
@@ -782,7 +775,8 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
 .task.task-drag-ghost {
-  padding-inline:calc(var(--list-inset) - var(--task-highlight-inset));
+  padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
+    calc(var(--list-inset) + var(--task-drag-gutter-end));
   padding-block:calc(var(--task-highlight-block-padding,8px) - 1px) 0;
   min-height:0
 }
@@ -803,8 +797,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
     opacity:var(--task-drag-hover-opacity,1); transition:opacity 120ms var(--ease)
   }
 }
-.task-drag-group { display:flex; flex-direction:column }
-.task-drag-group>.task { padding-inline:calc(var(--list-inset) - var(--task-highlight-inset)) }
+.task-drag-group {
+  display:flex; flex-direction:column;
+  padding-inline:var(--task-drag-gutter-start) var(--task-drag-gutter-end)
+}
 .task-drag-group>.task:first-child:has(+ .task) { padding-block-end:2px }
 .task-check {
   --task-check-height:32px;

@@ -39,7 +39,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   const doc = { ...target(), body, activeElement: body, createElement: () => copyNode() }, win = target();
   const ticks = new Map(); let tickId = 0;
   globalThis.document = doc; globalThis.window = win;
-  globalThis.getComputedStyle = element => element.style;
+  globalThis.getComputedStyle = element => element.style ?? {};
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, scrollTop: 0, lists: [],
@@ -59,7 +59,11 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
       },
     });
     const active = makeList(), completed = makeList();
-    const scroller = { scrollTop: 0, style: { paddingBottom: '0px' }, getBoundingClientRect: () => ({ top: 154, bottom: 600 }),
+    const scroller = { scrollTop: 0, style: { paddingBottom: '0px' },
+      getBoundingClientRect() {
+        const { left, right } = list.getBoundingClientRect();
+        return { left: left + 10, right, width: 290, top: 154, bottom: 600 };
+      },
       get offsetHeight() { return active.offsetHeight + (section.open ? completed.offsetHeight : 0); },
       get clientHeight() { return this.offsetHeight; },
       querySelector() { return this; },
@@ -117,7 +121,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
         querySelector(selector) { return selector === '.task-highlight' ? this.highlight : null; },
         focus() { doc.activeElement = this; },
         blur() { if (doc.activeElement === this) doc.activeElement = body; },
-        getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, top: box.top + 1 + this.offsetTop - this.parentElement.list.scroller.scrollTop, width: 280, height: 90 }; },
+        getBoundingClientRect() { const box = this.parentElement.list.getBoundingClientRect(); return { left: box.left + 10, right: box.left + 290, top: box.top + 1 + this.offsetTop - this.parentElement.list.scroller.scrollTop, width: 280, height: 90 }; },
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
@@ -436,7 +440,7 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     const box = child.getBoundingClientRect();
     child.highlight.getBoundingClientRect = () => {
       const rect = child.getBoundingClientRect();
-      return { ...rect, width: rect.width - 12, height: child.dataset.parentTask ? 104 : rect.height - 6 };
+      return { ...rect, right: rect.right - 12, width: rect.width - 12, height: child.dataset.parentTask ? 104 : rect.height - 6 };
     };
     const y = box.top + 20;
     const startX = box.left + 20;
@@ -447,7 +451,8 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX, clientY: y });
     assert.equal(child.dataset.parentTask, undefined);
     assert.equal(child.lastElementChild.classList.contains('is-visible'), true);
-    assert.equal(f.floating[0].style.width, '268px');
+    assert.equal(f.floating[0].style.width, '290px');
+    assert.equal(f.floating[0].style['--task-drag-gutter-end'], '22px');
     assert.equal(f.floating[0].style.height, '84px');
     assert.equal(f.floating[0].dataset.parentTask, undefined);
     f.doc.emit('pointermove', { pointerId: 1, clientX: thresholdX - 1, clientY: y });
@@ -483,7 +488,7 @@ test('rightward drag previews nesting without resizing until drop, and insertion
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
     f.doc.emit('keydown', { key: 'ArrowLeft', shiftKey: true });
     assert.equal(child.lastElementChild.classList.contains('is-visible'), false);
-    assert.equal(f.floating[0].style.width, '268px');
+    assert.equal(f.floating[0].style.width, '290px');
     assert.equal(f.floating[0].style.height, '104px');
     f.key('Enter');
     assert.deepEqual(f.commits.at(-1), ['a2', 'a', 'a', 2, false, null]);

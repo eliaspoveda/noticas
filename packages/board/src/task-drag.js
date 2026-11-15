@@ -114,12 +114,20 @@ export function attachTaskDrag({
   }
   function ghostRect({ element, highlight, children }) {
     const rect = highlight.getBoundingClientRect();
+    const { left, right, width } = scrollerFor(listFor(element)).getBoundingClientRect();
+    // The hover band includes the scrollbar gutter, outside the row's content.
+    const leftGutter = Math.max(0, rect.left - left);
+    const rightGutter = Math.max(0, right - rect.right);
+    const rtl = getComputedStyle(highlight).direction === 'rtl';
     // The joined placeholder starts at the row edge, above the individual text highlight.
-    return children.length ? { left: rect.left, top: element.getBoundingClientRect().top, width: rect.width } : rect;
+    return { left, width, top: children.length ? element.getBoundingClientRect().top : rect.top, height: rect.height,
+      gutterStart: rtl ? rightGutter : leftGutter, gutterEnd: rtl ? leftGutter : rightGutter };
   }
   function sizeGhostToHighlight(task, rect = ghostRect(task)) {
     const { element, ghost, highlight, children } = task;
     ghost.style.width = `${rect.width}px`;
+    ghost.style.setProperty('--task-drag-gutter-start', `${rect.gutterStart}px`);
+    ghost.style.setProperty('--task-drag-gutter-end', `${rect.gutterEnd}px`);
     if (!children.length) {
       ghost.style.setProperty('--task-highlight-block-padding', `${-highlight.offsetTop}px`);
       ghost.style.height = `${rect.height}px`;
@@ -291,18 +299,20 @@ export function attachTaskDrag({
     // Capture the starting positions before taking any rows out of the floating group.
     const separate = children
       .filter(({ element }) => element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task)
-      .map(({ element, ghost }) => ({ element, row: ghost, origin: ghost.querySelector('.task-highlight').getBoundingClientRect() }));
+      .map(({ element, ghost }) => ({ element, row: ghost, top: ghost.querySelector('.task-highlight').getBoundingClientRect().top }));
     if (!separate.length) return [];
+    const { left } = group.getBoundingClientRect();
     const scale = getComputedStyle(group).getPropertyValue('--drag-lift-scale');
-    return separate.flatMap(({ element, row, origin }) => {
+    return separate.flatMap(({ element, row, top }) => {
       row.remove();
       if (element.closest('.completed-section:not([open])')) return [];
       const highlight = element.querySelector('.task-highlight');
-      const target = highlight.getBoundingClientRect();
+      const child = { element, highlight, children: [] };
+      const target = ghostRect(child);
       const ghost = createDragGhost(row, document.body, target, 'task-drag-ghost', true);
       if (mouse) ghost.classList.add('mouse-drag');
-      ghost.style.transform = `translate3d(${origin.left}px, ${origin.top}px, 0) scale(${scale})`;
-      sizeGhostToHighlight({ element, ghost, highlight, children: [] }, target);
+      ghost.style.transform = `translate3d(${left}px, ${top}px, 0) scale(${scale})`;
+      sizeGhostToHighlight({ ...child, ghost }, target);
       return [{ ghost, target }];
     });
   }

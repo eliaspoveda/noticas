@@ -529,6 +529,17 @@ function taskEditInput(task, field) {
   input.setAttribute('aria-keyshortcuts', 'Enter Escape');
   return input;
 }
+const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
+
+function animateInlineDetails(field, input, before) {
+  if (!before) return () => {};
+  const { marginBlockStart, ...textStyle } = before;
+  // Animate the occupied space so the rows and list edge below follow the field.
+  const spacing = field.animate([{ marginBlockStart }, {}], inlineEditTiming);
+  const text = input.animate([{ ...textStyle, paddingBlock: '0px' }, {}], inlineEditTiming);
+  return () => { spacing.cancel(); text.cancel(); };
+}
+
 function editTaskField(trigger) {
   activeInlineEdit?.();
   if (activeInlineEdit) return;
@@ -545,11 +556,21 @@ function editTaskField(trigger) {
   const titleInput = taskEditInput(task, 'title');
   const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
   const input = field === 'title' ? titleInput : detailsInput;
-  let subtaskGroup, readSubtasks;
+  let detailsBefore;
+  if (!prompt && !reduce.matches) {
+    const { fontSize, lineHeight, height, marginBlockStart } = getComputedStyle(detailsField);
+    detailsBefore = { fontSize, lineHeight, height, marginBlockStart };
+  }
+  let subtaskAnchor = card;
+  let subtaskEditor, readSubtasks;
   if (!narrow.matches && canAddSubtasks(task, findList().tasks)) {
-    const text = card.querySelector('.task-text');
-    text.insertAdjacentHTML('beforeend', taskSubtaskGroupHTML);
-    subtaskGroup = text.lastElementChild;
+    while (subtaskAnchor.nextElementSibling?.dataset.parentTask === taskId) {
+      subtaskAnchor = subtaskAnchor.nextElementSibling;
+    }
+    subtaskAnchor.insertAdjacentHTML('afterend', `<div class="task-inline-subtasks"><div>
+      <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
+    </div></div>`);
+    subtaskEditor = subtaskAnchor.nextElementSibling;
   }
   const clearError = () => {
     card.querySelector('.inline-edit-error')?.remove();
@@ -597,7 +618,7 @@ function editTaskField(trigger) {
       detailsInput.value = '';
       resizeTaskInput(detailsInput);
     }
-    subtaskGroup?.remove();
+    subtaskEditor?.remove();
     updateTaskLabels(card, updated);
     const childCard = newSubtasks.length && insertSubtaskCards(findList(), newSubtasks, card.closest('.list'));
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
@@ -616,9 +637,26 @@ function editTaskField(trigger) {
   resizeTaskInput(detailsInput);
   const events = watchInlineEdit([titleInput, detailsInput], finish);
   titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
-  detailsInput.addEventListener('input', () => resizeTaskInput(detailsInput), { signal: events.signal });
-  if (subtaskGroup) readSubtasks = watchSubtaskInputs(subtaskGroup, events);
-  watchUntitledDraftUnload(card, titleInput,
+  const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
+  detailsInput.addEventListener('input', () => {
+    stopDetailsMotion();
+    resizeTaskInput(detailsInput);
+  }, { signal: events.signal });
+  if (subtaskEditor) {
+    readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
+    if (subtaskAnchor !== card) {
+      // Existing subtasks have their own controls between these two editor fields.
+      const firstSubtaskInput = subtaskEditor.querySelector('textarea');
+      for (const [from, to, backward] of [[detailsInput, firstSubtaskInput, false], [firstSubtaskInput, detailsInput, true]]) {
+        from.addEventListener('keydown', event => {
+          if (event.key !== 'Tab' || event.shiftKey !== backward) return;
+          event.preventDefault();
+          to.focus();
+        }, { signal: events.signal });
+      }
+    }
+  }
+  watchUntitledDraftUnload(subtaskEditor ? card.parentElement : card, titleInput,
     () => detailsInput.value.trim() !== task.details || readSubtasks?.().length, events.signal);
   if (prompt) prompt.inert = false;
   input.focus({ preventScroll: true });

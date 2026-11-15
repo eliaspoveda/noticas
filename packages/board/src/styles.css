@@ -956,12 +956,17 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   opacity:0; transition:opacity 120ms ease-out
 }
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
-.task-details-prompt {
+.task-details-prompt,.task-inline-subtasks {
   display:grid; grid-template-rows:0fr; opacity:0;
   transition:grid-template-rows 200ms var(--ease),opacity 160ms ease
 }
-.task-details-prompt:not([inert]) { grid-template-rows:1fr; opacity:1 }
-.task-details-prompt>div { min-height:0; overflow:hidden }
+.task-details-prompt:not([inert]),.task-inline-subtasks { grid-template-rows:1fr; opacity:1 }
+:is(.task-details-prompt,.task-inline-subtasks)>div { min-height:0; overflow:hidden }
+@starting-style {
+  .task-inline-subtasks { grid-template-rows:0fr; opacity:0 }
+}
+.task.task-subtask-editor { min-height:0; padding-block:0 7px }
+.task-subtask-editor>.task-text { grid-column:2 }
 .task-subtask-prompt {
   --task-text-offset:calc(var(--task-circle-size) + var(--task-circle-gap));
   position:relative; margin-block-start:6px;

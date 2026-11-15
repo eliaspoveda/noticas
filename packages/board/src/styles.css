@@ -1050,6 +1050,13 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:56px;
   padding:0 20px 20px; border-radius:20px; background:var(--surface)
 }
+.task-screen-surface:has(>.fullscreen-primary-action) {
+  display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr)
+}
+.task-screen-surface:has(>.fullscreen-primary-action) > .task-screen-panel {
+  --save-clearance:72px;
+  grid-area:1/1; padding-block-end:var(--save-clearance); scroll-padding-block-end:var(--save-clearance)
+}
 .task-screen-panel header {
   position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
   margin-inline:-20px; padding:8px 8px 0; background:var(--surface)
@@ -1235,6 +1242,9 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
   box-shadow:0 3px 12px #0003
 }
 .fullscreen-primary-action:disabled { box-shadow:none; background:var(--primary-fill) }
+.task-screen-surface > .fullscreen-primary-action {
+  grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
+}
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:24px 20px }
 #new-list-name { font-size:16px; min-height:48px; border-radius:8px; background:var(--panel) }
 .new-list-page .danger-text,.new-list-page .discard-prompt { margin:0 }

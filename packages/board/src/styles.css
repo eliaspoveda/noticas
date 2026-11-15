@@ -917,7 +917,10 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   .task-title:dir(rtl) { --task-title-fade-direction:to left }
 }
 :where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
-  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] { visibility:hidden }
+  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] {
+  /* Start from zero opacity when the drag preview disappears. */
+  visibility:hidden; opacity:0; transition:none
+}
 @media (hover:hover) and (not (any-pointer:coarse)) {
   .task-title>.icon-button {
     transition:background 140ms,box-shadow 140ms,color 140ms,opacity var(--hover-highlight-transition)

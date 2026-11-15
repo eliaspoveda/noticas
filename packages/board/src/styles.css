@@ -615,7 +615,7 @@ input.list-title-input[type="text"] {
   --task-highlight-block-padding:8px;
 }
 .task,.completed-toggle {
-  display:grid; grid-template-columns:16px minmax(0,1fr); column-gap:8px;
+  display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   isolation:isolate
 }
 .task-text,.completed-toggle { position:relative }
@@ -706,14 +706,16 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .completed-section-container.is-moving { overflow:clip }
 .task-list:has(>:is([data-task]:not([hidden]),.task-drop-child)) + .completed-section-container { margin-top:16px }
 .completed-toggle {
-  align-items:center; column-gap:6px;
-  min-height:40px; padding:6px var(--list-inset); list-style:none;
+  align-items:center;
+  /* Include the 1px border used by task rows in the text inset. */
+  min-height:40px; padding:6px calc(var(--list-inset) + 1px); list-style:none;
   color:var(--task-ink); font-size:15px; cursor:pointer; -webkit-tap-highlight-color:transparent
 }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;
+  margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)));
   border-block:4px solid transparent; border-left:6px solid var(--subtle)
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
@@ -728,7 +730,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   /* The list edge animates the height of sections opened during a drag. */
   :where(body:has(>.task-drag-ghost)) .board .completed-section::details-content { transition:opacity 180ms ease }
 }
-:is(.task,.list-head) {
+:is(.task,.list-head,.completed-toggle) {
   --task-circle-size:20px;
   --task-circle-gap:19px;
   --task-title-size:16px;
@@ -739,7 +741,6 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
   --task-detail-size:14px;
   --task-detail-line-height:20px;
   --task-detail-spacing:2px;
-  grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap);
   position:relative;
   padding:7px var(--list-inset); border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
@@ -1526,7 +1527,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 @media(max-width:1100px) { .topbar { gap:20px } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  :root:not([data-platform="android"]) :is(.task,.list-head) {
+  :root:not([data-platform="android"]) :is(.task,.list-head,.completed-toggle) {
     --task-title-size:14px;
     --task-title-line-height:20px;
     --task-circle-gap:18px
@@ -1542,7 +1543,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     --task-detail-spacing:6px;
     --task-field-padding-block:4px
   }
-  :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head) {
+  :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head,.completed-toggle) {
     --task-ring-size:17px
   }
   :root:not([data-platform="android"]) .task .task-check>span {

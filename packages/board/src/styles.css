@@ -946,7 +946,7 @@ body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) 
 .popover-backdrop { position:fixed; inset:0; z-index:102; touch-action:none }
 .popover-menu {
   position:fixed; z-index:103; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);
-  box-shadow:var(--panel-shadow); border-radius:var(--panel-radius);
+  box-shadow:var(--panel-shadow); border-radius:var(--board-surface-radius);
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
@@ -1026,7 +1026,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   #share-destination,#share-destination::picker(select) { appearance:base-select }
   #share-destination::picker(select) {
     margin-block:6px; padding:8px 10px; color:var(--ink); background:var(--panel);
-    border:0; border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
+    border:0; border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
   }
   #share-destination option {
     min-height:44px; padding:8px 6px; border-radius:8px; overflow-wrap:anywhere;
@@ -1180,7 +1180,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
-    border-radius:var(--panel-radius); box-shadow:var(--panel-shadow)
+    border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(>form,>.compact-dialog-wide) {
     --compact-dialog-width:480px

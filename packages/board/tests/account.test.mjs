@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { signOutAccount } from '../src/account.js';
+import { reauthenticate, signOutAccount } from '../src/account.js';
 import { copy } from '../src/text.js';
 import { createSync, transition, workspaceStorageKey } from '../src/core.js';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
@@ -46,4 +46,76 @@ test('sign-out keeps a task in the open workspace after a failed save and succee
   assert.equal(signedOut, true);
   assert.equal(closed, true);
   assert.ok(JSON.parse(data.get(storageKey)).pending);
+});
+
+function fakeLogin(result) {
+  const calls = { signIn: null, signedOut: false, disposed: false };
+  const login = {
+    auth: {
+      async signInWithPassword(details) {
+        calls.signIn = details;
+        if (result instanceof Error) throw result;
+        return result;
+      },
+      async signOut(options) {
+        assert.deepEqual(options, { scope: 'local' });
+        calls.signedOut = true;
+        return { error: null };
+      },
+      async dispose() { calls.disposed = true; },
+    },
+  };
+  return { login, calls };
+}
+
+const deriveAccountKeys = async (email, password) => ({ credential: `derived:${email}:${password}` });
+const owner = 'f3a2c1d0-0000-4000-8000-000000000001';
+
+test('deleting from Settings signs in again with the derived credential in a separate client', async () => {
+  const { login, calls } = fakeLogin({ data: { session: {}, user: { id: owner } }, error: null });
+  const result = await reauthenticate({
+    createClient: () => login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'correct horse battery',
+  });
+  assert.equal(result.client, login);
+  assert.deepEqual(calls.signIn, { email: 'owner@noticas.test', password: 'derived:owner@noticas.test:correct horse battery' });
+  assert.equal(calls.signedOut, false);
+});
+
+test('deleting from Settings rejects a wrong password and ends the extra session', async () => {
+  const { login, calls } = fakeLogin({ data: { session: null, user: null }, error: { code: 'invalid_credentials', status: 400 } });
+  const result = await reauthenticate({
+    createClient: () => login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'wrong',
+  });
+  assert.deepEqual(result, { error: copy.deleteAccountPasswordRejected });
+  assert.equal(calls.signedOut, true);
+  assert.equal(calls.disposed, true);
+});
+
+test('deleting from Settings refuses a sign-in that returns a different account', async () => {
+  const { login, calls } = fakeLogin({ data: { session: {}, user: { id: 'someone-else' } }, error: null });
+  const result = await reauthenticate({
+    createClient: () => login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'pw',
+  });
+  assert.ok(result.error);
+  assert.equal(result.client, undefined);
+  assert.equal(calls.signedOut, true);
+});
+
+test('deleting from Settings reports rate limits and outages separately from a wrong password', async () => {
+  const limited = fakeLogin({ data: {}, error: { status: 429 } });
+  assert.deepEqual(await reauthenticate({
+    createClient: () => limited.login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'pw',
+  }), { error: copy.codeRateLimit });
+
+  const offline = fakeLogin(new TypeError('Failed to fetch'));
+  assert.deepEqual(await reauthenticate({
+    createClient: () => offline.login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'pw',
+  }), { error: copy.deleteAccountFailed });
+  assert.equal(offline.calls.disposed, true);
+
+  let created = false;
+  assert.deepEqual(await reauthenticate({
+    createClient: () => { created = true; }, deriveAccountKeys, id: owner, email: '', password: 'pw',
+  }), { error: copy.deleteAccountExpired });
+  assert.equal(created, false);
 });

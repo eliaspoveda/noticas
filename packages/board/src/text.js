@@ -65,6 +65,8 @@ export const copy = {
   deleteAccountCopies: 'Downloaded backups and local copies on other devices may still be available.',
   deleteAccountOffline: 'Connect to the internet to delete your account.',
   deleteAccountExpired: 'Sign in again before deleting your account.',
+  deleteAccountPassword: 'Enter your password to confirm.',
+  deleteAccountPasswordRejected: 'Incorrect password.',
   deleteAccountFailed: 'Couldn’t confirm account deletion. Check your connection and try again.',
   accountDeleted: 'Your Noticas account was deleted.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',

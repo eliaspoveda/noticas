@@ -19,6 +19,7 @@ import { focusSubtaskInput, keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { account } from './account.js';
+import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
@@ -2153,27 +2154,37 @@ function confirmDeleteAccount() {
   const description = `<p class="dialog-description"><strong>${e(account.email || t.account)}</strong></p>
     <p class="dialog-description">${t.deleteAccountDetail}</p>
     <p class="dialog-description">${t.deleteAccountCopies}</p>
+    <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
+    <p class="dialog-description">${t.deleteAccountPassword}</p>
+    ${passwordField({ id: 'delete-account-password' })}
     <p class="danger-text" role="alert"></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
-    <button type="button" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
-  openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true }));
+    <button type="submit" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
+  openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true, form: true }));
   const back = dialog.querySelector('[data-action="dialog.back"]');
+  const form = dialog.querySelector('form');
+  const { password } = form.elements;
   const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
+  form.method = 'post';
+  bindPasswordVisibility(form);
   cancel.onclick = back.onclick;
-  cancel.focus();
-  confirm.onclick = async () => {
-    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
+  password.focus();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (confirm.disabled) return;
+    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
-    const error = await account.deleteAccount();
+    const error = await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;
-    back.disabled = cancel.disabled = confirm.disabled = false;
+    back.disabled = cancel.disabled = confirm.disabled = password.disabled = false;
     confirm.textContent = t.deleteAccount;
     alert.textContent = error;
-    confirm.focus();
+    password.select();
+    password.focus();
   };
 }
 function restoreWorkspace(workspace) {

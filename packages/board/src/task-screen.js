@@ -14,6 +14,8 @@ export function showTaskScreen({
   const isDraft = Boolean(create);
   let subtaskParentId = parentForNewSubtasks(task, list.tasks)?.id;
   dialog.inert = false;
+  // New tasks open as a bottom sheet over the board.
+  dialog.classList.toggle('task-sheet', isDraft);
   dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
   dialog.innerHTML = `
     <div class="task-screen-surface">
@@ -187,6 +189,38 @@ export function showTaskScreen({
     return commitTask() && commitSubtasks();
   }
 
+  function resetDraft() {
+    title.value = '';
+    details.value = '';
+    subtasks.replaceChildren();
+    subtaskEdits.length = 0;
+    draftSubtasks.length = 0;
+    closeDraft();
+    clearTitleError();
+    if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
+    updateUnloadGuard?.();
+    title.focus({ preventScroll: true });
+  }
+
+  function draftFields() {
+    commitSubtasks();
+    return {
+      title: title.value.trim(), details: details.value.trim(),
+      subtasks: draftSubtasks.filter(subtask => subtask.title),
+    };
+  }
+
+  // Enter adds the task and keeps the sheet open for the next one.
+  function addAndContinue() {
+    if (!title.value.trim()) {
+      showTitleError();
+      return;
+    }
+    if (!create(list, draftFields(), { keepOpen: true })) return;
+    edited = true;
+    resetDraft();
+  }
+
   function showTitleError() {
     showTaskTitleRequired(title, message => { titleError.textContent = message; });
   }
@@ -208,13 +242,11 @@ export function showTaskScreen({
         return false;
       }
       if (action !== 'discard') {
-        commitSubtasks();
-        const children = draftSubtasks.filter(subtask => subtask.title);
-        const fields = { title: title.value.trim(), details: details.value.trim(), subtasks: children };
+        const fields = draftFields();
         if (action === 'save') {
           if (!create(list, fields)) return false;
           edited = true;
-        } else if (fields.title || fields.details || children.length) {
+        } else if (fields.title || fields.details || fields.subtasks.length) {
           if (confirmation.open) confirmation.close();
           else confirmation.showModal();
           return false;
@@ -262,6 +294,8 @@ export function showTaskScreen({
     confirmation.querySelector('[data-keep-task]').addEventListener('click', () => confirmation.close(), { signal });
     confirmation.querySelector('[data-discard-task]').addEventListener('click', () => close('discard'), { signal });
     dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+    // Tapping the dimmed board above the sheet works like Back.
+    dialog.addEventListener('click', event => { if (event.target === dialog) back(); }, { signal });
   } else {
     title.addEventListener('blur', () => {
       if (!title.value.trim()) title.value = saved.title;
@@ -273,7 +307,7 @@ export function showTaskScreen({
   title.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      if (isDraft) close('save');
+      if (isDraft) addAndContinue();
       else if (!title.value.trim()) showTitleError();
       else title.blur();
     }

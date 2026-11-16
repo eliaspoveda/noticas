@@ -1190,10 +1190,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:44px; font-size:24px; line-height:1.3;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
-.task-screen-details { display:block; margin-block-start:8px }
+.task-screen-details { display:block }
 .task-screen-details,.task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
 #task-screen textarea[name="details"] {
-  min-height:48px; padding-block:12px; color:var(--ink); font-size:16px; line-height:24px
+  /* Less top padding keeps the details close to the title while staying a 44px tap target. */
+  min-height:44px; padding-block:8px 12px; color:var(--ink); font-size:16px; line-height:24px
 }
 #task-screen textarea:not([name="title"])::placeholder { color:var(--task-placeholder); opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
@@ -1354,6 +1355,42 @@ dialog.account-panel-dialog[open].dialog-closing {
 .fullscreen-primary-action:disabled { box-shadow:none; background:var(--primary-fill) }
 .task-screen-surface > .fullscreen-primary-action {
   grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
+}
+/* New tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
+#task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:rgb(0 0 0 / 44%) }
+#task-screen.task-sheet > .task-screen-surface {
+  display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px);
+  border-radius:20px 20px 0 0; background:var(--panel);
+  padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
+}
+#task-screen.task-sheet .task-screen-panel {
+  flex:0 1 auto; padding:12px 20px 0; border-radius:inherit; scroll-padding-top:0; background:transparent
+}
+#task-screen.task-sheet .task-screen-panel header { display:none }
+#task-screen.task-sheet .task-screen-surface > .fullscreen-primary-action {
+  align-self:flex-end; margin:4px 16px 12px; box-shadow:none
+}
+#task-screen.task-sheet[data-short-viewport] :is(.task-screen-list,.task-screen-details,.task-screen-subtask-group) {
+  display:none
+}
+#task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
+  flex-direction:row; align-items:center; max-height:100%; border-radius:16px 16px 0 0
+}
+#task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:4px 8px 4px 20px }
+#task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:4px 12px }
+@media(prefers-reduced-motion:no-preference) {
+  #task-screen.task-sheet > .task-screen-surface {
+    transform:translateY(32px); transition:opacity 190ms ease-in, transform 190ms ease-in
+  }
+  #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface {
+    transform:none; transition-duration:180ms; transition-timing-function:var(--ease)
+  }
+  @starting-style {
+    #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface { transform:translateY(32px) }
+  }
+  #task-screen.task-sheet[open] { transition:background-color 180ms var(--ease) }
+  #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:190ms }
+  @starting-style { #task-screen.task-sheet[open] { background:transparent } }
 }
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:24px 20px }
 #new-list-name { font-size:16px; min-height:48px; border-radius:8px; background:var(--panel) }

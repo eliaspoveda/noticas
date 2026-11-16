@@ -1276,7 +1276,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     height:auto; max-height:var(--compact-dialog-height)
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
-    padding-block:20px 6px
+    padding-block:20px
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="back"]) + .compact-dialog-body:has(>.settings-page) {
     padding-top:4px
@@ -1441,12 +1441,18 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:13px; overflow-wrap:anywhere; text-align:end }
+.settings-theme { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px }
+.theme-picker { display:flex; gap:2px; padding:2px; border-radius:10px; background:color-mix(in srgb,var(--ink) 6%,transparent) }
 .theme-option {
-  display:flex; align-items:center; gap:10px; min-height:44px; margin-inline:-6px;
-  padding:6px; border-radius:8px; cursor:pointer
+  display:grid; place-items:center; width:32px; height:32px; border-radius:8px;
+  color:var(--muted); cursor:pointer; transition:background 140ms,color 140ms,box-shadow 140ms
 }
-.theme-option input { width:16px; height:16px; margin:0; accent-color:var(--ink); cursor:inherit }
-.theme-status { margin:0; font-size:12px; line-height:1.6 }
+.theme-option svg { width:18px; height:18px }
+.theme-option:has(input:checked) { --hover-highlight-opacity:0 }
+.theme-option:has(input:checked) { background:color-mix(in srgb,var(--ink) 12%,transparent); color:var(--ink); box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent) }
+:where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
+:where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+.theme-status { margin:6px 0 0; font-size:12px; line-height:1.6 }
 .theme-status:empty { display:none }
 .settings-actions>button[aria-haspopup="dialog"]::before {
   content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:3px;

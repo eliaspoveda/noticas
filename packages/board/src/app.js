@@ -24,7 +24,7 @@ import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, positionAccountPanel, settingsHTML, showThemeSettings, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, positionAccountPanel, settingsHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -2107,6 +2107,7 @@ function settings(returnAction) {
     returnAction ? 'back' : undefined);
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
+  attachThemePicker(dialog);
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
@@ -2565,7 +2566,6 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showRestore(account.email);
       break;
-    case 'settings.theme': showThemeSettings(dialog, openSettingsPanel); break;
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();

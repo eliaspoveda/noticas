@@ -333,18 +333,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-navigation [data-action="category.add"] { flex:none; outline-offset:-2px }
 .category-tabs {
   position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
-  gap:16px; padding-inline:2px; overflow:clip
+  gap:16px; padding-inline:2px; margin-inline-start:-3px; overflow:clip
 }
 .category-tabs:empty { display:none }
 .category-tab {
   position:relative; flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
-  padding:0 1px; color:var(--ink); font-size:14px; white-space:nowrap; cursor:pointer
+  padding:0 1px; color:var(--ink); font-size:16px; font-weight:500; white-space:nowrap; cursor:pointer
 }
 .category-tab[hidden] { display:none }
 .category-tab-content,.category-picker-label {
   align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:6px 14px
 }
 .category-tab-content {
+  min-height:40px; padding:8px var(--list-inset);
   --category-drop-background:var(--selected);
   position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); border-radius:8px;
   background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
@@ -353,7 +354,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
-  background:light-dark(#00000018,#ffffff16); pointer-events:none
+  background:var(--surface); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
 .category-picker-label { color:var(--ink); font-weight:600 }
@@ -369,6 +370,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab.list-drop-arrival .category-tab-content::after { transition:none }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:8px }
 .category-name { overflow:hidden; text-overflow:ellipsis }
+.category-tab[aria-selected="true"] .category-name { font-weight:700 }
+/* Reserve the bold width so tabs keep their size when the selection moves. */
+.category-tab .category-name::after {
+  content:attr(data-label); content:attr(data-label) / ""; display:block; height:0; overflow:hidden;
+  visibility:hidden; font-weight:700; pointer-events:none; user-select:none
+}
 .category-picker { display:none; flex:1; min-width:0 }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; min-height:44px;

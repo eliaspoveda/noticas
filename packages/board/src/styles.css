@@ -395,12 +395,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity 180ms ease }
-  body:has(#category-manager[open],#editor[open][data-category-trigger]) .category-tab-actions { --category-actions-opacity:1 }
+  body:is(.category-manager-open,.category-editor-open) .category-tab-actions { --category-actions-opacity:1 }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
     .category-tab-actions:not(:hover,:has([aria-expanded="true"])) { opacity:var(--category-actions-opacity,0) }
-  body:has(>.list-drag-ghost) .category-tab-actions { opacity:0; pointer-events:none }
+  body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
   #desktop-category-picker { position:relative }
-  :where(body:has(>.category-tab.drag-ghost)) #desktop-category-picker { transition:none }
+  :where(body.has-category-tab-drag-ghost) #desktop-category-picker { transition:none }
   #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
 }
 .category-panel {
@@ -527,7 +527,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
 }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost,>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .list-body { background:none }
 .list-content { display:flow-root }
 .list-scrollbar-track { display:none }
@@ -646,14 +646,14 @@ input.list-title-input[type="text"] {
 }
 #desktop-category-picker[data-action="category.picker"]::after,.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
-body:has(#category-manager[open],#editor[open][data-category-trigger="picker"]) :is(#desktop-category-picker,#active-category),
-body:has(#editor[open][data-category-trigger="add"]) .category-tab-actions>[data-action="category.add"],
+body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
+body.category-editor-add .category-tab-actions>[data-action="category.add"],
 .category-tab[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
 [data-action="task.screen-menu"][aria-expanded="true"],
-#task-screen:has(#task-list-picker[open]) [data-action="task.pick-list"],
+[data-action="task.pick-list"][aria-expanded="true"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
-body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="settings"] {
+body.account-panel-open .category-actions>[data-action="settings"] {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
 .list-head>.task-add-button::after {
@@ -673,7 +673,7 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
-:where(.mouse-hover body:has(>.category-tab.drag-ghost)) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
+:where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
 }
 .task-highlight {
@@ -688,18 +688,18 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
 }
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
 .completed-toggle[data-scrollbar-highlight]::after { background:none }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .task-highlight,
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .task-highlight,
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {
   transition:none
 }
-:where(.mouse-hover body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+:where(.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
 .task:has(.task-field.is-editing),
 .task:has(.task-title>[data-action="task.menu"][aria-expanded="true"]) {
   --hover-highlight-opacity:1
 }
-:where(.mouse-hover body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)) .list-head>.task-add-button {
+:where(.mouse-hover body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .list-head>.task-add-button {
   --hover-highlight-opacity:0
 }
 /* Match the drag preview's highlight before revealing the hovered item. */
@@ -707,13 +707,13 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
 :where(.mouse-hover #editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-row.drop-placeholder:hover {
   --hover-highlight-opacity:1
 }
-:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+:where(body:is(.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .board :is([data-action="task.menu"],.task-highlight),
-:where(body:has(>.category-tab.drag-ghost,#category-manager>.category-drag-ghost))
+:where(body:is(.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .board :is(.completed-toggle,.list-head>.task-add-button)::after {
   visibility:hidden
 }
-:where(body:has(>.category-tab.drag-ghost)) .board .list-head>:is(.icon-button,.task-add-button):hover {
+:where(body.has-category-tab-drag-ghost) .board .list-head>:is(.icon-button,.task-add-button):hover {
   background:none; color:var(--subtle); transition:none
 }
 .completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
@@ -744,7 +744,7 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
   }
   .completed-section[open]::details-content { grid-template-rows:minmax(0,1fr); opacity:1 }
   /* The list edge animates the height of sections opened during a drag. */
-  :where(body:has(>.task-drag-ghost)) .board .completed-section::details-content { transition:opacity 180ms ease }
+  :where(body.has-task-drag-ghost) .board .completed-section::details-content { transition:opacity 180ms ease }
 }
 :is(.task,.list-head,.completed-toggle) {
   --task-circle-size:20px;
@@ -933,9 +933,9 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
 .task-title-text { display:block; position:relative; z-index:1; pointer-events:none }
 .task-title-text a { pointer-events:auto }
 @media (width > 720px) {
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:hover,:has(.task-field.is-editing,[data-action="task.menu"][aria-expanded="true"])) .task-title-text,
-  :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:focus-visible,:has(:focus-visible)) .task-title-text,
   :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
     --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size));
@@ -946,7 +946,7 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
   }
   .task-title:dir(rtl) { --task-title-fade-direction:to left }
 }
-:where(body:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost))
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] {
   /* Start from zero opacity when the drag preview disappears. */
   visibility:hidden; opacity:0; transition:none
@@ -955,11 +955,11 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
   .task-title>.icon-button {
     transition:background 140ms,box-shadow 140ms,color 140ms,opacity var(--hover-highlight-transition)
   }
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
-  :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:hover,:has(.task-field.is-editing)) .task-title>.icon-button,
-  :where(:root:not(.pointer-focus) body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
+  :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:focus-visible,:has(:focus-visible)) .task-title>.icon-button { opacity:1; pointer-events:auto }
 }
 @media (hover:none), (any-pointer:coarse) {
@@ -1403,7 +1403,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-discard-confirmation .compact-dialog-body { padding:0 22px 16px }
 #task-discard-confirmation .dialog-actions { border-top:0; padding:8px 20px 14px }
 #task-discard-confirmation button { min-height:44px; padding:0 14px; border-radius:22px }
-.completed-section:has(.search-target)::details-content { transition:none }
+.completed-section.holds-search-target::details-content { transition:none }
 .task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
   position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));

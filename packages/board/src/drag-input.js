@@ -86,7 +86,26 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
   };
 }
 
-export function createDragGhost(element, host, rect, extraClass, lockHeight = false) {
+// While a ghost with a marker exists, <body> carries `has-<marker>` (for example
+// `has-task-drag-ghost`). Styles use those classes instead of `body:has(> .task-drag-ghost)`,
+// which makes Chrome restyle and lay out the whole page whenever any element is inserted.
+const ghostsByMarker = new Map();
+const markerOf = new WeakMap();
+
+function updateGhostMarker(marker) {
+  const ghosts = ghostsByMarker.get(marker);
+  // A ghost removed without removeDragGhost is dropped here, so the class cannot get stuck.
+  for (const ghost of ghosts) if (!ghost.isConnected) ghosts.delete(ghost);
+  document.body.classList.toggle(`has-${marker}`, ghosts.size > 0);
+}
+
+export function removeDragGhost(ghost) {
+  ghost.remove();
+  const marker = markerOf.get(ghost);
+  if (marker) updateGhostMarker(marker);
+}
+
+export function createDragGhost(element, host, rect, extraClass, lockHeight = false, marker = extraClass) {
   const ghost = element.cloneNode(true);
   ghost.classList.add('drag-ghost');
   if (extraClass) ghost.classList.add(extraClass);
@@ -99,6 +118,12 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   ghost.style.left = '0';
   ghost.style.top = '0';
   host.append(ghost);
+  if (marker) {
+    markerOf.set(ghost, marker);
+    if (!ghostsByMarker.has(marker)) ghostsByMarker.set(marker, new Set());
+    ghostsByMarker.get(marker).add(ghost);
+    updateGhostMarker(marker);
+  }
   return ghost;
 }
 

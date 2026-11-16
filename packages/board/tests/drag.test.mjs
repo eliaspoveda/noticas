@@ -13,7 +13,7 @@ function fixture({ reduced = false } = {}) {
     removeEventListener(type, fn) { this.handlers.get(type)?.delete(fn); },
     emit(type, extra = {}) { const event = { preventDefault() {}, stopImmediatePropagation() {}, ...extra }; for (const fn of [...(this.handlers.get(type) || [])]) fn(event); },
   });
-  const classes = () => ({ add() {}, remove() {} });
+  const classes = () => ({ add() {}, remove() {}, toggle() {} });
   let animations = 0;
   function animate() {
     animations++;

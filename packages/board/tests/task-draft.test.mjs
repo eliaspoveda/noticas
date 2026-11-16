@@ -154,7 +154,10 @@ async function fixture() {
   const data = new Map([[STORAGE_KEY, JSON.stringify(exampleWorkspace())]]); let writes = 0;
   const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
   const win = { ...eventTarget(), localStorage: storage };
-  Object.assign(globalThis, { document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0 });
+  Object.assign(globalThis, {
+    document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0,
+    MutationObserver: class { observe() {} disconnect() {} },
+  });
   const appUrl = new URL('../src/app.js', import.meta.url);
   const source = (await readFile(appUrl, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(path, appUrl).href}'`);
   await import(`data:text/javascript;base64,${Buffer.from(`${source}\n// fixture ${++fixtureId}`).toString('base64')}`);

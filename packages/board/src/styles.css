@@ -398,6 +398,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   body:has(#category-manager[open],#editor[open][data-category-trigger]) .category-tab-actions { --category-actions-opacity:1 }
   .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
     .category-tab-actions:not(:hover,:has([aria-expanded="true"])) { opacity:var(--category-actions-opacity,0) }
+  body:has(>.list-drag-ghost) .category-tab-actions { opacity:0; pointer-events:none }
   #desktop-category-picker { position:relative }
   :where(body:has(>.category-tab.drag-ghost)) #desktop-category-picker { transition:none }
   #desktop-category-picker::before { content:''; position:absolute; inset:-8px }

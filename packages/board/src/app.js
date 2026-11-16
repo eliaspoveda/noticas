@@ -1525,7 +1525,6 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
   if (accountPanel) {
-    dialog.dataset.panelTrigger = returnTo.dataset.action;
     positionAccountPanel(dialog, returnTo);
   }
   if (typeof content === 'string') dialog.innerHTML = content;
@@ -1549,10 +1548,9 @@ function closeDialog(force = false) {
   listReorderDrag = null;
   cancelDialogMotion();
   dialog.close();
-  const returnTo = dialog.classList.contains('account-panel-dialog') ? panelTrigger() : dialogReturn;
+  const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-panel-dialog');
-  delete dialog.dataset.panelTrigger;
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo)) {
@@ -2094,15 +2092,6 @@ function deleteCompletedTasks(listId) {
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
-function accountTrigger() {
-  return app.querySelector('.topbar [data-action="account.menu"]');
-}
-function panelTrigger() {
-  return dialog.dataset.panelTrigger === 'settings' ? settingsTrigger() : accountTrigger();
-}
-function openAccountPanel(content, direction) {
-  openDialog(content, accountTrigger(), direction, { accountPanel: true });
-}
 function openSettingsSurface(content, direction) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
@@ -2112,10 +2101,6 @@ function focusSettingsRow(returnAction) {
   const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
   (row || dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-}
-function showAccountMenu(returnAction) {
-  openAccountPanel(accountMenuHTML(), returnAction ? 'back' : undefined);
-  focusSettingsRow(returnAction);
 }
 function settings(returnAction) {
   openSettingsSurface(settingsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), haptics: state.haptics }),
@@ -2128,13 +2113,18 @@ function settings(returnAction) {
     if (event.target.checked) pulse();
   };
 }
+function showAccountMenu(returnAction) {
+  openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('account.menu');
+  focusSettingsRow(returnAction);
+}
+function openAccountDetails(action, content) {
+  openSettingsSurface(content, 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
+}
 function openSettingsPanel(action, content) {
   openSettingsSurface(content, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
-}
-function openAccountDetails(action, content) {
-  openAccountPanel(content, 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function confirmSignOut() {
   const description = `<p class="dialog-description">${t.signOutDetail}</p>
@@ -2600,12 +2590,12 @@ document.addEventListener('click', event => {
         open: content => openDialog(content, target),
       });
       break;
-    case 'account.menu': showAccountMenu(); break;
     case 'settings': settings(); break;
+    case 'account.menu': showAccountMenu(); break;
     case 'account.switch':
       account.showSwitcher({
         dialog,
-        open: openAccountPanel,
+        open: openSettingsSurface,
         back: () => showAccountMenu('account.switch'),
         add: target.hasAttribute('data-add-account'),
       });
@@ -2720,7 +2710,7 @@ window.addEventListener('resize', () => {
   repositionAccountPanel();
 });
 function repositionAccountPanel() {
-  if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, panelTrigger());
+  if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
 }
 window.addEventListener('resize', positionFullScreenDialogs);
 window.visualViewport?.addEventListener('resize', positionFullScreenDialogs);

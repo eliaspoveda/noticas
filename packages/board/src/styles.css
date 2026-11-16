@@ -176,7 +176,7 @@ a { color:inherit; text-underline-offset:3px }
 .account-switch-error { margin:0 }
 .account-switch-error:empty { display:none }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
-.mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not([data-action="account.menu"],[aria-disabled="true"])),
+.mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not(:has(>.account-avatar),[aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
 }
@@ -632,7 +632,7 @@ input.list-title-input[type="text"] {
   border-radius:8px; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
 }
-.category-actions>:is([data-action="search"],[data-action="settings"],[data-action="account.menu"])::after,
+.category-actions>:is([data-action="search"],[data-action="settings"])::after,
 .category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
@@ -645,8 +645,7 @@ body:has(#editor[open][data-category-trigger="add"]) .category-tab-actions>[data
 [data-action="task.screen-menu"][aria-expanded="true"],
 #task-screen:has(#task-list-picker[open]) [data-action="task.pick-list"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
-body:has(#editor.account-panel-dialog[data-panel-trigger="settings"][open]) .category-actions>[data-action="settings"],
-body:has(#editor.account-panel-dialog[data-panel-trigger="account.menu"][open]) .category-actions>[data-action="account.menu"] {
+body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="settings"] {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
 .list-head>.task-add-button::after {
@@ -1251,18 +1250,12 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 .account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:8px 20px 24px }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
-    --compact-dialog-width:280px;
+    --compact-dialog-width:340px;
     --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
     border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog:has(>form,>.compact-dialog-wide) {
-    --compact-dialog-width:480px
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[data-panel-trigger="settings"] {
-    --compact-dialog-width:340px
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
     position:absolute; clip-path:inset(50%); padding:0
@@ -1275,6 +1268,9 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
     padding-block:20px 6px
+  }
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="back"]) + .compact-dialog-body:has(>.settings-page) {
+    padding-top:4px
   }
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -1298,7 +1294,6 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-body {
   display:grid; gap:12px; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 16px 16px
 }
-.compact-dialog-body:has(>.account-menu) { padding-block:8px }
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 5px }
 .compact-dialog-body .dialog-field {
@@ -1400,14 +1395,11 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--ink); cursor:pointer; flex-shrink:0 }
-.account-menu { display:grid; gap:5px }
-.account-menu>*+* { padding-top:5px; border-top:1px solid var(--panel-line) }
-.account-menu-profile {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; padding-block-end:4px
-}
-.account-menu-profile .account-avatar { color:var(--muted); font-size:18px }
-.account-menu-profile .account-avatar svg { width:1em; height:1em }
-.account-menu-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
+.settings-actions>button.settings-profile { justify-content:flex-start; gap:10px }
+.settings-profile strong { margin-inline-end:auto }
+.settings-profile .account-avatar { color:var(--muted); font-size:18px }
+.settings-profile .account-avatar svg { width:1em; height:1em }
+.settings-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
 .settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }

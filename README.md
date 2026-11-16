@@ -36,7 +36,7 @@ APKs are under `app/build/outputs/apk/`. Open one on the phone to install it, or
 
 ## Hosted release
 
-Production uses the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`. Build from the intended commit. From `apps/web`, run `npm ci` and `npm test`, then run `npm run build:hosted` with:
+Production uses the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`. Build from the intended commit; if the working tree has uncommitted changes, build in a clean checkout from `git worktree add --detach <path> <commit>`. From `apps/web`, run `npm ci` and `npm test`, then run `npm run build:hosted` with:
 
 - `SUPABASE_URL=https://yvvuhiqhqhaafekhdxvv.supabase.co`
 - `SUPABASE_PUBLISHABLE_KEY` set to the project's publishable key
@@ -49,7 +49,13 @@ apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-Deploy to the existing `noticas` Worker. In a fresh staging directory, copy the contents of `apps/web/dist-hosted/` to `.cloudflare/output/v0/workers/default/assets/`. Include the previous `releases/<id>/` directory under `assets/` so open tabs can still load its files. Set `config.json` in `v0/` to `{"buildContext":{"isPreview":false}}` and `worker.config.json` in `workers/default/` to `{"name":"noticas","compatibilityDate":"2026-11-08"}`. From the staging directory, run `cf workers versions create --prebuilt`, then send 100% of traffic to the uploaded version in the Worker's Deployments tab.
+Deploy to the existing `noticas` Worker. In a fresh staging directory, copy the contents of `apps/web/dist-hosted/` to `.cloudflare/output/v0/workers/default/assets/`. Include the previous `releases/<id>/` directory under `assets/` so open tabs can still load its files. Set `config.json` in `v0/` to `{"buildContext":{"isPreview":false}}` and `worker.config.json` in `workers/default/` to `{"name":"noticas","compatibilityDate":"2026-11-08"}`. From the staging directory, run `cf workers versions create --prebuilt`, then send 100% of traffic to the version ID it prints:
+
+```sh
+cf workers deployments create --worker noticas --strategy percentage --versions '[{"version_id":"<version-id>","percentage":100}]'
+```
+
+You can also do this, or roll back, in the Worker's Deployments tab.
 
 Verify the live home page and service worker against the build. Test sign-in, sync, and offline reopening when those flows change.
 

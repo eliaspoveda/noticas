@@ -93,15 +93,43 @@ test(`random edit histories merge without losing or duplicating tasks (${TRIALS}
   if (TRIALS >= 100) assert.ok(stats.questions > 0, `no trial produced questions: ${JSON.stringify(stats)}`);
 });
 
-// Known issue: both devices delete the list "Today", but the cloud first deletes the task "Draft
-// the brief" from it. Keeping the device's copy of the deleted list keeps the task inside it and
-// the cloud's separate entry for the task, so undo history holds it twice and the merged workspace
-// fails validation. Sync then asks which whole workspace to keep. The two options for "Today" also
-// read the same, although only one contains the task.
-test('answering every question after both sides delete the same list gives a merged workspace', {
-  todo: 'merge should drop a deleted task that is also inside a kept deleted list',
-}, () => {
+// Every task, list and category in undo history, including those inside deleted entries.
+function trashIds(workspace) {
+  return workspace.trash.flatMap(({ entity }) => [entity.id, ...(entity.tasks ?? []).map(task => task.id),
+    ...(entity.lists ?? []).flatMap(list => [list.id, ...list.tasks.map(task => task.id)])]);
+}
+const holdersOf = (workspace, id) => workspace.trash.filter(({ entity }) => entity.id === id
+  || entity.tasks?.some(task => task.id === id)).map(({ entity }) => entity.id);
+
+// Both devices delete the list "Today", but the cloud first deletes "Draft the brief" from it.
+test('a task deleted before its list is kept once in undo history, whichever version is chosen', () => {
   const { base, device, cloud } = scenario(110);
-  const result = resolveAll(base, device, cloud, 'device');
-  assert.ok(result.workspace, 'fell back to keeping one side');
+  for (const choice of ['device', 'cloud']) {
+    const { workspace } = resolveAll(base, device, cloud, choice);
+    assert.ok(workspace, `answering ${choice} fell back to keeping one side`);
+    const ids = trashIds(workspace);
+    assert.equal(new Set(ids).size, ids.length, `answering ${choice} left duplicates in undo history`);
+    // The device's "Today" still holds the task. The cloud's does not, so it keeps its own entry.
+    assert.deepEqual(holdersOf(workspace, 'draft'), [choice === 'device' ? 'today' : 'draft']);
+  }
+});
+
+test('the two versions of a deleted list read differently when they hold different tasks', () => {
+  const { base, device, cloud } = scenario(110);
+  const choices = new Map(mergeWorkspace(base, device, cloud).issues.map(issue => [issue.id, 'device']));
+  const issue = mergeWorkspace(base, device, cloud, choices).issues.find(({ id }) => id === 'trash:today');
+  assert.notEqual(issue.device, issue.cloud);
+  assert.match(issue.device, /Tasks: Draft the brief, Review the brief/);
+  assert.match(issue.cloud, /Tasks: Review the brief$/);
+});
+
+// The cloud moves "Sketch a direction" from "Ideas" to "Home" and deletes "Home". The device
+// deletes "Ideas" with the task still in it.
+test('a task moved and deleted on one side is kept in the list it was moved to', () => {
+  const { base, device, cloud } = scenario(747);
+  const { workspace } = resolveAll(base, device, cloud, 'device');
+  assert.ok(workspace, 'fell back to keeping one side');
+  const ids = trashIds(workspace);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(holdersOf(workspace, 'sketch'), ['home']);
 });

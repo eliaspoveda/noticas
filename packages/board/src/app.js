@@ -78,6 +78,8 @@ let overlayHistoryTimer;
 const expandedCompleted = new Set();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
+// Phones turned sideways are wider than the mobile layout but still add tasks in the sheet.
+const phoneLandscape = matchMedia('(pointer: coarse) and (max-height: 540px)');
 const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
 const compactCategories = () => isAndroid || narrow.matches;
 const listFadeDuration = 180;
@@ -1561,6 +1563,8 @@ function positionFullScreenDialog(surface) {
   surface.style.setProperty('--dialog-viewport-left', `${viewport.offsetLeft}px`);
   surface.style.setProperty('--dialog-viewport-width', `${viewport.width}px`);
   surface.style.setProperty('--dialog-viewport-height', `${viewport.height}px`);
+  // A phone in landscape with the keyboard up leaves room for little more than one line.
+  surface.toggleAttribute('data-short-viewport', viewport.height < 320);
 }
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
@@ -2356,11 +2360,23 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
   const taskId = task.id;
   const categoryId = category.id;
   let activeListId = listId;
+  let addedId = null;
   const screen = showTaskScreen({
     dialog: taskScreen, sourceCard: card, list, task, lists: category.lists, dismissOnBackdrop,
-    create: addButton && ((destination, fields) => dispatch({
-      type: 'task.add', categoryId, listId: destination.id, id: taskId, ...fields,
-    }, { render: false, message: 'Task added.' })),
+    create: addButton && ((destination, fields, { keepOpen = false } = {}) => {
+      const id = addedId ? uid() : taskId;
+      if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
+        { render: false, message: 'Task added.' })) return false;
+      addedId = id;
+      activeListId = destination.id;
+      if (keepOpen) {
+        // Show each new task on the board behind the sheet.
+        renderApp();
+        const added = app.querySelector(`[data-task="${id}"]`);
+        if (added) revealTask(added);
+      }
+      return true;
+    }),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
       { render: false, message }),
     move(destination) {
@@ -2372,7 +2388,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     restoreBoard(edited) {
       closeMenu(false, { animate: false });
       if (edited) renderApp();
-      const restored = app.querySelector(`[data-task="${taskId}"]`);
+      const restored = app.querySelector(`[data-task="${addedId ?? taskId}"]`);
       if (restored && addButton) revealTask(restored);
       return restored;
     },
@@ -2535,7 +2551,7 @@ document.addEventListener('click', event => {
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
       toasts.dismissUndo();
-      if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
+      if (isAndroid || narrow.matches || phoneLandscape.matches) openTaskScreen(null, { addButton: target });
       else addTask(id);
       break;
     }

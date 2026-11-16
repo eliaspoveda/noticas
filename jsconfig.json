@@ -14,5 +14,5 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["packages/core/src/**/*.js"]
+  "include": ["packages/core/src/**/*.js", "packages/board/src/board-motion.js"]
 }

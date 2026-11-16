@@ -17,6 +17,11 @@ import { attachTooltips } from './tooltips.js';
 import { focusSubtaskInput, keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
+import {
+  animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
+  captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
+  listSlideTiming, reduce, slideListTabs, taskMoveTiming,
+} from './board-motion.js';
 import { account } from './account.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
@@ -76,15 +81,12 @@ let finishSearchClose;
 let historyBackPending = false;
 let overlayHistoryTimer;
 const expandedCompleted = new Set();
-const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 720px)');
 // Phones turned sideways are wider than the mobile layout but still add tasks in the sheet.
 const phoneLandscape = matchMedia('(pointer: coarse) and (max-height: 540px)');
 const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
 const compactCategories = () => isAndroid || narrow.matches;
-const listFadeDuration = 180;
 const listGapDuration = 160;
-const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
 const app = document.querySelector('#app');
@@ -366,51 +368,6 @@ function listTabName(strip, id) {
   return listTab(id, strip)?.querySelector('.list-tab-name');
 }
 
-function captureListTabs(strip) {
-  const selected = strip.querySelector('.list-tab[aria-current]');
-  const indicator = selected?.querySelector('.list-tab-indicator');
-  return {
-    bounds: strip.getBoundingClientRect(),
-    scrollLeft: strip.scrollLeft,
-    indicator: indicator?.getBoundingClientRect(),
-    selectedId: selected?.dataset.id,
-    indicatorOpacity: indicator && Number(getComputedStyle(indicator).opacity) * Number(getComputedStyle(selected).opacity),
-    buttons: new Map(Array.from(strip.children, button => [button.dataset.id, button.getBoundingClientRect().left])),
-  };
-}
-
-function slideListTabs(strip, before, restoringId, fadedTabId) {
-  const selected = strip.querySelector('.list-tab[aria-current]');
-  const marker = selected?.querySelector('.list-tab-indicator');
-  const target = marker?.getBoundingClientRect();
-  const animations = [];
-  let moved = false;
-  let selectedShift = 0;
-  for (const button of strip.children) {
-    const oldLeft = before.buttons.get(button.dataset.id);
-    if (oldLeft === undefined || button.dataset.id === restoringId) continue;
-    const shift = oldLeft - button.getBoundingClientRect().left;
-    if (button === selected) selectedShift = shift;
-    if (shift) {
-      animations.push(button.animate({ translate: [`${shift}px`, '0px'] }, listSlideTiming));
-      moved = true;
-    }
-  }
-  if (before.indicator?.width && target?.width) {
-    // The selected tab may be sliding under the indicator at the same time.
-    const shift = before.indicator.left - target.left - selectedShift;
-    const scale = before.indicator.width / target.width;
-    const opacity = before.selectedId === fadedTabId ? 0 : before.indicatorOpacity;
-    const moves = shift !== 0 || scale !== 1;
-    if (moves || opacity !== 1) animations.push(marker.animate({
-      transform: [`translateX(${shift}px) scaleX(${scale})`, 'none'],
-      opacity: [opacity, 1],
-    }, moves || fadedTabId ? listSlideTiming : { duration: listFadeDuration, easing: 'ease-in' }));
-    moved ||= moves;
-  }
-  return { moved, animations };
-}
-
 function showList(listId, options) {
   const tab = listTab(listId);
   if (tab) listNavigation.show(tab, options);
@@ -544,50 +501,6 @@ function taskEditInput(task, field) {
   input.setAttribute('aria-describedby', 'inline-edit-help');
   input.setAttribute('aria-keyshortcuts', 'Enter Escape');
   return input;
-}
-const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
-const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
-
-function inlineDetailsLayout(field, text = field) {
-  const { marginBlockStart } = getComputedStyle(field);
-  const { fontSize, lineHeight, height, paddingBlock } = getComputedStyle(text);
-  return { marginBlockStart, fontSize, lineHeight, height, paddingBlock };
-}
-
-function animateInlineDetails(field, input, before) {
-  if (!before) return () => {};
-  const { marginBlockStart, ...textStyle } = before;
-  // Animate the occupied space so the rows and list edge below follow the field.
-  const spacing = field.animate([{ marginBlockStart }, {}], inlineEditTiming);
-  const text = input.animate([textStyle, {}], inlineEditTiming);
-  return () => { spacing.cancel(); text.cancel(); };
-}
-
-function animateClosingInlinePanel(panel, height) {
-  const track = 'minmax(0,1fr)';
-  return panel.animate([
-    { height: `${height}px`, opacity: 1, gridTemplateRows: track },
-    { height: '0px', opacity: 0, gridTemplateRows: track },
-  ], inlineEditCloseTiming);
-}
-
-function animateClosedInlineDetails(card, before) {
-  const details = card.querySelector('.task-text>p.task-field');
-  if (details) {
-    details.animate([{ ...before, overflow: 'clip' }, { overflow: 'clip' }], inlineEditCloseTiming);
-  } else {
-    const height = parseFloat(before.height) + parseFloat(before.marginBlockStart);
-    animateClosingInlinePanel(card.querySelector('.task-details-prompt'), height);
-  }
-}
-
-function collapseInlinePanel(panel, onCollapsed) {
-  panel.inert = true;
-  const gridTransition = () => panel.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');
-  const collapse = !reduce.matches && gridTransition();
-  const finish = () => { if (panel.inert) onCollapsed(); };
-  if (collapse) collapse.finished.then(finish, () => { if (!gridTransition()) finish(); });
-  else finish();
 }
 
 function editTaskField(trigger) {
@@ -1940,28 +1853,6 @@ function editListTitle(listId, { added = false } = {}) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
-function animateSavedTaskDraft(card, last, before) {
-  animateClosedInlineDetails(card, before.details);
-  if (card !== last) {
-    const firstChild = card.nextElementSibling;
-    const firstChildTop = firstChild.querySelector('h3').getBoundingClientRect().top;
-    const shift = before.firstChildTop - firstChildTop;
-    if (shift > 0) card.animate({ marginBlockEnd: [`${shift}px`, '0px'] }, inlineEditTiming);
-  }
-  const savedHeight = last.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
-  const remaining = before.height - savedHeight;
-  if (remaining < .5) return;
-  // The saved rows are already in place. Collapse only the remaining draft space.
-  last.insertAdjacentHTML('afterend', inlineSubtasksHTML);
-  const panel = last.nextElementSibling;
-  panel.inert = true;
-  panel.querySelector('.task-subtask-inputs').append(before.sparePrompt);
-  const closing = animateClosingInlinePanel(panel, remaining);
-  const shift = before.spareTop - before.sparePrompt.getBoundingClientRect().top;
-  before.sparePrompt.animate({ translate: [`0 ${shift}px`, 'none'] }, inlineEditTiming);
-  const remove = () => { if (panel.inert) panel.remove(); };
-  void closing.finished.then(remove, remove);
-}
 
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
@@ -2202,18 +2093,6 @@ function restoreWorkspace(workspace) {
   renderApp();
   focusCategory();
   announce(t.backupRestored);
-}
-const taskMoveTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
-
-function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTiming) {
-  const heights = cards.map(card => card.getBoundingClientRect().height);
-  return cards.map((card, index) => {
-    // Change the occupied space and clip the row at the same rate.
-    const collapsed = { marginBlockEnd: `-${heights[index]}px`, clipPath: 'inset(0 0 100%)' };
-    const expanded = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
-    const frames = entering ? [collapsed, expanded] : [expanded, collapsed];
-    return card.animate(frames, { ...timing, delay });
-  });
 }
 
 function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {

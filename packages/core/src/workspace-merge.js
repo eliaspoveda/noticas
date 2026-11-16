@@ -145,6 +145,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
     issues.push(issue);
     return 'device';
   }
+  /** @param {(value: any) => string} [display] */
   function value(id, title, field, previous, current, latest, display = String) {
     if (same(current, latest) || same(latest, previous)) return current;
     if (same(current, previous)) return latest;
@@ -219,11 +220,13 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
   }
   if (issues.length) return { issues };
 
+  /** @type {Map<string | null, string[]>} */
   const groups = new Map([[null, []]]);
   for (const { id, parent, kind } of records.values()) {
     if (kind === 'category' ? parent !== null : records.get(parent)?.kind !== (kind === 'list' ? 'category' : 'list')) return {};
-    if (!groups.has(parent)) groups.set(parent, []);
-    groups.get(parent).push(id);
+    const group = groups.get(parent) ?? [];
+    groups.set(parent, group);
+    group.push(id);
   }
   const mergedOrders = new Map();
   function children(parent) {

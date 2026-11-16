@@ -130,7 +130,7 @@ export function linkify(value) {
   let output = '', cursor = 0;
   for (const match of value.matchAll(pattern)) {
     let url = match[0].replace(/[.,!?:;]+$/, '');
-    while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[(\[{]/g)?.length || 0)) url = url.slice(0, -1);
+    while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[([{]/g)?.length || 0)) url = url.slice(0, -1);
     output += escapeHTML(value.slice(cursor, match.index));
     try {
       const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);

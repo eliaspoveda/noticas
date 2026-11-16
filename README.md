@@ -10,6 +10,14 @@ Use [Noticas on the web](https://noticas.grupico.com) or install the personal AP
 - Conflicting edits show **Review changes** on the board. Preserved versions are under **Settings → Backups → Recovery copies**.
 - Save a **Recovery code** under **Settings → account**. An email password reset restores account access but not the encrypted workspace.
 
+## Checks
+
+From the repository root, run `npm ci`, then `npm run check` to lint, type-check and run all tests. GitHub Actions runs the same checks on every push to `main` and every pull request.
+
+- `npm run lint`: ESLint over the app, scripts and tests.
+- `npm run typecheck`: TypeScript checks `packages/core` (workspace model, storage, sync, merge and encryption) with strict null checks. Add other files to `jsconfig.json` once they have JSDoc types.
+- `npm test`: the web and Android test suites.
+
 ## Web development
 
 Requires Node.js 22+ and Docker. From `apps/web`:

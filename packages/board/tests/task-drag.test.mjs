@@ -286,7 +286,7 @@ test('the original Completed section stays available while its last task is drag
 test('the task-sized gap follows the exact slot across status groups', () => {
   const f = fixture();
   try {
-    const [source, destination] = f.board.lists;
+    const [, destination] = f.board.lists;
     const [first, last] = ['b1', 'a3'].map(id => f.elements.get(id));
     destination.completed.insertBefore(first, null);
     destination.completed.insertBefore(last, null);

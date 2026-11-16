@@ -54,6 +54,7 @@ export async function decryptWorkspace(key, owner, row) {
   return (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 }
 
+/** @type {KeyUsage[]} */
 const workspaceKeyUsages = ['encrypt', 'decrypt'];
 
 export function normalizeAccountEmail(email) {

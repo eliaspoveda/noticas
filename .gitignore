@@ -1,7 +1,4 @@
-/.agents/
 /.claude/
-/.aws/
-/.codex/
 /supabase/.temp/
 /supabase/.branches/
 .env

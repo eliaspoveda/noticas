@@ -1,4 +1,4 @@
-import { attachDragInput, createDragGhost, liftedDragTransform, settleDragGhost } from './drag-input.js';
+import { attachDragInput, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
@@ -426,9 +426,9 @@ export function attachTaskDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       showTargetList(previous, null);
-      previous.ghost.remove();
+      removeDragGhost(previous.ghost);
       previous.element.classList.remove('task-drop-placeholder');
-      for (const { ghost } of childLandings) ghost.remove();
+      for (const { ghost } of childLandings) removeDragGhost(ghost);
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);

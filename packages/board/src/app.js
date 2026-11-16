@@ -4,7 +4,7 @@ import {
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML, listHTML,
   categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
@@ -98,6 +98,21 @@ const backups = createBackups({
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
 });
 const categoryManager = document.querySelector('#category-manager');
+// Mirror dialog state on <body> so styles avoid `body:has(dialog[open])`, which makes Chrome
+// restyle and lay out the whole page whenever any element is inserted.
+function updateDialogClasses() {
+  const trigger = dialog.open ? dialog.dataset.categoryTrigger : undefined;
+  const { classList } = document.body;
+  classList.toggle('category-manager-open', categoryManager.open);
+  classList.toggle('category-editor-open', Boolean(trigger));
+  classList.toggle('category-editor-picker', trigger === 'picker');
+  classList.toggle('category-editor-add', trigger === 'add');
+  classList.toggle('account-panel-open', dialog.open && dialog.classList.contains('account-panel-dialog'));
+}
+const dialogState = new MutationObserver(updateDialogClasses);
+for (const element of [dialog, categoryManager]) {
+  dialogState.observe(element, { attributes: true, attributeFilter: ['open', 'data-category-trigger', 'class'] });
+}
 const toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,
 });
@@ -207,7 +222,11 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
   toasts.stage(banner, dismissBanner);
-  if (render) renderApp(banner ? null : focus, { addingList, switchingCategory: action.type === 'category.select', nextListId });
+  if (render) {
+    renderApp(banner ? null : focus, {
+      addingList, switchingCategory: action.type === 'category.select', nextListId, listIds: changedLists(action),
+    });
+  }
   else toasts.render();
   const motion = [];
   if (banner && menuExit) motion.push(menuExit.finished);
@@ -298,6 +317,13 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     if (banner && !toasts.reveal(banner, focus, focused)) return;
     if (message) announce(storageError ? `${message} ${storageError}` : message);
   }
+}
+// The lists in the open category that an action changes, when it changes nothing else.
+const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.delete', 'task.move', 'task.subtask.add',
+  'list.sort', 'list.delete-completed']);
+function changedLists(action) {
+  if (!listActions.has(action.type) || (action.categoryId && action.categoryId !== state.selectedId)) return undefined;
+  return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
 }
 function refreshStatus() {
   const message = storageError || sync?.error || '';
@@ -925,35 +951,51 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   };
 }
 
-function updateListScroll(body) {
-  const fadeDistance = 16;
+// Reading layout after a style change makes the browser lay out the whole board again, so
+// updates for many lists measure them all first and then apply the styles.
+function measureListScroll(body) {
   const { parentElement: list, scrollTop } = body;
-  const opacity = Math.max(0, Math.min(1, scrollTop / fadeDistance));
-  list.style.setProperty('--list-divider-opacity', opacity);
   const control = hasListScrollbar ? body.querySelector('.list-scrollbar') : null;
+  const limit = !list.hasAttribute('data-overflowing') ? null
+    : control ? Number(control.max) : body.scrollHeight - body.clientHeight;
+  return { list, control, scrollTop, limit };
+}
+
+function applyListScroll({ list, control, scrollTop, limit }) {
+  const fadeDistance = 16;
+  list.style.setProperty('--list-divider-opacity', Math.max(0, Math.min(1, scrollTop / fadeDistance)));
   if (control) control.value = Math.round(scrollTop);
-  if (list.hasAttribute('data-overflowing')) {
-    const limit = control ? Number(control.max) : body.scrollHeight - body.clientHeight;
-    list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
-  }
+  if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
+}
+
+function updateListScroll(body) {
+  applyListScroll(measureListScroll(body));
+}
+
+function updateListScrolls(bodies) {
+  for (const measurement of bodies.map(measureListScroll)) applyListScroll(measurement);
 }
 
 function restoreListScroll(board, offsets) {
-  for (const body of board.querySelectorAll('.list-body')) {
-    body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
-    updateListScroll(body);
-  }
+  const bodies = [...board.querySelectorAll('.list-body')];
+  for (const body of bodies) body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
+  updateListScrolls(bodies);
 }
 
-function observeListPadding(board, onResize) {
+// A partial render keeps the board, so it passes the previous result to reuse its highlight
+// tracker, which listens on the board itself.
+function observeListPadding(board, onResize, previous) {
   const warning = document.querySelector('#storage-warning');
   if (!warning) return;
   const contents = [...board.querySelectorAll('.list-content')];
-  const refreshScrollbarHighlights = trackScrollbarHighlights(board);
+  const refreshScrollbarHighlights = previous?.board === board ? previous.refreshScrollbarHighlights
+    : trackScrollbarHighlights(board);
+  const events = new AbortController();
+  const { signal } = events;
   const scrollbars = hasListScrollbar ? contents.map(content => {
     const body = content.parentElement;
     const control = body.querySelector('.list-scrollbar');
-    control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; });
+    control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; }, { signal });
     control.addEventListener('keydown', event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const page = Math.max(1, body.clientHeight - 40);
@@ -961,7 +1003,7 @@ function observeListPadding(board, onResize) {
       if (distance === undefined) return;
       event.preventDefault();
       body.scrollTop += distance;
-    });
+    }, { signal });
     return { body, content, control };
   }) : [];
   function updatePadding() {
@@ -993,26 +1035,27 @@ function observeListPadding(board, onResize) {
         style.setProperty('--list-bottom-clearance', clearance);
       }
     }
-    for (const { body, content, control } of scrollbars) {
-      const { clientHeight } = body;
+    const scrollbarMeasurements = scrollbars.map(({ body, content, control }) => {
+      const { clientHeight, scrollTop } = body;
       const contentHeight = content.offsetHeight;
       const style = getComputedStyle(body);
       const scrollHeight = Math.round(contentHeight + parseFloat(style.paddingBottom));
-      const limit = scrollHeight - clientHeight;
       const endGap = parseFloat(style.getPropertyValue('--list-end-gap')) || 0;
+      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap };
+    });
+    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap } of scrollbarMeasurements) {
+      const limit = scrollHeight - clientHeight;
       body.parentElement.toggleAttribute('data-overflowing', mobile && limit > endGap);
       control.hidden = !clientHeight || limit <= 0;
       if (control.hidden) continue;
       control.max = limit;
-      control.value = Math.round(body.scrollTop);
+      control.value = Math.round(scrollTop);
       // Keep the scrollbar inside the content's scrollable extent.
       const trackHeight = Math.min(clientHeight, contentHeight);
       control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
       control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
     }
-    for (const { body } of listMeasurements) {
-      if (body.parentElement.hasAttribute('data-overflowing')) updateListScroll(body);
-    }
+    updateListScrolls(listMeasurements.map(({ body }) => body).filter(body => body.parentElement.hasAttribute('data-overflowing')));
     refreshScrollbarHighlights();
     onResize?.();
   }
@@ -1022,7 +1065,13 @@ function observeListPadding(board, onResize) {
   }
   observer.observe(warning);
   updatePadding();
-  return { observer, refreshScrollbarHighlights };
+  return {
+    board, refreshScrollbarHighlights,
+    dispose() {
+      observer.disconnect();
+      events.abort();
+    },
+  };
 }
 
 function captureListScroll(board) {
@@ -1094,15 +1143,33 @@ function updateSelectedCategory(previous, cat) {
   categoryOverflow.fit();
 }
 
-function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId } = {}) {
+// The board elements and current data for the given lists, or null if any is not on the board.
+function renderableLists(listIds) {
+  const board = document.querySelector('#board');
+  const cat = current();
+  if (!board || !cat) return null;
+  const found = [...new Set(listIds)].map(id => [
+    board.querySelector(`:scope > [data-list="${CSS.escape(id)}"]`), cat.lists.find(list => list.id === id),
+  ]);
+  return found.every(([element, list]) => element && list) ? found : null;
+}
+
+// `listIds` names the lists a change touched. When they are all on the open board, only those
+// lists are replaced: the browser then lays out just them instead of every card, and the
+// navigation, drag and highlight handlers attached to the board stay in place.
+function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
   if (finishSearchClose || searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   settleBoardExit?.();
   settleListReturn?.();
-  boardNavigation?.dispose();
-  listNavigation?.dispose();
-  listPadding?.observer.disconnect();
+  // Look up the lists only after any outgoing board copy from an animation has been removed.
+  const partialLists = listIds && !addingList && !switchingCategory ? renderableLists(listIds) : null;
+  if (!partialLists) {
+    boardNavigation?.dispose();
+    listNavigation?.dispose();
+  }
+  listPadding?.dispose();
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
@@ -1121,7 +1188,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const cat = current();
   settleTaskStatus?.();
   const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
-  if (keepNavigation) {
+  if (partialLists) {
+    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.has(list.id));
+  } else if (keepNavigation) {
     document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted);
     updateSelectedCategory(previousCategoryTab, cat);
   } else {
@@ -1134,7 +1203,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   const picker = document.querySelector('#desktop-category-picker');
-  if (!keepNavigation) categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
+  if (!keepNavigation && !partialLists) categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
     promotedId: () => promotedCategoryId,
     // Keep the open menu stable while the search field retracts beside it.
     canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
@@ -1146,9 +1215,11 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     },
   });
   const boardControls = document.querySelector('.board-navigation');
-  boardNavigation = !isAndroid && boardControls
-    ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
-  listPadding = observeListPadding(board, boardNavigation?.sync);
+  if (!partialLists) {
+    boardNavigation = !isAndroid && boardControls
+      ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
+  }
+  listPadding = observeListPadding(board, boardNavigation?.sync, listPadding);
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -1156,9 +1227,11 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     restoreListScroll(board, listScroll);
   }
   const listTabs = document.querySelector('.list-tabs');
-  listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-    id => rememberList(cat.id, id)) : null;
-  dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
+  if (!partialLists) {
+    listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
+      id => rememberList(cat.id, id)) : null;
+    dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
+  }
   if (listTabs) {
     const sameCategory = cat.id === previousCategory;
     if (sameCategory) listTabs.scrollLeft = listTabsScroll;
@@ -1626,8 +1699,15 @@ function openSearchResult({ categoryId, id }) {
     settleTaskStatus?.();
     const card = app.querySelector(`[data-task="${id}"]`);
     if (!card) return;
+    // The section class lets the completed list skip its opening animation without
+    // `.completed-section:has(.search-target)`, which restyles the page on every insertion.
+    const section = card.closest('.completed-section');
     card.classList.add('search-target');
-    card.addEventListener('blur', () => card.classList.remove('search-target'), { once: true });
+    section?.classList.add('holds-search-target');
+    card.addEventListener('blur', () => {
+      card.classList.remove('search-target');
+      section?.classList.remove('holds-search-target');
+    }, { once: true });
     revealTask(card, 'center');
     card.focus({ preventScroll: true });
 

@@ -1,4 +1,4 @@
-import { attachDragInput, createDragGhost, liftedDragTransform, settleDragGhost } from './drag-input.js';
+import { attachDragInput, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
 import { isAndroid } from './platform.js';
 
 export function attachListDrag(options) {
@@ -87,6 +87,9 @@ function attachReorderDrag({
   const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = category ? 'category-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
+  // Names the <body> class that styles use while this kind of ghost exists.
+  const ghostMarker = lists ? 'list-drag-ghost' : tabs ? 'category-tab-drag-ghost' : category ? 'category-drag-ghost'
+    : managedList ? 'list-reorder-drag-ghost' : '';
   const liftOffset = tabs ? 5 : 0;
   const tilt = tabs ? ' rotate(1deg)' : '';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
@@ -191,7 +194,7 @@ function attachReorderDrag({
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
-    drag.ghost = createDragGhost(drag.element, ghostHost, rect, ghostClass, true);
+    drag.ghost = createDragGhost(drag.element, ghostHost, rect, ghostClass, true, ghostMarker);
     if (type === 'list') {
       drag.listBody = drag.element.querySelector('.list-body');
       drag.scrollTop = drag.listBody.scrollTop;
@@ -243,7 +246,7 @@ function attachReorderDrag({
     } else positionGhost(left, top);
   }
   function flyIntoCategory(ghost, target) {
-    const remove = () => ghost.remove();
+    const remove = () => removeDragGhost(ghost);
     if (reducedMotion()) return remove();
     const from = getComputedStyle(ghost).transform;
     ghost.classList.add('drag-ghost-settling');
@@ -297,7 +300,7 @@ function attachReorderDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       if (lists) board.removeEventListener('scroll', alignWithBoard);
-      previous.ghost.remove();
+      removeDragGhost(previous.ghost);
       previous.element.classList.remove(placeholder, 'drop-settling');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };

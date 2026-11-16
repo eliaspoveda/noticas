@@ -238,7 +238,7 @@ export function taskDraftHTML() {
   </div>`;
 }
 
-function listHTML(list, expanded) {
+export function listHTML(list, expanded) {
   const { active, completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder);
   const attrs = `data-id="${list.id}"`;
   return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">

@@ -24,7 +24,7 @@ export function showTaskScreen({
           ${isDraft ? ''
             : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>
-        ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker"')}
+        ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
         <div class="task-screen-title">
           ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
@@ -341,8 +341,10 @@ export function showTaskScreen({
     picker.querySelector('[data-workspace-limit]').hidden = true;
     choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',
       `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`)).join('');
+    trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });
+  picker.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'), { signal });
   choices.addEventListener('click', event => {
     const id = event.target.closest('[data-action="task.choose-list"]')?.dataset.id;
     const destination = lists.find(list => list.id === id);

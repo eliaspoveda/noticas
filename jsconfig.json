@@ -1,0 +1,18 @@
+{
+  // Type-checks the workspace model, storage, sync, merge and encryption: the code where a
+  // mistake can lose data. UI and test files can join one at a time as they gain annotations.
+  "compilerOptions": {
+    "checkJs": true,
+    "allowJs": true,
+    "noEmit": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "strict": true,
+    // Untyped parameters stay allowed until the code has JSDoc types.
+    "noImplicitAny": false,
+    "skipLibCheck": true
+  },
+  "include": ["packages/core/src/**/*.js"]
+}

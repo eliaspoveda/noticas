@@ -69,6 +69,7 @@ export function load(storage, key = STORAGE_KEY) {
   }
 }
 
+/** @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean }} */
 export function save(storage, state, expectedRaw, key = STORAGE_KEY) {
   try {
     const raw = JSON.stringify(state);

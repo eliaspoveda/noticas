@@ -3,7 +3,6 @@ import {
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
-import { icon } from './icons.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML,
   categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,

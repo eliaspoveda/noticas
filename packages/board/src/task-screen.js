@@ -1,4 +1,3 @@
-import { icon } from './icons.js';
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';

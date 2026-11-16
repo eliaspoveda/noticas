@@ -54,7 +54,7 @@ export function searchTasks({ categories }, query) {
 
         const match = detailsPhrase || anyWord.exec(details);
         let start = Math.max(0, (match?.index ?? 0) - 16);
-        if (start && !/\s/u.test(details[start - 1])) {
+        if (start && match && !/\s/u.test(details[start - 1])) {
           start += details.slice(start, match.index).match(/^\S+\s+/u)?.[0].length ?? 0;
         }
         const end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));

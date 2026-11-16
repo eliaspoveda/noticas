@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { signedInRecently } from './recent-sign-in.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -26,6 +27,10 @@ Deno.serve(async request => {
   }
   if (authError || !user || user.is_anonymous) {
     return Response.json({ error: 'Sign in required' }, { status: 401, headers });
+  }
+  if (!signedInRecently(token)) {
+    return Response.json({ error: 'Sign in again to delete the account', code: 'reauthentication_needed' },
+      { status: 403, headers });
   }
 
   // A hard delete cascades to the encrypted workspace, recovery envelope, and Auth sessions.

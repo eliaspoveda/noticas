@@ -1,5 +1,5 @@
 import { aboutHTML } from './about.js';
-import { account, signOutAccount } from './account.js';
+import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
 import { deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, workspaceStorageKey } from './core.js';
 import { hasPasswordKey, unlockPasswordKey } from './account-keys.js';
@@ -131,7 +131,7 @@ async function deleteRemoteAccount(id, client) {
   const { data, error, response } = await client.functions.invoke('delete-account', {
     headers: { Authorization: `Bearer ${session.access_token}` },
   });
-  if (response?.status === 401) return t.deleteAccountExpired;
+  if (response?.status === 401 || response?.status === 403) return t.deleteAccountExpired;
   return error || data?.deleted !== true ? t.deleteAccountFailed : null;
 }
 
@@ -143,7 +143,7 @@ async function clearAccountData(id) {
 }
 
 async function deleteVerifiedAccount(client, id) {
-  if (id === account.id) return { error: await account.deleteAccount(client) };
+  if (id === account.id) return { error: await account.deleteAccount({ verifiedClient: client }) };
   const error = await deleteRemoteAccount(id, client);
   if (error) return { error };
   const notice = await clearAccountData(id);
@@ -220,11 +220,24 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
     if (event.persisted && account.id) location.reload();
   });
   account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded);
-  account.deleteAccount = async (verifiedClient = client) => {
+  // Settings passes the password. Password reset passes the client it just verified with an email code.
+  account.deleteAccount = async ({ password, verifiedClient } = {}) => {
     deleting = true;
+    let login = null;
     try {
+      if (!verifiedClient) {
+        if (!navigator.onLine) return t.deleteAccountOffline;
+        const result = await reauthenticate({
+          createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password,
+        });
+        if (result.error) return result.error;
+        login = verifiedClient = result.client;
+      }
       const error = await deleteRemoteAccount(id, verifiedClient);
       if (error) return error;
+      // Deleting the account already ended the extra session on the server.
+      if (login) await login.auth.dispose?.();
+      login = null;
 
       account.closeWorkspace?.();
       account.closeWorkspace = null;
@@ -232,7 +245,10 @@ async function openWorkspace({ id, email, initial }, client, { verifyInBackgroun
       const notice = await clearAccountData(id);
       try { sessionStorage.setItem(deletionNoticeKey, notice); } catch { /* Sign out even if the notice cannot be saved. */ }
     } catch { return t.deleteAccountFailed; }
-    finally { deleting = false; }
+    finally {
+      deleting = false;
+      if (login) await endLogin(login);
+    }
     sessionEnded();
     return null;
   };

@@ -786,7 +786,8 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
     .task-drop-nesting-arrow.is-visible { opacity:0; transform:translateX(-4px) }
   }
 }
-.task a,.task-field-trigger,.task-check input { cursor:inherit }
+.task-field-trigger,.task-check input { cursor:inherit }
+.task a { cursor:pointer }
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
@@ -927,7 +928,10 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
   --hover-highlight-opacity:1; color:var(--ink)
 }
 .task-title>[data-action="task.menu"][aria-expanded="true"]::after { background:var(--hover) }
-.task-title-text { display:block }
+/* The fade mask makes the title its own layer, so lift it above the field triggers.
+   Clicks outside its links still fall through to the triggers below. */
+.task-title-text { display:block; position:relative; z-index:1; pointer-events:none }
+.task-title-text a { pointer-events:auto }
 @media (width > 720px) {
   :where(body:not(:has(>.task-drag-ghost,>.list-drag-ghost,.list-reorder-row.drag-ghost)))
     .task:is(:hover,:has(.task-field.is-editing,[data-action="task.menu"][aria-expanded="true"])) .task-title-text,
@@ -1031,7 +1035,7 @@ body:has(#editor.account-panel-dialog[open]) .category-actions>[data-action="set
 }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
-.task p a { color:var(--ink); text-decoration:underline }
+.task :is(h3,p) a { color:var(--ink); text-decoration:underline }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
 .empty-board-button svg { width:22px; height:22px }
@@ -1601,8 +1605,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
-  :root:not([data-platform="android"]) .task p a { color:light-dark(#0b57d0,#a8c7fa); text-decoration:none }
-  :root:not([data-platform="android"]) .task p a:hover { text-decoration:underline }
+  :root:not([data-platform="android"]) .task :is(h3,p) a { color:light-dark(#0b57d0,#a8c7fa); text-decoration:none }
+  :root:not([data-platform="android"]) .task :is(h3,p) a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }

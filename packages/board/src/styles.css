@@ -1074,9 +1074,6 @@ dialog {
   max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); color:var(--ink); box-shadow:0 20px 100px #0006
 }
 dialog[open]:not(.dialog-navigating) { animation:dialog-in 180ms var(--ease) }
-dialog.account-panel-dialog[open].dialog-closing {
-  animation:none; opacity:0; transition:opacity 140ms var(--ease)
-}
 dialog::backdrop { background:#0008 }
 dialog h2 { font-weight:400; font-size:26px; letter-spacing:-.3px; margin:8px 0 25px; line-height:1.25; overflow-wrap:anywhere }
 .field-label { display:flex; gap:8px; font-size:14px; font-weight:500; margin:20px 0 9px }
@@ -1284,7 +1281,22 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color 210ms var(--ease) }
 }
-dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-in 150ms var(--ease) }
+/* Full-screen panels slide in from the trigger's edge; the desktop popover fades. */
+dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-slide-in 260ms var(--ease) }
+dialog.account-panel-dialog[open].dialog-closing {
+  animation:none; translate:100% 0; transition:translate 200ms cubic-bezier(.4,0,1,1)
+}
+@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) {
+    animation:account-panel-in 150ms var(--ease)
+  }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open].dialog-closing {
+    translate:none; opacity:0; transition:opacity 140ms var(--ease)
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-in 150ms var(--ease) }
+}
 .account-panel-dialog>.account-panel-outgoing { position:absolute; z-index:1; max-height:none; pointer-events:none }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
 .compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
@@ -1297,6 +1309,9 @@ dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { anim
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
+.account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"])>h2 {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
+}
 .compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:8px }
 .compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
 .compact-dialog-body {
@@ -1539,6 +1554,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 .drag-active .list { flex-shrink:0 }
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
 @keyframes account-panel-in { from { opacity:0 } to { opacity:1 } }
+@keyframes account-panel-slide-in { from { translate:100% 0 } to { translate:none } }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @media(hover:none) {
   :root { --list-action-width:48px }

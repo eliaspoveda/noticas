@@ -1183,7 +1183,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (finishSearchClose || searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
-  const crossfade = switchingCategory && !reduce.matches && !settleBoardExit;
   settleBoardExit?.();
   settleListReturn?.();
   boardNavigation?.dispose();
@@ -1206,7 +1205,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   closeMenu(false);
   const cat = current();
   settleTaskStatus?.();
-  const boardBounds = crossfade ? outgoing?.getBoundingClientRect() : null;
   const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
   if (keepNavigation) {
     document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted);
@@ -1254,10 +1252,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
   refreshStatus();
-  if (boardBounds) {
-    placeOutgoingBoard(outgoing, boardBounds, boardScroll, listScroll);
-    animateBoardExit(outgoing, outgoing, { duration: 180 });
-  }
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 function closeMenu(restoreFocus = true, { animate = true } = {}) {

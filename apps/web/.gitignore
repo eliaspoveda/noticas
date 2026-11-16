@@ -1,9 +1,6 @@
 /dist/
 /dist-hosted/
 /node_modules/
-/.agents/
-/.aws/
-/.codex/
 .env
 .env.*
 *.log

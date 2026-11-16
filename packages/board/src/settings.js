@@ -2,7 +2,10 @@ import { account } from './account.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { currentTheme, selectTheme } from './theme.js';
+import { icon } from './icons.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
+
+const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
 
 export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
@@ -30,14 +33,18 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
       </button>
     </section>` : ''}
     <section class="settings-actions">
-      <h3>${t.appearance}</h3>
-      <button type="button" data-action="settings.theme" aria-haspopup="dialog">
-        <span>${t.theme}</span>
-        <span class="settings-value" id="settings-theme-value">${t.themes[currentTheme()]}</span>
-      </button>
+      <div class="settings-theme">
+        <span id="theme-label">${t.theme}</span>
+        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-labelledby="theme-label">
+          ${Object.keys(themeIcons).map(theme => `<label class="theme-option" data-tooltip="${t.themes[theme]}">
+            <input type="radio" name="theme" value="${theme}" class="sr-only" aria-label="${t.themes[theme]}"${theme === currentTheme() ? ' checked' : ''}>
+            ${icon(themeIcons[theme])}
+          </label>`).join('')}
+        </div>
+      </div>
+      <p class="theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
-      <h3>${t.backups}</h3>
       ${button('backup.export', t.exportBackup)}
       <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
@@ -76,27 +83,17 @@ export function positionAccountPanel(dialog, trigger) {
   }
 }
 
-export function showThemeSettings(dialog, openPanel) {
-  const options = Object.entries(t.themes).map(([theme, label]) => `<label class="theme-option">
-    <input type="radio" name="theme" value="${theme}"${theme === currentTheme() ? ' checked' : ''}>
-    ${label}
-  </label>`).join('');
-  const content = `<div class="settings-content">
-    <div id="theme-picker" role="radiogroup" aria-labelledby="dialog-title">${options}</div>
-    <p class="theme-status danger-text" role="status"></p>
-  </div>`;
-  openPanel('settings.theme', compactDialogHTML(t.theme, content, null, { headerBack: true }));
-  dialog.querySelector('#dialog-title').focus();
+export function attachThemePicker(dialog) {
   const status = dialog.querySelector('.theme-status');
   dialog.querySelector('#theme-picker').onchange = ({ target }) => {
-    selectTheme(target.value, target, saved => { status.textContent = saved ? '' : t.themeSaveFailed; });
+    selectTheme(target.value, target.closest('.theme-option'), saved => {
+      status.textContent = saved ? '' : t.themeSaveFailed;
+    });
   };
 }
 
 export function updateSettingsTheme(dialog) {
   if (!dialog.open) return;
-  const value = dialog.querySelector('#settings-theme-value');
-  if (value) value.textContent = t.themes[currentTheme()];
   const input = dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`);
   if (input) input.checked = true;
 }

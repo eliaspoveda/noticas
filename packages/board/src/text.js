@@ -36,7 +36,7 @@ export const copy = {
   undoListMoveMissingList: 'The list must be in the category it was moved to before you can undo this move.',
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License',
   noticasLicense: 'PolyForm Noncommercial License 1.0.0',
-  appearance: 'Appearance', backups: 'Backups', deviceSettings: 'Device',
+  deviceSettings: 'Device',
   account: 'Noticas account', switchAccount: 'Switch account', addAccount: 'Add account',
   currentAccount: 'Current account', savedAccounts: 'Saved accounts',
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',

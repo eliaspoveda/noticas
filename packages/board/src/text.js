@@ -44,6 +44,7 @@ export const copy = {
   accountSaveBeforeSwitch: 'Your latest changes are only in memory. Save them before switching accounts.',
   reviewChanges: 'Review changes',
   syncReviewNotice: 'Edits from another device need review.',
+  syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
   refreshLists: 'Refresh lists', refreshingLists: 'Refreshing lists…', listsRefreshed: 'Lists refreshed.',
   theme: 'Theme', themes: { light: 'Light', dark: 'Dark', auto: 'Auto' },

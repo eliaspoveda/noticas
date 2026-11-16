@@ -62,7 +62,7 @@ test('signed-in workspaces seed only when both local and cloud copies are absent
       } else {
         checkStarterWorkspace(sync.workspace);
         assert.deepEqual(applied, [sync.workspace]);
-        assert.deepEqual(JSON.parse(storage.getItem(key)), { workspace: sync.workspace, revision: null, pending: null, sent: null });
+        assert.deepEqual(JSON.parse(storage.getItem(key)), { workspace: sync.workspace, revision: null, generation: 0, pending: null, sent: null });
       }
     } finally { sync.stop(); }
   });
@@ -361,7 +361,7 @@ test('v1 backup list keys preserve task details and undo history', () => {
   assert.deepEqual(sync.workspace, loaded.state);
   assert.ok(sync.saveWorkspace(sync.workspace, true));
   assert.deepEqual(JSON.parse(storage.getItem(syncKey)), {
-    workspace: loaded.state, revision: null, pending, sent: null,
+    workspace: loaded.state, revision: null, generation: 0, pending, sent: null,
   });
   sync.stop();
 

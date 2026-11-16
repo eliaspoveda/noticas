@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   emptyState, parseBackup, serializeBackup, transition, validateState,
-  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, WorkspaceLimitError,
+  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, WorkspaceLimitError,
   decryptWorkspace, encryptWorkspace, newWorkspaceKey,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
@@ -64,11 +64,11 @@ test('UTF-8 backup bytes, encrypted bytes and the database constraint share a bo
 
   const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
-  const ciphertext = await encryptWorkspace(key, 'owner', revision, board);
+  const ciphertext = await encryptWorkspace(key, 'owner', revision, board, MAX_WORKSPACE_GENERATION);
   assert.equal(Buffer.byteLength(ciphertext), MAX_WORKSPACE_CIPHERTEXT_BYTES);
   assert.deepEqual(await decryptWorkspace(key, 'owner', { revision, ciphertext }), board);
   await assert.rejects(decryptWorkspace(key, 'owner', { revision, ciphertext: `${ciphertext}A` }), WorkspaceLimitError);
-  const migration = await readFile(new URL('../../../supabase/migrations/20261111230813_limit_encrypted_workspace_size.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../supabase/migrations/20261116230000_workspace_generations.sql', import.meta.url), 'utf8');
   assert.match(migration, new RegExp(`octet_length\\(ciphertext\\) <= ${MAX_WORKSPACE_CIPHERTEXT_BYTES}\\)`));
 });
 

@@ -100,9 +100,11 @@ test('encrypted sync merges from a persisted base and reviews a later overlappin
   let row;
   let beforeWrite;
   let dropResponse = false;
-  async function setCloud(workspace) {
+  // Another device writes on top of the current snapshot, so its generation is one higher.
+  const generationOf = ciphertext => ciphertext?.startsWith('v2.') ? Number(ciphertext.split('.')[1]) : 0;
+  async function setCloud(workspace, generation = generationOf(row?.ciphertext) + 1) {
     const revision = crypto.randomUUID();
-    row = { revision, ciphertext: await encryptWorkspace(key, owner, revision, workspace) };
+    row = { revision, ciphertext: await encryptWorkspace(key, owner, revision, workspace, generation) };
   }
   await setCloud(base);
   const client = { from: () => {

@@ -76,6 +76,9 @@ export function showSyncDialog(options) {
   if (conflict) {
     const description = review
       ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.'
+      : conflict.older
+        ? `The cloud has an older copy of your workspace than this device has already synced. This can happen after the server is restored from a backup.
+        Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device.`
       : `${conflict.limit ? '' : conflict.first
         ? 'This device and the cloud already have workspaces.'
         : conflict.complex ? 'Some changes depend on each other and need to be kept together.'

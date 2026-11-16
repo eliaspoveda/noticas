@@ -1,8 +1,13 @@
 import { parseBackup } from './storage.js';
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 
-// The database constraint uses the same envelope size, including the GCM tag.
-export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v1.'.length + 16 + 1 + Math.ceil((MAX_WORKSPACE_BYTES + 16) * 4 / 3);
+// Each upload carries a generation one higher than any this device has seen. It is part of the
+// authenticated data, so the server cannot change it, and a lower one means an older snapshot.
+export const MAX_WORKSPACE_GENERATION = 999_999_999_999_999;
+
+// The database constraint uses the same envelope size, including the GCM tag and the longest generation.
+export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v2.'.length + String(MAX_WORKSPACE_GENERATION).length + 1 + 16 + 1
+  + Math.ceil((MAX_WORKSPACE_BYTES + 16) * 4 / 3);
 
 function encode(bytes) {
   let binary = '';
@@ -17,19 +22,36 @@ function parameters(iv, context) {
   return { name: 'AES-GCM', iv, additionalData: encoder.encode(context) };
 }
 
-export async function encryptWorkspace(key, owner, revision, workspace) {
+const workspaceContext = (owner, revision, generation) => generation
+  ? `noticas.v2:${owner}:${revision}:${generation}` : `noticas.v1:${owner}:${revision}`;
+
+export async function encryptWorkspace(key, owner, revision, workspace, generation = 1) {
+  if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_WORKSPACE_GENERATION) {
+    throw new Error('Invalid workspace generation.');
+  }
   const plaintext = encodeWorkspaceData(serializeBackup(workspace));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(parameters(iv, `noticas.v1:${owner}:${revision}`), key, plaintext);
-  return `v1.${encode(iv)}.${encode(new Uint8Array(ciphertext))}`;
+  const ciphertext = await crypto.subtle.encrypt(parameters(iv, workspaceContext(owner, revision, generation)), key, plaintext);
+  return `v2.${generation}.${encode(iv)}.${encode(new Uint8Array(ciphertext))}`;
 }
 
-export async function decryptWorkspace(key, owner, { revision, ciphertext }) {
+// Returns the workspace and its generation. Snapshots from before generations existed report 0.
+export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertext }) {
   if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
-  const [version, iv, payload, extra] = ciphertext.split('.');
-  if (version !== 'v1' || iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
-  const plaintext = await crypto.subtle.decrypt(parameters(decode(iv), `noticas.v1:${owner}:${revision}`), key, decode(payload));
-  return parseBackup(decoder.decode(plaintext));
+  const parts = ciphertext.split('.');
+  let generation = 0;
+  if (parts[0] === 'v2') {
+    if (!/^[1-9]\d{0,14}$/.test(parts[1] ?? '')) throw new Error('Unrecognized encrypted workspace.');
+    generation = Number(parts.splice(1, 1)[0]);
+  } else if (parts[0] !== 'v1') throw new Error('Unrecognized encrypted workspace.');
+  const [, iv, payload, extra] = parts;
+  if (iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
+  const plaintext = await crypto.subtle.decrypt(parameters(decode(iv), workspaceContext(owner, revision, generation)), key, decode(payload));
+  return { workspace: parseBackup(decoder.decode(plaintext)), generation };
+}
+
+export async function decryptWorkspace(key, owner, row) {
+  return (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 }
 
 const workspaceKeyUsages = ['encrypt', 'decrypt'];

@@ -2,7 +2,7 @@ import { assertWorkspaceLimits, emptyState, initialState } from './model.js';
 import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
 import { MAX_WORKSPACE_BYTES, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
-import { deviceKey, encryptWorkspace, decryptWorkspace } from './workspace-crypto.js';
+import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GENERATION } from './workspace-crypto.js';
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
@@ -18,13 +18,16 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   try {
     raw = storage.getItem(storageKey);
     if (raw === null) {
-      record = { workspace: emptyState(), revision: null, pending: null, sent: null };
+      record = { workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null };
     } else {
       if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
       record = JSON.parse(raw);
       for (const field of ['revision', 'pending', 'sent']) {
         if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
       }
+      // Records saved before generations existed start at 0.
+      record.generation ??= 0;
+      if (!Number.isSafeInteger(record.generation) || record.generation < 0 || record.generation > MAX_WORKSPACE_GENERATION) throw new Error();
       record.workspace = normalizeWorkspace(record.workspace);
       if (record.base?.revision && record.base.revision === record.revision) {
         try { record.base.workspace = normalizeWorkspace(record.base.workspace); }
@@ -37,7 +40,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       ? `${failure.message} Your saved data is still in browser storage.`
       : 'Saved data could not be read. Your workspace has been left in browser storage.';
     readOnly = true;
-    record = { workspace: emptyState(), revision: null, pending: null, sent: null };
+    record = { workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null };
   }
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
@@ -115,7 +118,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       ? { revision: record.revision, workspace: record.workspace } : record.base;
     if (!commit({ ...record, workspace, pending, base })) return false;
     if (!preferenceOnly) {
-      if (conflict && !reviewCloud(conflict.workspace, conflict.revision)) return true;
+      if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation)) return true;
       conflict = null;
       if (key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
       wake(700);
@@ -147,13 +150,14 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     setStatus('Unlock sync', 'password', 'Sign out and sign in again to unlock encrypted sync on this device.');
   }
 
+  // Returns { workspace, generation } for the cloud snapshot, or null.
   async function openCloud(revision) {
     const encrypted = await remoteWorkspace(revision);
     if (!encrypted) { wake(); return null; }
     try {
-      const workspace = await decryptWorkspace(key, owner, encrypted);
+      const snapshot = await decryptWorkspaceSnapshot(key, owner, encrypted);
       keyVerified = true;
-      return workspace;
+      return snapshot;
     } catch (error) {
       if (error instanceof WorkspaceLimitError) {
         setStatus(attention, 'error', `The cloud workspace exceeds a limit. ${error.message}`);
@@ -168,7 +172,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   async function upload() {
     const { workspace, revision, pending } = record;
-    const ciphertext = await encryptWorkspace(key, owner, pending, workspace);
+    const generation = (record.generation ?? 0) + 1;
+    const ciphertext = await encryptWorkspace(key, owner, pending, workspace, generation);
     if (blocked || !current()) return;
     // Remember the attempted revision so a lost response can be acknowledged on the next pull.
     if (!commit({ ...record, sent: pending })) return;
@@ -181,21 +186,22 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     if (blocked || !current()) return;
     if (data?.revision === pending) {
       keyVerified = true;
-      acknowledge(pending, workspace);
+      acknowledge(pending, workspace, generation);
     }
     else if (commit({ ...record, sent: null })) wake();
   }
 
-  function acknowledge(revision, workspace) {
+  function acknowledge(revision, workspace, generation) {
     const pending = record.pending === revision ? null : record.pending;
     const base = pending ? { revision, workspace } : undefined;
-    if (!commit({ ...record, revision, sent: null, pending, base })) return;
+    if (!commit({ ...record, revision, generation, sent: null, pending, base })) return;
     cloud = revision;
     if (record.pending) wake(700);
     else setStatus('Synced', 'synced');
   }
 
-  function apply(workspace, revision, merged) {
+  // A merged result is uploaded later with a higher generation. Choosing an older cloud copy lowers it.
+  function apply(workspace, revision, generation, merged) {
     const selectedId = record.workspace.selectedId;
     const base = merged ? { revision, workspace } : undefined;
     const pending = merged ? crypto.randomUUID() : null;
@@ -205,7 +211,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       try { assertWorkspaceLimits(preferred); workspace = preferred; }
       catch (error) { if (!(error instanceof WorkspaceLimitError)) throw error; }
     }
-    if (!commit({ workspace, revision, pending, sent: null, base })) return false;
+    if (!commit({ workspace, revision, generation, pending, sent: null, base })) return false;
     conflict = null;
     applyWorkspace(workspace);
     if (pending) {
@@ -225,13 +231,15 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
   }
 
-  function reviewCloud(workspace, revision) {
+  function reviewCloud(workspace, revision, generation) {
+    // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
+    const older = generation < record.generation;
     // An interrupted write may have reached the cloud before a later revision replaced it.
-    const canMerge = record.base && !record.sent;
+    const canMerge = !older && record.base && !record.sent;
     const merge = canMerge ? mergeWorkspace(record.base.workspace, record.workspace, workspace) : {};
     if (merge.workspace) return merge.workspace;
     conflict = {
-      workspace, revision, pending: record.pending, first: record.revision === null,
+      workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
       issues: merge.issues, choices: new Map(), limit: merge.limit, complex: Boolean(canMerge && !merge.issues && !merge.limit),
     };
     setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
@@ -265,26 +273,28 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         return;
       }
       if (cloud && cloud === record.sent) {
-        const workspace = await openCloud(cloud);
-        if (workspace && !blocked && current()) acknowledge(cloud, workspace);
+        const snapshot = await openCloud(cloud);
+        if (snapshot && !blocked && current()) acknowledge(cloud, snapshot.workspace, snapshot.generation);
       } else if (cloud === record.revision) {
         // Open the current snapshot to verify a remembered key or recover a missing merge base.
         if (cloud && (!keyVerified || (record.pending && !record.base))) {
-          const workspace = await openCloud(cloud);
-          if (!workspace || blocked || !current()) return;
-          if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace } })) return;
+          const snapshot = await openCloud(cloud);
+          if (!snapshot || blocked || !current()) return;
+          if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace: snapshot.workspace } })) return;
+          if (snapshot.generation > record.generation && !commit({ ...record, generation: snapshot.generation })) return;
         }
         if (record.pending) await upload();
         else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
       } else if (cloud) {
         if (!record.pending && !canApply()) return;
-        const workspace = await openCloud(cloud);
-        if (!workspace || blocked || !current()) return;
-        if (record.pending) {
-          const merged = reviewCloud(workspace, cloud);
-          if (merged && canApply()) apply(workspace, cloud, merged);
-        } else if (canApply()) apply(workspace, cloud);
+        const snapshot = await openCloud(cloud);
+        if (!snapshot || blocked || !current()) return;
+        const { workspace, generation } = snapshot;
+        if (record.pending || generation < record.generation) {
+          const merged = reviewCloud(workspace, cloud, generation);
+          if (merged && canApply()) apply(workspace, cloud, generation, merged);
+        } else if (canApply()) apply(workspace, cloud, generation);
       }
     } catch (error) {
       if (!stopped) report(error);
@@ -303,7 +313,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       throw new Error('There is no space for the recovery copy. Download the backups below and free some site storage before continuing.');
     }
     if (choice === 'cloud') {
-      if (!apply(conflict.workspace, conflict.revision)) return false;
+      if (!apply(conflict.workspace, conflict.revision, conflict.generation)) return false;
     } else {
       const { revision, workspace } = conflict;
       if (!commit({ ...record, revision, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } })) return false;
@@ -329,7 +339,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch {
       throw new Error('There is no space for the recovery copies. Download both versions and free some site storage before continuing.');
     }
-    return apply(conflict.workspace, conflict.revision, merge.workspace);
+    return apply(conflict.workspace, conflict.revision, Math.max(record.generation, conflict.generation), merge.workspace);
   }
 
   function recoveries() {

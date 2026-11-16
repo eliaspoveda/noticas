@@ -320,7 +320,7 @@ function refreshSyncStatus() {
   const needsReview = mode === 'conflict';
   const needsAttention = (mode === 'password' || mode === 'error') && !storageError && !sync.error;
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
-  const message = needsReview ? t.syncReviewNotice : needsAttention ? detail || label
+  const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? detail || label
     : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {

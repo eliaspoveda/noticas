@@ -1672,6 +1672,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     --board-gap:var(--board-gutter); --board-snap:x mandatory;
     --list-width:100%; --list-header-touch:auto
   }
+  /* Line the column edges and their content up with the topbar. */
+  :root:not([data-platform="android"]) { --list-inset:12px }
+  :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 12px }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:12px }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }

@@ -133,6 +133,50 @@ function pruneRestoredChildren(entry, records) {
   return entry;
 }
 
+// Tasks and lists held inside a deleted list or category entry.
+function nestedIds(entry) {
+  if (entry.kind === 'list') return entry.entity.tasks.map(task => task.id);
+  if (entry.kind === 'category') return entry.entity.lists.flatMap(list => [list.id, ...list.tasks.map(task => task.id)]);
+  return [];
+}
+
+// The deleted list (or category, for a list) that holds an item inside a deleted entry.
+function holderOf(entry, id) {
+  if (entry.kind === 'category') return entry.entity.lists.find(list => list.tasks.some(task => task.id === id))?.id ?? entry.entity.id;
+  return entry.entity.id;
+}
+
+function withoutNested(entry, id) {
+  const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => task.id !== id) });
+  if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
+  const lists = entry.entity.lists.filter(list => list.id !== id).map(pruneList);
+  return { ...entry, entity: { ...entry.entity, lists } };
+}
+
+// An item can sit inside two deleted entries when one side moved it and the other deleted the
+// list it came from. Keep it where it was moved to, so undo restores it where it was last.
+function keepNestedOnce(trash, original) {
+  const holders = new Map();
+  for (const [key, entry] of trash) for (const id of nestedIds(entry)) holders.set(id, [...holders.get(id) ?? [], key]);
+  for (const [id, keys] of holders) {
+    if (keys.length < 2) continue;
+    const before = original.records.get(id)?.parent;
+    const keep = keys.find(key => holderOf(trash.get(key), id) !== before) ?? keys[0];
+    for (const key of keys) if (key !== keep) trash.set(key, withoutNested(trash.get(key), id));
+  }
+}
+
+// What a deleted list or category still holds, so two versions of it can be told apart.
+function nestedSummary(entry) {
+  if (entry.kind === 'list') {
+    return entry.entity.tasks.length ? `Tasks: ${entry.entity.tasks.map(name).join(', ')}` : 'No tasks';
+  }
+  if (entry.kind === 'category') {
+    return entry.entity.lists.length ? `Lists: ${entry.entity.lists.map(name).join(', ')}` : 'No lists';
+  }
+  return null;
+}
+
 export function mergeWorkspace(base, device, cloud, choices = new Map()) {
   const indexes = [base, device, cloud].map(indexWorkspace);
   const [original, local, remote] = indexes;
@@ -260,9 +304,14 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
       && same(current.entity, latest.entity);
     const entry = source ? (source === local ? current : latest) : sameDeletion ? (same(current, previous) ? latest : current)
       : value(`trash:${id}`, title, 'Undo history', previous, current, latest,
-        item => item ? `Keep deleted ${item.kind} in undo history\n${item.entity.details ?? name(item.entity)}` : 'Remove from undo history');
+        item => item ? [`Keep deleted ${item.kind} in undo history`, item.entity.details ?? name(item.entity), nestedSummary(item)]
+          .filter(line => line !== null).join('\n') : 'Remove from undo history');
     if (entry) trash.set(id, entry);
   }
+  // One side can delete a task and then its list, while the other deletes the list with the task
+  // still in it. Keep the task once, inside the deleted list, so undoing the list restores it.
+  keepNestedOnce(trash, original);
+  for (const id of new Set([...trash.values()].flatMap(nestedIds))) trash.delete(id);
   const trashOrders = trashMaps.map(map => [...map.keys()].filter(id => trash.has(id)));
   const trashOrder = mergeOrder(...trashOrders, [...trash.keys()], () => choose({
     id: 'trash:order', title: 'Undo history', field: 'Order',

@@ -34,10 +34,11 @@ export function accountAvatarHTML() {
   return `<span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>`;
 }
 
-function accountButtonHTML(dialogAttrs) {
-  if (!account.id) return '';
-  return `<button type="button" class="icon-button" data-action="account.menu" ${dialogAttrs}
-    aria-label="${t.account}" data-tooltip="${e(account.email || t.account)}">${accountAvatarHTML()}</button>`;
+// Signed-in workspaces show the account avatar as the entry point to settings.
+function settingsButtonHTML(dialogAttrs) {
+  if (!account.id) return iconButton('settings', t.settings, 'gear', dialogAttrs, null);
+  return `<button type="button" class="icon-button" data-action="settings" ${dialogAttrs}
+    aria-label="${t.settings}" data-tooltip="${e(account.email || t.settings)}">${accountAvatarHTML()}</button>`;
 }
 
 function categoryNavigationHTML({ categories }, cat) {
@@ -85,8 +86,7 @@ function categoryNavigationHTML({ categories }, cat) {
           </div>
         </div>
       </form>
-      ${iconButton('settings', t.settings, 'gear', dialogAttrs, null)}
-      ${accountButtonHTML(dialogAttrs)}
+      ${settingsButtonHTML(dialogAttrs)}
     </div>
   </div>`;
 }

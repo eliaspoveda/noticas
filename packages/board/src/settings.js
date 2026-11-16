@@ -6,26 +6,29 @@ import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
 export function accountMenuHTML() {
   const canSwitch = account.hasOtherAccounts?.();
-  const content = `<div class="account-menu">
-    <div class="account-menu-profile">
-      ${accountAvatarHTML()}
-      <strong>${e(account.email || t.account)}</strong>
-    </div>
-    <div class="settings-actions">
+  const content = `<div class="settings-page">
+    <section class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
         `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
       ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
-    </div>
-    ${account.signOut || account.deleteAccount ? `<div class="settings-actions">
+    </section>
+    ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
-    </div>` : ''}
+    </section>` : ''}
   </div>`;
-  return compactDialogHTML(t.account, content, null, { headerClose: true });
+  return compactDialogHTML(t.account, content, null, { headerBack: true });
 }
 
 export function settingsHTML({ hasRecoveryCopies, haptics }) {
   const content = `<div class="settings-page">
+    ${account.id ? `<section class="settings-actions">
+      <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
+        aria-label="${e(account.email ? `${t.account}, ${account.email}` : t.account)}">
+        ${accountAvatarHTML()}
+        <strong>${e(account.email || t.account)}</strong>
+      </button>
+    </section>` : ''}
     <section class="settings-actions">
       <h3>${t.appearance}</h3>
       <button type="button" data-action="settings.theme" aria-haspopup="dialog">

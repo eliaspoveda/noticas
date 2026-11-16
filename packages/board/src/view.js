@@ -50,7 +50,7 @@ function categoryNavigationHTML({ categories }, cat) {
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        <span class="category-name">${label}</span>
+        <span class="category-name" data-label="${label}">${label}</span>
       </span></button>`;
   }).join('');
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';

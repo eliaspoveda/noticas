@@ -1461,6 +1461,12 @@ dialog.account-panel-dialog[open].dialog-closing {
 .settings-profile .account-avatar { color:var(--muted); font-size:18px }
 .settings-profile .account-avatar svg { width:1em; height:1em }
 .settings-profile strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
+.settings-identity { display:flex; align-items:center; gap:10px; min-width:0 }
+.settings-identity .account-avatar { width:36px; height:36px; color:var(--muted); font-size:18px }
+.settings-identity .account-avatar svg { width:18px; height:18px }
+.settings-identity>span { display:grid; gap:2px; min-width:0 }
+.settings-identity small { color:var(--muted); font-size:12px }
+.settings-identity strong { font-size:14px; font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:18px }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:18px }
 .settings-page h3 { margin:0 0 6px; font-size:14px; font-weight:600 }

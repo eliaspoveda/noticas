@@ -1,6 +1,6 @@
 import http from 'node:http';
-import { readFile, readdir } from 'node:fs/promises';
-import { resolve, extname, join, sep } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { resolve, extname, join, sep, basename } from 'node:path';
 import { boardSource, coreSource, favicon, readBoardIndex } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
@@ -8,16 +8,20 @@ const preview = hosted || process.argv.includes('--dist');
 const authPreview = process.argv.includes('--auth') ? await (await import('./dev-auth.mjs')).localAuth() : null;
 const root = resolve(hosted ? 'dist-hosted' : preview ? 'dist' : '.');
 const sharedFiles = new Map();
-if (!preview) {
-  sharedFiles.set('favicon.svg', favicon);
-  for (const source of [boardSource, coreSource]) {
-    for (const file of await readdir(source)) sharedFiles.set(join('src', file), join(source, file));
-  }
-}
+if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
 const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'] : [])];
+// Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
+async function sourceFile(relative) {
+  if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;
+  for (const source of [coreSource, boardSource]) {
+    const candidate = join(source, basename(relative));
+    if (await stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+  }
+  return undefined;
+}
 const port = Number(process.env.PORT || 4173);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 http.createServer(async (req, res) => {
@@ -34,7 +38,7 @@ http.createServer(async (req, res) => {
       body = await readBoardIndex();
       if (authPreview) body = authenticatedIndex(body, authPreview.supabaseUrl);
     } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
-    else body = await readFile(sharedFiles.get(relative) ?? file);
+    else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     res.end(body);
   } catch { res.writeHead(404); res.end('Not found'); }

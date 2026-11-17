@@ -1,0 +1,118 @@
+import { account } from './account.js';
+import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { copy as t, escapeHTML as e, phrases as p } from './text.js';
+import { compactDialogHTML } from './view.js';
+
+const codeInput = (id, name) => `<input id="${id}" name="${name}" type="text" inputmode="numeric" autocomplete="one-time-code"
+  pattern="[0-9]{6}" maxlength="6" required>`;
+
+const editable = 'input:not([disabled]):not([hidden])';
+
+// Renders a Settings form and runs its submit action with every control locked. The action returns
+// an error to show, or nothing once it has moved on.
+function accountForm({ open, setPending, title, body, submit, action }) {
+  const content = `${body}
+    <p class="signin-error danger-text" role="alert"></p>`;
+  const actions = `<button type="submit" class="primary-button">${submit}</button>`;
+  const dialog = open(compactDialogHTML(title, `<div class="signin-fields">${content}</div>`, actions, { form: true, headerBack: true }));
+  const form = dialog.querySelector('form');
+  form.method = 'post';
+  bindPasswordVisibility(form);
+  const alert = form.querySelector('[role="alert"]');
+  const button = form.querySelector('[type="submit"]');
+  const back = dialog.querySelector('[data-action="dialog.back"]');
+  const isCurrent = () => form.isConnected && dialog.open;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const controls = [...form.querySelectorAll('input:not([data-locked]), button'), back];
+    for (const control of controls) control.disabled = true;
+    setPending(true);
+    button.textContent = t.accountWorking;
+    alert.textContent = '';
+    let error;
+    try { error = await action(form.elements, isCurrent); }
+    finally {
+      setPending(false);
+      for (const control of controls) control.disabled = 'locked' in control.dataset;
+      button.textContent = submit;
+    }
+    if (!error || !isCurrent()) return;
+    alert.textContent = error;
+    const field = form.querySelector('[aria-invalid="true"]') || form.querySelector(editable);
+    field?.focus();
+    field?.select?.();
+  };
+  form.querySelector(editable).focus();
+  return form;
+}
+
+export function showChangePassword({ open, setPending, done }) {
+  accountForm({ open, setPending, title: t.changePassword, submit: t.changePassword,
+    body: `<p class="signin-hint">${t.changePasswordDetail}</p>
+      <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
+      ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword' })}
+      ${passwordField({ id: 'new-password', label: t.newPassword, name: 'newPassword', isNew: true })}`,
+    async action(fields, isCurrent) {
+      const error = await account.changePassword({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
+      if (error) return error;
+      if (isCurrent()) done(t.passwordChanged);
+    },
+  });
+}
+
+export function showChangeEmail({ open, setPending, done }) {
+  if (account.emailChangeUnfinished) return showFinishEmailChange({ open, setPending, done });
+  accountForm({ open, setPending, title: t.changeEmail, submit: t.sendCodes,
+    body: `<p class="signin-hint">${t.changeEmailDetail}</p>
+      <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
+      <label class="field-label" for="new-email">${t.newEmail}</label>
+      <input id="new-email" name="newEmail" type="email" autocomplete="email" spellcheck="false" autocapitalize="off" required>
+      ${passwordField({ id: 'change-email-password' })}`,
+    async action(fields, isCurrent) {
+      const { error, pending } = await account.requestEmailChange({ email: fields.newEmail.value, password: fields.password.value });
+      if (error) return error;
+      if (isCurrent()) confirmEmailCodes({ open, setPending, done, pending });
+    },
+  });
+}
+
+function confirmEmailCodes({ open, setPending, done, pending }) {
+  const addresses = [pending.current, pending.email];
+  accountForm({ open, setPending, title: t.changeEmail, submit: t.confirmEmail,
+    body: `<p class="signin-hint">${e(p.emailChangeCodesSent(pending.current, pending.email))}</p>
+      ${addresses.map((address, index) => `<label class="field-label" for="email-code-${index}">${e(p.emailChangeCode(address))}</label>
+        ${codeInput(`email-code-${index}`, `code${index}`)}`).join('')}`,
+    async action(fields, isCurrent) {
+      const codes = Object.fromEntries(addresses.map((address, index) => [address, fields[`code${index}`].value]));
+      const error = await account.confirmEmailChange(pending, codes);
+      if (!isCurrent()) return;
+      addresses.forEach((address, index) => {
+        const input = fields[`code${index}`];
+        if (pending.confirmed.has(address)) {
+          input.dataset.locked = '';
+          input.disabled = true;
+          input.removeAttribute('aria-invalid');
+          input.labels[0].textContent = `${p.emailChangeCode(address)} · ${t.emailCodeConfirmed}`;
+        } else if (error === t.codeRejected) input.setAttribute('aria-invalid', 'true');
+      });
+      if (!error) return done(t.emailChanged);
+      if (account.emailChangeUnfinished) return showFinishEmailChange({ open, setPending, done, error });
+      return error;
+    },
+  });
+}
+
+function showFinishEmailChange({ open, setPending, done, error = '' }) {
+  const form = accountForm({ open, setPending, title: t.finishEmailChange, submit: t.finishEmailChange,
+    body: `<p class="signin-hint">${t.finishEmailChangeDetail}</p>
+      <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
+      ${passwordField({ id: 'finish-email-password' })}`,
+    async action(fields, isCurrent) {
+      const failure = await account.finishEmailChange({ password: fields.password.value });
+      if (failure) return failure;
+      if (isCurrent()) done(t.emailChanged);
+    },
+  });
+  form.querySelector('[role="alert"]').textContent = error;
+}

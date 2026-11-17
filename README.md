@@ -9,6 +9,7 @@ Use [Noticas on the web](https://noticas.grupico.com) or install the personal AP
 - **Settings → Backups** exports or restores a JSON backup. Restoring replaces the workspace. Local copies and exported backups are plain text.
 - Conflicting edits show **Review changes** on the board. Preserved versions are under **Settings → Backups → Recovery copies**.
 - Save a **Recovery code** under **Settings → account**. An email password reset restores account access but not the encrypted workspace.
+- **Settings → account → Change password** and **Change email** keep the workspace unlocked. Both need the current password and sign out other devices. An email change needs a code from the current and the new address; the hosted project needs the `email_change` template from `supabase/templates/email-change.html` so the emails contain a code.
 
 ## Checks
 

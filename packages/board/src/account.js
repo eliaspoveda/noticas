@@ -4,24 +4,27 @@ import { copy as t } from './text.js';
 export const account = {
   id: null, email: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null,
   showSwitcher: null, hasOtherAccounts: null, prepareToLeave: null,
+  changePassword: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
 };
 
-// Signs in again in a separate client, so deleting from Settings needs the password and the open
+const deleteErrors = { expired: t.deleteAccountExpired, failed: t.deleteAccountFailed };
+
+// Signs in again in a separate client, so account changes in Settings need the password and the open
 // session stays untouched. The caller ends the returned client with endLogin.
-export async function reauthenticate({ createClient, deriveAccountKeys, id, email, password }) {
-  if (!email) return { error: t.deleteAccountExpired };
+export async function reauthenticate({ createClient, deriveAccountKeys, id, email, password, errors = deleteErrors }) {
+  if (!email) return { error: errors.expired };
   const login = createClient();
   try {
-    const { credential } = await deriveAccountKeys(email, password);
+    const { credential, wrappingKey } = await deriveAccountKeys(email, password);
     const { data, error } = await login.auth.signInWithPassword({ email, password: credential });
-    if (!error && data?.session && data.user?.id === id) return { client: login };
+    if (!error && data?.session && data.user?.id === id) return { client: login, user: data.user, wrappingKey };
     await endLogin(login);
     if (error?.status === 429) return { error: t.codeRateLimit };
-    if (error?.code === 'invalid_credentials' || (!error && data?.user)) return { error: t.deleteAccountPasswordRejected };
-    return { error: t.deleteAccountFailed };
+    if (error?.code === 'invalid_credentials' || (!error && data?.user)) return { error: t.passwordRejected };
+    return { error: errors.failed };
   } catch {
     await endLogin(login);
-    return { error: t.deleteAccountFailed };
+    return { error: errors.failed };
   }
 }
 

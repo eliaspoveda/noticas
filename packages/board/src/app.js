@@ -26,6 +26,7 @@ import { account } from './account.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
+import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
@@ -2574,6 +2575,14 @@ document.addEventListener('click', event => {
         open: openSettingsSurface,
         back: () => showAccountMenu('account.switch'),
         add: target.hasAttribute('data-add-account'),
+      });
+      break;
+    case 'account.changePassword':
+    case 'account.changeEmail':
+      (action === 'account.changePassword' ? showChangePassword : showChangeEmail)({
+        open: content => { openAccountDetails(action, content); return dialog; },
+        setPending: pending => { accountActionPending = pending; },
+        done: message => { showAccountMenu(action); announce(message); },
       });
       break;
     case 'account.signOut': confirmSignOut(); break;

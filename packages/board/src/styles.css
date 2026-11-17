@@ -168,6 +168,7 @@ a { color:inherit; text-underline-offset:3px }
 .signin-auth-actions button { min-height:44px }
 .compact-dialog .signin-fields input { min-height:44px; font-size:16px }
 .compact-dialog .signin-fields input+.field-label { margin-top:12px }
+.compact-dialog .signin-fields :is(.password-field, .signin-hint)+.field-label { margin-top:12px }
 .account-current { display:grid; gap:4px; margin:0; overflow-wrap:anywhere }
 .account-current small { color:var(--muted) }
 .account-choices { display:grid; gap:8px }

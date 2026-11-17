@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Confirm your new Noticas email</title></head>
+  <body style="font:16px/1.5 sans-serif">
+    <h1 style="font-size:24px">Confirm your email change</h1>
+    <p>Your Noticas account is changing from {{ .Email }} to {{ .NewEmail }}. Enter this code in Noticas to confirm.</p>
+    <p style="font:700 28px monospace">{{ .Token }}</p>
+    <p>This code expires in 10 minutes. If you didn’t request this change, ignore this email and change your password.</p>
+  </body>
+</html>

@@ -172,7 +172,7 @@ export function emptyState() {
 }
 
 export function initialState() {
-  const category = { id: uid(), name: 'Notes', lists: [createList('To-Do', [])] };
+  const category = { id: uid(), name: 'Personal', lists: [createList('To-Do', [])] };
   return { ...emptyState(), categories: [category], selectedId: category.id };
 }
 const nameValue = (value, limit) => {

@@ -10,7 +10,7 @@ const memory = () => { const data = new Map(); return { getItem: k => data.get(k
 function checkStarterWorkspace(workspace) {
   assert.equal(workspace.categories.length, 1);
   const [category] = workspace.categories;
-  assert.equal(category.name, 'Notes');
+  assert.equal(category.name, 'Personal');
   assert.equal(workspace.selectedId, category.id);
   assert.equal(category.lists.length, 1);
   const [list] = category.lists;
@@ -19,7 +19,7 @@ function checkStarterWorkspace(workspace) {
   assert.ok(validateState(workspace));
 }
 
-test('a fresh offline workspace starts with Notes and an empty To-Do list', () => {
+test('a fresh offline workspace starts with Personal and an empty To-Do list', () => {
   const result = load(memory());
   assert.equal(result.fresh, true);
   checkStarterWorkspace(result.state);

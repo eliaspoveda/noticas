@@ -2,7 +2,7 @@
 
 A task board for web and Android with an end-to-end encrypted workspace that syncs across devices and works offline after the first sign-in.
 
-Use [Noticas on the web](https://noticas.grupico.com) or install the personal APK (Android 11+, up-to-date Android System WebView).
+Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK (Android 11+, up-to-date Android System WebView).
 
 ## Backups and recovery
 
@@ -39,10 +39,10 @@ npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth
 
 Requires Node.js 22+, JDK 17, and Android SDK Platform 36. From `apps/android`, run `npm ci` and `npm test`, then:
 
-- **Personal** (hosted sign-in and sync): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`.
-- **Demo** (offline only): `./gradlew :app:assembleDemoLocal`.
+- **Hosted** (sign-in and sync; Gradle flavor `personal`): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`.
+- **Offline demo** (no sign-in; Gradle flavor `demo`): `./gradlew :app:assembleDemoLocal`.
 
-APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. Builds use the debug signing key; keep it for in-place updates.
+APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. Local builds use the debug signing key; keep it so updates install over the existing app.
 
 ## Hosted release
 

@@ -1,7 +1,7 @@
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
-import { focusSubtaskInput } from './focus.js';
+import { focusSubtaskInput, syncPromptValue } from './focus.js';
 import {
   button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
@@ -164,6 +164,7 @@ export function showTaskScreen({
   function closeDraft() {
     draftRow.hidden = true;
     draft.value = '';
+    syncPromptValue(draft);
     addSubtask.hidden = false;
     updateUnloadGuard?.();
   }

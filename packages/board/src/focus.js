@@ -26,3 +26,25 @@ document.addEventListener('focusin', () => {
   // Typing in a clicked field keeps its editing indicator until focus moves.
   if (!pointerInput) root.classList.remove('pointer-focus');
 }, true);
+
+// Classes stand in for :has() checks on text fields, which made Chrome re-check ancestors
+// whenever cards were inserted into a large board.
+const promptRows = '.task-details-prompt,.task-subtask-prompt,.task-screen-subtask-draft';
+export function syncPromptValue(input) {
+  input.closest?.(promptRows)?.classList.toggle('has-value', input.value !== '');
+}
+document.addEventListener('input', event => {
+  if (event.target.matches?.('textarea')) syncPromptValue(event.target);
+}, true);
+
+let subtaskFocusList = null;
+export function syncSubtaskPromptFocus() {
+  const active = document.activeElement;
+  const list = active?.matches?.('.task-subtask-prompt textarea') ? active.closest('.list') : null;
+  if (list === subtaskFocusList) return;
+  subtaskFocusList?.classList.remove('subtask-prompt-focus');
+  list?.classList.add('subtask-prompt-focus');
+  subtaskFocusList = list;
+}
+document.addEventListener('focusin', syncSubtaskPromptFocus, true);
+document.addEventListener('focusout', () => queueMicrotask(syncSubtaskPromptFocus), true);

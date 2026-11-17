@@ -14,7 +14,7 @@ import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusSubtaskInput, keyboardFocus } from './focus.js';
+import { focusSubtaskInput, keyboardFocus, syncPromptValue, syncSubtaskPromptFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import {
@@ -337,8 +337,10 @@ function refreshStatus() {
     if (text.textContent !== detail) text.textContent = detail;
     retry.hidden = !canRetry;
     reload.hidden = !canReload;
+    warning.classList.toggle('can-reload', canReload);
     warning.hidden = !message;
   }
+  document.body.classList.toggle('has-storage-warning', Boolean(message && document.querySelector('#storage-warning')));
   refreshSyncStatus();
 }
 function refreshSyncStatus() {
@@ -547,7 +549,10 @@ function editTaskField(trigger) {
   const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
   const input = field === 'title' ? titleInput : detailsInput;
   const detailsBefore = !prompt && !reduce.matches && inlineDetailsLayout(detailsField);
-  if (prompt) detailsInput.value = '';
+  if (prompt) {
+    detailsInput.value = '';
+    syncPromptValue(detailsInput);
+  }
   if (!reduce.matches) {
     detailsField.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
   }
@@ -605,6 +610,7 @@ function editTaskField(trigger) {
     }
     activeInlineEdit = null;
     events.abort();
+    card.classList.remove('task-editing');
     if (invalid) showError(t.inlineTitleKept);
     const updated = findTask();
     const animate = !reduce.matches;
@@ -620,6 +626,7 @@ function editTaskField(trigger) {
     } else {
       collapseInlinePanel(prompt, () => {
         detailsInput.value = '';
+        syncPromptValue(detailsInput);
         resizeTaskInput(detailsInput);
       });
     }
@@ -628,7 +635,11 @@ function editTaskField(trigger) {
     const [childCard] = childCards;
     if (subtaskEditor) {
       if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
-      collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
+      collapseInlinePanel(subtaskEditor, () => {
+        subtaskEditor.remove();
+        // Removing a focused field does not reliably fire focusout.
+        syncSubtaskPromptFocus();
+      });
     }
     refreshSortedTaskCards(listId);
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
@@ -638,6 +649,7 @@ function editTaskField(trigger) {
   clearError();
   activeInlineEdit = finish;
   titleField.classList.add('is-editing');
+  card.classList.add('task-editing');
   titleField.replaceChildren(titleInput);
   if (!prompt) {
     detailsField.classList.add('is-editing');
@@ -1242,6 +1254,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
+// The open menu's task keeps its highlight; a class avoids a :has() check on every card.
+function taskMenuCard(trigger) {
+  return trigger.matches('.task-title>[data-action="task.menu"]') ? trigger.closest('.task') : null;
+}
 function closeMenu(restoreFocus = true, { animate = true } = {}) {
   if (!animate) menuExit?.cancel();
   if (!menu) return;
@@ -1249,6 +1265,7 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
   menu = null;
   backdrop.remove();
   trigger.setAttribute('aria-expanded', 'false');
+  taskMenuCard(trigger)?.classList.remove('task-menu-open');
   element.inert = true;
   if (trigger.id === 'desktop-category-picker') categoryOverflow?.fit();
   if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -1358,6 +1375,7 @@ function showMenu(kind, id, trigger, point) {
     });
   }
   trigger.setAttribute('aria-expanded', 'true');
+  taskMenuCard(trigger)?.classList.add('task-menu-open');
   el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
 }
@@ -1995,6 +2013,7 @@ function addTask(listId) {
   }, { signal: events.signal });
   for (const input of inputs) {
     input.value = '';
+    syncPromptValue(input);
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }

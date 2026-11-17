@@ -208,14 +208,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
-.category-actions>[data-action="search"] { width:44px; min-width:44px; height:44px }
+.category-actions>:is([data-action="search"],[data-action="settings"]) { width:44px; min-width:44px; height:44px }
 .account-avatar {
   display:grid; place-items:center; flex:none; width:28px; height:28px;
   border:1px solid var(--line); border-radius:50%;
   font-size:14px; font-weight:400; line-height:1; text-transform:uppercase
 }
 .account-avatar svg { display:block; width:15px; height:15px }
-.icon-button>.account-avatar { width:24px; height:24px }
 .task-search {
   --search-width:320px;
   --search-results-gutter:10px;
@@ -329,11 +328,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
 }
 .category-tab-actions { display:flex; flex:none; align-items:center; gap:8px }
-.category-tabs:not(:empty) + .category-tab-actions { padding-inline-start:16px }
-.category-navigation [data-action="category.add"] { flex:none; outline-offset:-2px }
+.category-tabs:not(:empty) + .category-tab-actions { padding-inline-start:8px }
 .category-tabs {
   position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
-  gap:16px; padding-inline:2px; margin-inline-start:-3px; overflow:clip
+  gap:4px; padding-inline:2px; margin-inline-start:-3px; overflow:clip
 }
 .category-tabs:empty { display:none }
 .category-tab {
@@ -387,17 +385,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control[aria-expanded="true"] svg { transform:rotate(180deg) }
 .category-picker-control:focus-visible { outline-offset:-2px }
 #desktop-category-picker { flex:none; min-width:44px; border-radius:8px }
-.category-tab-actions>[data-action="category.picker"] { color:var(--muted) }
-#desktop-category-picker > svg { width:16px; height:16px }
+.category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color 180ms ease }
+/* Keep "More" readable: it is the only sign that some categories are hidden. */
+#desktop-category-picker:where(:has(.category-overflow-label:not([hidden]))) { color:var(--muted) }
+#desktop-category-picker[aria-expanded="true"],
+body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker { color:var(--ink) }
+#desktop-category-picker > svg { width:20px; height:20px }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:10px }
 #desktop-category-picker:has(.category-overflow-label:not([hidden])) > svg { display:none }
 .category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:4px }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity 180ms ease }
-  body:is(.category-manager-open,.category-editor-open) .category-tab-actions { --category-actions-opacity:1 }
-  .desktop-category-navigation:not(:has(.category-tabs:hover,:focus-visible))
-    .category-tab-actions:not(:hover,:has([aria-expanded="true"])) { opacity:var(--category-actions-opacity,0) }
+  #desktop-category-picker:hover { color:var(--ink) }
   body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
   #desktop-category-picker { position:relative }
   :where(body.has-category-tab-drag-ghost) #desktop-category-picker { transition:none }
@@ -585,11 +585,8 @@ input.list-title-input[type="text"] {
   min-height:40px; border:1px solid transparent; border-radius:4px; padding:4px 0;
   font:inherit; background:transparent; caret-color:var(--ink)
 }
-.list-head>:is(.icon-button,.task-add-button),.category-navigation [data-action="category.add"] {
-  height:36px; width:var(--list-action-width); min-width:var(--list-action-width)
-}
-.list-head>:is(.icon-button,.task-add-button),.category-navigation [data-action="category.add"],.category-tab-actions>[data-action="category.manage"] {
-  color:var(--subtle)
+.list-head>:is(.icon-button,.task-add-button) {
+  height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--subtle)
 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>.task-add-button {
@@ -644,10 +641,9 @@ input.list-title-input[type="text"] {
 .category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
-#desktop-category-picker[data-action="category.picker"]::after,.list-tabs>.list-tab::after { width:auto }
+#desktop-category-picker:has(.category-overflow-label:not([hidden]))::after,.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
-body.category-editor-add .category-tab-actions>[data-action="category.add"],
 .category-tab[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
 [data-action="task.screen-menu"][aria-expanded="true"],
@@ -1067,7 +1063,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 .list-sort-menu [role="menuitemradio"][aria-checked="false"]>svg { visibility:hidden }
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
-.category-overflow-menu [data-action="category.manage"] { color:var(--muted); font-size:13px }
+.category-overflow-menu button { font-size:16px }
+.category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }

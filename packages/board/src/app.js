@@ -106,7 +106,6 @@ function updateDialogClasses() {
   classList.toggle('category-manager-open', categoryManager.open);
   classList.toggle('category-editor-open', Boolean(trigger));
   classList.toggle('category-editor-picker', trigger === 'picker');
-  classList.toggle('category-editor-add', trigger === 'add');
   classList.toggle('account-panel-open', dialog.open && dialog.classList.contains('account-panel-dialog'));
 }
 const dialogState = new MutationObserver(updateDialogClasses);
@@ -1295,8 +1294,8 @@ function showMenu(kind, id, trigger, point) {
     if (!id) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
-        + (showSelection ? button('category.add', t.newCategory, null, '', dialogAttrs) : '')
-        + button('category.manage', t.manageCategories, null, '', dialogAttrs);
+        + (showSelection || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
     }
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
@@ -1798,9 +1797,7 @@ function categoryNameDialog(id = null, returnTo) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
-  if (trigger.matches('.category-tab-actions>[data-action="category.add"]')) {
-    dialog.dataset.categoryTrigger = 'add';
-  } else if (trigger.matches('#active-category,#desktop-category-picker') || categoryManager.contains(trigger)) {
+  if (trigger.matches('#active-category,#desktop-category-picker') || categoryManager.contains(trigger)) {
     dialog.dataset.categoryTrigger = 'picker';
   }
   const input = dialog.querySelector('#category-title');

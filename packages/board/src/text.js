@@ -11,7 +11,7 @@ export const copy = {
   searchEmpty: 'No matching tasks.', searchCompleted: 'Completed',
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
   categories: 'Categories', more: 'More', moreCategories: 'More categories', moveToCategory: 'Move to category',
-  manageCategories: 'Manage categories',
+  manageCategories: 'Manage categories', categoryOptions: 'Category options',
   categoryMoveHelp: 'Press Space or Enter to pick up this category. Use Up or Down to move it, then Enter to place or Escape to cancel.',
   noCategoriesToEdit: 'No categories to edit.',
   reorderLists: 'Reorder lists',

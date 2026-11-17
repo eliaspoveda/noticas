@@ -29,7 +29,6 @@ jobs:
     env:
       CF_SEND_TELEMETRY: 'false'
       CF: ${{ github.workspace }}/apps/web/node_modules/.bin/cf
-      STAGING: ${{ runner.temp }}/release
     steps:
       # Actions are pinned to commits so a moved tag cannot change what runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +52,7 @@ jobs:
         env:
           SUPABASE_URL: https://yvvuhiqhqhaafekhdxvv.supabase.co
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      - run: node scripts/release.mjs stage "$STAGING"
+      - run: node scripts/release.mjs stage "$RUNNER_TEMP/release"
         working-directory: apps/web
       - name: Upload a Worker version
         id: upload

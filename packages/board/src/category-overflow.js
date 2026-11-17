@@ -12,7 +12,7 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
   const navigation = strip.parentElement;
   const actions = picker.parentElement;
   const label = picker.querySelector('.category-overflow-label');
-  const manageLabel = picker.getAttribute('aria-label');
+  const optionsLabel = picker.getAttribute('aria-label');
   const tabsById = new Map([...strip.children].map(tab => [tab.dataset.id, tab]));
   let tabs = [...tabsById.values()];
   let widths;
@@ -49,16 +49,9 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
     const changed = hiddenIds.size !== nextHidden.size || [...nextHidden].some(id => !hiddenIds.has(id));
     visible = next;
     hiddenIds = nextHidden;
-    picker.dataset.action = label.hidden ? 'category.manage' : 'category.picker';
-    picker.setAttribute('aria-label', label.hidden ? manageLabel : label.dataset.menuLabel);
-    picker.setAttribute('aria-haspopup', label.hidden ? 'dialog' : 'menu');
-    if (label.hidden) {
-      picker.removeAttribute('aria-expanded');
-      picker.dataset.tooltip = manageLabel;
-    } else {
-      picker.setAttribute('aria-expanded', 'false');
-      delete picker.dataset.tooltip;
-    }
+    picker.setAttribute('aria-label', label.hidden ? optionsLabel : label.dataset.menuLabel);
+    if (label.hidden) picker.dataset.tooltip = optionsLabel;
+    else delete picker.dataset.tooltip;
     for (const [index, tab] of [...visible, ...overflow].entries()) {
       if (strip.children[index] !== tab) strip.insertBefore(tab, strip.children[index] ?? null);
       tab.hidden = !shown.has(tab);

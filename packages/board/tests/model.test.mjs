@@ -15,13 +15,11 @@ function checkStarterWorkspace(workspace) {
   assert.equal(category.lists.length, 1);
   const [list] = category.lists;
   assert.equal(list.name, 'To-Do');
-  assert.equal(list.tasks.length, 1);
-  const [{ title, details, done }] = list.tasks;
-  assert.deepEqual({ title, details, done }, { title: 'My first task', details: '', done: false });
+  assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
 }
 
-test('a fresh offline workspace starts with Notes, To-Do and one active task', () => {
+test('a fresh offline workspace starts with Notes and an empty To-Do list', () => {
   const result = load(memory());
   assert.equal(result.fresh, true);
   checkStarterWorkspace(result.state);
@@ -212,7 +210,7 @@ test('individual deletions can be undone out of order without changing the origi
 });
 
 test('a targeted Undo can be retried after restoring its containing list', () => {
-  const workspace = initialState();
+  const workspace = exampleWorkspace();
   const [list] = workspace.categories[0].lists;
   const [task] = list.tasks;
   const deletion = act(workspace, { type: 'task.delete', listId: list.id, taskId: task.id });
@@ -393,7 +391,7 @@ test('a backup round trip preserves workspace order, content, settings and undo 
   assert.deepEqual(act(restored, { type: 'undo' }).categories[1], work);
 });
 test('restore rejects malformed, unrelated, unsupported and invalid backups', () => {
-  const workspace = initialState();
+  const workspace = exampleWorkspace();
   const backup = JSON.parse(serializeBackup(workspace));
   assert.throws(() => parseBackup('{broken'), /valid JSON/);
   assert.throws(() => parseBackup(JSON.stringify(workspace)), /exported from Noticas/);
@@ -426,7 +424,7 @@ test('blocked storage and malformed content preserve existing raw data', () => {
   const result=load(storage); assert.equal(result.readOnly,true); assert.equal(storage.getItem(STORAGE_KEY),'{broken');
   assert.equal(save({ getItem: () => null, setItem() { throw new Error('QuotaExceeded'); } }, initialState(), null).ok,false);
   assert.equal(load({ getItem(){throw new Error('Security');}}).readOnly,true);
-  const s=initialState(); s.categories[0].lists[0].tasks[0].done='yes'; assert.equal(validateState(s),false);
+  const s=exampleWorkspace(); s.categories[0].lists[0].tasks[0].done='yes'; assert.equal(validateState(s),false);
 });
 test('link parsing preserves literal content and only links website protocols', () => {
   const text = 'Read https://example.com/a?q=1&x=2. (www.example.org) <img onerror=alert(1)> javascript:alert(1) data:text/html,hi';
@@ -446,7 +444,8 @@ test('invalid blank names/titles cannot corrupt state', () => {
 test('completing and reopening a parent also updates its subtasks, and Undo restores their prior status', () => {
   let workspace = initialState();
   const list = workspace.categories[0].lists[0];
-  const parentId = list.tasks[0].id;
+  const parentId = 'parent';
+  workspace = act(workspace, { type: 'task.add', listId: list.id, id: parentId, title: 'Parent' });
   const location = { listId: list.id, taskId: 'child' };
   workspace = act(workspace, { type: 'task.add', listId: list.id, id: 'child', title: 'Child' });
   workspace = act(workspace, { ...location, type: 'task.move', toListId: list.id, index: 1, parentId });

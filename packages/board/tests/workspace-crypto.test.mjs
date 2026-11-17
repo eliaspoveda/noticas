@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
 import {
   initialState, newWorkspaceKey, encryptWorkspace, decryptWorkspace,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
@@ -65,7 +66,7 @@ test('a remembered device can sync and recover the workspace key', async () => {
   assert.equal(wrappedKey.wrappingKey.extractable, false);
   const owner = crypto.randomUUID();
   const revision = crypto.randomUUID();
-  const workspace = initialState();
+  const workspace = exampleWorkspace();
   workspace.categories[0].lists[0].tasks[0].details = 'Sample notes: café ☕';
   const ciphertext = await encryptWorkspace(localKey, owner, revision, workspace);
   assert.ok(!ciphertext.includes('Sample notes'));

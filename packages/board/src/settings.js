@@ -13,6 +13,9 @@ export function accountMenuHTML() {
     <section class="settings-actions">
       ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
         `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
+      ${account.changePassword ? button('account.changePassword', t.changePassword, null, '', 'aria-haspopup="dialog"') : ''}
+      ${account.requestEmailChange ? button('account.changeEmail', account.emailChangeUnfinished ? t.finishEmailChange : t.changeEmail,
+        null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}
       ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
     </section>
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">

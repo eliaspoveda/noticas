@@ -4,6 +4,9 @@ import {
 } from './core.js';
 
 const passwordEnvelopeField = 'noticas_password_key';
+// The address the password envelope and sign-in credential were derived from. It differs from the
+// account email only when an email change was confirmed but its new credentials weren’t saved.
+const passwordEmailField = 'noticas_password_email';
 const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
 const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
 
@@ -20,12 +23,30 @@ export async function createAccountCredentials(email, password) {
 export async function changeAccountCredentials(email, password, key) {
   const { credential, wrappingKey } = await deriveAccountKeys(email, password);
   // Auth updates the password and its encrypted envelope in the same transaction.
-  const data = key ? { [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)) } : undefined;
+  const data = key ? {
+    [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)),
+    [passwordEmailField]: normalizeAccountEmail(email),
+  } : undefined;
   return { password: credential, data };
 }
 
-export function unlockPasswordKey(user, wrappingKey) {
-  return openWorkspaceKey(user.user_metadata[passwordEnvelopeField], wrappingKey, passwordContext(user.email));
+export function passwordKeyEmail(user) {
+  const email = user?.user_metadata?.[passwordEmailField];
+  return normalizeAccountEmail(typeof email === 'string' && email ? email : user?.email || '');
+}
+
+export function emailChangeUnfinished(user) {
+  return hasPasswordKey(user) && passwordKeyEmail(user) !== normalizeAccountEmail(user.email || '');
+}
+
+// Records the address the current credentials use before an email change is requested, so an
+// interrupted change can be finished later with the password.
+export function emailChangeRequest(user, email) {
+  return { email: normalizeAccountEmail(email), data: { [passwordEmailField]: passwordKeyEmail(user) } };
+}
+
+export function unlockPasswordKey(user, wrappingKey, email = user.email) {
+  return openWorkspaceKey(user.user_metadata[passwordEnvelopeField], wrappingKey, passwordContext(email));
 }
 
 function recoveryRow(client, owner) {

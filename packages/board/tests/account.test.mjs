@@ -68,7 +68,7 @@ function fakeLogin(result) {
   return { login, calls };
 }
 
-const deriveAccountKeys = async (email, password) => ({ credential: `derived:${email}:${password}` });
+const deriveAccountKeys = async (email, password) => ({ credential: `derived:${email}:${password}`, wrappingKey: `wrap:${email}` });
 const owner = 'f3a2c1d0-0000-4000-8000-000000000001';
 
 test('deleting from Settings signs in again with the derived credential in a separate client', async () => {
@@ -77,6 +77,8 @@ test('deleting from Settings signs in again with the derived credential in a sep
     createClient: () => login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'correct horse battery',
   });
   assert.equal(result.client, login);
+  assert.deepEqual(result.user, { id: owner });
+  assert.equal(result.wrappingKey, 'wrap:owner@noticas.test');
   assert.deepEqual(calls.signIn, { email: 'owner@noticas.test', password: 'derived:owner@noticas.test:correct horse battery' });
   assert.equal(calls.signedOut, false);
 });
@@ -86,7 +88,7 @@ test('deleting from Settings rejects a wrong password and ends the extra session
   const result = await reauthenticate({
     createClient: () => login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'wrong',
   });
-  assert.deepEqual(result, { error: copy.deleteAccountPasswordRejected });
+  assert.deepEqual(result, { error: copy.passwordRejected });
   assert.equal(calls.signedOut, true);
   assert.equal(calls.disposed, true);
 });
@@ -118,4 +120,15 @@ test('deleting from Settings reports rate limits and outages separately from a w
     createClient: () => { created = true; }, deriveAccountKeys, id: owner, email: '', password: 'pw',
   }), { error: copy.deleteAccountExpired });
   assert.equal(created, false);
+});
+
+test('changing a password or email from Settings reports its own errors after a failed sign-in', async () => {
+  const errors = { expired: copy.changeEmailExpired, failed: copy.changeEmailFailed };
+  const offline = fakeLogin(new TypeError('Failed to fetch'));
+  assert.deepEqual(await reauthenticate({
+    createClient: () => offline.login, deriveAccountKeys, id: owner, email: 'owner@noticas.test', password: 'pw', errors,
+  }), { error: copy.changeEmailFailed });
+  assert.deepEqual(await reauthenticate({
+    createClient: () => offline.login, deriveAccountKeys, id: owner, email: '', password: 'pw', errors,
+  }), { error: copy.changeEmailExpired });
 });

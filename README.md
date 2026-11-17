@@ -46,9 +46,19 @@ APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install
 
 ## Hosted release
 
-Production is the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`. Build from a clean checkout of the intended commit (`git worktree add --detach <path> <commit>`). From `apps/web`, run `npm ci`, `npm test`, then `npm run build:hosted` with `SUPABASE_URL=https://yvvuhiqhqhaafekhdxvv.supabase.co` and `SUPABASE_PUBLISHABLE_KEY` set.
+Production is the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`.
 
-For database or `delete-account` changes, run from the repository root, reviewing the dry run first:
+Every push to `main` that changes `apps/web/` or `packages/` is deployed by the [Deploy workflow](.github/workflows/deploy.yml). It runs the checks, builds the hosted release, and keeps the live release so open tabs can still load it. It then uploads a Worker version, sends all traffic to it and waits until the site serves it. To redeploy by hand, run the workflow from the Actions tab. To roll back, use the Worker's Deployments tab.
+
+The workflow uses the GitHub `production` environment with the secrets `CLOUDFLARE_API_TOKEN` (an account API token with Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `SUPABASE_PUBLISHABLE_KEY`.
+
+To deploy from your own machine instead, from `apps/web` in a clean checkout of the intended commit: run `npm ci`, `npm test` and `npm run build:hosted` with `SUPABASE_URL=https://yvvuhiqhqhaafekhdxvv.supabase.co` and `SUPABASE_PUBLISHABLE_KEY` set. Then run `node scripts/release.mjs stage <staging-directory>`. From the staging directory, run `cf workers versions create --prebuilt` with the `cf` from `apps/web/node_modules/.bin/`, and route all traffic to the printed version (or use the Worker's Deployments tab):
+
+```sh
+cf workers deployments create --worker noticas --strategy percentage --versions '[{"version_id":"<version-id>","percentage":100}]'
+```
+
+Database and `delete-account` changes are not deployed automatically. Run these from the repository root, reviewing the dry run first:
 
 ```sh
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run
@@ -56,17 +66,7 @@ apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-To deploy, in a fresh staging directory:
-
-1. Copy `apps/web/dist-hosted/` to `.cloudflare/output/v1/workers/default/assets/`, plus the previous `releases/<id>/` so open tabs can still load it.
-2. Write `{"buildContext":{"isPreview":false}}` to `v1/config.json` and `{"name":"noticas","compatibilityDate":"2026-11-08"}` to `workers/default/worker.config.json`.
-3. Run `cf workers versions create --prebuilt`, then route all traffic to the printed version (or use the Worker's Deployments tab, which also handles rollbacks):
-
-```sh
-cf workers deployments create --worker noticas --strategy percentage --versions '[{"version_id":"<version-id>","percentage":100}]'
-```
-
-Check the live home page and service worker, and test sign-in, sync, and offline reopening when those flows change.
+Test sign-in, sync, and offline reopening on the live site when those flows change.
 
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes expiring in ten minutes, templates from [`supabase/templates/`](supabase/templates/).
 

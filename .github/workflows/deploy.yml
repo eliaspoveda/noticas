@@ -1,0 +1,79 @@
+name: Deploy
+
+# Every push to main that changes the hosted app is released to noticas.grupico.com.
+# Supabase migrations and the delete-account function are still deployed by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Releases go out one at a time and in push order.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://noticas.grupico.com
+    env:
+      CF_SEND_TELEMETRY: 'false'
+      CF: ${{ github.workspace }}/apps/web/node_modules/.bin/cf
+      STAGING: ${{ runner.temp }}/release
+    steps:
+      # Actions are pinned to commits so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm ci --ignore-scripts
+        working-directory: apps/web
+      - run: npm run build:hosted
+        working-directory: apps/web
+        env:
+          SUPABASE_URL: https://yvvuhiqhqhaafekhdxvv.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      - run: node scripts/release.mjs stage "$STAGING"
+        working-directory: apps/web
+      - name: Upload a Worker version
+        id: upload
+        working-directory: ${{ runner.temp }}/release
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          output=$("$CF" workers versions create --prebuilt --message "$GITHUB_SHA" 2>&1 | tee /dev/stderr)
+          version=$(grep -oE 'Worker Version ID: [0-9a-f-]{36}' <<<"$output" | tail -n 1 | cut -d ' ' -f 4)
+          if [ -z "$version" ]; then echo '::error::The upload did not print a Worker Version ID.'; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Send all traffic to the new version
+        working-directory: ${{ runner.temp }}/release
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION_ID: ${{ steps.upload.outputs.version }}
+        run: >-
+          "$CF" workers deployments create --worker noticas --strategy percentage
+          --versions "[{\"version_id\":\"$VERSION_ID\",\"percentage\":100}]"
+      - run: node scripts/release.mjs verify
+        working-directory: apps/web

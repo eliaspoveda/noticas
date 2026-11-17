@@ -20,6 +20,7 @@
     "@supabase/supabase-js": "2.117.2"
   },
   "devDependencies": {
+    "cf": "1.0.0-rc.0",
     "supabase": "3.1.0"
   }
 }

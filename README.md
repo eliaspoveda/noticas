@@ -58,8 +58,8 @@ apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvv
 
 To deploy, in a fresh staging directory:
 
-1. Copy `apps/web/dist-hosted/` to `.cloudflare/output/v0/workers/default/assets/`, plus the previous `releases/<id>/` so open tabs can still load it.
-2. Write `{"buildContext":{"isPreview":false}}` to `v0/config.json` and `{"name":"noticas","compatibilityDate":"2026-11-08"}` to `workers/default/worker.config.json`.
+1. Copy `apps/web/dist-hosted/` to `.cloudflare/output/v1/workers/default/assets/`, plus the previous `releases/<id>/` so open tabs can still load it.
+2. Write `{"buildContext":{"isPreview":false}}` to `v1/config.json` and `{"name":"noticas","compatibilityDate":"2026-11-08"}` to `workers/default/worker.config.json`.
 3. Run `cf workers versions create --prebuilt`, then route all traffic to the printed version (or use the Worker's Deployments tab, which also handles rollbacks):
 
 ```sh

@@ -2589,14 +2589,6 @@ document.addEventListener('click', event => {
       break;
     case 'settings': settings(); break;
     case 'account.menu': showAccountMenu(); break;
-    case 'account.switch':
-      account.showSwitcher({
-        dialog,
-        open: openSettingsSurface,
-        back: () => showAccountMenu('account.switch'),
-        add: target.hasAttribute('data-add-account'),
-      });
-      break;
     case 'account.changePassword':
     case 'account.changeEmail':
       (action === 'account.changePassword' ? showChangePassword : showChangeEmail)({

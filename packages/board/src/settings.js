@@ -8,15 +8,12 @@ import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
 
 export function accountMenuHTML() {
-  const canSwitch = account.hasOtherAccounts?.();
   const content = `<div class="settings-page">
     ${account.email ? `<section class="settings-identity">
       ${accountAvatarHTML()}
       <span><small>${t.signedInAs}</small><strong>${e(account.email)}</strong></span>
     </section>` : ''}
     <section class="settings-actions">
-      ${account.showSwitcher ? button('account.switch', canSwitch ? t.switchAccount : t.addAccount, null, '',
-        `aria-haspopup="dialog"${canSwitch ? '' : ' data-add-account'}`) : ''}
       ${account.changePassword ? button('account.changePassword', t.changePassword, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.requestEmailChange ? button('account.changeEmail', account.emailChangeUnfinished ? t.finishEmailChange : t.changeEmail,
         null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}

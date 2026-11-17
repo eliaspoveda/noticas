@@ -7,7 +7,6 @@ import {
   passwordKeyEmail, unlockPasswordKey,
 } from './account-keys.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { compactDialogHTML } from './view.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
@@ -23,13 +22,11 @@ const project = new URL(supabaseUrl).hostname.split('.')[0];
 const sessionPrefix = `sb-${project}-auth-token`;
 const activeKey = `${sessionPrefix}.active`;
 const deletionNoticeKey = `${sessionPrefix}.deletion-notice`;
-const rememberedPrefix = `${sessionPrefix}.account.`;
 const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const sessionKey = id => `${sessionPrefix}.${id}`;
-const rememberedKey = id => rememberedPrefix + id;
+const rememberedKey = id => `${sessionPrefix}.account.${id}`;
 const app = document.querySelector('#app');
 const startupScreen = app.querySelector('.startup-screen');
-const switchError = '<p class="signin-error account-switch-error danger-text" role="alert"></p>';
 
 function createClient(id, autoRefreshToken = false) {
   return window.supabase.createClient(supabaseUrl, publishableKey, {
@@ -78,17 +75,6 @@ function cachedWorkspaceProfile(id) {
   return null;
 }
 
-function savedAccounts() {
-  try {
-    const ids = [];
-    for (const key of Object.keys(localStorage)) {
-      const id = key.slice(rememberedPrefix.length);
-      if (key.startsWith(rememberedPrefix) && userIdPattern.test(id)) ids.push(id);
-    }
-    return ids.map(rememberedAccount).filter(Boolean).sort((a, b) => a.email.localeCompare(b.email));
-  } catch { return []; }
-}
-
 function forgetAccount(id) {
   try {
     localStorage.removeItem(rememberedKey(id));
@@ -105,19 +91,9 @@ function clearDeletedWorkspace(id) {
   for (const key of [tokenKey, `${tokenKey}-user`, `${tokenKey}-code-verifier`]) localStorage.removeItem(key);
 }
 
-function selectAccount(id) {
-  localStorage.setItem(activeKey, id);
-  pinAccount(id);
-}
-
-function pinAccount(id) {
-  // Tabs can keep different workspaces open. A new tab starts with the last selection.
-  try { sessionStorage.setItem(activeKey, id); } catch { /* Use the browser-wide selection. */ }
-}
-
 function selectedAccount() {
   try {
-    const id = sessionStorage.getItem(activeKey) ?? localStorage.getItem(activeKey) ?? '';
+    const id = localStorage.getItem(activeKey) ?? '';
     return userIdPattern.test(id) ? id : '';
   } catch { return ''; }
 }
@@ -145,8 +121,8 @@ async function clearAccountData(id) {
   return notice;
 }
 
+// Password reset can delete the account from the sign-in page, where no workspace is open.
 async function deleteVerifiedAccount(client, id) {
-  if (id === account.id) return { error: await account.deleteAccount({ verifiedClient: client }) };
   const error = await deleteRemoteAccount(id, client);
   if (error) return { error };
   const notice = await clearAccountData(id);
@@ -196,7 +172,6 @@ function credentialUpdateError(error, { expired, failed }) {
 }
 
 async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfinished = false }, client, { verifyInBackground = false } = {}) {
-  pinAccount(id);
   Object.assign(account, {
     id, email, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
   });
@@ -225,7 +200,6 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
   function sessionEnded() {
     if (account.id !== id || deleting) return;
     forgetAccount(id);
-    pinAccount('');
     leaveWorkspace();
   }
 
@@ -237,23 +211,20 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
     if (event.persisted && account.id) location.reload();
   });
   account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded);
-  // Settings passes the password. Password reset passes the client it just verified with an email code.
-  account.deleteAccount = async ({ password, verifiedClient } = {}) => {
+  account.deleteAccount = async ({ password }) => {
     deleting = true;
     let login = null;
     try {
-      if (!verifiedClient) {
-        if (!navigator.onLine) return t.deleteAccountOffline;
-        const result = await reauthenticate({
-          createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password,
-        });
-        if (result.error) return result.error;
-        login = verifiedClient = result.client;
-      }
-      const error = await deleteRemoteAccount(id, verifiedClient);
+      if (!navigator.onLine) return t.deleteAccountOffline;
+      const result = await reauthenticate({
+        createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password,
+      });
+      if (result.error) return result.error;
+      login = result.client;
+      const error = await deleteRemoteAccount(id, login);
       if (error) return error;
       // Deleting the account already ended the extra session on the server.
-      if (login) await login.auth.dispose?.();
+      await login.auth.dispose?.();
       login = null;
 
       account.closeWorkspace?.();
@@ -367,33 +338,6 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
       return null;
     } catch { return emailErrors.failed; }
   };
-  account.hasOtherAccounts = () => savedAccounts().some(other => other.id !== id);
-  account.showSwitcher = ({ dialog, open, back, add }) => {
-    function showAdd(returnTo, details = {}, direction = 'forward') {
-      const fields = signInNotice(details.notice) + signInFields;
-      open(compactDialogHTML(t.addAccount, fields, signInSubmit + signInActions, { form: true, headerBack: true }), direction);
-      dialog.querySelector('[data-action="dialog.back"]').onclick = returnTo;
-      const form = dialog.querySelector('form');
-      bindAuthForm(form, { ...details, dialog, open, showSignIn: options => showAdd(returnTo, options, 'back') });
-      if (details.email === undefined && !details.notice) dialog.querySelector('#dialog-title').focus();
-    }
-    function showChoices(direction = 'forward') {
-      const choices = accountChoices(id);
-      const content = `
-        <p class="account-current"><strong>${e(email || t.account)}</strong><small>${t.currentAccount}</small></p>
-        ${choices}
-        ${switchError}`;
-      open(compactDialogHTML(t.switchAccount, content,
-        `<button type="button" class="primary-button" data-account-add>${t.addAccount}</button>`, { headerBack: true }), direction);
-      const add = dialog.querySelector('[data-account-add]');
-      (direction === 'back' ? add : dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
-      dialog.querySelector('[data-action="dialog.back"]').onclick = back;
-      bindChoices(dialog);
-      add.onclick = () => showAdd(() => showChoices('back'));
-    }
-    if (add) showAdd(back);
-    else showChoices();
-  };
 
   try {
     await import('./app.js');
@@ -417,47 +361,6 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
   }
 }
 
-function activate(id) {
-  if (account.prepareToLeave && !account.prepareToLeave()) return t.accountSaveBeforeSwitch;
-  selectAccount(id);
-  if (account.id) leaveWorkspace();
-  else location.reload();
-  return '';
-}
-
-function accountChoices(excludeId) {
-  const accounts = savedAccounts().filter(({ id }) => id !== excludeId);
-  if (!accounts.length) return '';
-  return `<div class="account-choices" role="group" aria-label="${t.savedAccounts}">${accounts.map(({ id, email }) =>
-    `<button type="button" class="secondary-button" data-account-id="${id}">${e(email || t.account)}</button>`
-  ).join('')}</div>`;
-}
-
-function bindChoices(surface) {
-  const choices = surface.querySelectorAll('[data-account-id]');
-  const actions = surface.querySelectorAll('[data-account-add], [type="submit"], [data-self-service]');
-  const alert = surface.querySelector('.account-switch-error');
-  for (const choice of choices) choice.onclick = async () => {
-    const isOpen = () => choice.isConnected && (surface === app || surface.open);
-    const id = choice.dataset.accountId;
-    const client = createClient(id);
-    for (const control of choices) control.disabled = true;
-    for (const action of actions) action.disabled = true;
-    alert.textContent = '';
-    try {
-      const { profile, message } = await checkSession(id, client);
-      if (!isOpen()) return;
-      alert.textContent = profile ? activate(profile.id) : message || t.accountSessionExpired;
-    } catch {
-      alert.textContent = t.accountSwitchFailed;
-    } finally {
-      if (account.client !== client) await client.auth.dispose();
-      for (const control of choices) control.disabled = false;
-      for (const action of actions) action.disabled = false;
-    }
-  };
-}
-
 const signInFields = `
   <div class="signin-fields">
     <label class="field-label" for="email">${t.email}</label>
@@ -472,28 +375,26 @@ const signInActions = signupEnabled || passwordResetEnabled ? `<div class="signi
 </div>` : '';
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
-function bindAuthForm(form, { message, email, notice, dialog, open, showSignIn, focusSelector }) {
+function bindAuthForm(form, { message, email, notice, showSignIn }) {
   if (email) form.elements.email.value = email;
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
-  const returnControl = focusSelector && form.querySelector(focusSelector);
-  if (returnControl) returnControl.focus();
-  else if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
+  if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
 
   const flows = signInActions ? selfServiceForms({
-    panel: dialog || form.closest('[data-auth-panel]'), dialog, open, createClient, showSignIn, deleteVerifiedAccount,
+    panel: form.closest('[data-auth-panel]'), createClient, showSignIn, deleteVerifiedAccount,
   }) : null;
   if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
   if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
-  bindSignIn(form, { message, isOpen: () => !dialog || dialog.open, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
+  bindSignIn(form, { message, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
 }
 
-function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {}) {
+function bindSignIn(form, { message = '', verifyEmail } = {}) {
   form.method = 'post';
   bindPasswordVisibility(form);
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');
-  const actions = (form.closest('.signin-page') || form).querySelectorAll('[data-account-id], [data-self-service]');
+  const actions = form.querySelectorAll('[data-self-service]');
   alert.textContent = message;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -501,7 +402,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
     const login = createClient();
     const submittedEmail = normalizeAccountEmail(email.value);
     let target, saved = false;
-    const canContinue = () => form.isConnected && isOpen();
+    const canContinue = () => form.isConnected;
     submit.disabled = true;
     for (const action of actions) action.disabled = true;
     submit.textContent = t.signingIn;
@@ -536,7 +437,7 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
         return;
       }
       if (!canContinue()) return;
-      target = account.id === id ? account.client : createClient(id);
+      target = createClient(id);
       const { data: restored, error: restoreError } = await target.auth.setSession(data.session);
       if (restoreError || restored.user?.id !== id || !localStorage.getItem(sessionKey(id))) {
         alert.textContent = t.signInUnavailable;
@@ -545,11 +446,12 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
       saved = true;
       const address = restored.user.email?.trim() || '';
       localStorage.setItem(rememberedKey(id), address);
-      if (canContinue()) alert.textContent = activate(id);
+      localStorage.setItem(activeKey, id);
+      if (canContinue()) location.reload();
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
-      if (target && account.client !== target) await target.auth.dispose();
+      if (target) await target.auth.dispose();
       if (!saved) await login.auth.signOut({ scope: 'local' }).catch(() => {});
       await login.auth.dispose();
       password.value = '';
@@ -562,15 +464,11 @@ function bindSignIn(form, { message = '', isOpen = () => true, verifyEmail } = {
 
 function showSignIn(message = '', details) {
   const noticeHTML = signInNotice(details?.notice);
-  pinAccount('');
-  const choices = accountChoices();
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
       ${noticeHTML}
       <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
-      ${choices}
-      ${choices ? switchError : ''}
     </div>` : `<div class="signin-layout">
       <h1 class="signin-brand"><img src="./favicon.svg#brand" alt="" width="52" height="52"> Noticas</h1>
       <div data-auth-panel>
@@ -579,8 +477,6 @@ function showSignIn(message = '', details) {
           ${signInFields}${signInSubmit}
           ${signInActions}
         </form>
-        ${choices}
-        ${choices ? switchError : ''}
       </div>
     </div>`}
     <footer class="signin-footer">
@@ -605,7 +501,6 @@ function showSignIn(message = '', details) {
     return Boolean(back);
   };
   bindAuthForm(app.querySelector('form'), { message, ...details, showSignIn: options => showSignIn('', options) });
-  bindChoices(app);
 }
 
 const selectedId = selectedAccount();

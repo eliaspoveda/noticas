@@ -5,10 +5,10 @@ import { icon } from './icons.js';
 const shot = theme => `<img class="landing-shot-${theme}" src="${new URL(`./landing-board-${theme}.webp`, import.meta.url).href}"
   alt="${t.landingScreenshot}" width="680" height="420" loading="lazy" decoding="async">`;
 
-const brand = '<img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas';
-// On the sign-in and create account pages the logo leads back to the landing page.
-export const landingHeaderHTML = ({ home = false } = {}) => `<header class="landing-header">
-  ${home ? `<a class="signin-brand" href="./" data-landing-home>${brand}</a>` : `<p class="signin-brand">${brand}</p>`}
+// Returning visitors look for Sign in in the top corner; the page itself invites newcomers to create an account.
+export const landingHeaderHTML = () => `<header class="landing-header">
+  <p class="signin-brand"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</p>
+  <button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>
 </header>`;
 
 export const landingIntroHTML = () => `<div class="landing-intro">

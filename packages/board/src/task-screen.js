@@ -1,5 +1,5 @@
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
-import { copy as t, escapeHTML as e } from './text.js';
+import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
 import { focusSubtaskInput, syncPromptValue } from './focus.js';
 import {
@@ -11,7 +11,9 @@ export function showTaskScreen({
   dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
 }) {
   const isDraft = Boolean(create);
-  let subtaskParentId = parentForNewSubtasks(task, list.tasks)?.id;
+  // Subtasks stay in their parent's list and can't have subtasks of their own.
+  const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
+  let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
   dialog.inert = false;
   // New tasks open as a bottom sheet over the board.
   dialog.classList.toggle('task-sheet', isDraft);
@@ -24,7 +26,9 @@ export function showTaskScreen({
           ${isDraft ? ''
             : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>
-        ${button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
+        ${parent
+    ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
+    : button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
         <div class="task-screen-title">
           ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
@@ -32,7 +36,7 @@ export function showTaskScreen({
         <label class="task-screen-details">
           <textarea name="details" aria-label="${t.details}" placeholder="${t.details}" rows="1" maxlength="10000"></textarea>
         </label>
-        <div class="task-screen-subtask-group">
+        <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
@@ -70,6 +74,7 @@ export function showTaskScreen({
   const saveButton = dialog.querySelector('[data-action="task.save-draft"]');
   const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
+  const parentLink = dialog.querySelector('[data-action="task.open-parent"]');
   const choices = picker.querySelector('.task-list-choices');
   const subtasks = dialog.querySelector('.task-screen-subtasks');
   const addSubtask = dialog.querySelector('[data-action="task.subtask.add"]');
@@ -333,19 +338,20 @@ export function showTaskScreen({
       addSubtask.focus();
     }
   }, { signal });
+  parentLink?.addEventListener('click', () => { close('parent'); }, { signal });
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });
-  trigger.addEventListener('click', () => {
+  trigger?.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
     choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',
       `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`)).join('');
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });
-  picker.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'), { signal });
+  picker.addEventListener('close', () => trigger?.setAttribute('aria-expanded', 'false'), { signal });
   choices.addEventListener('click', event => {
     const id = event.target.closest('[data-action="task.choose-list"]')?.dataset.id;
     const destination = lists.find(list => list.id === id);

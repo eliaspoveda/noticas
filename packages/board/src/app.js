@@ -47,6 +47,8 @@ let searchHistoryUnsaved = false;
 const activeLists = new Map();
 const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !finishSearchClose && !searchScreen.open
   && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
+// Whether the board shows the loading status while a newly signed-in device waits for its lists.
+let showingLoading = false;
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: canApplySync,
@@ -325,7 +327,25 @@ function changedLists(action) {
   if (!listActions.has(action.type) || (action.categoryId && action.categoryId !== state.selectedId)) return undefined;
   return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
 }
+// A device with no saved lists for this account waits for the first sync instead of showing an empty board.
+// Sync keeps retrying while the cloud can't be reached; an error or a locked key shows the board and its notice.
+function loadingStatus() {
+  if (!sync || sync.hasWorkspace || sync.status.mode !== 'waiting') return '';
+  if (!sync.status.detail) return t.loadingLists;
+  return navigator.onLine ? t.loadingListsRetry : t.loadingListsOffline;
+}
+function refreshLoading() {
+  if (!showingLoading) return;
+  const status = loadingStatus();
+  if (!status) {
+    renderApp();
+    return;
+  }
+  const text = app.querySelector('.board-loading');
+  if (text && text.textContent !== status) text.textContent = status;
+}
 function refreshStatus() {
+  refreshLoading();
   const message = storageError || sync?.error || '';
   const canReload = message === STORAGE_CONFLICT;
   const detail = canReload ? t.unsavedTabChanges : message;
@@ -1207,7 +1227,13 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     updateSelectedCategory(previousCategoryTab, cat);
   } else {
     categoryOverflow?.disconnect();
-    app.innerHTML = workspaceHTML(state, cat, expandedCompleted);
+    const loading = loadingStatus();
+    // Focus stays on the board when the lists replace the loading status.
+    const keepFocus = showingLoading && !loading
+      && (document.activeElement === document.body || app.contains(document.activeElement));
+    app.innerHTML = workspaceHTML(state, cat, expandedCompleted, loading);
+    showingLoading = Boolean(loading);
+    if (keepFocus) app.querySelector('#main').focus({ preventScroll: true });
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
@@ -2624,7 +2650,7 @@ document.addEventListener('keydown', event => {
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
       && !dialog.open && !categoryManager.open && !taskScreen.open && !dragController?.isDragging()) {
     const trigger = app.querySelector('[data-action="search"]');
-    if (!trigger) return;
+    if (!trigger || trigger.inert) return;
     event.preventDefault();
     const search = activeSearch();
     if (search) search.querySelector('input').focus({ preventScroll: true });

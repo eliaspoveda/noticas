@@ -1080,6 +1080,12 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:28px; font-size:16px }
 .empty-board-button svg { width:22px; height:22px }
 .empty-board-button[hidden] { visibility:hidden }
+/* Like the startup status, the loading status appears only if the lists take a moment. */
+.board-loading {
+  max-width:360px; margin:0; color:var(--muted); font-size:16px; line-height:1.5; text-align:center;
+  visibility:hidden; animation:show-startup-status 1ms 500ms forwards
+}
+.workspace-loading :is(.desktop-category-navigation,.category-picker,[data-action="search"]) { visibility:hidden }
 .popover-backdrop { position:fixed; inset:0; z-index:102; touch-action:none }
 .popover-menu {
   position:fixed; z-index:103; width:max-content; max-width:calc(100vw - 16px); padding:8px 10px; background:var(--panel);

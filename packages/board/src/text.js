@@ -35,7 +35,7 @@ export const copy = {
   undoListMoveMissingCategory: 'Restore the original category before undoing this move.',
   undoListMoveMissingList: 'The list must be in the category it was moved to before you can undo this move.',
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License',
-  noticasLicense: 'GNU AGPL-3.0',
+  noticasLicense: 'GNU AGPL-3.0', sourceCode: 'Source code', sourceCodeLink: 'github.com/eliaspoveda/noticas',
   deviceSettings: 'Device',
   account: 'Noticas account', accountTitle: 'Account',
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',

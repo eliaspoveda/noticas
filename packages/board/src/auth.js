@@ -377,13 +377,48 @@ const signInActions = signupEnabled || passwordResetEnabled ? `<div class="signi
 </div>` : '';
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
+// Saves a session just confirmed by a password or an email code, then opens its board in place of the
+// sign-in page. The wrapping key comes from the password and opens the account's notes. A saved session
+// belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
+async function openConfirmedSession(session, wrappingKey, canContinue) {
+  const { user } = session;
+  const id = user?.id;
+  if (!userIdPattern.test(id) || user.is_anonymous) return { saved: false, error: t.signInUnavailable };
+  if (!hasPasswordKey(user)) return { saved: false, error: t.accountNotesLocked };
+  const workspaceKey = await unlockPasswordKey(user, wrappingKey).catch(() => null);
+  if (!canContinue()) return { saved: false };
+  if (!workspaceKey) return { saved: false, error: t.accountNotesLocked };
+  try { await rememberDeviceKey(id, workspaceKey); }
+  catch { return { saved: false, error: t.accountKeyStorageFailed }; }
+  if (!canContinue()) return { saved: false };
+  const target = createClient(id);
+  let restored;
+  try {
+    const { data, error } = await target.auth.setSession(session);
+    if (error || data.user?.id !== id || !localStorage.getItem(sessionKey(id))) return { saved: false, error: t.signInUnavailable };
+    restored = data.user;
+    localStorage.setItem(rememberedKey(id), restored.email?.trim() || '');
+    localStorage.setItem(activeKey, id);
+  } catch { return { saved: false, error: t.signInUnavailable }; }
+  // The workspace client takes over the saved session, and two clients must not share it.
+  finally { await target.auth.dispose(); }
+  if (!canContinue()) return { saved: true };
+  // The session was just confirmed, so the board replaces this page without a reload or a second check.
+  if (!isAndroid) setAuthView('landing');
+  const email = restored.email?.trim() || '';
+  await openWorkspace({ id, email, initial: [...email][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored) }, createClient(id, true));
+  // Focus was in the sign-in form, which the board replaced.
+  if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
+  return { saved: true };
+}
+
 function bindAuthForm(form, { message, email, notice, showSignIn }) {
   if (email) form.elements.email.value = email;
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
   if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
 
   const flows = signInActions ? selfServiceForms({
-    panel: form.closest('[data-auth-panel]'), createClient, showSignIn, deleteVerifiedAccount,
+    panel: form.closest('[data-auth-panel]'), createClient, showSignIn, deleteVerifiedAccount, openSession: openConfirmedSession,
   }) : null;
   if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
   if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
@@ -404,7 +439,7 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
     if (submit.disabled) return;
     const login = createClient();
     const submittedEmail = normalizeAccountEmail(email.value);
-    let target, saved = false;
+    let saved = false;
     const canContinue = () => form.isConnected;
     submit.disabled = true;
     for (const action of actions) action.disabled = true;
@@ -416,54 +451,19 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
       const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
       if (verifyEmail && error?.code === 'email_not_confirmed') {
-        verifyEmail(submittedEmail);
+        verifyEmail(submittedEmail, wrappingKey);
         return;
       }
       if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {
         alert.textContent = authUnavailable(error) ? t.signInUnavailable : t.signInRejected;
         return;
       }
-      const id = data.user.id;
-      if (!hasPasswordKey(data.user)) {
-        alert.textContent = t.accountNotesLocked;
-        return;
-      }
-      const workspaceKey = await unlockPasswordKey(data.user, wrappingKey).catch(() => null);
-      if (!canContinue()) return;
-      if (!workspaceKey) {
-        alert.textContent = t.accountNotesLocked;
-        return;
-      }
-      try { await rememberDeviceKey(id, workspaceKey); }
-      catch {
-        alert.textContent = t.accountKeyStorageFailed;
-        return;
-      }
-      if (!canContinue()) return;
-      target = createClient(id);
-      const { data: restored, error: restoreError } = await target.auth.setSession(data.session);
-      if (restoreError || restored.user?.id !== id || !localStorage.getItem(sessionKey(id))) {
-        alert.textContent = t.signInUnavailable;
-        return;
-      }
-      saved = true;
-      const address = restored.user.email?.trim() || '';
-      localStorage.setItem(rememberedKey(id), address);
-      localStorage.setItem(activeKey, id);
-      if (!canContinue()) return;
-      // The session was just confirmed, so the board replaces this page without a reload or a second check.
-      // The workspace client takes over the saved session, and two clients must not share it.
-      await target.auth.dispose();
-      target = null;
-      if (!isAndroid) setAuthView('landing');
-      const profile = { id, email: address, initial: [...address][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored.user) };
-      await openWorkspace(profile, createClient(id, true));
-      // Focus was in the sign-in form, which the board replaced.
-      if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
+      const result = await openConfirmedSession(data.session, wrappingKey, canContinue);
+      saved = result.saved;
+      if (result.error) alert.textContent = result.error;
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
-      if (target) await target.auth.dispose();
       if (!saved) await login.auth.signOut({ scope: 'local' }).catch(() => {});
       await login.auth.dispose();
       password.value = '';

@@ -35,7 +35,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     finally { await auth.dispose(); }
   }
 
-  function render({ title, description = '', fields, submit, action, email, resend, back }) {
+  // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
+  function render({ title, description = '', fields, submit, action, email, resend, back, leave }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -49,7 +50,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       <h2 id="auth-title" tabindex="-1">${title}</h2>
       ${body}${submitHTML}
       <div class="signin-auth-actions">
-        <button type="button" class="text-button" data-auth-back>${t.backToSignIn}</button>
+        <button type="button" class="text-button" data-auth-back>${leave?.label ?? t.backToSignIn}</button>
         ${resendHTML}
       </div>
     </form>`;
@@ -83,7 +84,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     form.querySelector('[data-auth-back]').onclick = () => {
       const address = form.elements.email?.value.trim() || email;
       back?.();
-      showSignIn({ email: address });
+      if (leave) leave.go();
+      else showSignIn({ email: address });
     };
     if (resend) {
       const button = form.querySelector('[data-auth-resend]');
@@ -97,10 +99,10 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     return form;
   }
 
-  function createAccount(email) {
+  function createAccount(email, { leave } = {}) {
     render({ title: t.createAccount,
       fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
-      submit: t.createAccount, email,
+      submit: t.createAccount, email, leave,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;

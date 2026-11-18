@@ -387,6 +387,7 @@ function bindAuthForm(form, { message, email, notice, showSignIn }) {
   if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
   if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
   bindSignIn(form, { message, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
+  return flows;
 }
 
 function bindSignIn(form, { message = '', verifyEmail } = {}) {
@@ -448,7 +449,10 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
       const address = restored.user.email?.trim() || '';
       localStorage.setItem(rememberedKey(id), address);
       localStorage.setItem(activeKey, id);
-      if (canContinue()) location.reload();
+      if (canContinue()) {
+        if (!isAndroid) setAuthView('landing');
+        location.reload();
+      }
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {
@@ -463,30 +467,70 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
   };
 }
 
+// On the web, Sign in and Create account open pages of their own beside the landing page.
+// The page is kept in history state, not the URL, because the URL can hold a share to open after signing in.
+const authViewKey = 'noticasAuth';
+function authView() {
+  const view = history.state?.[authViewKey];
+  return view === 'sign-in' || (view === 'create' && signupEnabled) ? view : 'landing';
+}
+function setAuthView(view, { push = false } = {}) {
+  const entry = { ...history.state };
+  delete entry[authViewKey];
+  if (view !== 'landing') entry[authViewKey] = view;
+  history[push ? 'pushState' : 'replaceState'](entry, '');
+}
+if (!isAndroid) window.addEventListener('popstate', () => {
+  if (app.querySelector('.signin-landing')) showSignIn();
+});
+
+// Whether this page load pushed the history entry for the current page, so going back returns to the landing page.
+let pushedAuthView = false;
+function openAuthView(view) {
+  setAuthView(view, { push: true });
+  pushedAuthView = view !== 'landing';
+  showSignIn();
+}
+function returnToLanding() {
+  if (pushedAuthView) history.back();
+  else {
+    setAuthView('landing');
+    showSignIn();
+  }
+}
+
 function showSignIn(message = '', details) {
   const noticeHTML = signInNotice(details?.notice);
-  // The web landing page keeps the form behind a button unless there is sign-in state to show.
-  const formOpen = isAndroid || Boolean(message || details);
-  app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
-    ${isAndroid ? `<div class="signin-card" data-auth-panel>
+  let view = 'card';
+  if (!isAndroid) {
+    // A sign-in message or notice always opens the sign-in page.
+    view = message || details ? 'sign-in' : authView();
+    if (view !== authView()) setAuthView(view);
+  }
+  const pages = {
+    card: () => `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
       ${noticeHTML}
       <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
-    </div>` : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
+    </div>`,
+    landing: () => `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
       ${landingIntroHTML()}
-      <div class="landing-actions"${formOpen ? ' hidden' : ''}>
+      <div class="landing-actions">
         ${signupEnabled ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>` : ''}
         <button type="button" class="${signupEnabled ? 'secondary' : 'primary'}-button" data-landing="sign-in">${t.signIn}</button>
       </div>
-      <div class="landing-panel" data-auth-panel${formOpen ? '' : ' hidden'}>
-        ${noticeHTML}
-        <form class="signin-form" aria-labelledby="signin-title">
-          <h2 id="signin-title">${t.signIn}</h2>
-          ${signInFields}${signInSubmit}
-          ${signInActions}
-        </form>
-      </div>
-    </div>${landingScreenshotHTML()}</div>`}
+    </div>${landingScreenshotHTML()}</div>`,
+    form: () => `${landingHeaderHTML({ home: true })}<div class="auth-page" data-auth-panel>
+      ${noticeHTML}
+      <form class="signin-form" aria-labelledby="signin-title">
+        <h1 id="signin-title">${t.signInTitle}</h1>
+        ${signInFields}${signInSubmit}
+        ${signInActions}
+      </form>
+    </div>`,
+  };
+  app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
+    ${pages[view === 'sign-in' || view === 'create' ? 'form' : view]()}
     <footer class="signin-footer">
       <span>© ${new Date().getFullYear()} Grupico</span>
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
@@ -508,22 +552,21 @@ function showSignIn(message = '', details) {
     back?.click();
     return Boolean(back);
   };
+  if (view === 'landing') {
+    app.querySelector('[data-landing="sign-in"]').onclick = () => openAuthView('sign-in');
+    const create = app.querySelector('[data-landing="create"]');
+    if (create) create.onclick = () => openAuthView('create');
+    return;
+  }
+  const home = app.querySelector('[data-landing-home]');
+  if (home) home.onclick = event => {
+    event.preventDefault();
+    openAuthView('landing');
+  };
   const form = app.querySelector('form');
-  bindAuthForm(form, { message, ...details, showSignIn: options => showSignIn('', options) });
-  if (formOpen) return;
-  const openForm = () => {
-    app.querySelector('.landing-actions').hidden = true;
-    form.closest('[data-auth-panel]').hidden = false;
-  };
-  app.querySelector('[data-landing="sign-in"]').onclick = () => {
-    openForm();
-    form.elements.email.focus();
-  };
-  const create = app.querySelector('[data-landing="create"]');
-  if (create) create.onclick = () => {
-    openForm();
-    form.querySelector('[data-self-service="create"]').click();
-  };
+  const flows = bindAuthForm(form, { message, ...details, showSignIn: options => showSignIn('', options) });
+  if (view === 'create') flows.createAccount('', { leave: { label: t.back, go: returnToLanding } });
+  else if (view === 'sign-in' && details?.email === undefined && !details?.notice) form.elements.email.focus();
 }
 
 const selectedId = selectedAccount();

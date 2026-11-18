@@ -170,22 +170,33 @@ dialog.signin-panel h2:focus { outline:none }
   }
   .signin-panel-close { inset-block-start:calc(12px + env(safe-area-inset-top)); inset-inline-end:calc(8px + env(safe-area-inset-right)) }
 }
-/* The screenshot needs room to be legible, so phones keep the page to one screen without it.
-   Medium windows show it below the text, and wide ones beside it. */
-.landing-shot { display:none }
+/* Wide windows show the screenshot beside the text, and medium ones below it.
+   Phones show its corner at a legible size, the first list with the next one peeking in,
+   filling the space under the text so the page stays one screen tall, and fading out at the bottom. */
+.landing-shot {
+  overflow:hidden; border:1px solid var(--panel-line); border-radius:var(--panel-radius);
+  box-shadow:0 12px 40px light-dark(#0001,#0006)
+}
 .landing-shot img { display:block; width:100%; height:auto }
+@media (width <= 600px) {
+  .landing-layout { display:flex; flex:1 0 auto; flex-direction:column; align-items:stretch; justify-content:center; gap:32px; margin-block:0 }
+  .landing-copy { flex:none }
+  .landing-shot {
+    --shot-width:600px;
+    flex:1 1 0; min-width:0; min-height:144px; max-height:calc(var(--shot-width) * 420 / 680);
+    border-block-end:0; border-end-start-radius:0; border-end-end-radius:0; box-shadow:none;
+    mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
+  }
+  .landing-shot img { width:var(--shot-width); max-width:none }
+}
+/* Too short to fit a useful piece of the screenshot under the text. */
+@media (width <= 600px) and (height <= 640px) { .landing-shot { display:none } }
 .landing-shot .landing-shot-dark,
 :root[data-theme="dark"] .landing-shot .landing-shot-light { display:none }
 :root[data-theme="dark"] .landing-shot .landing-shot-dark { display:block }
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme="light"]) .landing-shot .landing-shot-light { display:none }
   :root:not([data-theme="light"]) .landing-shot .landing-shot-dark { display:block }
-}
-@media (width > 600px) {
-  .landing-shot {
-    display:block; overflow:hidden; border:1px solid var(--panel-line); border-radius:var(--panel-radius);
-    box-shadow:0 12px 40px light-dark(#0001,#0006)
-  }
 }
 @media (600px < width <= 960px) {
   .signin-landing { --landing-width:min(100%,640px) }

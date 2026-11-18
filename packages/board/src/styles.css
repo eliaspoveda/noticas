@@ -138,7 +138,9 @@ a { color:inherit; text-underline-offset:3px }
 }
 .signin-footer .text-button { min-height:44px; color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
 .signin-landing { --landing-width:min(100%,480px) }
-.landing-header { flex:none; width:var(--landing-width); margin:0 auto 24px }
+.landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:16px; width:var(--landing-width); margin:0 auto 24px }
+.landing-sign-in { min-height:44px; margin-inline-end:-12px; padding-inline:12px; border-radius:22px; color:var(--ink); font-size:15px; font-weight:600 }
+.mouse-hover .landing-sign-in:hover { background:var(--hover) }
 .landing-layout { display:grid; gap:56px; align-items:center; width:var(--landing-width); margin:auto }
 .landing-copy { display:grid; gap:28px }
 .signin-brand { display:flex; align-items:center; gap:8px; margin:0; font-size:22px; line-height:1.1; letter-spacing:-.03em; font-weight:600 }
@@ -151,9 +153,22 @@ a { color:inherit; text-underline-offset:3px }
 .landing-points strong { color:var(--ink); font-weight:600 }
 .landing-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:12px }
 .landing-actions button { min-height:48px; padding-inline:24px; font-weight:600 }
-a.signin-brand { width:fit-content; color:inherit; text-decoration:none }
-.auth-page { width:min(100%,400px); margin:auto }
-.auth-page .signin-form>h1 { margin:0 0 16px; font-size:26px; line-height:1.2 }
+/* Sign in and Create account open over the landing page: a floating panel, or the whole screen on phones. */
+dialog.signin-panel {
+  width:min(420px,calc(100vw - 32px)); padding:28px; border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  --signin-autofill-background:var(--panel)
+}
+dialog.signin-panel::backdrop { background:rgb(0 0 0 / 44%) }
+dialog.signin-panel h2 { margin:0 0 16px; padding-inline-end:40px; font-size:24px; font-weight:500 }
+dialog.signin-panel h2:focus { outline:none }
+.signin-panel-close { position:absolute; inset:16px 16px auto auto; width:44px; min-width:44px; height:44px; border-radius:8px }
+@media (width <= 600px) {
+  dialog.signin-panel {
+    width:100%; max-width:none; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; box-shadow:none;
+    padding:calc(24px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left))
+  }
+  .signin-panel-close { inset-block-start:calc(12px + env(safe-area-inset-top)); inset-inline-end:calc(8px + env(safe-area-inset-right)) }
+}
 /* The screenshot needs room to be legible, so phones keep the page to one screen without it.
    Medium windows show it below the text, and wide ones beside it. */
 .landing-shot { display:none }

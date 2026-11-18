@@ -145,6 +145,9 @@ a { color:inherit; text-underline-offset:3px }
 .signin-brand img { flex:none }
 .landing-headline { margin:0; font-size:clamp(30px,6vw,46px); line-height:1.1; letter-spacing:-.03em; font-weight:600 }
 .landing-points { display:grid; gap:8px; margin:20px 0 0; padding:0; list-style:none; color:var(--muted); font-size:17px; line-height:1.5 }
+.landing-points li { display:grid; grid-template-columns:20px 1fr; gap:12px }
+/* The same tick a done task shows. */
+.landing-points svg { width:20px; height:20px; margin-top:2.75px; stroke-width:2.2; color:light-dark(#444746,#c4c7c5) }
 .landing-points strong { color:var(--ink); font-weight:600 }
 .landing-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:12px }
 .landing-actions button { min-height:48px; padding-inline:24px; font-weight:600 }

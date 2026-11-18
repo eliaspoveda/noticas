@@ -1,4 +1,5 @@
 import { copy as t } from './text.js';
+import { icon } from './icons.js';
 
 // Screenshots of the real board with sample tasks, one per theme. Only the visible one loads.
 const shot = theme => `<img class="landing-shot-${theme}" src="${new URL(`./landing-board-${theme}.webp`, import.meta.url).href}"
@@ -12,7 +13,7 @@ export const landingHeaderHTML = ({ home = false } = {}) => `<header class="land
 
 export const landingIntroHTML = () => `<div class="landing-intro">
   <h1 class="landing-headline">${t.landingHeadline}</h1>
-  <ul class="landing-points">${t.landingPoints.map(([title, text]) => `<li><strong>${title}</strong> ${text}</li>`).join('')}</ul>
+  <ul class="landing-points">${t.landingPoints.map(([title, text]) => `<li>${icon('check')}<span><strong>${title}</strong> ${text}</span></li>`).join('')}</ul>
 </div>`;
 
 export const landingScreenshotHTML = () => `<div class="landing-shot">${shot('light')}${shot('dark')}</div>`;

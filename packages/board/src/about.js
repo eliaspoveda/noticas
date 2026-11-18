@@ -10,6 +10,9 @@ export function aboutHTML(dialogOptions) {
     <div><dt>${t.license}</dt><dd>
       <a href="https://www.gnu.org/licenses/agpl-3.0.html"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.noticasLicense}</a>
     </dd></div>
+    <div><dt>${t.sourceCode}</dt><dd>
+      <a href="https://github.com/eliaspoveda/noticas"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.sourceCodeLink}</a>
+    </dd></div>
   </dl>`;
   return compactDialogHTML(t.aboutNoticas, details, null, dialogOptions);
 }

@@ -450,10 +450,16 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
       const address = restored.user.email?.trim() || '';
       localStorage.setItem(rememberedKey(id), address);
       localStorage.setItem(activeKey, id);
-      if (canContinue()) {
-        if (!isAndroid) setAuthView('landing');
-        location.reload();
-      }
+      if (!canContinue()) return;
+      // The session was just confirmed, so the board replaces this page without a reload or a second check.
+      // The workspace client takes over the saved session, and two clients must not share it.
+      await target.auth.dispose();
+      target = null;
+      if (!isAndroid) setAuthView('landing');
+      const profile = { id, email: address, initial: [...address][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored.user) };
+      await openWorkspace(profile, createClient(id, true));
+      // Focus was in the sign-in form, which the board replaced.
+      if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
     } catch {
       alert.textContent = t.signInUnavailable;
     } finally {

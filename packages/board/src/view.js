@@ -41,7 +41,9 @@ function settingsButtonHTML(dialogAttrs) {
     aria-label="${t.settings}" data-tooltip="${e(account.email || t.settings)}">${accountAvatarHTML()}</button>`;
 }
 
-function categoryNavigationHTML({ categories }, cat) {
+// While a signed-in device waits for its first lists, only the account button can be used.
+function categoryNavigationHTML({ categories }, cat, loading = false) {
+  const waiting = loading ? ' inert' : '';
   const tabs = categories.map(({ id, name }) => {
     const selected = id === cat?.id;
     const label = e(name);
@@ -56,7 +58,7 @@ function categoryNavigationHTML({ categories }, cat) {
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   return `<div class="category-navigation">
-    <div class="desktop-category-navigation">
+    <div class="desktop-category-navigation"${waiting}>
       <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.picker"
@@ -64,13 +66,13 @@ function categoryNavigationHTML({ categories }, cat) {
           data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
       </div>
     </div>
-    <div class="category-picker">
+    <div class="category-picker"${waiting}>
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         <span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
     </div>
     <div class="category-actions">
-      ${iconButton('search', t.searchTasks, 'search', 'aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"', null)}
+      ${iconButton('search', t.searchTasks, 'search', `aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`, null)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -264,10 +266,13 @@ export function listHTML(list, expanded) {
   </section>`;
 }
 
-export function categoryPanelHTML(cat, expandedCompleted) {
+// `loading` is the status shown instead of an empty board until the first sync brings the lists.
+export function categoryPanelHTML(cat, expandedCompleted, loading = '') {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
-  if (hasLists) {
+  if (loading) {
+    contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
+  } else if (hasLists) {
     contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('')
       + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
@@ -283,7 +288,8 @@ export function categoryPanelHTML(cat, expandedCompleted) {
       </div>
       ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
-      <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists" tabindex="0">
+      <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
+        tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
       ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
@@ -294,10 +300,10 @@ export function categoryPanelHTML(cat, expandedCompleted) {
     </div>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted) {
-  return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas">
-    <header class="topbar">${categoryNavigationHTML(state, cat)}</header>
-    ${categoryPanelHTML(cat, expandedCompleted)}
+export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
+  return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
+    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
+    ${categoryPanelHTML(cat, expandedCompleted, loading)}
   </main>`;
 }
 

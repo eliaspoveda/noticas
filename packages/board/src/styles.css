@@ -136,6 +136,7 @@ a { color:inherit; text-underline-offset:3px }
   display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 16px;
   flex:none; margin-top:16px; color:var(--muted); font-size:13px
 }
+.signin-footer a { color:inherit; text-decoration:underline; text-underline-offset:3px }
 .signin-footer .text-button { min-height:44px; color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
 .signin-landing { --landing-width:min(100%,480px) }
 .landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:16px; width:var(--landing-width); margin:0 auto 24px }

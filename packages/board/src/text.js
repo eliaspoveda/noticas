@@ -85,6 +85,13 @@ export const copy = {
   finishEmailChangeDetail: 'Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.',
   accountDeleted: 'Your Noticas account was deleted.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
+  landingHeadline: 'A private task board.',
+  landingScreenshot: 'A Noticas board with lists of tasks.',
+  landingPoints: [
+    ['Encrypted.', 'Only you can read your tasks.'],
+    ['Open source.', 'Anyone can check the code.'],
+    ['Cloud or self-hosted.', 'Use it here or run your own copy.'],
+  ],
   signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
   showPassword: 'Show password', hidePassword: 'Hide password',

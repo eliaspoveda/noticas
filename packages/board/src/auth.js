@@ -10,6 +10,7 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
+import { landingHeaderHTML, landingIntroHTML, landingScreenshotHTML } from './landing.js';
 import { selfServiceForms } from './self-service-auth.js';
 import './focus.js';
 
@@ -464,21 +465,28 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
 
 function showSignIn(message = '', details) {
   const noticeHTML = signInNotice(details?.notice);
+  // The web landing page keeps the form behind a button unless there is sign-in state to show.
+  const formOpen = isAndroid || Boolean(message || details);
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${isAndroid ? `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
       ${noticeHTML}
       <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
-    </div>` : `<div class="signin-layout">
-      <h1 class="signin-brand"><img src="./favicon.svg#brand" alt="" width="52" height="52"> Noticas</h1>
-      <div data-auth-panel>
+    </div>` : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
+      ${landingIntroHTML()}
+      <div class="landing-actions"${formOpen ? ' hidden' : ''}>
+        ${signupEnabled ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>` : ''}
+        <button type="button" class="${signupEnabled ? 'secondary' : 'primary'}-button" data-landing="sign-in">${t.signIn}</button>
+      </div>
+      <div class="landing-panel" data-auth-panel${formOpen ? '' : ' hidden'}>
         ${noticeHTML}
-        <form class="signin-form" aria-label="${t.signInTitle}">
+        <form class="signin-form" aria-labelledby="signin-title">
+          <h2 id="signin-title">${t.signIn}</h2>
           ${signInFields}${signInSubmit}
           ${signInActions}
         </form>
       </div>
-    </div>`}
+    </div>${landingScreenshotHTML()}</div>`}
     <footer class="signin-footer">
       <span>© ${new Date().getFullYear()} Grupico</span>
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
@@ -500,7 +508,22 @@ function showSignIn(message = '', details) {
     back?.click();
     return Boolean(back);
   };
-  bindAuthForm(app.querySelector('form'), { message, ...details, showSignIn: options => showSignIn('', options) });
+  const form = app.querySelector('form');
+  bindAuthForm(form, { message, ...details, showSignIn: options => showSignIn('', options) });
+  if (formOpen) return;
+  const openForm = () => {
+    app.querySelector('.landing-actions').hidden = true;
+    form.closest('[data-auth-panel]').hidden = false;
+  };
+  app.querySelector('[data-landing="sign-in"]').onclick = () => {
+    openForm();
+    form.elements.email.focus();
+  };
+  const create = app.querySelector('[data-landing="create"]');
+  if (create) create.onclick = () => {
+    openForm();
+    form.querySelector('[data-self-service="create"]').click();
+  };
 }
 
 const selectedId = selectedAccount();

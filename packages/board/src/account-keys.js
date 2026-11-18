@@ -17,17 +17,27 @@ export function hasPasswordKey(user) {
 }
 
 export async function createAccountCredentials(email, password) {
-  return changeAccountCredentials(email, password, await newWorkspaceKey());
+  return (await newAccountCredentials(email, password)).credentials;
+}
+
+// Sign-up keeps the wrapping key in memory so the account opens as soon as its email is verified.
+// Only `credentials` is sent to auth.
+export async function newAccountCredentials(email, password) {
+  return accountCredentials(email, password, await newWorkspaceKey());
 }
 
 export async function changeAccountCredentials(email, password, key) {
+  return (await accountCredentials(email, password, key)).credentials;
+}
+
+async function accountCredentials(email, password, key) {
   const { credential, wrappingKey } = await deriveAccountKeys(email, password);
   // Auth updates the password and its encrypted envelope in the same transaction.
   const data = key ? {
     [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)),
     [passwordEmailField]: normalizeAccountEmail(email),
   } : undefined;
-  return { password: credential, data };
+  return { credentials: { password: credential, data }, wrappingKey };
 }
 
 export function passwordKeyEmail(user) {

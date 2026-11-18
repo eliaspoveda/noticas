@@ -6,7 +6,7 @@ import {
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
   prepareDeviceKey, unwrapDeviceKey,
 } from '../src/core.js';
-import { changeAccountCredentials, createAccountCredentials, unlockPasswordKey } from '../src/account-keys.js';
+import { changeAccountCredentials, createAccountCredentials, newAccountCredentials, unlockPasswordKey } from '../src/account-keys.js';
 
 test('one password signs in and unlocks a workspace without exposing its key in the sign-in credential', async () => {
   const email = 'test@noticas.invalid';
@@ -42,6 +42,21 @@ test('one password signs in and unlocks a workspace without exposing its key in 
   await assert.rejects(unlockPasswordKey(updatedUser, login.wrappingKey));
   const unlocked = await unlockPasswordKey(updatedUser, newLogin.wrappingKey);
   assert.deepEqual(await decryptWorkspace(unlocked, owner, { revision, ciphertext }), workspace);
+});
+
+test('a new account opens with the key kept from sign-up, which is never sent to auth', async () => {
+  const email = 'new@noticas.invalid';
+  const password = 'fictional sign-up password';
+  const { credentials, wrappingKey } = await newAccountCredentials(email, password);
+  assert.deepEqual(Object.keys(credentials).sort(), ['data', 'password']);
+  assert.ok(!JSON.stringify(credentials).includes('wrappingKey'));
+  assert.equal(wrappingKey.extractable, false);
+  assert.equal((await deriveAccountKeys(email, password)).credential, credentials.password);
+
+  // The key opens what auth stores for this sign-up, but not an envelope from an earlier one.
+  await unlockPasswordKey({ email, user_metadata: credentials.data }, wrappingKey);
+  const earlier = await createAccountCredentials(email, 'an earlier fictional password');
+  await assert.rejects(unlockPasswordKey({ email, user_metadata: earlier.data }, wrappingKey));
 });
 
 test('encrypted workspaces reject another key, account, revision, or modified payload', async () => {

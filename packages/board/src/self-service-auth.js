@@ -2,7 +2,7 @@ import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
-  changeAccountCredentials, createAccountCredentials, hasPasswordKey, minimumPasswordLength,
+  changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
   openRecoveryCode,
 } from './account-keys.js';
 
@@ -28,7 +28,7 @@ async function discardSession(auth) {
   finally { await auth.dispose(); }
 }
 
-export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount }) {
+export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount, openSession }) {
   async function request(action) {
     const { auth } = createClient();
     try { return await action(auth); }
@@ -107,7 +107,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
         if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
-        const credentials = await createAccountCredentials(address, password);
+        const { credentials, wrappingKey } = await newAccountCredentials(address, password);
         if (!isCurrent()) return;
         const error = await request(async auth => {
           const result = await auth.signUp({
@@ -120,7 +120,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           return result.error;
         });
         if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
-        if (isCurrent()) verifyEmail(address);
+        if (isCurrent()) verifyEmail(address, wrappingKey);
       },
     });
   }
@@ -140,11 +140,13 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     });
   }
 
-  function verifyEmail(email) {
-    enterCode(email, 'signup');
+  // With the wrapping key from the password just entered, a verified account opens right away.
+  // It stays in memory only while this form is open; otherwise the person signs in after verifying.
+  function verifyEmail(email, wrappingKey) {
+    enterCode(email, 'signup', wrappingKey);
   }
 
-  function enterCode(email, type) {
+  function enterCode(email, type, wrappingKey) {
     const recovering = type === 'recovery';
     render({ title: recovering ? t.resetPassword : t.verifyEmail,
       description: recovering ? phrases.resetCodeSent(email) : phrases.verificationCodeSent(email),
@@ -157,6 +159,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         const client = createClient();
         const { auth } = client;
         let keepSession = false;
+        let saved = false;
         try {
           const { data, error } = await auth.verifyOtp({ email, token: fields.code.value, type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
@@ -167,9 +170,18 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
             if (!isCurrent()) return;
             choosePassword(client, data.user, trusted);
             keepSession = true;
-          } else showSignIn({ email, notice: t.emailVerified });
+            return;
+          }
+          // The code is used up, so if the account can't open here, signing in still works.
+          if (wrappingKey) {
+            try { saved = (await openSession(data.session, wrappingKey, isCurrent)).saved; }
+            catch { /* Fall back to signing in. */ }
+          }
+          if (!saved && isCurrent()) showSignIn({ email, notice: t.emailVerified });
         } finally {
-          if (!keepSession) void discardSession(auth);
+          // A saved session now belongs to this device.
+          if (saved) await auth.dispose();
+          else if (!keepSession) void discardSession(auth);
         }
       },
     });

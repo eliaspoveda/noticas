@@ -64,6 +64,7 @@ if (hosted) {
     `const SHARE_ERRORS = ${JSON.stringify(shareErrors)};`,
     worker,
   ].join('\n'));
+  // X-Robots-Tag: noindex keeps the hosted site out of search results until the public launch. Remove it then.
   await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());

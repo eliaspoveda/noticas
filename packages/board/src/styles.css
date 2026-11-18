@@ -1115,9 +1115,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .list-sort-menu { min-width:min(180px,calc(100vw - 16px)) }
 .menu-section-label { padding:8px 6px 2px; color:var(--muted); font-size:12px }
-.category-picker-menu [role="menuitemradio"] { justify-content:space-between }
+/* The tick sits in the same 20px slot as the plus and pen icons below, so names line up. */
+.category-picker-menu [role="menuitemradio"][aria-checked="false"] { padding-inline-start:38px }
 .category-picker-menu [role="menuitemradio"][aria-checked="true"]>svg {
-  order:1; flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
+  flex:none; width:18px; height:18px; margin-inline:1px; color:var(--ink); stroke-width:2.2
 }
 .list-sort-menu [role="group"] { margin-inline-start:12px }
 .list-sort-menu [role="menuitemradio"]>svg {
@@ -1127,6 +1128,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu button { font-size:16px }
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
+.category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
 }
@@ -1746,6 +1748,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
+  /* Same pill as the selected tab on desktop. */
+  .category-picker-label {
+    min-height:40px; border-radius:8px;
+    background:linear-gradient(color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent) 0 0),var(--surface)
+  }
+  /* The pill carries its own pressed tint; the button is taller and would leak it above and below. */
+  #active-category::after { display:none }
   .board { padding-bottom:0 }
   .board > .list[data-overflowing] {
     --list-end-gap:12px;

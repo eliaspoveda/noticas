@@ -2407,9 +2407,11 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     },
     onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
+      const parentId = action === 'parent' ? task.parentId : null;
       if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
+      else if (parentId) { /* The parent opens below. */ }
       else if (addButton) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
         ?.focus({ preventScroll: true });
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
@@ -2417,6 +2419,14 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
         // History may change again while the dialog is animating out.
         if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();
         else restoreTaskScreen();
+      }
+      // Open the parent after the history step above so Back from it returns to the board.
+      if (parentId) {
+        const parentCard = app.querySelector(`[data-task="${parentId}"]`);
+        if (parentCard) {
+          revealTask(parentCard);
+          openTaskScreen(parentCard);
+        }
       }
       sync?.wake();
     },

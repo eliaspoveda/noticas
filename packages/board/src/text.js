@@ -128,6 +128,7 @@ export const phrases = {
   emailChangeCodesSent: (current, next) => `Enter the codes sent to ${current} and ${next}. If ${next} is already used by another account, no code is sent to it.`,
   emailChangeCode: email => `Code sent to ${email}`,
   taskCount: n => `${n} ${n === 1 ? 'task' : 'tasks'}`,
+  subtaskOf: title => `Subtask of ${title}`,
   completedTaskCount: n => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
   listCount: n => `${n} ${n === 1 ? 'list' : 'lists'}`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,

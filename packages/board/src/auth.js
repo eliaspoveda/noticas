@@ -543,6 +543,17 @@ function showSignIn(message = '', details) {
     about.querySelector('#signin-about-title').focus();
   };
   about.querySelector('[data-action="dialog.close"]').onclick = () => about.close();
+  // A click on the backdrop closes the dialog; a drag that starts inside it (selecting text) does not.
+  let pressedOutsideAbout = false;
+  const outsideAbout = event => {
+    const bounds = about.getBoundingClientRect();
+    return event.target === about && (event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom);
+  };
+  about.onpointerdown = event => { pressedOutsideAbout = outsideAbout(event); };
+  about.onclick = event => {
+    if (pressedOutsideAbout && outsideAbout(event)) about.close();
+  };
   if (isAndroid) window.noticasBack = () => {
     if (about.open) {
       about.close();

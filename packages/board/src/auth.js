@@ -568,7 +568,7 @@ function showSignIn(message = '', details) {
   app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
     ${content}
     <footer class="signin-footer">
-      <span>© ${new Date().getFullYear()} Grupico</span>
+      <span>© ${new Date().getFullYear()} <a href="https://grupico.com" target="_blank" rel="noopener">Grupico</a></span>
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
     </footer>
     <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>

@@ -8,7 +8,7 @@ export function aboutHTML(dialogOptions) {
     <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>
     <div><dt>${t.madeBy}</dt><dd>Grupico</dd></div>
     <div><dt>${t.license}</dt><dd>
-      <a href="https://polyformproject.org/licenses/noncommercial/1.0.0"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.noticasLicense}</a>
+      <a href="https://www.gnu.org/licenses/agpl-3.0.html"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.noticasLicense}</a>
     </dd></div>
   </dl>`;
   return compactDialogHTML(t.aboutNoticas, details, null, dialogOptions);

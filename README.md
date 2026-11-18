@@ -78,4 +78,4 @@ Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirma
 - [`supabase/`](supabase/): local config, migrations, and account deletion function.
 - [`VERSION`](VERSION): app version.
 
-Made by Grupico. Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md); commercial use needs separate permission. Dependencies keep their own licenses.
+Made by Grupico. Open source under the [GNU Affero General Public License v3.0](LICENSE.md). Dependencies keep their own licenses.

@@ -1,5 +1,5 @@
 import { account } from './account.js';
-import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { bindPasswordVisibility, newPasswordFields, passwordField, passwordMismatch } from './password-field.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { compactDialogHTML } from './view.js';
 
@@ -52,8 +52,10 @@ export function showChangePassword({ open, setPending, done }) {
     body: `<p class="signin-hint">${t.changePasswordDetail}</p>
       <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
       ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword' })}
-      ${passwordField({ id: 'new-password', label: t.newPassword, name: 'newPassword', isNew: true })}`,
+      ${newPasswordFields({ id: 'new-password', label: t.newPassword, name: 'newPassword' })}`,
     async action(fields, isCurrent) {
+      const mismatch = passwordMismatch(fields, 'newPassword');
+      if (mismatch) return mismatch;
       const error = await account.changePassword({ password: fields.currentPassword.value, newPassword: fields.newPassword.value });
       if (error) return error;
       if (isCurrent()) done(t.passwordChanged);

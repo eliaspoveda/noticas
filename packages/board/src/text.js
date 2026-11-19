@@ -107,6 +107,7 @@ export const copy = {
   codeRateLimit: 'Too many requests. Wait a moment and try again.',
   codeRejected: 'This code is incorrect or has expired. Check the code or request a new one.',
   codeResent: 'Check your inbox for a new code.',
+  confirmPassword: 'Confirm password', passwordMismatch: 'The passwords don’t match.',
   passwordTooWeak: 'Choose a stronger password.', samePassword: 'Choose a different password from your current one.',
   resetSessionExpired: 'This password reset has expired. Return to sign in and request a new code.',
   emailVerified: 'Email verified. Sign in to open your workspace.',

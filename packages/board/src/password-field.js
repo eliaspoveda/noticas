@@ -2,16 +2,31 @@ import { icon } from './icons.js';
 import { copy as t } from './text.js';
 import { minimumPasswordLength } from './account-keys.js';
 
-export function passwordField({ id, label = t.password, isNew = false, name = 'password' }) {
+export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew }) {
   return `
     <label class="field-label" for="${id}">${label}</label>
     <div class="password-field">
       <input id="${id}" name="${name}" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"
-        spellcheck="false" autocapitalize="off" autocorrect="off"${isNew ? ` minlength="${minimumPasswordLength}" aria-describedby="${id}-hint"` : ''} required>
+        spellcheck="false" autocapitalize="off" autocorrect="off"${isNew ? ` minlength="${minimumPasswordLength}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} required>
       <button type="button" class="icon-button password-toggle" aria-controls="${id}"
         aria-label="${t.showPassword}" title="${t.showPassword}">${icon('eye')}</button>
     </div>
-    ${isNew ? `<p id="${id}-hint" class="signin-hint">Use at least ${minimumPasswordLength} characters.</p>` : ''}`;
+    ${hint ? `<p id="${id}-hint" class="signin-hint">Use at least ${minimumPasswordLength} characters.</p>` : ''}`;
+}
+
+// A new password is typed hidden and opens the account's notes, so it is entered twice to catch a typo.
+export function newPasswordFields({ id, label = t.password, name = 'password' }) {
+  return passwordField({ id, label, name, isNew: true })
+    + passwordField({ id: `${id}-confirm`, label: t.confirmPassword, name: `${name}Confirm`, isNew: true, hint: false });
+}
+
+// Returns the error to show when the two entries differ, and marks the confirmation for the form to focus.
+export function passwordMismatch(fields, name = 'password') {
+  const confirmation = fields[`${name}Confirm`];
+  const mismatch = fields[name].value !== confirmation.value;
+  if (mismatch) confirmation.setAttribute('aria-invalid', 'true');
+  else confirmation.removeAttribute('aria-invalid');
+  return mismatch ? t.passwordMismatch : '';
 }
 
 export function bindPasswordVisibility(form) {

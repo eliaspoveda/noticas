@@ -1,5 +1,5 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
-import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { bindPasswordVisibility, newPasswordFields, passwordMismatch } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
   changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
@@ -101,12 +101,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   function createAccount(email, { leave } = {}) {
     render({ title: t.createAccount,
-      fields: emailField(email) + passwordField({ id: 'auth-password', isNew: true }),
+      fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
       submit: t.createAccount, email, leave,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
         if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
+        const mismatch = passwordMismatch(fields);
+        if (mismatch) return mismatch;
         const { credentials, wrappingKey } = await newAccountCredentials(address, password);
         if (!isCurrent()) return;
         const error = await request(async auth => {
@@ -206,12 +208,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       description: trusted
         ? 'This device can recover your notes when you reset your password.'
         : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
-      fields: passwordField({ id: 'auth-password', label: t.newPassword, isNew: true }) + recoveryFields,
+      fields: newPasswordFields({ id: 'auth-password', label: t.newPassword }) + recoveryFields,
       submit: t.savePassword, email: user.email,
       back: finish,
       async action(fields, isCurrent) {
         const password = fields.password.value;
         if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
+        const mismatch = passwordMismatch(fields);
+        if (mismatch) return mismatch;
         let key = trusted;
         const code = fields.recoveryCode?.value.trim();
         if (code) {

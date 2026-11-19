@@ -548,24 +548,29 @@ function bindSignInPanel(panel) {
   });
 }
 
-function showSignIn(message = '', details) {
-  const content = isAndroid ? `<div class="signin-card" data-auth-panel>
-      <h1 id="signin-title">${t.signInTitle}</h1>
-      ${signInNotice(details?.notice)}
-      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
-    </div>` : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
+const landingHTML = () => `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
       ${landingIntroHTML()}
       <div class="landing-actions">
         ${signupEnabled
           ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>`
           : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}</button>`}
       </div>
-    </div>${landingScreenshotHTML()}</div>
+    </div>${landingScreenshotHTML()}</div>`;
+
+// On Android, the landing page, Sign in and Create account each fill the screen, and Back returns to the landing page.
+// A sign-in message or notice skips the landing page, as it does on the web.
+function showSignIn(message = '', details, androidView = message || details ? 'sign-in' : 'landing') {
+  const landing = !isAndroid || androidView === 'landing';
+  const content = !isAndroid ? `${landingHTML()}
     <dialog id="signin-panel" class="signin-panel">
       <button type="button" class="icon-button signin-panel-close" aria-label="${t.close}">${icon('close')}</button>
       <div data-auth-panel></div>
-    </dialog>`;
-  app.innerHTML = `<main id="main" class="signin-page${isAndroid ? '' : ' signin-landing'}" tabindex="-1">
+    </dialog>` : landing ? landingHTML() : `<div class="signin-card" data-auth-panel>
+      <h1 id="signin-title">${t.signInTitle}</h1>
+      ${signInNotice(details?.notice)}
+      <form aria-labelledby="signin-title">${signInFields}<div class="dialog-actions">${signInSubmit}</div>${signInActions}</form>
+    </div>`;
+  app.innerHTML = `<main id="main" class="signin-page${landing ? ' signin-landing' : ''}" tabindex="-1">
     ${content}
     <footer class="signin-footer">
       <span>© ${new Date().getFullYear()} <a href="https://grupico.com" target="_blank" rel="noopener">Grupico</a></span>
@@ -591,16 +596,28 @@ function showSignIn(message = '', details) {
     if (pressedOutsideAbout && outsideAbout(event)) about.close();
   };
   if (isAndroid) {
+    const showLanding = () => showSignIn('', undefined, 'landing');
     window.noticasBack = () => {
       if (about.open) {
         about.close();
         return true;
       }
       const back = app.querySelector('[data-auth-back]');
-      back?.click();
-      return Boolean(back);
+      if (back) back.click();
+      else if (landing) return false;
+      else showLanding();
+      return true;
     };
-    bindAuthForm(app.querySelector('form'), { message, ...details, showSignIn: options => showSignIn('', options) });
+    if (landing) {
+      for (const button of app.querySelectorAll('[data-landing]')) {
+        button.onclick = () => showSignIn('', undefined, button.dataset.landing);
+      }
+      return;
+    }
+    const form = app.querySelector('form');
+    const flows = bindAuthForm(form, { message, ...details, showSignIn: options => showSignIn('', options) });
+    if (androidView === 'create') flows.createAccount('', { leave: { label: t.cancel, go: showLanding } });
+    else if (!message && !details) form.elements.email.focus();
     return;
   }
   bindSignInPanel(signInPanel());

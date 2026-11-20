@@ -562,6 +562,14 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .board-add-list svg { width:16px; height:16px }
 .board-add-list:focus-visible { background:var(--hover); color:var(--ink) }
 .mouse-hover .board-add-list:hover { color:var(--ink) }
+.empty-list-slot {
+  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:10px;
+  border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
+  color:var(--ink); font-size:16px; font-weight:500
+}
+.empty-list-slot svg { width:22px; height:22px }
+.empty-list-slot:focus-visible,.mouse-hover .empty-list-slot:hover { background:var(--hover) }
+.empty-list-slot[hidden] { visibility:hidden }
 .list-head {
   --list-head-gap:2px;
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;

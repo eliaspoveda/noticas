@@ -1874,7 +1874,7 @@ function categoryNameDialog(id = null, returnTo) {
     const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
     if (!applied) return;
     if (!entity && positioning) {
-      const button = app.querySelector('#board .empty-board-button[data-action="list.add"]');
+      const button = app.querySelector('#board .empty-list-slot');
       button.hidden = true;
       positioning.afterKeyboardCloses(() => {
         button.hidden = false;

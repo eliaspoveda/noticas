@@ -205,8 +205,6 @@ export function taskHTML(task, listId, parentId) {
     <div class="task-text">
       <div class="task-title">
         ${taskFieldHTML(task, 'title')}
-        ${iconButton('task.reminder', p.reminder(task.title), 'bell', 'aria-haspopup="dialog" aria-expanded="false"',
-          task.reminder ? 'Change reminder' : 'Add reminder')}
         ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </div>
       ${taskFieldHTML(task, 'details')}

@@ -480,7 +480,6 @@ function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
   const menuButton = card.querySelector('[data-action="task.menu"]');
   menuButton.setAttribute('aria-label', p.menu(task.title));
-  card.querySelector('.task-title>[data-action="task.reminder"]')?.setAttribute('aria-label', p.reminder(task.title));
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
@@ -1389,11 +1388,7 @@ function showMenu(kind, id, trigger, point) {
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
     }
   } else if (kind === 'task') {
-    const card = trigger.closest('[data-task]');
-    const task = card && findTask(card.dataset.listId, card.dataset.task);
-    el.innerHTML = (task ? button('task.reminder', task.reminder ? 'Change reminder' : 'Add reminder', null, '',
-      'role="menuitem" aria-haspopup="dialog"') + divider : '')
-      + button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
+    el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -2594,7 +2589,7 @@ function openReminderPicker(card, trigger) {
   showReminderPicker({
     trigger, title: task.title, reminder: task.reminder, hint: reminderHint(),
     save(reminder) {
-      const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '.task-title>[data-action="task.reminder"]'}`;
+      const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '[data-action="task.menu"]'}`;
       if (!dispatch({ type: 'task.reminder', listId, taskId, reminder }, {
         message: reminder ? 'Reminder set.' : 'Reminder removed.', focus,
       })) return false;
@@ -2714,13 +2709,7 @@ document.addEventListener('click', event => {
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.open': openTaskScreen(task); break;
-    case 'task.reminder': {
-      const card = task ?? menu?.trigger.closest('[data-task]');
-      const anchor = task ? target : menu.trigger;
-      closeMenu(false);
-      openReminderPicker(card, anchor);
-      break;
-    }
+    case 'task.reminder': openReminderPicker(task, target); break;
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;

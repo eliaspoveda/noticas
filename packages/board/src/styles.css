@@ -1676,19 +1676,54 @@ dialog.account-panel-dialog[open].dialog-closing {
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
 .toast-undo { color:var(--toast-ink); font-size:14px; font-weight:600; padding:7px 9px; border-radius:6px; min-height:36px }
-#storage-warning { margin:0 var(--board-gutter) 8px }
+/* The board warning floats above the lists so it stays in view and never shifts them. */
+body { --storage-warning-bottom:calc(24px + var(--safe-area-bottom)) }
+#storage-warning {
+  position:fixed; z-index:3; bottom:var(--storage-warning-bottom);
+  left:max(16px,env(safe-area-inset-left)); right:max(16px,env(safe-area-inset-right));
+  max-inline-size:560px; margin:0 auto; box-shadow:0 8px 28px light-dark(#0002,#000a)
+}
+body.has-storage-warning > .toast-stack {
+  bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px)
+}
 #category-manager-warning { margin:0 16px 8px }
 .storage-warning:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; flex-shrink:0; gap:4px 12px;
   padding:8px 8px 8px 12px; border-radius:8px; background:var(--warning); color:var(--warning-ink);
   font-size:13px; line-height:1.5; overflow-wrap:anywhere
 }
-.storage-warning.can-reload {
-  background:var(--panel); color:var(--ink); outline:1px solid var(--panel-line); outline-offset:-1px
+/* A stale tab: what happened, then the one way forward, read left to right. */
+.storage-warning.can-reload:not([hidden]) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px 16px;
+  padding:14px 14px 14px 20px; border-radius:16px;
+  background:var(--panel); color:var(--ink); outline:1px solid var(--panel-line); outline-offset:-1px;
+  font-size:14px; line-height:1.45
 }
-.storage-warning.can-reload [role="alert"]>span { color:var(--muted) }
-.storage-warning.can-reload>div { display:grid; gap:2px }
+.storage-warning.can-reload .storage-warning-copy { display:grid; gap:2px }
+.storage-warning.can-reload strong { font-size:15px; font-weight:600 }
+.storage-warning.can-reload .storage-warning-copy>span { color:var(--muted) }
+/* Out of date: tasks stay readable, but the controls that would edit them step back. */
+body.tab-stale :is(
+  [data-action="task.add"],[data-action="list.add"],[data-action="category.add"],
+  [data-action="list.menu"],[data-action="task.menu"],.task-check,
+  [data-action="task.reminder"],[data-action="task.subtask.add"],[data-drag]:not(.list-title-drag)
+) { opacity:.38; cursor:default }
+body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { cursor:default }
+@media(prefers-reduced-motion:no-preference) {
+  .storage-warning.nudge { animation:storage-warning-nudge 420ms cubic-bezier(.36,.07,.19,.97) }
+}
+@media(prefers-reduced-motion:reduce) {
+  .storage-warning.nudge { animation:storage-warning-flash 600ms ease-out }
+}
+@keyframes storage-warning-nudge {
+  20%,60% { translate:-6px 0 }
+  40%,80% { translate:6px 0 }
+}
+@keyframes storage-warning-flash {
+  from { outline:2px solid var(--warning-ink) }
+}
 .storage-warning .primary-button { min-height:44px; padding-inline:16px; font-size:inherit; font-weight:600 }
+.storage-warning.can-reload .primary-button { padding-inline:24px }
 .storage-warning .text-button {
   min-height:44px; padding:0 10px; border-radius:6px; font-weight:600; text-decoration:underline; text-underline-offset:3px
 }
@@ -1855,18 +1890,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     flex-direction:column; align-items:flex-start; gap:12px;
     padding:16px; border-radius:12px; font-size:14px
   }
-  .storage-warning.can-reload>div { align-self:stretch; gap:6px; text-align:center }
+  .storage-warning.can-reload:not([hidden]) { grid-template-columns:minmax(0,1fr); padding:16px }
   .storage-warning>.primary-button { align-self:stretch; margin-block-start:8px; text-align:center }
-  :is(#storage-warning,#task-screen-warning) { box-shadow:0 4px 18px #0003 }
-  #storage-warning {
-    position:fixed; z-index:3; bottom:var(--storage-warning-bottom);
-    left:max(16px,env(safe-area-inset-left)); right:max(16px,env(safe-area-inset-right));
-    max-inline-size:480px; margin:0 auto
-  }
+  .storage-warning.can-reload>.primary-button { grid-column:1 / -1; margin-block-start:4px }
+  #task-screen-warning { box-shadow:0 4px 18px #0003 }
+  #storage-warning { max-inline-size:480px }
   #task-screen-warning { margin:12px 16px 16px }
-  body.has-storage-warning > .toast-stack {
-    bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px)
-  }
   .toast { gap:7px }
   .toast>span { max-width:160px }
   .toast .icon-button { width:36px; min-width:36px; height:40px }

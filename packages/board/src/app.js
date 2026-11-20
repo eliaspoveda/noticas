@@ -38,6 +38,7 @@ import { createToasts } from './toasts.js';
 import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { icon } from './icons.js';
 import { refreshReminderChips } from './reminder-format.js';
+import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -369,6 +370,8 @@ function refreshStatus() {
     warning.hidden = !message;
   }
   document.body.classList.toggle('has-storage-warning', Boolean(message && document.querySelector('#storage-warning')));
+  document.body.classList.toggle('tab-stale', canReload);
+  if (canReload) dragController?.cancel();
   refreshSyncStatus();
   refreshRecoveryReminder();
   // Tasks added or moved in place don't rerender other lists, so their hints go once the first task exists.
@@ -979,7 +982,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId) {
 function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   const options = {
     ...dragFeedback,
-    canStart: () => !dragController?.isTracking(),
+    canStart: () => !tabIsStale() && !dragController?.isTracking(),
     onStart: () => {
       boardNavigation?.cancel();
       listNavigation?.interrupt();
@@ -1085,7 +1088,7 @@ function observeListPadding(board, onResize, previous) {
   function updatePadding() {
     const warningBounds = warning.getBoundingClientRect();
     const mobile = narrow.matches;
-    const floatingWarning = warningBounds.height && mobile;
+    const floatingWarning = warningBounds.height > 0;
     notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
@@ -2896,6 +2899,23 @@ document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
+function tabIsStale() {
+  return (storageError || sync?.error) === STORAGE_CONFLICT;
+}
+// A blocked edit points at the reload banner instead of failing silently.
+let lastStaleNotice = 0;
+function nudgeStaleWarning() {
+  for (const warning of document.querySelectorAll('.storage-warning.can-reload:not([hidden])')) {
+    warning.classList.remove('nudge');
+    void warning.offsetWidth;
+    warning.classList.add('nudge');
+  }
+  const now = Date.now();
+  if (now - lastStaleNotice < 2000) return;
+  lastStaleNotice = now;
+  announce(t.reloadToEdit);
+}
+attachStaleTabGuard({ isStale: tabIsStale, onBlocked: nudgeStaleWarning });
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
   if (event.key !== null && event.key !== (sync?.storageKey ?? STORAGE_KEY)) return;

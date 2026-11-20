@@ -26,7 +26,7 @@ export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit r
 
 export function storageWarningHTML(id) {
   return `<div id="${id}" class="storage-warning" hidden>
-    <div role="alert">
+    <div class="storage-warning-copy" role="alert">
       <strong hidden>${t.workspaceUpdatedInAnotherTab}</strong>
       <span id="${id}-detail"></span>
     </div>

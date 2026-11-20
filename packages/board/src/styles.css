@@ -996,6 +996,11 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   border-radius:8px
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
+.task-title { --task-title-buttons:2 }
+.task-title>[data-action="task.reminder"] { inset-inline-end:calc(var(--task-menu-inset) + var(--task-menu-size)) }
+.task-title>[data-action="task.reminder"] svg { transform:none }
+.task-title>[data-action="task.reminder"]::after { background:light-dark(#00000014,#ffffff14) }
+.task-title>[data-action="task.reminder"][aria-expanded="true"] { --hover-highlight-opacity:1; color:var(--ink) }
 .task-title>[data-action="task.menu"]::after { background:light-dark(#00000014,#ffffff14) }
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
   --hover-highlight-opacity:1; color:var(--ink)
@@ -1011,7 +1016,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:focus-within .task-title-text,
   :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
-    --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size));
+    --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size) * var(--task-title-buttons));
     /* Fade the first line beside the button and leave wrapped lines fully visible. */
     mask:linear-gradient(var(--task-title-fade-direction,to right),#000 calc(var(--task-title-fade-end) - 18px),
       transparent var(--task-title-fade-end)) top / 100% var(--task-title-line-height) no-repeat,
@@ -1036,7 +1041,9 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
 }
 @media (hover:none), (any-pointer:coarse) {
-  .task-title { --task-menu-size:44px }
+  .task-title { --task-menu-size:44px; --task-title-buttons:1 }
+  /* Touch rows keep one button; reminders open from the task menu, the chip or the task screen. */
+  .task-title>[data-action="task.reminder"] { display:none }
 }
 .task-field { position:relative }
 .task-field-trigger { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }
@@ -1050,7 +1057,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 @media (width > 720px) {
   .task-title textarea.task-inline-input {
-    padding-inline-end:max(0px,calc(var(--task-menu-inset) + var(--task-menu-size) + 4px))
+    padding-inline-end:max(0px,calc(var(--task-menu-inset) + var(--task-menu-size) * var(--task-title-buttons) + 4px))
   }
 }
 .task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
@@ -1862,6 +1869,108 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .board-outgoing,.list-tabs-outgoing { display:none }
   .drag-ghost { will-change:auto }
 }
+/* Reminders */
+.reminder-chip {
+  display:inline-flex; gap:6px; max-width:100%; min-height:28px; margin-block-start:6px; padding:3px 10px;
+  border:1px solid var(--line); border-radius:14px; color:var(--task-ink);
+  font-size:13px; line-height:18px; position:relative; z-index:2; cursor:pointer
+}
+.reminder-chip svg { width:15px; height:15px }
+.reminder-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.reminder-chip::after { border-radius:inherit }
+.reminder-chip.is-overdue { color:var(--task-title-error); border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
+.task.completed .reminder-chip { color:var(--subtle) }
+.task-screen-reminder {
+  display:flex; align-items:center; gap:4px; margin:4px 0 8px; margin-inline-start:calc(var(--task-screen-indent) - 34px)
+}
+.task-screen-reminder-button {
+  justify-content:flex-start; gap:14px; min-height:44px; padding:0 12px 0 0; border-radius:22px;
+  color:var(--task-placeholder); font-size:16px; text-align:start
+}
+.task-screen-reminder-button>svg:first-child { width:20px; height:20px }
+.task-screen-reminder-button>svg:last-child { width:18px; height:18px }
+.task-screen-reminder-button.has-value { color:var(--ink) }
+.task-screen-reminder-button.is-overdue { color:var(--task-title-error) }
+.task-screen-reminder-button.has-value .task-screen-reminder-label {
+  padding:4px 12px; border:1px solid var(--line); border-radius:16px; font-size:14px
+}
+.task-screen-reminder-button.is-overdue .task-screen-reminder-label { border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
+dialog.reminder-picker {
+  --reminder-accent:var(--ink);
+  width:min(360px,calc(100vw - 24px)); padding:20px 18px 18px; border-radius:28px; overflow:visible;
+  max-height:calc(100dvh - 16px); box-shadow:var(--panel-shadow)
+}
+dialog.reminder-picker::backdrop { background:rgb(0 0 0 / 44%) }
+dialog.reminder-picker.is-anchored { position:fixed; margin:0 }
+dialog.reminder-picker.is-anchored::backdrop { background:transparent }
+.reminder-picker h2 { margin:0; font-size:16px; font-weight:500; letter-spacing:0; line-height:1.4 }
+.reminder-month { display:flex; align-items:center; gap:4px; padding-inline:8px 0; margin-block-end:8px }
+.reminder-month h2 { flex:1 }
+.reminder-month .icon-button { width:40px; height:40px; border-radius:20px }
+.reminder-calendar { width:100%; border-collapse:collapse; table-layout:fixed }
+.reminder-calendar th { height:36px; color:var(--ink); font-size:13px; font-weight:500 }
+.reminder-calendar td { padding:2px 0; text-align:center }
+.reminder-calendar button {
+  width:40px; height:40px; margin:auto; border-radius:50%; font-size:14px; color:var(--ink)
+}
+.reminder-calendar button::after { border-radius:50% }
+.reminder-calendar button.is-outside { color:var(--subtle) }
+.reminder-calendar button.is-today { font-weight:700; text-decoration:underline; text-underline-offset:4px }
+.reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink) }
+.reminder-row { display:flex; align-items:center; gap:14px; min-height:48px; margin-block-start:10px; padding-inline-start:8px }
+.reminder-row>svg { color:var(--muted) }
+.reminder-time-field { position:relative; flex:1; min-width:0 }
+.reminder-picker input:not([type="radio"]),.reminder-picker select {
+  width:100%; min-height:48px; padding:10px 14px; border:0; border-block-end:2px solid transparent; border-radius:4px 4px 0 0;
+  background:light-dark(#eceef0,#333537); color:var(--ink); font:inherit; font-size:16px; line-height:1.4
+}
+.reminder-picker input:not([type="radio"]):focus,.reminder-picker select:focus { border-block-end-color:var(--reminder-accent) }
+.reminder-picker input:disabled { opacity:.5 }
+.reminder-time-field input { padding-inline-end:44px }
+.reminder-field-clear[hidden],.task-screen-reminder>[hidden] { display:none }
+.reminder-field-clear { width:40px; height:40px; border-radius:20px; color:var(--muted) }
+.reminder-time-field .reminder-field-clear { position:absolute; inset-block-start:4px; inset-inline-end:2px }
+.reminder-times {
+  position:absolute; z-index:1; inset-inline:0; inset-block-start:calc(100% + 2px);
+  max-height:250px; margin:0; padding:4px 0; overflow:auto; overscroll-behavior:contain; list-style:none;
+  background:light-dark(#fff,#1e1f20); border-radius:4px; box-shadow:0 6px 20px #0006
+}
+.reminder-times li { padding:14px 24px; font-size:16px; cursor:pointer }
+.reminder-times li:hover { background:var(--hover) }
+.reminder-times li.is-active { background:var(--control-hover) }
+.reminder-times li[aria-selected="true"] { font-weight:700 }
+.reminder-repeat-button {
+  flex:1; justify-content:flex-start; min-height:48px; padding:0 14px; border-radius:4px; font-size:16px; text-align:start
+}
+.reminder-repeat-row:has(.reminder-field-clear:not([hidden])) .reminder-repeat-button { padding-inline-end:4px }
+.reminder-hint { margin:14px 8px 0; color:var(--muted); font-size:13px; line-height:1.4 }
+.reminder-error:not([hidden]) { margin:12px 8px 0; font-size:13px }
+.reminder-picker .dialog-actions { margin-block-start:20px }
+.reminder-picker .dialog-actions button:not(.primary-button) {
+  min-height:40px; padding:10px 14px; border-radius:20px; color:var(--reminder-accent); font-weight:500
+}
+.reminder-picker .dialog-actions .reminder-remove { margin-inline-end:auto; color:var(--danger) }
+.reminder-picker .primary-button { min-width:88px }
+.reminder-repeat-view { display:flex; flex-direction:column; padding-inline:6px }
+.reminder-repeat-view[hidden] { display:none }
+.reminder-repeat-view .reminder-section-label { margin:14px 0 8px; font-size:16px; font-weight:500 }
+.reminder-repeat-view>.reminder-section-label:first-child { margin-block-start:0 }
+.reminder-every { display:grid; grid-template-columns:96px 1fr; gap:8px }
+.reminder-weekdays { display:flex; justify-content:space-between; gap:4px; margin-block-start:12px }
+.reminder-weekdays[hidden] { display:none }
+.reminder-weekdays button {
+  width:38px; height:38px; border-radius:50%; background:light-dark(#eceef0,#333537); font-size:13px; font-weight:500
+}
+.reminder-weekdays button[aria-pressed="true"] { background:var(--primary-fill); color:var(--primary-ink) }
+.reminder-ends { display:grid; gap:8px; margin:6px 0 0; padding:0; border:0 }
+.reminder-ends legend { padding:0 }
+.reminder-ends label { display:grid; grid-template-columns:24px 52px 1fr; align-items:center; gap:10px; min-height:48px }
+.reminder-ends label:first-of-type { grid-template-columns:24px 1fr }
+.reminder-ends input[type="radio"] { width:20px; height:20px; margin:0; accent-color:var(--reminder-accent) }
+.reminder-count { display:grid; grid-template-columns:84px auto; align-items:center; gap:10px; color:var(--muted) }
+@media (width <= 720px) {
+  .reminder-calendar button { width:38px; height:38px }
+}
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
   button,.list,dialog,.toast { border:1px solid ButtonText }
@@ -1892,4 +2001,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
   .list-tabs { mask-image:none }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
+  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"] {
+    forced-color-adjust:none; background:Highlight; color:HighlightText; box-shadow:none
+  }
 }

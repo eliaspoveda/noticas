@@ -4,6 +4,7 @@ let port;
 let shareHandler;
 let lastShareId;
 let refreshHandler;
+let reminders;
 
 if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
@@ -28,6 +29,7 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     shareHandler(text, () => send({ type: 'shareFinished', id }));
   };
   updateAppearance();
+  if (reminders !== undefined) send({ type: 'reminders', reminders });
   if (shareHandler) send({ type: 'ready' });
   if (refreshHandler) send({ type: 'refreshReady' });
 });
@@ -71,4 +73,15 @@ export function exportToFiles(backup, filename) {
 
 export function androidHaptic() {
   return send({ type: 'haptic' });
+}
+
+// The app schedules system notifications for these reminders, so they arrive while it is closed.
+// The latest list is kept until the app connects.
+export function scheduleReminders(list) {
+  reminders = list;
+  send({ type: 'reminders', reminders });
+}
+
+export function requestNotifications() {
+  return send({ type: 'requestNotifications' });
 }

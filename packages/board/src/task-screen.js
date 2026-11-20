@@ -2,6 +2,8 @@ import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { animateTaskScreenFields } from './task-screen-motion.js';
 import { focusSubtaskInput, syncPromptValue } from './focus.js';
+import { icon } from './icons.js';
+import { closeReminderPicker, describeRepeat, formatReminder, isOverdue, showReminderPicker } from './reminder-picker.js';
 import {
   button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
@@ -9,6 +11,7 @@ import {
 
 export function showTaskScreen({
   dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
+  reminderHint = '', onReminderSet,
 }) {
   const isDraft = Boolean(create);
   // Subtasks stay in their parent's list and can't have subtasks of their own.
@@ -36,6 +39,12 @@ export function showTaskScreen({
         <label class="task-screen-details">
           <textarea name="details" aria-label="${t.details}" placeholder="${t.details}" rows="1" maxlength="10000"></textarea>
         </label>
+        <div class="task-screen-reminder">
+          <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
+            ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
+          </button>
+          ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
+        </div>
         <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId ? '' : ' hidden'}>
@@ -82,6 +91,9 @@ export function showTaskScreen({
   const draft = draftRow.querySelector('textarea');
   const subtaskEdits = [];
   const draftSubtasks = [];
+  const reminderButton = dialog.querySelector('.task-screen-reminder-button');
+  const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
+  let reminder = isDraft ? null : task.reminder ?? null;
   const autoSize = CSS.supports('field-sizing: content');
   title.value = task.title;
   details.value = task.details;
@@ -109,6 +121,26 @@ export function showTaskScreen({
     saved = next;
     dialog.setAttribute('aria-label', next.title);
     completion.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
+    return true;
+  }
+
+  function renderReminder() {
+    const label = reminderButton.querySelector('.task-screen-reminder-label');
+    label.textContent = reminder ? formatReminder(reminder, { long: true }) : 'Add date/time';
+    const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
+    reminderButton.classList.toggle('has-value', Boolean(reminder));
+    reminderButton.classList.toggle('is-overdue', Boolean(reminder) && isOverdue({ ...task, reminder }));
+    reminderButton.querySelector('svg:last-child').style.display = repeat ? '' : 'none';
+    reminderButton.setAttribute('aria-label', reminder
+      ? `Reminder ${label.textContent}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder` : 'Add reminder');
+    removeReminder.hidden = !reminder;
+  }
+
+  function setReminder(next) {
+    if (!isDraft && !apply({ type: 'task.reminder', taskId: task.id, reminder: next }, next ? 'Reminder set.' : 'Reminder removed.')) return false;
+    reminder = next;
+    renderReminder();
+    onReminderSet?.(next);
     return true;
   }
 
@@ -200,6 +232,8 @@ export function showTaskScreen({
     subtasks.replaceChildren();
     subtaskEdits.length = 0;
     draftSubtasks.length = 0;
+    reminder = null;
+    renderReminder();
     closeDraft();
     clearTitleError();
     if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
@@ -212,6 +246,7 @@ export function showTaskScreen({
     return {
       title: title.value.trim(), details: details.value.trim(),
       subtasks: draftSubtasks.filter(subtask => subtask.title),
+      ...(reminder ? { reminder } : {}),
     };
   }
 
@@ -237,6 +272,7 @@ export function showTaskScreen({
 
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
+    closeReminderPicker();
     if (isDraft) {
       if (action === 'save' && !title.value.trim()) {
         showTitleError();
@@ -251,7 +287,7 @@ export function showTaskScreen({
         if (action === 'save') {
           if (!create(list, fields)) return false;
           edited = true;
-        } else if (fields.title || fields.details || fields.subtasks.length) {
+        } else if (fields.title || fields.details || fields.subtasks.length || fields.reminder) {
           if (confirmation.open) confirmation.close();
           else confirmation.showModal();
           return false;
@@ -339,6 +375,15 @@ export function showTaskScreen({
     }
   }, { signal });
   parentLink?.addEventListener('click', () => { close('parent'); }, { signal });
+  reminderButton.addEventListener('click', () => {
+    showReminderPicker({
+      trigger: reminderButton, title: title.value.trim() || saved.title || t.newTask, reminder, hint: reminderHint, save: setReminder,
+    });
+  }, { signal });
+  removeReminder.addEventListener('click', () => {
+    if (setReminder(null)) reminderButton.focus();
+  }, { signal });
+  renderReminder();
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   completion?.addEventListener('change', () => {

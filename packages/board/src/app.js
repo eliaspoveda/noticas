@@ -26,6 +26,7 @@ import { account } from './account.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
+import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
 import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
@@ -47,6 +48,8 @@ let searchHistoryUnsaved = false;
 const activeLists = new Map();
 const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !finishSearchClose && !searchScreen.open
   && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
+// Whether the board shows the reminder to create a recovery code. It is checked once per app start.
+let showingRecoveryReminder = false;
 // Whether the board shows the loading status while a newly signed-in device waits for its lists.
 let showingLoading = false;
 const sync = account.client ? createSync({
@@ -362,6 +365,18 @@ function refreshStatus() {
   }
   document.body.classList.toggle('has-storage-warning', Boolean(message && document.querySelector('#storage-warning')));
   refreshSyncStatus();
+  refreshRecoveryReminder();
+}
+function refreshRecoveryReminder() {
+  if (!sync) return;
+  const reminder = app.querySelector('#recovery-reminder');
+  if (reminder && reminder.hidden === showingRecoveryReminder) reminder.hidden = !showingRecoveryReminder;
+}
+function hideRecoveryReminder() {
+  const focused = app.querySelector('#recovery-reminder')?.contains(document.activeElement);
+  showingRecoveryReminder = false;
+  refreshRecoveryReminder();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
 function refreshSyncStatus() {
   if (!sync) return;
@@ -2603,6 +2618,15 @@ document.addEventListener('click', event => {
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
       break;
+    case 'recoveryReminder.dismiss':
+      dismissRecoveryReminder(account.id);
+      hideRecoveryReminder();
+      announce('Reminder dismissed. You can create a recovery code anytime in Settings, Account.');
+      break;
+    case 'recoveryReminder.create':
+      // Opening the code settings counts as acting on the reminder; it returns next start if no code was saved.
+      hideRecoveryReminder();
+      // Falls through to open Recovery code.
     case 'account.recoveryCode':
       void showRecoveryCodeSettings({
         dialog, client: account.client, owner: account.id,
@@ -2792,6 +2816,10 @@ if (sync) {
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.wake(); });
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
+  void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
+    showingRecoveryReminder = due;
+    refreshRecoveryReminder();
+  });
 }
 
 if (android) window.noticasBack = () => {

@@ -286,6 +286,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '') {
         <span></span>
         ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
       </div>
+      <div id="recovery-reminder" role="note" hidden>
+        <span id="recovery-reminder-text">${t.recoveryReminder}</span>
+        ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
+        ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
+      </div>
       ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

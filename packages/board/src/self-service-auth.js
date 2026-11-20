@@ -14,6 +14,35 @@ const codeField = `
   <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
     pattern="[0-9]{6}" maxlength="6" required>`;
 
+// An email code screen survives a reload, such as Android closing the app while someone checks their
+// email. Only the address and the kind of code are kept, never the password, and only while the code is valid.
+const pendingCodeKey = 'noticas.pending-email-code';
+export const emailCodeLifetime = 10 * 60 * 1000;
+
+export function freshPendingCode(record, now = Date.now()) {
+  if (!record || typeof record.email !== 'string' || !record.email || !['signup', 'recovery'].includes(record.type)) return null;
+  const age = now - record.sentAt;
+  return Number.isFinite(age) && age >= 0 && age < emailCodeLifetime ? { email: record.email, type: record.type } : null;
+}
+
+export function pendingEmailCode() {
+  try {
+    const pending = freshPendingCode(JSON.parse(localStorage.getItem(pendingCodeKey)));
+    if (!pending) localStorage.removeItem(pendingCodeKey);
+    return pending;
+  } catch { return null; }
+}
+
+function rememberPendingCode(email, type) {
+  try { localStorage.setItem(pendingCodeKey, JSON.stringify({ email, type, sentAt: Date.now() })); }
+  catch { /* The code screen just won't come back after a reload. */ }
+}
+
+export function forgetPendingCode() {
+  try { localStorage.removeItem(pendingCodeKey); }
+  catch { /* Nothing was saved. */ }
+}
+
 function errorMessage(error, fallback = t.accountRequestFailed) {
   if (error?.status === 429) return t.codeRateLimit;
   if (error?.code === 'weak_password') return t.passwordTooWeak;
@@ -148,15 +177,23 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     enterCode(email, 'signup', wrappingKey);
   }
 
-  function enterCode(email, type, wrappingKey) {
+  function enterCode(email, type, wrappingKey, { resumed = false } = {}) {
     const recovering = type === 'recovery';
+    // A resumed screen keeps the time its code was sent, so it still expires when the code does.
+    if (!resumed) rememberPendingCode(email, type);
+    const resend = recovering ? () => sendResetCode(email) : () => request(async auth => {
+      const { error } = await auth.resend({ type: 'signup', email });
+      return error?.code === 'user_not_found' ? null : error;
+    });
     render({ title: recovering ? t.resetPassword : t.verifyEmail,
       description: recovering ? phrases.resetCodeSent(email) : phrases.verificationCodeSent(email),
       fields: codeField, submit: t.verifyCode, email,
-      resend: recovering ? () => sendResetCode(email) : () => request(async auth => {
-        const { error } = await auth.resend({ type: 'signup', email });
-        return error?.code === 'user_not_found' ? null : error;
-      }),
+      back: forgetPendingCode,
+      async resend() {
+        const error = await resend();
+        if (!error) rememberPendingCode(email, type);
+        return error;
+      },
       async action(fields, isCurrent) {
         const client = createClient();
         const { auth } = client;
@@ -165,6 +202,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         try {
           const { data, error } = await auth.verifyOtp({ email, token: fields.code.value, type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
+          // The code is used up either way, so a reload can't return to this screen.
+          forgetPendingCode();
           if (!isCurrent()) return;
           if (recovering) {
             if (!hasPasswordKey(data.user)) return t.accountNotesLocked;
@@ -250,5 +289,10 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     };
   }
 
-  return { createAccount, forgotPassword, verifyEmail };
+  // Reopens the code screen saved before a reload. Without the password, a verified sign-up then signs in.
+  function resumeCode({ email, type }) {
+    enterCode(email, type, undefined, { resumed: true });
+  }
+
+  return { createAccount, forgotPassword, verifyEmail, resumeCode };
 }

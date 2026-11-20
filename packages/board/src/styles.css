@@ -1637,6 +1637,9 @@ dialog.account-panel-dialog[open].dialog-closing {
 #recovery-reminder>span { flex:1; padding-block:8px }
 #recovery-reminder>button:not(.icon-button) { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 #recovery-reminder>.icon-button { flex-shrink:0 }
+.list-empty-hint { margin:4px 16px 12px; color:var(--muted); font-size:14px; line-height:1.5 }
+/* A new task draft replaces the hint. */
+.task-list:not(:empty)+.list-empty-hint { display:none }
 .drop-placeholder { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
 .drag-ghost:not(.task-drag-ghost) { max-height:calc(100dvh - 50px) }

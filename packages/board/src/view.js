@@ -1,7 +1,11 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { sortedTaskGroups } from './core.js';
+import { sortedTaskGroups, taskCount } from './core.js';
+import { isAndroid } from './platform.js';
+
+// Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
+export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : isAndroid ? t.firstTaskHintAndroid : t.firstTaskHint;
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
@@ -239,7 +243,7 @@ export function taskDraftHTML() {
   </div>`;
 }
 
-export function listHTML(list, expanded) {
+export function listHTML(list, expanded, emptyHint = '') {
   const { active, completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder);
   const attrs = `data-id="${list.id}"`;
   return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">
@@ -255,6 +259,7 @@ export function listHTML(list, expanded) {
       </div>
       <div class="list-content">
         <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+        ${emptyHint && !list.tasks.length ? `<p class="list-empty-hint">${e(emptyHint)}</p>` : ''}
         <div class="completed-section-container">
           <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
@@ -267,13 +272,13 @@ export function listHTML(list, expanded) {
 }
 
 // `loading` is the status shown instead of an empty board until the first sync brings the lists.
-export function categoryPanelHTML(cat, expandedCompleted, loading = '') {
+export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '') {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
-    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id))).join('')
+    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id), emptyHint)).join('')
       + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
     contents = button('list.add', t.addList, 'plus', 'primary-button empty-board-button');
@@ -308,7 +313,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '') {
 export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
     <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
-    ${categoryPanelHTML(cat, expandedCompleted, loading)}
+    ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
   </main>`;
 }
 

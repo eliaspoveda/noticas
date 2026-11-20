@@ -37,7 +37,7 @@ import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { icon } from './icons.js';
-import { refreshReminderChips, reminderChipHTML } from './reminder-format.js';
+import { isOverdue, refreshReminderChips, reminderChipHTML } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
@@ -497,14 +497,20 @@ function watchInlineEdit(inputs, finish, onEnter) {
   const events = new AbortController();
   const { signal } = events;
   const fields = new Set();
-  let outsidePointer = null;
+  let outsidePointer = null, controlPointer = null;
   const capture = { capture: true, signal };
   const finishIfBlurred = () => { if (!fields.has(document.activeElement)) return finish(); };
+  // A press on one of the edit's own controls, or on an icon inside one. Safari and Firefox on
+  // macOS don't focus a clicked button, so focus alone can't tell.
+  const owns = node => [...fields].some(field => field === node || field.contains?.(node));
   // Keep the fields in place until an outside click has reached its target.
   document.addEventListener('pointerdown', event => {
-    if (event.isPrimary && !fields.has(event.target)) outsidePointer = event.pointerId;
+    if (!event.isPrimary) return;
+    if (owns(event.target)) controlPointer = event.pointerId;
+    else outsidePointer = event.pointerId;
   }, capture);
   const releasePointer = event => {
+    if (event.pointerId === controlPointer) setTimeout(() => { controlPointer = null; }, 0);
     if (event.pointerId !== outsidePointer) return;
     setTimeout(() => {
       outsidePointer = null;
@@ -514,6 +520,7 @@ function watchInlineEdit(inputs, finish, onEnter) {
   document.addEventListener('pointerup', releasePointer, capture);
   document.addEventListener('pointercancel', releasePointer, capture);
   document.addEventListener('click', event => {
+    if (owns(event.target)) return;
     if (finishIfBlurred() === false) {
       event.preventDefault();
       event.stopPropagation();
@@ -522,7 +529,7 @@ function watchInlineEdit(inputs, finish, onEnter) {
   function addInput(input, onEnter) {
     fields.add(input);
     input.addEventListener('blur', event => {
-      if (outsidePointer === null && !fields.has(event.relatedTarget)) finish();
+      if (outsidePointer === null && controlPointer === null && !fields.has(event.relatedTarget)) finish();
     }, { signal });
     input.addEventListener('keydown', event => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
@@ -589,25 +596,35 @@ function taskEditInput(task, field) {
 function showInlineReminderRow(card, task) {
   let row = card.querySelector(':scope>.task-reminder-prompt');
   if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div>
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-reminder-row">
       <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
-        ${icon('bell')}<span></span></button></div></div>`);
+        ${icon('bell')}<span></span></button>
+      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div></div>`);
     row = card.lastElementChild;
   }
-  renderReminderButton(row.querySelector('button'), task.reminder);
+  renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
 }
-function renderReminderButton(button, reminder) {
+// A set reminder shows as a pill with a remove button inside it.
+function renderReminderButton(button, reminder, clear) {
   const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
   button.querySelector('span').textContent = label;
   button.classList.toggle('has-value', Boolean(reminder));
+  button.classList.toggle('is-overdue', isOverdue({ reminder }));
   button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
+  if (clear) clear.hidden = !reminder;
 }
 
 // The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
 function watchInlineReminder(card, events, finish, { title, reminder, save }) {
   const button = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder');
+  const clear = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder-clear');
   const { signal } = events;
-  events.addControl(button);
+  const saved = next => {
+    renderReminderButton(button, next, clear);
+    card.querySelector('.reminder-chip')?.remove();
+    const task = findTask(card.dataset.listId, card.dataset.task);
+    if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
+  };
   button.addEventListener('click', event => {
     // The board's own reminder action would end the edit first.
     event.stopPropagation();
@@ -615,26 +632,32 @@ function watchInlineReminder(card, events, finish, { title, reminder, save }) {
       trigger: button, title: title(), reminder: reminder(), hint: reminderHint(),
       save(next) {
         if (!save(next)) return false;
-        renderReminderButton(button, next);
-        card.querySelector('.reminder-chip')?.remove();
-        const task = findTask(card.dataset.listId, card.dataset.task);
-        if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
+        saved(next);
         reminderSaved(next);
         return true;
       },
     });
   }, { signal });
-  button.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
+  clear.addEventListener('click', event => {
     event.stopPropagation();
-    finish({ cancel: true, focus: true });
+    if (!save(null)) return;
+    saved(null);
+    button.focus({ preventScroll: true });
   }, { signal });
-  // Tabbing away from the reminder row finishes the edit like leaving its fields.
-  button.addEventListener('blur', () => setTimeout(() => {
-    const focused = document.activeElement;
-    if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
-  }, 0), { signal });
+  for (const control of [button, clear]) {
+    events.addControl(control);
+    control.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish({ cancel: true, focus: true });
+    }, { signal });
+    // Tabbing away from the reminder row finishes the edit like leaving its fields.
+    control.addEventListener('blur', () => setTimeout(() => {
+      const focused = document.activeElement;
+      if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+    }, 0), { signal });
+  }
 }
 
 function editTaskField(trigger) {
@@ -2086,8 +2109,9 @@ function addTask(listId) {
   const detailsInput = draft.querySelector('[name="details"]');
   const subtaskGroup = draft.querySelector('.task-subtask-inputs');
   const reminderButton = draft.querySelector('.task-inline-reminder');
+  const reminderClear = draft.querySelector('.task-inline-reminder-clear');
   let reminder = null;
-  renderReminderButton(reminderButton, reminder);
+  renderReminderButton(reminderButton, reminder, reminderClear);
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder moves focus into its picker; the draft stays open until it closes.
@@ -2145,27 +2169,34 @@ function addTask(listId) {
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
   const readSubtasks = watchSubtaskInputs(subtaskGroup, events);
-  events.addControl(reminderButton);
   reminderButton.addEventListener('click', () => {
     showReminderPicker({
       trigger: reminderButton, title: titleInput.value.trim() || t.newTask, reminder, hint: reminderHint(),
       save(next) {
         reminder = next;
-        renderReminderButton(reminderButton, reminder);
+        renderReminderButton(reminderButton, reminder, reminderClear);
         reminderSaved(reminder);
         return true;
       },
     });
   }, { signal: events.signal });
-  reminderButton.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    finish({ cancel: true, focus: true });
+  reminderClear.addEventListener('click', () => {
+    reminder = null;
+    renderReminderButton(reminderButton, reminder, reminderClear);
+    reminderButton.focus({ preventScroll: true });
   }, { signal: events.signal });
-  // Tabbing away from the reminder row finishes the draft like leaving its fields.
-  reminderButton.addEventListener('blur', () => setTimeout(() => {
-    if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
-  }, 0), { signal: events.signal });
+  for (const control of [reminderButton, reminderClear]) {
+    events.addControl(control);
+    control.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      finish({ cancel: true, focus: true });
+    }, { signal: events.signal });
+    // Tabbing away from the reminder row finishes the draft like leaving its fields.
+    control.addEventListener('blur', () => setTimeout(() => {
+      if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
+    }, 0), { signal: events.signal });
+  }
   watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length || reminder, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();

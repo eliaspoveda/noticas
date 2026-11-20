@@ -239,7 +239,10 @@ export function taskDraftHTML() {
       ${taskCheckHTML()}
       <div class="task-text">
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
-        <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
+        <div class="task-reminder-row">
+          <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
+          <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
+        </div>
         <div class="task-subtask-inputs"></div>
       </div>
     </article>

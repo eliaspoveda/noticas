@@ -1629,6 +1629,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:8px 12px; background:var(--hover); color:var(--muted) }
 #sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
 #sync-notice button[hidden] { display:none }
+#recovery-reminder:not([hidden]) {
+  display:flex; align-items:center; flex-shrink:0; gap:4px;
+  margin:0 var(--board-gutter) 8px; padding-inline:12px 0; border-radius:8px;
+  background:var(--hover); color:var(--ink); font-size:13px; line-height:1.4
+}
+#recovery-reminder>span { flex:1; padding-block:8px }
+#recovery-reminder>button:not(.icon-button) { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
+#recovery-reminder>.icon-button { flex-shrink:0 }
 .drop-placeholder { visibility:hidden }
 .list.drop-placeholder.list-gap-closed { display:none }
 .drag-ghost:not(.task-drag-ghost) { max-height:calc(100dvh - 50px) }

@@ -116,6 +116,8 @@ export const copy = {
   accountNotesLocked: 'Your notes are still locked. Choose Forgot password? and use a recovery code or a device that can open your notes.',
   accountKeyStorageFailed: 'Noticas couldn’t save your encryption key on this device. Check that app or site storage is available and try again.',
   recoveryCode: 'Recovery code',
+  recoveryReminder: 'Forgot your password on a new device? A recovery code keeps your notes readable.',
+  recoveryReminderAction: 'Create code', dismissRecoveryReminder: 'Dismiss recovery code reminder',
   recoveryCodeRejected: 'That recovery code couldn’t unlock your notes. Check the code and try again.',
   recoveryRequired: 'Enter your recovery code or choose to reset sign-in only.',
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',

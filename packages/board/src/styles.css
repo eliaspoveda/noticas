@@ -547,7 +547,10 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .board-navigation>.icon-button[aria-disabled="true"]:not(.pointer-pressed,.key-pressed) {
   opacity:.4; cursor:default; color:var(--muted)
 }
-.board-navigation>.icon-button>svg { position:relative; transition:var(--chevron-scale-transition) }
+.board-navigation>.icon-button>svg {
+  /* The chevron path is narrow, so draw it larger and heavier than other 20px icons. */
+  position:relative; width:24px; height:24px; stroke-width:1.8; transition:var(--chevron-scale-transition)
+}
 @media (prefers-reduced-motion:no-preference) {
   .board-navigation>.icon-button::after,.board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
 }

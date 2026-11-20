@@ -1781,11 +1781,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
     --task-circle-gap:18px
   }
   :root:not([data-platform="android"]) .task {
+    /* The 17px ring sits at the end of the circle column. */
+    --task-ring-offset:calc(var(--task-circle-gap) + 8.5px);
     --task-detail-size:12px;
     --task-detail-line-height:16px;
     --task-detail-spacing:0px
   }
-  :root:not([data-platform="android"]) :is(.task-details-prompt p,.task-draft p,p.task-field.is-editing) {
+  :root:not([data-platform="android"]) :is(.task-details-prompt,.task-details-prompt p,.task-draft p,p.task-field.is-editing) {
     --task-detail-size:14px;
     --task-detail-line-height:24px;
     --task-detail-spacing:6px;
@@ -2016,3 +2018,36 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     forced-color-adjust:none; background:Highlight; color:HighlightText; box-shadow:none
   }
 }
+/* Inline editing: the notes and reminder icons sit under the task circle, as in the task sheet. */
+.task { --task-ring-offset:calc(var(--task-circle-gap) + var(--task-circle-size) / 2) }
+/* Clip the icon to the row's height while it opens, leaving room for it beside the text. */
+.task-editing .task-details-prompt { position:relative; clip-path:inset(0 0 0 -48px) }
+.task-editing :is(.task-details-prompt,p.task-field.is-editing)::before {
+  content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
+  top:calc(var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2);
+  background:currentColor; color:var(--task-placeholder); pointer-events:none;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
+}
+.task-editing .task-details-prompt::before {
+  top:calc(var(--task-detail-spacing) + var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2)
+}
+.task-editing :is(.task-details-prompt.has-value,p.task-field.is-editing)::before { color:var(--ink) }
+.task-reminder-prompt {
+  grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
+  transition:grid-template-rows 200ms var(--ease),opacity 160ms ease,visibility 0s 200ms
+}
+.task-editing>.task-reminder-prompt { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s }
+@starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
+.task-reminder-prompt>div { min-height:0; overflow:hidden }
+.task-inline-reminder {
+  justify-content:flex-start; gap:calc(var(--task-ring-offset) - 8px); width:100%; min-height:32px; margin-top:2px;
+  padding:0; border-radius:6px; color:var(--task-placeholder); font-size:14px; line-height:20px; text-align:start
+}
+.task-inline-reminder>svg {
+  flex:none; width:16px; height:16px;
+  margin-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap) - var(--task-ring-offset) - 8px)
+}
+.task-inline-reminder>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.task-inline-reminder.has-value { color:var(--ink) }
+.task-editing .reminder-chip { display:none }
+@media(prefers-reduced-motion:reduce) { .task-reminder-prompt { transition:none } }

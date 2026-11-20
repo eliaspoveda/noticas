@@ -108,6 +108,13 @@ async function fixture() {
           const check = node(), toggle = node(), subtasks = subtaskContainer();
           card.parentElement = list;
           card.insertAdjacentHTML = (position, markup) => {
+            if (position === 'beforeend') {
+              assert.match(markup, /\btask-reminder-prompt\b/);
+              const button = node(), label = node();
+              button.querySelector = () => label;
+              card.reminderRow = card.lastElementChild = Object.assign(node(), { querySelector: () => button });
+              return;
+            }
             assert.equal(position, 'afterend');
             assert.match(markup, /\btask-subtask-inputs\b/);
             card.nextElementSibling = {
@@ -117,6 +124,7 @@ async function fixture() {
           };
           card.querySelector = selector => {
             if (selector === '.task-subtask-inputs') return subtasks;
+            if (selector === ':scope>.task-reminder-prompt') return card.reminderRow ?? null;
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) return inputs[name];
             if (selector === '.task-title>.task-field') return fields.title.container;

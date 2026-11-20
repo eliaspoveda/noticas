@@ -35,7 +35,8 @@ import { accountMenuHTML, positionAccountPanel, settingsHTML, attachThemePicker,
 import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
-import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { icon } from './icons.js';
 import { refreshReminderChips } from './reminder-format.js';
 import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 
@@ -573,6 +574,22 @@ function taskEditInput(task, field) {
   return input;
 }
 
+// While a card is edited, a reminder row sits under its details, like in the task sheet.
+function showInlineReminderRow(card, task) {
+  let row = card.querySelector(':scope>.task-reminder-prompt');
+  if (!row) {
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div>
+      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
+        ${icon('bell')}<span></span></button></div></div>`);
+    row = card.lastElementChild;
+  }
+  const button = row.querySelector('button');
+  const label = task.reminder ? formatReminder(task.reminder, { long: true }) : 'Add reminder';
+  button.querySelector('span').textContent = label;
+  button.classList.toggle('has-value', Boolean(task.reminder));
+  button.setAttribute('aria-label', task.reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
+}
+
 function editTaskField(trigger) {
   activeInlineEdit?.();
   if (activeInlineEdit) return;
@@ -584,6 +601,7 @@ function editTaskField(trigger) {
   if (!task) return;
   const subtaskParentId = parentForNewSubtasks(task, findList().tasks)?.id;
   closeMenu(false);
+  showInlineReminderRow(card, task);
   const titleField = card.querySelector('.task-title>.task-field');
   const prompt = card.querySelector('.task-details-prompt');
   const detailsField = prompt || card.querySelector('.task-text>p.task-field');
@@ -2550,7 +2568,7 @@ function openReminderPicker(card, trigger) {
       return true;
     },
     onClose() {
-      if (!trigger.isConnected) app.querySelector(`[data-task="${taskId}"] .reminder-chip, [data-task="${taskId}"] input`)?.focus({ preventScroll: true });
+      if (!trigger.isConnected || !trigger.checkVisibility({ visibilityProperty: true })) app.querySelector(`[data-task="${taskId}"] .reminder-chip, [data-task="${taskId}"] input`)?.focus({ preventScroll: true });
     },
   });
 }

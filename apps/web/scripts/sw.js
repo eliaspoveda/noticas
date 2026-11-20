@@ -103,3 +103,71 @@ self.addEventListener('notificationclick', event => {
     return open ? open.focus() : self.clients.openWindow(scope.href);
   }));
 });
+
+// Web push reminders. The message carries the reminder's text encrypted with the workspace key,
+// in the format of packages/core/src/reminder-schedule.js, and opens with this device's key.
+// Resolves with the account's key, or null when this browser confirmably has none. Rejects when
+// the key store couldn't be read, so a passing storage error isn't taken for a signed-out account.
+function readDeviceKey(owner) {
+  return new Promise((resolve, reject) => {
+    let missing = false;
+    const open = indexedDB.open('noticas-keys', 1);
+    // No key store means no account is signed in on this browser; don't create one.
+    open.onupgradeneeded = () => {
+      missing = true;
+      open.transaction.abort();
+    };
+    open.onerror = () => (missing ? resolve(null) : reject(open.error));
+    open.onblocked = () => reject(new Error('Key storage is busy.'));
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const request = db.transaction('keys', 'readonly').objectStore('keys').get(owner);
+        request.onsuccess = () => { db.close(); resolve(request.result ?? null); };
+        request.onerror = () => { db.close(); reject(request.error); };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
+  });
+}
+
+const fromBase64url = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
+
+async function openPushedReminder(key, { owner, id, due, payload }) {
+  const [, iv, data] = /^v1\.([\w-]{16})\.([\w-]+)$/.exec(payload) ?? [];
+  if (!iv) return null;
+  // The due time is authenticated, so a reminder the server moved fails to open.
+  const additionalData = new TextEncoder().encode(`noticas.reminder.v1:${owner}:${id}:${due}`);
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64url(iv), additionalData }, key, fromBase64url(data));
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+async function showPushedReminder(data) {
+  let message = null;
+  try { message = data?.json(); } catch { /* Shown as a general reminder. */ }
+  const valid = message?.v === 1 && typeof message.owner === 'string' && typeof message.id === 'string'
+    && Number.isSafeInteger(message.due) && typeof message.payload === 'string';
+  // undefined when the key store couldn't be read.
+  const key = valid ? await readDeviceKey(message.owner).catch(() => undefined) : undefined;
+  const reminder = key ? await openPushedReminder(key, message).catch(() => null) : null;
+  const icon = new URL('icon-192.png', scope).href;
+  if (reminder && typeof reminder.title === 'string') {
+    // The same tag as reminders shown by an open tab, so one reminder appears once.
+    return self.registration.showNotification(reminder.title, {
+      body: String(reminder.body ?? ''), tag: `${reminder.task}@${reminder.date}T${reminder.time}`,
+      icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task },
+    });
+  }
+  // This browser no longer has the account's key, for example after signing out, so it stops
+  // getting that account's reminders. Browsers require a notification for every push.
+  if (valid && key === null) await self.registration.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()).catch(() => {});
+  return self.registration.showNotification('Reminder', {
+    body: 'Open Noticas to see it.', tag: valid ? `push-${message.id}` : 'noticas-reminder', icon, badge: icon,
+  });
+}
+
+self.addEventListener('push', event => {
+  event.waitUntil(showPushedReminder(event.data));
+});

@@ -59,7 +59,7 @@ To deploy from your own machine instead, from `apps/web` in a clean checkout of 
 cf workers deployments create --worker noticas --strategy percentage --versions '[{"version_id":"<version-id>","percentage":100}]'
 ```
 
-Database and `delete-account` changes are not deployed automatically. Run these from the repository root, reviewing the dry run first:
+Database and edge function changes are not deployed automatically. Run these from the repository root, reviewing the dry run first:
 
 ```sh
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run
@@ -69,13 +69,31 @@ apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvv
 
 Test sign-in, sync, and offline reopening on the live site when those flows change.
 
+### Web push reminders
+
+Browsers get reminders with Noticas closed through web push. After each upload, the uploading device (web or Android) publishes every upcoming reminder's due time with its title and details encrypted by the workspace key, so the server knows when reminders are due but not what they say. A failed push for a passing reason is retried each minute for up to an hour. Every minute that a reminder is due, `pg_cron` calls the `send-reminders` function, which sends the pushes. Repeat rules stay encrypted: a repeating task gets its next reminder when it is completed.
+
+One-time setup for the hosted project, after `db push`:
+
+1. Create a VAPID key pair with `node supabase/functions/send-reminders/generate-vapid-keys.ts`. Keep the private key secret; changing the pair makes every browser subscribe again.
+2. Set the function secrets: `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://noticas.grupico.com NOTICAS_CRON_SECRET=<a long random value>`.
+3. Deploy the function: `apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api`.
+4. In the SQL editor, give the cron job the project URL and the same secret:
+
+   ```sql
+   select vault.create_secret('https://yvvuhiqhqhaafekhdxvv.supabase.co', 'noticas_project_url');
+   select vault.create_secret('<the NOTICAS_CRON_SECRET value>', 'noticas_cron_secret');
+   ```
+
+Until then, reminders keep working in open tabs and the reminder picker says so. Check that a reminder arrives with every Noticas tab closed in Chrome, Firefox and Safari after the first setup.
+
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes expiring in ten minutes, templates from [`supabase/templates/`](supabase/templates/).
 
 ## Source and license
 
 - [`packages/board/`](packages/board/): shared UI and tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption, and sync.
-- [`supabase/`](supabase/): local config, migrations, and account deletion function.
+- [`supabase/`](supabase/): local config, migrations, and the account deletion and reminder push functions.
 - [`VERSION`](VERSION): app version.
 
 Made by Grupico. Open source under the [GNU Affero General Public License v3.0](LICENSE.md). Dependencies keep their own licenses.

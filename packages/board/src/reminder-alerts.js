@@ -1,7 +1,8 @@
 import { reminderMoment } from './core.js';
 
 // Upcoming reminders for open tasks. Android schedules them with the system so they arrive
-// while the app is closed. Browsers can only show them while Noticas is open in a tab.
+// while the app is closed. An open tab shows them on time; with the tab closed, browsers get
+// them by web push (reminder-push.js), and both use the same notification tag.
 const MAX_TIMER = 24 * 60 * 60 * 1000;
 const shownKey = 'noticas.reminders.shown';
 let timer;

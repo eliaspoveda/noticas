@@ -1,0 +1,168 @@
+import { deviceKey, reminderSchedule } from './core.js';
+import { pendingReminders } from './reminder-alerts.js';
+
+// Web push reminders reach a browser while Noticas is closed.
+// Publishing: every signed-in device, Android included, publishes the upcoming reminders after
+// each workspace it uploads, so the server's schedule follows the cloud workspace whichever device
+// changed it. The server sees due times; titles and details are encrypted with the workspace key.
+// Receiving: a browser with notification permission subscribes to push, and its service worker
+// shows the reminders.
+const keyCacheName = 'noticas.push.public-key';
+const KEY_CACHE_MS = 24 * 60 * 60 * 1000;
+
+export const webPushSupported = () => 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
+
+const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
+const unpadded = value => value.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+
+/** What a schedule depends on, to skip publishing one the server already has. */
+export function scheduleSignature(workspace) {
+  return JSON.stringify(pendingReminders(workspace).map(({ id, title, details, date, time, at }) => [id, title, details, date, time, at]));
+}
+
+/**
+ * Decides when to publish. `publish(revision, workspace)` resolves true when the server took the
+ * schedule and false when the revision was no longer current; it rejects when it couldn't tell.
+ */
+export function createSchedulePublisher({ publish, delay = 1500 }) {
+  let published = null, owed = null, reconciled = false, timer, running = false, stopped = false;
+
+  async function run() {
+    if (running || !owed || stopped) return;
+    running = true;
+    const { revision, workspace } = owed;
+    try {
+      const accepted = await publish(revision, workspace);
+      if (accepted) published = { revision, signature: scheduleSignature(workspace) };
+      // A newer revision was uploaded by another device, which publishes its own schedule.
+      if (owed?.revision === revision) owed = null;
+    } catch { /* Tried again while this revision stays current. */ }
+    running = false;
+    if (owed && owed.revision !== revision) schedule();
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(run, delay);
+  }
+
+  return {
+    /** After this device uploads a workspace. */
+    uploaded({ revision, previous, workspace }) {
+      reconciled = true;
+      // Unchanged reminders on top of what this device published need nothing new.
+      if (published && published.revision === previous && published.signature === scheduleSignature(workspace)) {
+        published = { ...published, revision };
+        owed = null;
+        return;
+      }
+      owed = { revision, workspace };
+      schedule();
+    },
+    /** Whenever the sync status changes. `revision` is set while the workspace matches the cloud. */
+    synced(revision, workspace) {
+      if (!revision) return;
+      if (owed && owed.revision !== revision) owed = null;
+      // Once per page load, publish what the cloud has, in case an earlier publish never arrived.
+      if (!reconciled) {
+        reconciled = true;
+        owed = { revision, workspace };
+      }
+      if (owed) schedule();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}
+
+function cachedKey() {
+  try {
+    const { key, at } = JSON.parse(localStorage.getItem(keyCacheName) || 'null') ?? {};
+    return typeof key === 'string' && Date.now() - at < KEY_CACHE_MS ? key : null;
+  } catch { return null; }
+}
+
+/** `receive` is whether this device can get web push; Android shows reminders itself. */
+export function createReminderPush({ client, owner, receive }) {
+  let available = false, stopped = false, subscribing = null;
+  const registration = () => navigator.serviceWorker.getRegistration().catch(() => null);
+
+  const publisher = createSchedulePublisher({
+    async publish(revision, workspace) {
+      const key = await deviceKey(owner);
+      if (!key) return false;
+      const reminders = pendingReminders(workspace);
+      const entries = await reminderSchedule(key, owner, reminders);
+      const { data, error } = await client.rpc('noticas_replace_reminder_schedule', { p_revision: revision, p_reminders: entries });
+      if (error) throw error;
+      return data === true;
+    },
+  });
+
+  async function publicKey() {
+    const cached = cachedKey();
+    if (cached) return cached;
+    const { data, error } = await client.functions.invoke('send-reminders', { method: 'GET' });
+    if (error) throw error;
+    const key = typeof data?.publicKey === 'string' ? data.publicKey : null;
+    // Only a real key is kept, so push turns on as soon as the server is set up.
+    if (key) try { localStorage.setItem(keyCacheName, JSON.stringify({ key, at: Date.now() })); } catch { /* Ask again next time. */ }
+    return key;
+  }
+
+  async function subscribe() {
+    const worker = await registration();
+    const key = worker && await publicKey();
+    if (!key || stopped) return;
+    let subscription = await worker.pushManager.getSubscription();
+    // A new server key needs a new subscription.
+    const current = subscription?.options.applicationServerKey;
+    if (subscription && (!current || encode(current) !== key)) {
+      await subscription.unsubscribe().catch(() => {});
+      subscription = null;
+    }
+    subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(key) });
+    const { keys } = subscription.toJSON();
+    const { error } = await client.rpc('noticas_save_push_subscription', {
+      p_endpoint: subscription.endpoint, p_p256dh: unpadded(keys.p256dh), p_auth: unpadded(keys.auth),
+    });
+    if (error) throw error;
+  }
+
+  /** Subscribes once per page load when notifications are allowed, which also refreshes the server's copy. */
+  function receiveReminders() {
+    if (!available || stopped || Notification.permission !== 'granted') return;
+    subscribing ??= subscribe().catch(() => { subscribing = null; });
+  }
+
+  // Push is available on a hosted release with a service worker, once the server is set up.
+  if (receive) {
+    void registration().then(async worker => {
+      available = Boolean(worker && await publicKey().catch(() => null));
+      receiveReminders();
+    });
+  }
+
+  return {
+    get available() { return available; },
+    uploaded: publisher.uploaded,
+    synced: publisher.synced,
+    /** After the person allows notifications. */
+    receiveReminders,
+    /** Stops push reminders for this account on this browser. */
+    async stop() {
+      stopped = true;
+      publisher.stop();
+      if (!receive) return;
+      const subscription = await (await registration())?.pushManager.getSubscription().catch(() => null);
+      if (!subscription) return;
+      await Promise.allSettled([
+        client.rpc('noticas_delete_push_subscription', { p_endpoint: subscription.endpoint }),
+        subscription.unsubscribe(),
+      ]);
+    },
+  };
+}

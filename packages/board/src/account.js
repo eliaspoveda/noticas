@@ -2,7 +2,7 @@ import { copy as t } from './text.js';
 
 // The authenticated entry point sets this when opening the active account.
 export const account = {
-  id: null, email: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null,
+  id: null, email: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
   prepareToLeave: null, changePassword: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
 };
 
@@ -33,8 +33,10 @@ export async function endLogin(login) {
   await login.auth.dispose?.();
 }
 
-export async function signOutAccount(auth, prepareToLeave, onSignedOut) {
+// `beforeSignOut` can stop server-side work for this device while the session still works.
+export async function signOutAccount(auth, prepareToLeave, onSignedOut, beforeSignOut) {
   if (!prepareToLeave()) return t.accountSaveBeforeSignOut;
+  if (beforeSignOut) await Promise.race([Promise.resolve().then(beforeSignOut).catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
   try {
     const { error } = await auth.signOut({ scope: 'local' });
     if (!error) {

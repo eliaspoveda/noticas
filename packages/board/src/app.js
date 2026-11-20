@@ -40,6 +40,7 @@ import { icon } from './icons.js';
 import { refreshReminderChips, reminderChipHTML } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
+import { createReminderPush, webPushSupported } from './reminder-push.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -61,8 +62,14 @@ const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: canApplySync,
   applyWorkspace(workspace) { state = workspace; toasts.clear(); renderApp(); updateReminderAlerts(state); },
-  changed: refreshStatus,
+  changed() {
+    refreshStatus();
+    reminderPush?.synced(sync.syncedRevision, sync.workspace);
+  },
+  uploaded: change => reminderPush?.uploaded(change),
 }) : null;
+// Every signed-in device publishes reminders for web push. Android shows its own, so only browsers receive them.
+const reminderPush = sync ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
 const loaded = sync ? null : load(storage);
 let state = sync?.workspace || loaded.state;
 let storageError = sync?.error || loaded?.error || '';
@@ -2605,6 +2612,7 @@ function reminderHint() {
   if (android) return '';
   if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks.';
   if (notificationsBlocked()) return 'Notifications are blocked for Noticas. Allow them in your browser’s site settings to get reminders.';
+  if (reminderPush?.available) return 'Reminders arrive even when Noticas is closed, while your browser is running.';
   return 'Reminders arrive while Noticas is open.';
 }
 
@@ -2615,6 +2623,7 @@ function reminderSaved(reminder) {
     return;
   }
   void requestReminderPermission().then(permission => {
+    if (permission === 'granted') reminderPush?.receiveReminders();
     if (permission !== 'denied') return;
     const message = 'Allow notifications for Noticas to get reminders.';
     toasts.show({ message });
@@ -2969,7 +2978,8 @@ if (sync) {
     return state === sync.workspace;
   };
   // Reminders belong to the account, so a signed-out device stops showing them.
-  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); android?.scheduleReminders([]); };
+  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); android?.scheduleReminders([]); void reminderPush?.stop(); };
+  account.beforeSignOut = () => reminderPush?.stop();
   sync.start();
   android?.readyForRefresh((x, y) => {
     if (!canApplySync() || searchScreen.open || (window.visualViewport?.scale ?? 1) !== 1) return false;

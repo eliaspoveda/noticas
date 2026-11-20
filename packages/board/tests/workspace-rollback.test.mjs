@@ -95,9 +95,9 @@ async function setup(t) {
   });
   const storageKey = `noticas.account.${owner}.sync.v1`;
   const record = () => JSON.parse(storage.getItem(storageKey));
-  async function open(saved) {
+  async function open(saved, options = {}) {
     if (saved) storage.setItem(storageKey, JSON.stringify(saved));
-    const sync = createSync({ owner, storage, client, applyWorkspace() {}, canApply: () => true, changed() {} });
+    const sync = createSync({ owner, storage, client, applyWorkspace() {}, canApply: () => true, changed() {}, ...options });
     t.after(() => sync.stop());
     await sync.start();
     return sync;
@@ -193,4 +193,30 @@ test('newer snapshots from other devices still sync and merge as before', async 
   assert.deepEqual(taskIds(device.workspace), new Set(['draft', 'review', 'laptop', 'tablet', 'phone']));
   assert.equal(generationOf(cloud.row), 4);
   assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+});
+
+test('sync reports each upload this device made, and the revision it matches', async t => {
+  const { cloud, open, waitFor, waitForCloud } = await setup(t);
+  const first = await cloud.write(exampleWorkspace());
+  const uploads = [];
+  const device = await open({ workspace: exampleWorkspace(), revision: first.revision, pending: null, sent: null },
+    { uploaded: change => uploads.push(change) });
+  await waitFor(device, 'synced');
+  assert.equal(device.syncedRevision, first.revision);
+  assert.deepEqual(uploads, [], 'pulling the cloud copy is not an upload');
+
+  assert.ok(device.saveWorkspace(add(device.workspace, 'monday')));
+  assert.equal(device.syncedRevision, null, 'a device with changes to upload matches no cloud revision');
+  await waitForCloud(device);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].revision, cloud.row.revision);
+  assert.equal(uploads[0].previous, first.revision);
+  assert.ok(taskIds(uploads[0].workspace).has('monday'));
+  assert.equal(device.syncedRevision, cloud.row.revision);
+
+  // Another device's upload is pulled, not reported.
+  await cloud.write(add(device.workspace, 'elsewhere'));
+  await waitForCloud(device);
+  assert.equal(uploads.length, 1);
+  assert.equal(device.syncedRevision, cloud.row.revision);
 });

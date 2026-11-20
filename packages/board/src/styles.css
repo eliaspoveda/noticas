@@ -36,6 +36,9 @@
   --danger:light-dark(#a32722,#f2b8b5);
   --task-title-error:light-dark(#c51d2b,#ff626c);
   --danger-ink:light-dark(#fff,#601410);
+  --success:light-dark(#146c2e,#a6dab2);
+  --success-fill:light-dark(#e6f4ea,#1e3324);
+  --success-ink:light-dark(#fff,#0a3818);
   --discard:light-dark(#fceceb,#3e3030);
   --discard-line:light-dark(#ce9391,#8c6564);
   --warning:light-dark(#fff1d6,#493b23);
@@ -1396,7 +1399,29 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog>.dialog-actions>.signin-auth-actions { margin:0 }
 .compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
 .compact-dialog>.dialog-actions>button[hidden] { display:none }
+.compact-dialog>.dialog-actions:not(:has(>:not([hidden]))) { display:none }
 .recovery-code-row { display:flex; align-items:center; gap:8px }
+.recovery-saved {
+  display:flex; align-items:flex-start; gap:14px; padding:14px 16px;
+  border:1px solid color-mix(in srgb,var(--success) 35%,transparent); border-radius:12px; background:var(--success-fill)
+}
+.recovery-saved[hidden] { display:none }
+.recovery-saved-mark {
+  display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:50%;
+  background:var(--success); color:var(--success-ink)
+}
+.recovery-saved-mark svg { width:20px; height:20px; stroke-width:2.6 }
+.recovery-saved-copy { min-width:0; padding-top:1px }
+.recovery-saved-title { margin:0; color:var(--success); font-size:16px; font-weight:600; line-height:1.35 }
+.recovery-saved-text { margin:4px 0 0; color:var(--ink); line-height:1.45 }
+@media(prefers-reduced-motion:no-preference) {
+  .recovery-saved.just-saved { animation:recovery-saved-in 320ms var(--ease) }
+  .recovery-saved.just-saved .recovery-saved-mark { animation:recovery-saved-pop 460ms var(--ease) }
+  .recovery-saved.just-saved .recovery-saved-mark path { stroke-dasharray:1; animation:check-draw 360ms 120ms ease-out both }
+}
+@keyframes recovery-saved-in { from { opacity:0; translate:0 6px } }
+@keyframes recovery-saved-pop { 0% { scale:.6 } 60% { scale:1.12 } 100% { scale:1 } }
+@media(forced-colors:active) { .recovery-saved { border-color:CanvasText } }
 .recovery-code-row>input { flex:1; min-width:0 }
 .recovery-code-row>button { flex:none; min-height:44px; padding:0 4px; white-space:nowrap; text-decoration:underline }
 .compact-dialog-body>.danger-text { margin:0 }

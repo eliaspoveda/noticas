@@ -87,6 +87,26 @@ export function animateClosedInlineDetails(card, before) {
   }
 }
 
+// While a card is edited its reminder shows as a pill in the reminder row; otherwise as a chip
+// under the text. The two glide into each other's place, and the row skips its own open and
+// close motion, because the chip already took about the same space.
+export function reminderPill(card) {
+  const row = card.querySelector(':scope>.task-reminder-prompt .task-reminder-row');
+  return row?.querySelector(':scope>.has-value') ? row : null;
+}
+
+export function holdReminderRow(card, hold) {
+  card.querySelector(':scope>.task-reminder-prompt')?.classList.toggle('is-instant', hold);
+}
+
+export function glideFrom(element, before) {
+  if (!element || !before) return;
+  const after = element.getBoundingClientRect();
+  const x = before.left - after.left, y = before.top - after.top;
+  if (Math.abs(x) < .5 && Math.abs(y) < .5) return;
+  element.animate({ translate: [`${x}px ${y}px`, '0 0'] }, inlineEditTiming);
+}
+
 export function collapseInlinePanel(panel, onCollapsed) {
   panel.inert = true;
   const gridTransition = () => panel.getAnimations().find(animation => animation.transitionProperty === 'grid-template-rows');

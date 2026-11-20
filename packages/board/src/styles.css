@@ -2060,6 +2060,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   transition:grid-template-rows 200ms var(--ease),opacity 160ms ease,visibility 0s 200ms
 }
 .task-editing>.task-reminder-prompt { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s }
+/* A set reminder glides between its chip and the pill instead (board-motion.js). */
+.task-reminder-prompt.is-instant { transition:none }
+.task-reminder-prompt.is-instant>div { overflow:visible }
 @starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
 .task-reminder-prompt>div { min-height:0; overflow:hidden }
 /* The clipping for the open and close motion reaches into the card's padding, so the pill's edge,

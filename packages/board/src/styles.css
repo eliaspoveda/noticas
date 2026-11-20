@@ -523,8 +523,10 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   --board-chevron-size:36px; --board-chevron-padding:2px;
   display:none; position:absolute; z-index:2;
   inset-inline-end:var(--board-bottom-inset); inset-block-end:calc(var(--board-bottom-inset) + var(--android-bottom-inset,0px));
-  padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius); background:var(--surface);
-  box-shadow:0 2px 8px light-dark(#0002,#0008)
+  padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius);
+  /* Float above the lists: they use --surface, so the panel tier keeps the chevrons visible over them. */
+  background:var(--panel); border:1px solid var(--panel-line);
+  box-shadow:0 4px 14px light-dark(#0002,#0009)
 }
 @media (min-width:721px) {
   .board-navigation:not([hidden]) { display:flex }

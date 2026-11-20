@@ -202,6 +202,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   function closeTimes() {
     times.hidden = true;
     timeInput.setAttribute('aria-expanded', 'false');
+    if (matchMedia('(pointer: coarse)').matches) timeInput.inputMode = 'none';
     timeInput.removeAttribute('aria-activedescendant');
     activeOption = -1;
   }
@@ -374,8 +375,23 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     days.querySelector(`[data-date="${next}"]`)?.focus();
   }, { signal });
 
+  // On touch screens the keyboard would cover the time list, so the first tap only opens the
+  // list. Tapping the field again while the list is open brings up the keyboard to type a time.
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (touch) timeInput.inputMode = 'none';
+  let listWasOpen = false;
+  timeInput.addEventListener('pointerdown', () => { listWasOpen = !times.hidden; }, { signal });
   timeInput.addEventListener('focus', () => { if (times.hidden) openTimes(); }, { signal });
-  timeInput.addEventListener('click', () => { if (times.hidden) openTimes(); }, { signal });
+  timeInput.addEventListener('click', () => {
+    if (times.hidden) openTimes();
+    else if (touch && listWasOpen && timeInput.inputMode === 'none') {
+      timeInput.inputMode = 'text';
+      // Keyboards only notice the new input mode when the field gains focus again.
+      timeInput.blur();
+      timeInput.focus();
+    }
+    listWasOpen = false;
+  }, { signal });
   timeInput.addEventListener('input', () => {
     showError(dateView, '');
     if (times.hidden) openTimes();

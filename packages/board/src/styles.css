@@ -2022,7 +2022,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task { --task-ring-offset:calc(var(--task-circle-gap) + var(--task-circle-size) / 2) }
 /* Clip the icon to the row's height while it opens, leaving room for it beside the text. */
 .task-editing .task-details-prompt { position:relative; clip-path:inset(0 0 0 -48px) }
-.task-editing :is(.task-details-prompt,p.task-field.is-editing)::before {
+.task-editing :where(.task-details-prompt,p.task-field.is-editing)::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
   top:calc(var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2);
   background:currentColor; color:var(--task-placeholder); pointer-events:none;

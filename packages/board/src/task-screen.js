@@ -18,17 +18,15 @@ export function showTaskScreen({
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
   dialog.inert = false;
-  // New tasks open as a bottom sheet over the board.
-  dialog.classList.toggle('task-sheet', isDraft);
+  // Tasks open as a bottom sheet over the board.
+  dialog.classList.add('task-sheet');
   dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
-        <header>
-          ${iconButton('task.back', t.back, 'back', isDraft ? '' : 'autofocus', null)}
-          ${isDraft ? ''
-            : iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
-        </header>
+        ${isDraft ? '' : `<header>
+          ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
+        </header>`}
         ${parent
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
     : button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
@@ -37,7 +35,8 @@ export function showTaskScreen({
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          <textarea name="details" aria-label="${t.details}" placeholder="${t.details}" rows="1" maxlength="10000"></textarea>
+          ${icon('notes')}
+          <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
         </label>
         <div class="task-screen-reminder">
           <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
@@ -59,7 +58,7 @@ export function showTaskScreen({
         ${workspaceLimitHTML}
       </div>
       ${storageWarningHTML('task-screen-warning')}
-      ${isDraft ? button('task.save-draft', t.saveTask, null, 'primary-button fullscreen-primary-action') : ''}
+      ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
@@ -80,7 +79,7 @@ export function showTaskScreen({
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const confirmation = dialog.querySelector('#task-discard-confirmation');
-  const saveButton = dialog.querySelector('[data-action="task.save-draft"]');
+  const saveButton = dialog.querySelector('[data-action="task.save"]');
   const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const parentLink = dialog.querySelector('[data-action="task.open-parent"]');
@@ -126,7 +125,7 @@ export function showTaskScreen({
 
   function renderReminder() {
     const label = reminderButton.querySelector('.task-screen-reminder-label');
-    label.textContent = reminder ? formatReminder(reminder, { long: true }) : 'Add date/time';
+    label.textContent = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
     const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
     reminderButton.classList.toggle('has-value', Boolean(reminder));
     reminderButton.classList.toggle('is-overdue', Boolean(reminder) && isOverdue({ ...task, reminder }));
@@ -330,13 +329,17 @@ export function showTaskScreen({
   };
 
   title.addEventListener('input', () => { if (title.value.trim()) clearTitleError(); }, { signal });
+  saveButton.addEventListener('click', () => close('save'), { signal });
+  // Tapping the dimmed board above the sheet: drafts work like Back, saved tasks keep their edits.
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    if (isDraft) back();
+    else close('save');
+  }, { signal });
   if (isDraft) {
-    saveButton.addEventListener('click', () => close('save'), { signal });
     confirmation.querySelector('[data-keep-task]').addEventListener('click', () => confirmation.close(), { signal });
     confirmation.querySelector('[data-discard-task]').addEventListener('click', () => close('discard'), { signal });
     dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
-    // Tapping the dimmed board above the sheet works like Back.
-    dialog.addEventListener('click', event => { if (event.target === dialog) back(); }, { signal });
   } else {
     title.addEventListener('blur', () => {
       if (!title.value.trim()) title.value = saved.title;
@@ -385,7 +388,6 @@ export function showTaskScreen({
   }, { signal });
   renderReminder();
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
-  dialog.querySelector('[data-action="task.back"]').addEventListener('click', back, { signal });
   completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });

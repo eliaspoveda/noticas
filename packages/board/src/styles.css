@@ -1280,8 +1280,14 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:44px; font-size:24px; line-height:1.3;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
-.task-screen-details { display:block }
-.task-screen-details,.task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
+/* Details and reminder icons share the check column, centered under the task circle. */
+.task-screen-details {
+  display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start;
+  column-gap:var(--task-screen-title-gap); margin-top:8px; color:var(--task-placeholder)
+}
+.task-screen-details:has(textarea:not(:placeholder-shown)) { color:var(--ink) }
+.task-screen-details>svg { width:20px; height:20px; margin-top:10px }
+.task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
 #task-screen textarea[name="details"] {
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
   min-height:44px; padding-block:8px 12px; color:var(--ink); font-size:16px; line-height:24px
@@ -1468,7 +1474,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .task-screen-surface > .fullscreen-primary-action {
   grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
 }
-/* New tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
+/* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:rgb(0 0 0 / 44%) }
 #task-screen.task-sheet > .task-screen-surface {
   display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px);
@@ -1478,11 +1484,16 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:12px 20px 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
-#task-screen.task-sheet .task-screen-panel header { display:none }
+#task-screen.task-sheet .task-screen-panel { position:relative }
+/* Saved tasks keep their options menu in the sheet's top corner, beside the list name. */
+#task-screen.task-sheet .task-screen-panel header {
+  position:absolute; inset:6px 4px auto auto; margin:0; padding:0; background:none
+}
+#task-screen.task-sheet .task-screen-panel:has(>header) .task-screen-list { max-width:calc(100% - 40px) }
 #task-screen.task-sheet .task-screen-surface > .fullscreen-primary-action {
   align-self:flex-end; margin:4px 16px 12px; box-shadow:none
 }
-#task-screen.task-sheet[data-short-viewport] :is(.task-screen-list,.task-screen-details,.task-screen-subtask-group) {
+#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-screen-subtask-group) {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
@@ -1881,10 +1892,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 .reminder-chip.is-overdue { color:var(--task-title-error); border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
 .task.completed .reminder-chip { color:var(--subtle) }
 .task-screen-reminder {
-  display:flex; align-items:center; gap:4px; margin:4px 0 8px; margin-inline-start:calc(var(--task-screen-indent) - 34px)
+  display:flex; align-items:center; gap:4px; margin:10px 0 8px
 }
 .task-screen-reminder-button {
-  justify-content:flex-start; gap:14px; min-height:44px; padding:0 12px 0 0; border-radius:22px;
+  justify-content:flex-start; gap:calc(var(--task-screen-indent) - 20px); min-height:44px; padding:0 12px 0 0; border-radius:22px;
   color:var(--task-placeholder); font-size:16px; text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }

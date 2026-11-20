@@ -89,10 +89,7 @@ export function animateTaskScreenFields(dialog, card, opening) {
 
   const panel = dialog.querySelector('.task-screen-panel');
   const panelBounds = panel.getBoundingClientRect();
-  const screenClip = {
-    top: panel.querySelector('header').getBoundingClientRect().bottom,
-    right: panelBounds.right, bottom: panelBounds.bottom, left: panelBounds.left,
-  };
+  const screenClip = { top: panelBounds.top, right: panelBounds.right, bottom: panelBounds.bottom, left: panelBounds.left };
   const layer = document.createElement('div');
   layer.className = 'task-screen-flight';
   layer.inert = true;

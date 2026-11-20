@@ -21,7 +21,7 @@ export const copy = {
   unsavedTabChanges: 'Changes in this tab won’t be saved.',
   reloadWorkspace: 'Reload workspace', retrySave: 'Try saving again',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
-  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details',
   inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',

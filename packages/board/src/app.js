@@ -35,6 +35,9 @@ import { accountMenuHTML, positionAccountPanel, settingsHTML, attachThemePicker,
 import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
+import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { refreshReminderChips } from './reminder-format.js';
+import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -47,7 +50,7 @@ let recentSearches = [];
 let searchHistoryUnsaved = false;
 const activeLists = new Map();
 const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !finishSearchClose && !searchScreen.open
-  && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging();
+  && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging() && !reminderPickerOpen();
 // Whether the board shows the reminder to create a recovery code. It is checked once per app start.
 let showingRecoveryReminder = false;
 // Whether the board shows the loading status while a newly signed-in device waits for its lists.
@@ -55,7 +58,7 @@ let showingLoading = false;
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: canApplySync,
-  applyWorkspace(workspace) { state = workspace; toasts.clear(); renderApp(); },
+  applyWorkspace(workspace) { state = workspace; toasts.clear(); renderApp(); updateReminderAlerts(state); },
   changed: refreshStatus,
 }) : null;
 const loaded = sync ? null : load(storage);
@@ -162,6 +165,7 @@ function writeWorkspace(workspace, preferenceOnly) {
 function persist(preferenceOnly = false) {
   if (!(sync?.readOnly ?? loaded?.readOnly)) storageError = writeWorkspace(state, preferenceOnly).error || '';
   refreshStatus();
+  if (!preferenceOnly) updateReminderAlerts(state);
 }
 function workspaceLimitAlert() {
   return document.querySelector('dialog[open] dialog[open] [data-workspace-limit]')
@@ -324,7 +328,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
 }
 // The lists in the open category that an action changes, when it changes nothing else.
-const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.delete', 'task.move', 'task.subtask.add',
+const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.reminder', 'task.delete', 'task.move', 'task.subtask.add',
   'list.sort', 'list.delete-completed']);
 function changedLists(action) {
   if (!listActions.has(action.type) || (action.categoryId && action.categoryId !== state.selectedId)) return undefined;
@@ -472,6 +476,7 @@ function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
   const menuButton = card.querySelector('[data-action="task.menu"]');
   menuButton.setAttribute('aria-label', p.menu(task.title));
+  card.querySelector('.task-title>[data-action="task.reminder"]')?.setAttribute('aria-label', p.reminder(task.title));
   for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
     trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
   }
@@ -1359,7 +1364,11 @@ function showMenu(kind, id, trigger, point) {
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
     }
   } else if (kind === 'task') {
-    el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
+    const card = trigger.closest('[data-task]');
+    const task = card && findTask(card.dataset.listId, card.dataset.task);
+    el.innerHTML = (task ? button('task.reminder', task.reminder ? 'Change reminder' : 'Add reminder', null, '',
+      'role="menuitem" aria-haspopup="dialog"') + divider : '')
+      + button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -2229,6 +2238,7 @@ function restoreWorkspace(workspace) {
   }
   storageError = '';
   state = workspace;
+  updateReminderAlerts(state);
   toasts.clear();
   closeDialog(true);
   renderApp();
@@ -2393,6 +2403,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
   let addedId = null;
   const screen = showTaskScreen({
     dialog: taskScreen, sourceCard: card, list, task, lists: category.lists, dismissOnBackdrop,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved,
     create: addButton && ((destination, fields, { keepOpen = false } = {}) => {
       const id = addedId ? uid() : taskId;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
@@ -2495,6 +2506,53 @@ function restoreScreenFromHistory() {
   }
   restoreTaskScreen();
   if (hasBoardOverlay()) trackOverlayHistory();
+}
+
+function findTask(listId, taskId) {
+  return current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+}
+
+function reminderHint() {
+  if (android) return '';
+  if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks.';
+  if (notificationsBlocked()) return 'Notifications are blocked for Noticas. Allow them in your browser’s site settings to get reminders.';
+  return 'Reminders arrive while Noticas is open.';
+}
+
+function reminderSaved(reminder) {
+  if (!reminder) return;
+  if (android) {
+    android.requestNotifications();
+    return;
+  }
+  void requestReminderPermission().then(permission => {
+    if (permission !== 'denied') return;
+    const message = 'Allow notifications for Noticas to get reminders.';
+    toasts.show({ message });
+    announce(message);
+  });
+}
+
+function openReminderPicker(card, trigger) {
+  if (!card) return;
+  activeInlineEdit?.();
+  const { task: taskId, listId } = card.dataset;
+  const task = findTask(listId, taskId);
+  if (!task) return;
+  showReminderPicker({
+    trigger, title: task.title, reminder: task.reminder, hint: reminderHint(),
+    save(reminder) {
+      const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '.task-title>[data-action="task.reminder"]'}`;
+      if (!dispatch({ type: 'task.reminder', listId, taskId, reminder }, {
+        message: reminder ? 'Reminder set.' : 'Reminder removed.', focus,
+      })) return false;
+      reminderSaved(reminder);
+      return true;
+    },
+    onClose() {
+      if (!trigger.isConnected) app.querySelector(`[data-task="${taskId}"] .reminder-chip, [data-task="${taskId}"] input`)?.focus({ preventScroll: true });
+    },
+  });
 }
 
 function deleteTask(card) {
@@ -2604,6 +2662,13 @@ document.addEventListener('click', event => {
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.open': openTaskScreen(task); break;
+    case 'task.reminder': {
+      const card = task ?? menu?.trigger.closest('[data-task]');
+      const anchor = task ? target : menu.trigger;
+      closeMenu(false);
+      openReminderPicker(card, anchor);
+      break;
+    }
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;
@@ -2803,7 +2868,8 @@ if (sync) {
     if (state !== sync.workspace) persist();
     return state === sync.workspace;
   };
-  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); };
+  // Reminders belong to the account, so a signed-out device stops showing them.
+  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); android?.scheduleReminders([]); };
   sync.start();
   android?.readyForRefresh((x, y) => {
     if (!canApplySync() || searchScreen.open || (window.visualViewport?.scale ?? 1) !== 1) return false;
@@ -2825,7 +2891,8 @@ if (sync) {
 }
 
 if (android) window.noticasBack = () => {
-  if (dragController?.isDragging()) dragController.cancel();
+  if (reminderPickerOpen()) closeReminderPicker();
+  else if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (dialog.open) {
@@ -2837,6 +2904,9 @@ if (android) window.noticasBack = () => {
   else return closeTaskSearch();
   return true;
 };
+
+startReminderAlerts({ schedule: android?.scheduleReminders, due: () => refreshReminderChips(app) });
+updateReminderAlerts(state);
 
 android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
@@ -2864,6 +2934,7 @@ function showSharedTask(text, finishShare) {
       if (!result.ok) return result;
       state = next;
       storageError = '';
+      updateReminderAlerts(state);
       closeDialog(true);
       renderApp();
       const card = document.querySelector(`[data-task="${id}"]`);

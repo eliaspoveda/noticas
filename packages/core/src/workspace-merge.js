@@ -3,7 +3,9 @@ import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const name = item => item.title ?? item.name;
-const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location' };
+const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder' };
+const describeReminder = reminder => !reminder ? 'No reminder'
+  : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
 
 function indexWorkspace(workspace) {
   const records = new Map();
@@ -257,7 +259,8 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
       const keys = new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]);
       const fields = Object.fromEntries([...keys].map(field => [field, value(`field:${id}:${field}`, title,
         Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
-        before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])]));
+        before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
+        field === 'reminder' ? describeReminder : undefined)]).filter(([, merged]) => merged !== undefined));
       item = { ...fromDevice, parent, fields };
     } else if (!before) item = fromDevice || fromCloud;
     if (item) records.set(id, item);

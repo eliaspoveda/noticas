@@ -1,5 +1,6 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 import { encodeWorkspaceData, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
+import { isReminder, nextReminder, reminderValue } from './reminders.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -131,6 +132,34 @@ function addSubtasks(tasks, parent, subtasks) {
   let index = tasks.indexOf(parent) + 1;
   while (index < tasks.length && (tasks[index].parentId === parent.id || tasks[index].done)) index++;
   tasks.splice(index, 0, ...children);
+}
+
+// Completing a repeating task leaves it completed and adds the next occurrence where it was,
+// with fresh copies of its subtasks. The completed task remembers the copy so reopening it
+// straight away puts the series back on the original task.
+function addNextOccurrence(list, item, children, reminder, id = uid()) {
+  const copy = { id, title: item.title, details: item.details, done: false, reminder };
+  if (item.parentId) copy.parentId = item.parentId;
+  const copies = children.map(child => ({ id: uid(), title: child.title, details: child.details, done: false, parentId: id }));
+  list.tasks.splice(list.tasks.indexOf(item), 0, copy, ...copies);
+  item.reminder = { ...item.reminder, next: id };
+}
+
+function withdrawNextOccurrence(list, item) {
+  const { next: nextId, ...reminder } = item.reminder;
+  const copy = list.tasks.find(task => task.id === nextId);
+  const copies = copy ? taskChildren(list.tasks, copy.id) : [];
+  const untouched = copy && !copy.done && copy.title === item.title && copy.details === item.details
+    && copies.every(child => !child.done);
+  if (untouched) {
+    const removed = new Set([copy, ...copies]);
+    list.tasks = list.tasks.filter(task => !removed.has(task));
+    item.reminder = reminder;
+  } else {
+    // The next occurrence was already edited or completed, so it carries the series on.
+    delete reminder.repeat;
+    item.reminder = reminder;
+  }
 }
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
@@ -286,7 +315,10 @@ export function transition(current, action) {
     }
     case 'task.add': {
       if (!list) break;
-      const task = { id: action.id || uid(), ...taskValue(action), done: false };
+      const task = {
+        id: action.id || uid(), ...taskValue(action), done: false,
+        ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}),
+      };
       const children = (action.subtasks ?? []).map(subtask => ({
         id: subtask.id || uid(), ...taskValue(subtask), done: Boolean(subtask.done), parentId: task.id,
       }));
@@ -313,6 +345,7 @@ export function transition(current, action) {
       if (item.done) {
         item.done = false;
         delete item.completedOrder;
+        if (item.reminder?.next) withdrawNextOccurrence(list, item);
         // Undo supplies the IDs that were open before completion.
         for (const child of children) {
           if (action.reopenSubtaskIds && !action.reopenSubtaskIds.includes(child.id)) continue;
@@ -323,8 +356,16 @@ export function transition(current, action) {
       }
       // Keep the saved task position so reopening also restores child placement.
       const group = [item, ...children];
+      const next = item.reminder?.repeat ? nextReminder(item.reminder, action.now ? new Date(action.now) : undefined) : null;
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
+      if (next) addNextOccurrence(list, item, children, next, action.nextId);
+      break;
+    }
+    case 'task.reminder': {
+      if (!item) break;
+      if (action.reminder) item.reminder = reminderValue(action.reminder);
+      else delete item.reminder;
       break;
     }
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;
@@ -386,7 +427,8 @@ export function validateState(s) {
   const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
   const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
-    && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id));
+    && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
+    && (t.reminder === undefined || isReminder(t.reminder));
   const listOk = c => c && id(c.id) && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;

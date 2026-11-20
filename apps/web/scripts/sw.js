@@ -94,3 +94,12 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.match(request, { cacheName }).then(response => response || fetch(request)));
   }
 });
+
+// Reminder notifications open Noticas, reusing an open tab when there is one.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+    const open = windows.find(client => client.url.startsWith(scope.href));
+    return open ? open.focus() : self.clients.openWindow(scope.href);
+  }));
+});

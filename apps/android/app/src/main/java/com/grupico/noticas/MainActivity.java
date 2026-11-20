@@ -1,10 +1,12 @@
 package com.grupico.noticas;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -31,6 +33,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -51,6 +54,7 @@ public final class MainActivity extends Activity {
     private static final String ENTRY = ORIGIN + "/index.html";
     private static final int OPEN_BACKUP = 1;
     private static final int SAVE_BACKUP = 2;
+    private static final int NOTIFICATIONS = 3;
     private static final int MAX_SHARES = 4;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
 
@@ -354,6 +358,13 @@ public final class MainActivity extends Activity {
                         notice("This backup could not be exported.");
                     }
                     break;
+                case "reminders":
+                    JSONArray reminders = message.optJSONArray("reminders");
+                    if (reminders != null) Reminders.replace(this, reminders);
+                    break;
+                case "requestNotifications":
+                    requestNotifications();
+                    break;
                 case "haptic":
                     web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     break;
@@ -366,6 +377,24 @@ public final class MainActivity extends Activity {
             }
         } catch (JSONException invalid) {
             // Only messages from the app's bundled board are part of this protocol.
+        }
+    }
+
+    // Asked when someone sets a reminder, so the request explains itself.
+    private void requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+        } else if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == NOTIFICATIONS && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
+            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
         }
     }
 

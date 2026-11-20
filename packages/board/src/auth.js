@@ -12,7 +12,7 @@ import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import { landingHeaderHTML, landingIntroHTML, landingScreenshotHTML } from './landing.js';
-import { selfServiceForms } from './self-service-auth.js';
+import { forgetPendingCode, pendingEmailCode, selfServiceForms } from './self-service-auth.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -412,7 +412,7 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   return { saved: true };
 }
 
-function bindAuthForm(form, { message, email, notice, showSignIn }) {
+function bindAuthForm(form, { message, email, notice, resume, showSignIn }) {
   if (email) form.elements.email.value = email;
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
   if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
@@ -423,6 +423,7 @@ function bindAuthForm(form, { message, email, notice, showSignIn }) {
   if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => flows.createAccount(form.elements.email.value.trim());
   if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
   bindSignIn(form, { message, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
+  if (resume && flows) flows.resumeCode(resume);
   return flows;
 }
 
@@ -541,6 +542,8 @@ function bindSignInPanel(panel) {
   };
   // Escape, the close button, Cancel and a click outside all end here, and so does browser Back.
   panel.addEventListener('close', () => {
+    // Leaving the panel also leaves any code screen, so a reload doesn't bring it back.
+    forgetPendingCode();
     body.replaceChildren();
     if (authView() === 'landing') return;
     if (pushedAuthView) history.back();
@@ -650,5 +653,8 @@ if (selectedId) {
     if (result === 'local-data-remains') notice = t.accountDeletedLocalError;
     sessionStorage.removeItem(deletionNoticeKey);
   } catch { /* The sign-in page is still available. */ }
-  showSignIn('', notice ? { notice } : undefined);
+  // A code screen open before the app reloaded comes back, unless that kind of code is no longer offered.
+  const pending = notice ? null : pendingEmailCode();
+  const resume = pending && (pending.type === 'signup' ? signupEnabled : passwordResetEnabled) ? pending : null;
+  showSignIn('', notice ? { notice } : resume ? { resume } : undefined);
 }

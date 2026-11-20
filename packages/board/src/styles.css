@@ -535,14 +535,16 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   .board-navigation:not([hidden]) { display:none }
 }
 .board-navigation>.icon-button {
-  --chevron-scale-transition:scale 160ms cubic-bezier(.2,1.35,.4,1);
+  /* Release springs back with a small overshoot; the press itself snaps down fast. */
+  --chevron-scale-transition:scale 240ms cubic-bezier(.3,1.7,.55,1);
   position:relative; width:var(--board-chevron-size); min-width:var(--board-chevron-size);
   height:var(--board-chevron-size); border-radius:6px
 }
-.board-navigation>.icon-button.pointer-pressed { color:var(--ink); --hover-highlight-opacity:1 }
 .board-navigation>.icon-button:is(.pointer-pressed,.key-pressed) {
-  --chevron-scale:.88;
-  --chevron-scale-transition:scale 55ms ease-out
+  color:var(--ink); --hover-highlight:var(--selected); --hover-highlight-opacity:1;
+  --chevron-scale:.78; --highlight-scale:.9;
+  --chevron-scale-transition:scale 70ms cubic-bezier(.3,0,.6,1); --hover-highlight-transition:50ms ease-out;
+  transition:color 50ms ease-out
 }
 .board-navigation>.icon-button[aria-disabled="true"]:not(.pointer-pressed,.key-pressed) {
   opacity:.4; cursor:default; color:var(--muted)
@@ -552,7 +554,10 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   position:relative; width:24px; height:24px; stroke-width:1.8; transition:var(--chevron-scale-transition)
 }
 @media (prefers-reduced-motion:no-preference) {
-  .board-navigation>.icon-button::after,.board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
+  /* Composite the scale: repainting the thin stroke each frame snaps it to whole pixels, so it hops up and down. */
+  .board-navigation>.icon-button::after,.board-navigation>.icon-button>svg { will-change:scale }
+  .board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
+  .board-navigation>.icon-button::after { scale:var(--highlight-scale,1) }
 }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);

@@ -5,8 +5,9 @@ import { pendingReminders } from './reminder-alerts.js';
 // Publishing: every signed-in device, Android included, publishes the upcoming reminders after
 // each workspace it uploads, so the server's schedule follows the cloud workspace whichever device
 // changed it. The server sees due times; titles and details are encrypted with the workspace key.
-// Receiving: a browser with notification permission subscribes to push, and its service worker
-// shows the reminders.
+// It stores them only for accounts with a browser subscribed to push.
+// Receiving: a browser with notification permission subscribes to push, publishes right away so
+// its reminders start, and its service worker shows them.
 const keyCacheName = 'noticas.push.public-key';
 const KEY_CACHE_MS = 24 * 60 * 60 * 1000;
 
@@ -26,20 +27,23 @@ export function scheduleSignature(workspace) {
  * schedule and false when the revision was no longer current; it rejects when it couldn't tell.
  */
 export function createSchedulePublisher({ publish, delay = 1500 }) {
-  let published = null, owed = null, reconciled = false, timer, running = false, stopped = false;
+  let published = null, owed = null, current = null, reconciled = false, timer, running = false, stopped = false;
 
   async function run() {
     if (running || !owed || stopped) return;
     running = true;
-    const { revision, workspace } = owed;
+    const job = owed;
+    const { revision, workspace } = job;
+    let failed = false;
     try {
       const accepted = await publish(revision, workspace);
       if (accepted) published = { revision, signature: scheduleSignature(workspace) };
-      // A newer revision was uploaded by another device, which publishes its own schedule.
-      if (owed?.revision === revision) owed = null;
-    } catch { /* Tried again while this revision stays current. */ }
+      // Not accepted: a newer revision was uploaded by another device, which publishes its own schedule.
+      if (owed === job) owed = null;
+    } catch { failed = true; }
     running = false;
-    if (owed && owed.revision !== revision) schedule();
+    // A failed publish is tried again on the next sync status while its revision stays current.
+    if (owed && !(failed && owed === job)) schedule();
   }
 
   function schedule() {
@@ -63,6 +67,7 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
     /** Whenever the sync status changes. `revision` is set while the workspace matches the cloud. */
     synced(revision, workspace) {
       if (!revision) return;
+      current = { revision, workspace };
       if (owed && owed.revision !== revision) owed = null;
       // Once per page load, publish what the cloud has, in case an earlier publish never arrived.
       if (!reconciled) {
@@ -70,6 +75,15 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
         owed = { revision, workspace };
       }
       if (owed) schedule();
+    },
+    /** Publishes what the cloud has now, for example once this browser has subscribed. */
+    refresh() {
+      published = null;
+      // Before the first sync the page-load publish still comes.
+      if (!current) return;
+      reconciled = true;
+      owed = current;
+      schedule();
     },
     stop() {
       stopped = true;
@@ -87,7 +101,7 @@ function cachedKey() {
 
 /** `receive` is whether this device can get web push; Android shows reminders itself. */
 export function createReminderPush({ client, owner, receive }) {
-  let available = false, stopped = false, subscribing = null;
+  let available = false, receiving = false, stopped = false, subscribing = null;
   const registration = () => navigator.serviceWorker.getRegistration().catch(() => null);
 
   const publisher = createSchedulePublisher({
@@ -130,6 +144,9 @@ export function createReminderPush({ client, owner, receive }) {
       p_endpoint: subscription.endpoint, p_p256dh: unpadded(keys.p256dh), p_auth: unpadded(keys.auth),
     });
     if (error) throw error;
+    receiving = true;
+    // Until now the server may have kept no reminders for this account.
+    publisher.refresh();
   }
 
   /** Subscribes once per page load when notifications are allowed, which also refreshes the server's copy. */
@@ -148,6 +165,8 @@ export function createReminderPush({ client, owner, receive }) {
 
   return {
     get available() { return available; },
+    /** Whether this browser is subscribed, so its service worker shows the reminders. */
+    get receiving() { return receiving && !stopped && Notification.permission === 'granted'; },
     uploaded: publisher.uploaded,
     synced: publisher.synced,
     /** After the person allows notifications. */

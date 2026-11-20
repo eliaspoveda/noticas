@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createECDH } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {
   base64url, encryptPushMessage, fromBase64url, generateVapidKeys, importVapidKeys, isPushEndpoint, sendPush, vapidAuthorization,
@@ -104,4 +105,34 @@ test('sending posts an encrypted body with the push headers', async () => {
   const refused = await sendPush({ ...receiver.subscription, endpoint: 'https://evil.example/x' }, 'hi', vapid, { ttl: 60 },
     () => assert.fail('must not contact other hosts'));
   assert.equal(refused, 404);
+});
+
+test('encryption reproduces the example in RFC 8291, Appendix A', async t => {
+  const b = value => Buffer.from(value, 'base64url');
+  const senderPrivate = b('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw');
+  const salt = b('DGv6ra1nlYgDCS1FRnbzlw');
+  const ecdh = createECDH('prime256v1');
+  ecdh.setPrivateKey(senderPrivate);
+  const point = ecdh.getPublicKey();
+  const jwk = { kty: 'EC', crv: 'P-256', x: base64url(point.subarray(1, 33)), y: base64url(point.subarray(33)) };
+  const sender = {
+    privateKey: await crypto.subtle.importKey('jwk', { ...jwk, d: base64url(senderPrivate) }, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']),
+    publicKey: await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, []),
+  };
+  // The example fixes the sender's key pair and the salt, which are random in real use.
+  const { generateKey } = crypto.subtle;
+  const { getRandomValues } = crypto;
+  t.mock.method(crypto.subtle, 'generateKey', (algorithm, ...rest) =>
+    algorithm.name === 'ECDH' ? Promise.resolve(sender) : generateKey.call(crypto.subtle, algorithm, ...rest));
+  t.mock.method(crypto, 'getRandomValues', array => {
+    if (array.length !== 16) return getRandomValues.call(crypto, array);
+    array.set(salt);
+    return array;
+  });
+  const body = await encryptPushMessage({
+    endpoint: 'https://push.example/x',
+    p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+    auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+  }, encoder.encode('When I grow up, I want to be a watermelon'));
+  assert.equal(base64url(body), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
 });

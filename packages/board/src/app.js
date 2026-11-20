@@ -3015,7 +3015,7 @@ if (android) window.noticasBack = () => {
   return true;
 };
 
-startReminderAlerts({ schedule: android?.scheduleReminders, due: () => refreshReminderChips(app) });
+startReminderAlerts({ schedule: android?.scheduleReminders, due: () => refreshReminderChips(app), pushDelivers: () => Boolean(reminderPush?.receiving) });
 updateReminderAlerts(state);
 
 android?.readyForShares(showSharedTask);

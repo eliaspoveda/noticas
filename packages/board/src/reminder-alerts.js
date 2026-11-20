@@ -1,10 +1,12 @@
 import { reminderMoment } from './core.js';
 
 // Upcoming reminders for open tasks. Android schedules them with the system so they arrive
-// while the app is closed. An open tab shows them on time; with the tab closed, browsers get
-// them by web push (reminder-push.js), and both use the same notification tag.
+// while the app is closed. A browser without web push shows them from an open tab. With web push
+// (reminder-push.js) only the service worker shows them, even with a tab open, because some
+// desktops show a second popup when a tab and a push both show the same reminder.
 const MAX_TIMER = 24 * 60 * 60 * 1000;
 const shownKey = 'noticas.reminders.shown';
+let pushDelivers = () => false;
 let timer;
 let checkedAt = Date.now();
 let latest = [];
@@ -62,14 +64,18 @@ function check() {
     const shown = readShown();
     const fresh = due.filter(reminder => !shown.has(keyOf(reminder)));
     remember(fresh.map(keyOf));
-    if (globalThis.Notification?.permission === 'granted') fresh.forEach(notify);
+    if (globalThis.Notification?.permission === 'granted' && !pushDelivers()) fresh.forEach(notify);
   }
   const next = latest.find(reminder => reminder.at > now);
   if (next) timer = setTimeout(check, Math.min(next.at - now, MAX_TIMER));
 }
 
-/** `schedule` hands the list to the native app instead of using browser notifications. */
-export function startReminderAlerts({ schedule, due } = {}) {
+/**
+ * `schedule` hands the list to the native app instead of using browser notifications.
+ * `pushDelivers` says whether web push shows reminders on this browser.
+ */
+export function startReminderAlerts({ schedule, due, pushDelivers: delivers } = {}) {
+  if (delivers) pushDelivers = delivers;
   nativeSchedule = schedule ?? null;
   if (due) onDue = due;
   if (nativeSchedule) return;

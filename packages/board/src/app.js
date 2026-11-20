@@ -524,7 +524,9 @@ function watchInlineEdit(inputs, finish, onEnter) {
     }, { signal });
   }
   for (const input of inputs) addInput(input, onEnter);
-  return { signal, addInput, abort: () => events.abort() };
+  // A control that belongs to the edit, so moving focus to it keeps the edit open.
+  const addControl = control => fields.add(control);
+  return { signal, addInput, addControl, abort: () => events.abort() };
 }
 function watchSubtaskInputs(group, events) {
   const inputs = [];
@@ -583,11 +585,13 @@ function showInlineReminderRow(card, task) {
         ${icon('bell')}<span></span></button></div></div>`);
     row = card.lastElementChild;
   }
-  const button = row.querySelector('button');
-  const label = task.reminder ? formatReminder(task.reminder, { long: true }) : 'Add reminder';
+  renderReminderButton(row.querySelector('button'), task.reminder);
+}
+function renderReminderButton(button, reminder) {
+  const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
   button.querySelector('span').textContent = label;
-  button.classList.toggle('has-value', Boolean(task.reminder));
-  button.setAttribute('aria-label', task.reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
+  button.classList.toggle('has-value', Boolean(reminder));
+  button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
 }
 
 function editTaskField(trigger) {
@@ -2034,8 +2038,13 @@ function addTask(listId) {
   const titleInput = draft.querySelector('[name="title"]');
   const detailsInput = draft.querySelector('[name="details"]');
   const subtaskGroup = draft.querySelector('.task-subtask-inputs');
+  const reminderButton = draft.querySelector('.task-inline-reminder');
+  let reminder = null;
+  renderReminderButton(reminderButton, reminder);
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
+    // Choosing a reminder moves focus into its picker; the draft stays open until it closes.
+    if (reminderPickerOpen()) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
     if (!cancel && !title && (submit || details || subtasks.length)) {
@@ -2043,7 +2052,8 @@ function addTask(listId) {
       return false;
     }
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks }, { render: false, message: 'Task added.' })) return;
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}) },
+      { render: false, message: 'Task added.' })) return;
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
@@ -2088,7 +2098,28 @@ function addTask(listId) {
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
   const readSubtasks = watchSubtaskInputs(subtaskGroup, events);
-  watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length, events.signal);
+  events.addControl(reminderButton);
+  reminderButton.addEventListener('click', () => {
+    showReminderPicker({
+      trigger: reminderButton, title: titleInput.value.trim() || t.newTask, reminder, hint: reminderHint(),
+      save(next) {
+        reminder = next;
+        renderReminderButton(reminderButton, reminder);
+        reminderSaved(reminder);
+        return true;
+      },
+    });
+  }, { signal: events.signal });
+  reminderButton.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    finish({ cancel: true, focus: true });
+  }, { signal: events.signal });
+  // Tabbing away from the reminder row finishes the draft like leaving its fields.
+  reminderButton.addEventListener('blur', () => setTimeout(() => {
+    if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
+  }, 0), { signal: events.signal });
+  watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length || reminder, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;

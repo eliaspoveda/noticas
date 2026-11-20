@@ -16,7 +16,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
         <input id="new-recovery-code" type="text" readonly autocomplete="off" spellcheck="false">
         <button type="button" id="copy-recovery-code" class="text-button">Copy code</button>
       </div>
-      <label class="preference"><span>I saved my recovery code</span><input name="savedCode" type="checkbox" required></label>
+      <label class="preference" id="saved-recovery-code"><span>I saved my recovery code</span><input name="savedCode" type="checkbox" required></label>
     </div>`;
   open(compactDialogHTML(t.recoveryCode, content,
     '<button type="submit" class="primary-button" hidden disabled>Save recovery code</button>',
@@ -31,6 +31,18 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
   const submit = form.querySelector('[type="submit"]');
   const status = form.querySelector('#recovery-code-status');
   const alert = form.querySelector('#recovery-code-error');
+  const saved = form.elements.savedCode;
+  const savedRow = form.querySelector('#saved-recovery-code');
+  const flagUnsaved = () => {
+    savedRow.classList.remove('needs-attention');
+    void savedRow.offsetWidth;
+    savedRow.classList.add('needs-attention');
+  };
+  saved.addEventListener('invalid', event => {
+    event.preventDefault();
+    flagUnsaved();
+  });
+  saved.addEventListener('change', () => { if (saved.checked) savedRow.classList.remove('needs-attention'); });
   const isOpen = () => dialog.open && form.isConnected;
   const showError = message => {
     alert.hidden = !message;
@@ -80,7 +92,8 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
 
   form.onsubmit = async event => {
     event.preventDefault();
-    if (submit.disabled || !envelope || !form.elements.savedCode.checked) return;
+    if (!saved.checked) flagUnsaved();
+    if (submit.disabled || !envelope || !saved.checked) return;
     submit.disabled = true;
     showError('');
     try {

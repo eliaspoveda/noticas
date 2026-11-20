@@ -1521,6 +1521,17 @@ dialog.account-panel-dialog[open].dialog-closing {
 .preference { display:flex; align-items:flex-start; gap:20px; border-top:1px solid var(--line); padding-top:12px }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--ink); cursor:pointer; flex-shrink:0 }
+.preference.needs-attention { color:var(--danger) }
+.preference.needs-attention input { accent-color:var(--danger); outline:2px solid var(--danger); outline-offset:1px; border-radius:3px }
+@media(prefers-reduced-motion:no-preference) {
+  .preference.needs-attention { animation:attention-shake 420ms var(--ease) }
+}
+@keyframes attention-shake {
+  0%,100% { translate:0 }
+  15%,55% { translate:-6px 0 }
+  35%,75% { translate:6px 0 }
+  90% { translate:-2px 0 }
+}
 .settings-actions>button.settings-profile { justify-content:flex-start; gap:10px }
 .settings-profile strong { margin-inline-end:auto }
 .settings-profile .account-avatar { color:var(--muted); font-size:18px }

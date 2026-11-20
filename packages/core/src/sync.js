@@ -10,7 +10,10 @@ const attention = 'Sync needs attention';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
 const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
 
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed }) {
+// `uploaded` runs with each workspace this device placed in the cloud, its revision and the
+// revision it replaced.
+/** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void } & Record<string, any>} options */
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {} }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false;
@@ -194,8 +197,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function acknowledge(revision, workspace, generation) {
     const pending = record.pending === revision ? null : record.pending;
     const base = pending ? { revision, workspace } : undefined;
+    const previous = record.revision;
     if (!commit({ ...record, revision, generation, sent: null, pending, base })) return;
     cloud = revision;
+    try { uploaded({ revision, previous, workspace }); } catch { /* The workspace is saved either way. */ }
     if (record.pending) wake(700);
     else setStatus('Synced', 'synced');
   }
@@ -356,6 +361,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get workspace() { return record.workspace; },
     get hasWorkspace() { return hasWorkspace; },
     get hasPendingChanges() { return Boolean(record.pending); },
+    // The cloud revision this device's workspace matches, or null while it has changes to upload.
+    get syncedRevision() { return record.pending || readOnly ? null : record.revision; },
     get status() { return status; },
     get error() { return error; },
     get readOnly() { return readOnly; },

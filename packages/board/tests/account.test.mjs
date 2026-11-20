@@ -132,3 +132,18 @@ test('changing a password or email from Settings reports its own errors after a 
     createClient: () => offline.login, deriveAccountKeys, id: owner, email: '', password: 'pw', errors,
   }), { error: copy.changeEmailExpired });
 });
+
+test('signing out stops push reminders while the session still works, without waiting long', async () => {
+  const events = [];
+  const auth = { async signOut() { events.push('signed out'); return { error: null }; } };
+  const stopped = async () => { await new Promise(done => setTimeout(done, 5)); events.push('push stopped'); };
+  assert.equal(await signOutAccount(auth, () => true, () => events.push('closed'), stopped), null);
+  assert.deepEqual(events, ['push stopped', 'signed out', 'closed']);
+
+  events.length = 0;
+  assert.equal(await signOutAccount(auth, () => false, () => events.push('closed'), stopped), copy.accountSaveBeforeSignOut);
+  assert.deepEqual(events, [], 'push keeps working when the workspace could not be saved');
+
+  const failing = () => { throw new Error('offline'); };
+  assert.equal(await signOutAccount(auth, () => true, () => {}, failing), null);
+});

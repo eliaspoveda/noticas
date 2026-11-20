@@ -212,7 +212,7 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
   window.addEventListener('pageshow', event => {
     if (event.persisted && account.id) location.reload();
   });
-  account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded);
+  account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded, () => account.beforeSignOut?.());
   account.deleteAccount = async ({ password }) => {
     deleting = true;
     let login = null;

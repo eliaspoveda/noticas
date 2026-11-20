@@ -110,3 +110,42 @@ test('uploads during a publish are published after it', async () => {
   await settle();
   assert.deepEqual(calls, ['r1', 'r2']);
 });
+
+test('a refresh publishes the current cloud workspace even when this device published it before', async () => {
+  const { calls, instance } = publisher();
+  const one = workspace(['a', '2099-01-01']);
+  instance.refresh();
+  await settle();
+  assert.equal(calls.length, 0, 'nothing is known to publish yet');
+  instance.synced('r1', one);
+  await settle();
+  // A browser subscribes after the page-load publish, which the server may not have kept.
+  instance.refresh();
+  await settle();
+  assert.deepEqual(calls.map(call => call.revision), ['r1', 'r1']);
+  // Later uploads compare with what was published by the refresh.
+  instance.uploaded({ revision: 'r2', previous: 'r1', workspace: one });
+  await settle();
+  assert.equal(calls.length, 2);
+});
+
+test('a refresh during a publish of the same revision publishes again afterwards', async () => {
+  let release;
+  const calls = [];
+  const instance = createSchedulePublisher({
+    delay: 0,
+    publish(revision) {
+      calls.push(revision);
+      return calls.length === 1 ? new Promise(done => { release = () => done(true); }) : Promise.resolve(true);
+    },
+  });
+  const one = workspace(['a', '2099-01-01']);
+  instance.synced('r1', one);
+  await settle();
+  instance.refresh();
+  await settle();
+  release();
+  await settle();
+  await settle();
+  assert.deepEqual(calls, ['r1', 'r1']);
+});

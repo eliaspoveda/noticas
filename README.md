@@ -71,7 +71,7 @@ Test sign-in, sync, and offline reopening on the live site when those flows chan
 
 ### Web push reminders
 
-Browsers get reminders with Noticas closed through web push. After each upload, the uploading device (web or Android) publishes every upcoming reminder's due time with its title and details encrypted by the workspace key, so the server knows when reminders are due but not what they say. A failed push for a passing reason is retried each minute for up to an hour. Every minute that a reminder is due, `pg_cron` calls the `send-reminders` function, which sends the pushes. Repeat rules stay encrypted: a repeating task gets its next reminder when it is completed.
+Browsers get reminders with Noticas closed through web push. After each upload, the uploading device (web or Android) publishes every upcoming reminder's due time with its title and details encrypted by the workspace key, so the server knows when reminders are due but not what they say. It keeps them only for accounts with a browser subscribed to push. With push on, only the service worker shows reminders, even with a tab open. A failed push for a passing reason is retried each minute for up to an hour. Every minute that a reminder is due, `pg_cron` calls the `send-reminders` function, which sends the pushes. Repeat rules stay encrypted: a repeating task gets its next reminder when it is completed.
 
 One-time setup for the hosted project, after `db push`:
 

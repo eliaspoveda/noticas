@@ -154,7 +154,6 @@ async function showPushedReminder(data) {
   const reminder = key ? await openPushedReminder(key, message).catch(() => null) : null;
   const icon = new URL('icon-192.png', scope).href;
   if (reminder && typeof reminder.title === 'string') {
-    // The same tag as reminders shown by an open tab, so one reminder appears once.
     return self.registration.showNotification(reminder.title, {
       body: String(reminder.body ?? ''), tag: `${reminder.task}@${reminder.date}T${reminder.time}`,
       icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task },

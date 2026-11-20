@@ -1,12 +1,21 @@
 import { newRecoveryCode } from './core.js';
 import { prepareRecoveryCode, readRecoveryEnvelope, saveRecoveryEnvelope } from './account-keys.js';
 import { copy as t } from './text.js';
+import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
 export async function showRecoveryCodeSettings({ dialog, open, client, owner }) {
   const content = `
-    <p class="dialog-description">A recovery code can unlock your notes if you forget your password and lose access to your devices.</p>
-    <p id="recovery-code-status" class="dialog-description" role="status"></p>
+    <div role="status">
+      <div id="recovery-code-saved" class="recovery-saved" hidden>
+        <span class="recovery-saved-mark">${icon('check')}</span>
+        <div class="recovery-saved-copy">
+          <p id="recovery-saved-title" class="recovery-saved-title"></p>
+          <p id="recovery-saved-text" class="recovery-saved-text"></p>
+        </div>
+      </div>
+    </div>
+    <p id="recovery-code-intro" class="dialog-description">A recovery code can unlock your notes if you forget your password and lose access to your devices.</p>
     <p id="recovery-code-error" class="danger-text" role="alert" hidden></p>
     <button type="button" id="generate-recovery-code" class="secondary-button" disabled>Create recovery code</button>
     <div id="recovery-code-fields" hidden>
@@ -29,7 +38,20 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
   const input = form.querySelector('#new-recovery-code');
   const copy = form.querySelector('#copy-recovery-code');
   const submit = form.querySelector('[type="submit"]');
-  const status = form.querySelector('#recovery-code-status');
+  const intro = form.querySelector('#recovery-code-intro');
+  const savedCard = form.querySelector('#recovery-code-saved');
+  const showSaved = (title, text, celebrate = false) => {
+    form.querySelector('#recovery-saved-title').textContent = title;
+    form.querySelector('#recovery-saved-text').textContent = text;
+    savedCard.classList.toggle('just-saved', celebrate);
+    savedCard.hidden = false;
+    intro.hidden = true;
+  };
+  const hideSaved = () => {
+    savedCard.hidden = true;
+    savedCard.classList.remove('just-saved');
+    intro.hidden = false;
+  };
   const alert = form.querySelector('#recovery-code-error');
   const saved = form.elements.savedCode;
   const savedRow = form.querySelector('#saved-recovery-code');
@@ -58,7 +80,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
   if (!isOpen()) return;
   generate.disabled = false;
   if (previous) {
-    status.textContent = 'You have a recovery code. Saving a new code replaces it.';
+    showSaved('Recovery code is set up', 'You can use your saved code to unlock your notes. Creating a new code replaces it.');
     generate.textContent = 'Replace recovery code';
   }
 
@@ -74,6 +96,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
     }
     if (!isOpen()) return;
     input.value = code;
+    hideSaved();
     generate.hidden = true;
     fields.hidden = submit.hidden = submit.disabled = false;
     input.focus();
@@ -110,7 +133,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
       fields.hidden = submit.hidden = true;
       generate.hidden = generate.disabled = false;
       generate.textContent = 'Replace recovery code';
-      status.textContent = 'Recovery code saved.';
+      showSaved('Recovery code saved', 'Keep it in your password manager. You’ll need it to unlock your notes if you forget your password.', true);
       generate.focus();
     } catch {
       if (isOpen()) showError('Couldn’t save your recovery code. Check your connection and try again.');

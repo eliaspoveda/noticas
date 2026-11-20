@@ -5,7 +5,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML, listHTML,
-  categoryPanelHTML, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
+  categoryPanelHTML, firstTaskHint, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
@@ -366,6 +366,8 @@ function refreshStatus() {
   document.body.classList.toggle('has-storage-warning', Boolean(message && document.querySelector('#storage-warning')));
   refreshSyncStatus();
   refreshRecoveryReminder();
+  // Tasks added or moved in place don't rerender other lists, so their hints go once the first task exists.
+  if (!firstTaskHint(state)) for (const hint of document.querySelectorAll?.('.list-empty-hint') ?? []) hint.remove();
 }
 function refreshRecoveryReminder() {
   if (!sync) return;
@@ -1236,9 +1238,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   settleTaskStatus?.();
   const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
   if (partialLists) {
-    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.has(list.id));
+    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.has(list.id), firstTaskHint(state));
   } else if (keepNavigation) {
-    document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted);
+    document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted, '', firstTaskHint(state));
     updateSelectedCategory(previousCategoryTab, cat);
   } else {
     categoryOverflow?.disconnect();

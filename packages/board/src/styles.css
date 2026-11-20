@@ -996,11 +996,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   border-radius:8px
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
-.task-title { --task-title-buttons:2 }
-.task-title>[data-action="task.reminder"] { inset-inline-end:calc(var(--task-menu-inset) + var(--task-menu-size)) }
-.task-title>[data-action="task.reminder"] svg { transform:none }
-.task-title>[data-action="task.reminder"]::after { background:light-dark(#00000014,#ffffff14) }
-.task-title>[data-action="task.reminder"][aria-expanded="true"] { --hover-highlight-opacity:1; color:var(--ink) }
+.task-title { --task-title-buttons:1 }
 .task-title>[data-action="task.menu"]::after { background:light-dark(#00000014,#ffffff14) }
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
   --hover-highlight-opacity:1; color:var(--ink)
@@ -1041,9 +1037,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
 }
 @media (hover:none), (any-pointer:coarse) {
-  .task-title { --task-menu-size:44px; --task-title-buttons:1 }
-  /* Touch rows keep one button; reminders open from the task menu, the chip or the task screen. */
-  .task-title>[data-action="task.reminder"] { display:none }
+  .task-title { --task-menu-size:44px }
 }
 .task-field { position:relative }
 .task-field-trigger { position:absolute; inset:0; width:100%; padding:0; border-radius:3px }

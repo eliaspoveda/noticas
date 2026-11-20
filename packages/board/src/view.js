@@ -281,7 +281,8 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
     contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id), emptyHint)).join('')
       + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
-    contents = button('list.add', t.addList, 'plus', 'primary-button empty-board-button');
+    // Sits where the first list will appear, so the new list lands under the pointer.
+    contents = button('list.add', t.addList, 'plus', 'empty-list-slot');
   } else {
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }
@@ -298,7 +299,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
       </div>
       ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
-      <div id="board" class="board ${hasLists ? '' : 'board-empty'}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
+      <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>

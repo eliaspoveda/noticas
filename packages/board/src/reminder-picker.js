@@ -35,7 +35,8 @@ export function parseTime(text) {
   return `${pad(hours)}:${pad(minutes)}`;
 }
 
-const timeOptions = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
+// Quarter hours, like most calendars. Any other minute can be typed.
+const timeOptions = Array.from({ length: 96 }, (_, i) => `${pad(Math.floor(i / 4))}:${pad(i % 4 * 15)}`);
 let openPicker = null;
 
 export const reminderPickerOpen = () => Boolean(openPicker);
@@ -191,7 +192,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   let activeOption = -1;
   function openTimes() {
     const typed = parseTime(timeInput.value) || draft.time || (draft.date === today ? null : '09:00');
-    const next = typed ?? `${pad(new Date().getHours() + 1 > 23 ? 23 : new Date().getHours() + 1)}:00`;
+    // Today the list starts at the next quarter hour.
+    const now = new Date();
+    const quarter = Math.min(95, Math.floor((now.getHours() * 60 + now.getMinutes()) / 15) + 1);
+    const next = typed ?? timeOptions[quarter];
     times.innerHTML = timeOptions.map((time, i) => `<li role="option" id="${ids}-time-${i}" data-time="${time}"
       aria-selected="${time === draft.time}">${e(formatTime(time))}</li>`).join('');
     times.hidden = false;

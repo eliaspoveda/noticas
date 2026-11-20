@@ -1625,7 +1625,7 @@ function positionFullScreenDialog(surface) {
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
   if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
-  if (activeTaskScreen?.isDraft) positionFullScreenDialog(taskScreen);
+  if (activeTaskScreen) positionFullScreenDialog(taskScreen);
 }
 function readRecentSearches() {
   if (searchHistoryUnsaved) return recentSearches;
@@ -2460,7 +2460,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     },
   });
   activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: historyBackPending && !fromHistory };
-  if (screen.isDraft) positionFullScreenDialog(taskScreen);
+  positionFullScreenDialog(taskScreen);
   if (!android && !fromHistory && !historyBackPending) trackTaskHistory(taskId);
   refreshStatus();
 }

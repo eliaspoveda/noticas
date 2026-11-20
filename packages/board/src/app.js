@@ -37,7 +37,7 @@ import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { icon } from './icons.js';
-import { refreshReminderChips } from './reminder-format.js';
+import { refreshReminderChips, reminderChipHTML } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 
@@ -596,6 +596,40 @@ function renderReminderButton(button, reminder) {
   button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
 }
 
+// The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
+function watchInlineReminder(card, events, finish, { title, reminder, save }) {
+  const button = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder');
+  const { signal } = events;
+  events.addControl(button);
+  button.addEventListener('click', event => {
+    // The board's own reminder action would end the edit first.
+    event.stopPropagation();
+    showReminderPicker({
+      trigger: button, title: title(), reminder: reminder(), hint: reminderHint(),
+      save(next) {
+        if (!save(next)) return false;
+        renderReminderButton(button, next);
+        card.querySelector('.reminder-chip')?.remove();
+        const task = findTask(card.dataset.listId, card.dataset.task);
+        if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
+        reminderSaved(next);
+        return true;
+      },
+    });
+  }, { signal });
+  button.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish({ cancel: true, focus: true });
+  }, { signal });
+  // Tabbing away from the reminder row finishes the edit like leaving its fields.
+  button.addEventListener('blur', () => setTimeout(() => {
+    const focused = document.activeElement;
+    if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+  }, 0), { signal });
+}
+
 function editTaskField(trigger) {
   activeInlineEdit?.();
   if (activeInlineEdit) return;
@@ -656,6 +690,8 @@ function editTaskField(trigger) {
   };
   function finish({ cancel = false, focus = false, submit = false } = {}) {
     if (activeInlineEdit !== finish) return;
+    // Choosing a reminder moves focus into its picker; the edit stays open until it closes.
+    if (reminderPickerOpen()) return;
     const latest = findTask();
     if (!latest) return;
     const value = titleInput.value.trim();
@@ -729,6 +765,12 @@ function editTaskField(trigger) {
     return true;
   });
   titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+  watchInlineReminder(card, events, finish, {
+    title: () => titleInput.value.trim() || findTask()?.title || '',
+    reminder: () => findTask()?.reminder ?? null,
+    save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
+      { render: false, message: reminder ? 'Reminder set.' : 'Reminder removed.' }),
+  });
   const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
   detailsInput.addEventListener('input', () => {
     stopDetailsMotion();

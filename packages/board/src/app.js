@@ -661,6 +661,19 @@ function watchInlineReminder(card, events, finish, { title, reminder, save }) {
   }
 }
 
+// The rows that read as one panel with the inline subtask editor: the parent task and its
+// subtasks down to the editor. A row shown apart from its group keeps its own highlight.
+function inlineEditPanelRows(card, parentId, anchor) {
+  const parent = card.dataset.task === parentId ? card : card.parentElement.querySelector(`:scope>[data-task="${parentId}"]`);
+  const rows = [];
+  for (let row = parent; row; row = row.nextElementSibling) {
+    rows.push(row);
+    if (row === anchor) return rows.includes(card) ? rows : [card];
+    if (row !== parent && row.dataset.parentTask !== parentId) break;
+  }
+  return [card];
+}
+
 function editTaskField(trigger) {
   activeInlineEdit?.();
   if (activeInlineEdit) return;
@@ -706,6 +719,7 @@ function editTaskField(trigger) {
     }
     subtaskEditor = subtaskAnchor.nextElementSibling;
   }
+  const panelRows = subtaskEditor ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
   const clearError = () => {
     card.querySelector('.inline-edit-error')?.remove();
     titleInput.removeAttribute('aria-invalid');
@@ -751,6 +765,7 @@ function editTaskField(trigger) {
     const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
     holdReminderRow(card, Boolean(pillBefore));
     card.classList.remove('task-editing');
+    for (const row of panelRows) row.classList.remove('task-edit-panel');
     if (invalid) showError(t.inlineTitleKept);
     const updated = findTask();
     const detailsLeaving = animate && inlineDetailsLayout(prompt?.querySelector('p') ?? detailsField, detailsInput);
@@ -791,6 +806,7 @@ function editTaskField(trigger) {
   activeInlineEdit = finish;
   titleField.classList.add('is-editing');
   card.classList.add('task-editing');
+  for (const row of panelRows) row.classList.add('task-edit-panel');
   titleField.replaceChildren(titleInput);
   if (!prompt) {
     detailsField.classList.add('is-editing');

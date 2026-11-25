@@ -1078,20 +1078,19 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   padding-inline:0; border-inline:0;
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
-/* Follow focus into a new subtask instead of retaining the original row's highlight. */
-.list.subtask-prompt-focus :is(.task.task-editing,.task-draft>.task) {
-  --hover-highlight-opacity:0
+/* The task, its subtasks and the subtask editor highlight as one panel while editing,
+   wherever focus is inside it. Each row's highlight also covers its separating borders. */
+.task.task-edit-panel { --hover-highlight-opacity:1 }
+.task.task-edit-panel>.task-highlight { inset-block-end:-1px }
+.task.task-edit-panel+.task.task-edit-panel>.task-highlight {
+  inset-block-start:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px)); border-radius:0
 }
-.list.subtask-prompt-focus .task-details-prompt:not(.has-value) {
+.task-inline-subtasks:not([inert]) .task-subtask-editor::before {
+  content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px;
+  background:var(--hover-highlight)
+}.list.subtask-prompt-focus .task-details-prompt:not(.has-value) {
   grid-template-rows:0fr; opacity:0
-}
-.task-subtask-prompt::before {
-  content:''; position:absolute; z-index:-1; pointer-events:none;
-  inset:0 -6px; border-radius:8px;
-  background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
-}
-.task-subtask-prompt:focus-within::before { opacity:1 }
-.task-subtask-prompt>.task-check { pointer-events:none }
+}.task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
   .task-screen-subtask-draft:not(.has-value))>.task-check>span {
   color:var(--task-placeholder)

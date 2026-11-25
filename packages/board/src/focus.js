@@ -36,15 +36,3 @@ export function syncPromptValue(input) {
 document.addEventListener('input', event => {
   if (event.target.matches?.('textarea')) syncPromptValue(event.target);
 }, true);
-
-let subtaskFocusList = null;
-export function syncSubtaskPromptFocus() {
-  const active = document.activeElement;
-  const list = active?.matches?.('.task-subtask-prompt textarea') ? active.closest('.list') : null;
-  if (list === subtaskFocusList) return;
-  subtaskFocusList?.classList.remove('subtask-prompt-focus');
-  list?.classList.add('subtask-prompt-focus');
-  subtaskFocusList = list;
-}
-document.addEventListener('focusin', syncSubtaskPromptFocus, true);
-document.addEventListener('focusout', () => queueMicrotask(syncSubtaskPromptFocus), true);

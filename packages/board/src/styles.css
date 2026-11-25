@@ -1088,9 +1088,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .task-inline-subtasks:not([inert]) .task-subtask-editor::before {
   content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px;
   background:var(--hover-highlight)
-}.list.subtask-prompt-focus .task-details-prompt:not(.has-value) {
-  grid-template-rows:0fr; opacity:0
-}.task-subtask-prompt>.task-check { pointer-events:none }
+}
+.task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
   .task-screen-subtask-draft:not(.has-value))>.task-check>span {
   color:var(--task-placeholder)

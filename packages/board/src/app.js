@@ -605,7 +605,7 @@ function showInlineReminderRow(card, task) {
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
 }
-// A set reminder shows as a pill with a remove button inside it.
+// A set reminder shows a remove button right after it.
 function renderReminderButton(button, reminder, clear) {
   const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
   button.querySelector('span').textContent = label;
@@ -672,8 +672,8 @@ function editTaskField(trigger) {
   if (!task) return;
   const subtaskParentId = parentForNewSubtasks(task, findList().tasks)?.id;
   closeMenu(false);
-  // Where the reminder chip was, for the pill to glide from.
-  const chipBefore = !reduce.matches && card.querySelector('.reminder-chip')?.getBoundingClientRect();
+  // Where the reminder chip's bell was, for the reminder row to glide from.
+  const chipBefore = !reduce.matches && card.querySelector('.reminder-chip>svg')?.getBoundingClientRect();
   showInlineReminderRow(card, task);
   holdReminderRow(card, Boolean(chipBefore));
   const titleField = card.querySelector('.task-title>.task-field');
@@ -747,8 +747,8 @@ function editTaskField(trigger) {
     activeInlineEdit = null;
     events.abort();
     const animate = !reduce.matches;
-    // A set reminder glides from the pill back to its chip.
-    const pillBefore = animate && reminderPill(card)?.getBoundingClientRect();
+    // A set reminder glides from the reminder row back to its chip.
+    const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
     holdReminderRow(card, Boolean(pillBefore));
     card.classList.remove('task-editing');
     if (invalid) showError(t.inlineTitleKept);
@@ -781,7 +781,8 @@ function editTaskField(trigger) {
       });
     }
     refreshSortedTaskCards(listId);
-    if (pillBefore) glideFrom(card.querySelector('.reminder-chip'), pillBefore);
+    const chip = pillBefore && card.querySelector('.reminder-chip');
+    if (chip) glideFrom(chip, pillBefore, chip.querySelector('svg'));
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
     else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
@@ -837,7 +838,8 @@ function editTaskField(trigger) {
   watchUntitledDraftUnload(editScope, titleInput,
     () => detailsInput.value.trim() !== task.details || readSubtasks?.().length, events.signal);
   if (prompt) prompt.inert = false;
-  if (chipBefore) glideFrom(reminderPill(card), chipBefore);
+  const pill = chipBefore && reminderPill(card);
+  if (pill) glideFrom(pill, chipBefore, pill.querySelector('svg'));
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }

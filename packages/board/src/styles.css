@@ -1907,14 +1907,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 }
 /* Reminders */
 .reminder-chip {
-  display:inline-flex; gap:6px; max-width:100%; min-height:28px; margin-block-start:6px; padding:3px 10px;
-  border:1px solid var(--line); border-radius:14px; color:var(--task-ink);
+  /* No outline: an icon and text like the task's other lines. The side padding, pulled back by the
+     margin, keeps the bell in line with the text and gives the hover highlight room. */
+  display:inline-flex; gap:6px; max-width:calc(100% + 8px); min-height:28px; margin-block-start:2px; margin-inline-start:-8px;
+  padding:3px 8px; border:0; color:var(--task-ink);
   font-size:13px; line-height:18px; position:relative; z-index:2; cursor:pointer
 }
 .reminder-chip svg { width:15px; height:15px }
 .reminder-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.reminder-chip::after { border-radius:inherit }
-.reminder-chip.is-overdue { color:var(--task-title-error); border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
+.reminder-chip.is-overdue { color:var(--task-title-error) }
 .task.completed .reminder-chip { color:var(--subtle) }
 .task-screen-reminder {
   display:flex; align-items:center; gap:4px; margin:10px 0 8px
@@ -2060,14 +2061,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   transition:grid-template-rows 200ms var(--ease),opacity 160ms ease,visibility 0s 200ms
 }
 .task-editing>.task-reminder-prompt { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s }
-/* A set reminder glides between its chip and the pill instead (board-motion.js). */
+/* A set reminder glides between its chip and this row instead (board-motion.js). */
 .task-reminder-prompt.is-instant { transition:none }
 .task-reminder-prompt.is-instant>div { overflow:visible }
 @starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
 .task-reminder-prompt>div { min-height:0; overflow:hidden }
-/* The clipping for the open and close motion reaches into the card's padding, so the pill's edge,
-   which sits left of the text column to line its icon up with the details icon, isn't cut off. */
-.task-reminder-prompt>div { margin-inline-start:-12px; padding-inline-start:12px }
 .task-inline-reminder {
   justify-content:flex-start; gap:calc(var(--task-ring-offset) - 8px); width:100%; min-height:32px; margin-top:2px;
   padding:0; border-radius:6px; color:var(--task-placeholder); font-size:14px; line-height:20px; text-align:start
@@ -2094,22 +2092,15 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-reminder-row { display:flex; align-items:center; min-width:0 }
 .task-reminder-row>.task-inline-reminder { flex:1 1 auto; min-width:0 }
 .task-inline-reminder-clear[hidden] { display:none }
-/* A set reminder is a pill, its icon where the row's icon was, with a remove button inside. */
-.task-reminder-row:has(>.task-inline-reminder.has-value) {
-  width:fit-content; max-width:100%; margin-block-start:4px; border:1px solid var(--line); border-radius:16px;
-  margin-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap) - var(--task-ring-offset) - 19px)
-}
-.task-text>.task-reminder-row:has(>.task-inline-reminder.has-value) { margin-inline-start:calc(-1 * var(--task-ring-offset) - 19px) }
-.task-reminder-row>.task-inline-reminder.has-value { flex:0 1 auto; width:auto; min-height:30px; margin:0; padding-inline:10px 4px; gap:8px; border-radius:16px 0 0 16px }
-.task-reminder-row>.task-inline-reminder.has-value>svg { margin-inline-start:0 }
-.task-reminder-row:has(>.task-inline-reminder.is-overdue) { border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
+/* A set reminder keeps the row's icon and text, with its remove button right after the text. */
+.task-reminder-row>.task-inline-reminder.has-value { flex:0 1 auto; width:auto }
 .task-reminder-row>.task-inline-reminder.is-overdue { color:var(--task-title-error) }
-/* The remove button takes the pill's colour, also on hover. */
+/* The remove button takes the reminder's colour, also on hover. */
 .task-reminder-row:has(>.task-inline-reminder.has-value) { color:var(--ink) }
 .task-reminder-row:has(>.task-inline-reminder.is-overdue) { color:var(--task-title-error) }
 .task-reminder-row>.task-inline-reminder-clear.icon-button,
 .mouse-hover .task-reminder-row>.task-inline-reminder-clear.icon-button:hover { color:inherit }
 .mouse-hover .task-reminder-row>.task-inline-reminder-clear:hover { background:var(--hover) }
-.task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-inline-end:2px }
+.task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-block-start:2px; margin-inline-start:4px }
 .task-inline-reminder-clear>svg { width:16px; height:16px }
 @media(prefers-reduced-motion:reduce) { .task-reminder-prompt { transition:none } }

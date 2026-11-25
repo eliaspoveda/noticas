@@ -14,7 +14,7 @@ import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusSubtaskInput, keyboardFocus, syncPromptValue, syncSubtaskPromptFocus } from './focus.js';
+import { focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import {
@@ -789,11 +789,7 @@ function editTaskField(trigger) {
     const [childCard] = childCards;
     if (subtaskEditor) {
       if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
-      collapseInlinePanel(subtaskEditor, () => {
-        subtaskEditor.remove();
-        // Removing a focused field does not reliably fire focusout.
-        syncSubtaskPromptFocus();
-      });
+      collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
     }
     refreshSortedTaskCards(listId);
     const chip = pillBefore && card.querySelector('.reminder-chip');

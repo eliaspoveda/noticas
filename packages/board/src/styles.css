@@ -2078,6 +2078,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .task-inline-reminder>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .task-inline-reminder.has-value { color:var(--ink) }
+/* Inside the highlighted task panel a second box reads as clutter, so hover only brightens the row. */
+.task-inline-reminder::after { display:none }
+.task-inline-reminder { transition:color var(--hover-highlight-transition) }
+.mouse-hover .task-inline-reminder:hover,.task-inline-reminder[aria-expanded="true"] { color:var(--ink) }
 .task-editing .reminder-chip { display:none }
 .task-draft p.task-field:has(>[name="details"])::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;

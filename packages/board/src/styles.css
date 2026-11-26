@@ -1082,6 +1082,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
    wherever focus is inside it. Each row's highlight also covers its separating borders.
    The panel's highlights are opaque so their overlaps at those borders don't show as dividers. */
 .task.task-edit-panel { --hover-highlight-opacity:1 }
+/* The next row (a sibling or the subtask prompt) brings its own top padding, so the edited subtask doesn't add a second one. */
+.task.task-editing.task-edit-panel[data-parent-task] { padding-block-end:0 }
 .task.task-edit-panel>.task-highlight,
 .task-inline-subtasks:not([inert]) .task-subtask-editor::before {
   background:linear-gradient(var(--hover-highlight) 0 0),var(--surface)

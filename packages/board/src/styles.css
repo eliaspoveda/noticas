@@ -1079,15 +1079,19 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
 /* The task, its subtasks and the subtask editor highlight as one panel while editing,
-   wherever focus is inside it. Each row's highlight also covers its separating borders. */
+   wherever focus is inside it. Each row's highlight also covers its separating borders.
+   The panel's highlights are opaque so their overlaps at those borders don't show as dividers. */
 .task.task-edit-panel { --hover-highlight-opacity:1 }
+.task.task-edit-panel>.task-highlight,
+.task-inline-subtasks:not([inert]) .task-subtask-editor::before {
+  background:linear-gradient(var(--hover-highlight) 0 0),var(--surface)
+}
 .task.task-edit-panel>.task-highlight { inset-block-end:-1px }
 .task.task-edit-panel+.task.task-edit-panel>.task-highlight {
   inset-block-start:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px)); border-radius:0
 }
 .task-inline-subtasks:not([inert]) .task-subtask-editor::before {
-  content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px;
-  background:var(--hover-highlight)
+  content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px
 }
 .task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,

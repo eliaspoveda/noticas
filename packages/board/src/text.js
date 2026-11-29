@@ -74,7 +74,6 @@ export const copy = {
   googleTasksDetail: 'Adds your Google Tasks lists to a new category. Nothing in your workspace is replaced.',
   googleTasksTakeout: 'Google Takeout', googleTasksStep1: 'Open', googleTasksStep1End: ', select only Tasks and create an export.',
   googleTasksStep2: 'Download the .zip file when it’s ready and choose it here. You don’t need to unzip it.',
-  googleTasksNote: 'Due dates become reminders. Google’s export leaves out repeat settings, so repeating tasks come over once.',
   chooseGoogleTasksFile: 'Choose Google Takeout file', googleTasksFileHint: 'The .zip from Google Takeout, or Tasks.json',
   googleTasksUnreadable: 'The file could not be read. Choose it again or download a new export.',
   importGoogleTasks: 'Import',

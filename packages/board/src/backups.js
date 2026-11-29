@@ -133,7 +133,7 @@ export function createBackups({
           <span class="backup-picker-hint" id="google-tasks-file-hint">${t.googleTasksFileHint}</span>
         </span>
       </label>
-      <p class="google-tasks-note" id="google-tasks-note">${t.googleTasksNote}</p>
+      <p class="google-tasks-note" id="google-tasks-note" hidden></p>
       <div class="danger-text backup-restore-error" role="alert"></div>`;
     const actions = `<button type="button" id="confirm-google-tasks" class="primary-button" disabled>${t.importGoogleTasks}</button>`;
     openPanel('backup.googleTasks', compactDialogHTML(t.googleTasks, content, actions, { wide: true, headerBack: true }));
@@ -150,7 +150,7 @@ export function createBackups({
       lists = null;
       confirm.disabled = true;
       error.textContent = '';
-      note.textContent = t.googleTasksNote;
+      note.hidden = true;
       const file = input.files[0];
       name.textContent = file?.name || t.chooseGoogleTasksFile;
       hint.textContent = file ? t.chooseAnotherFile : t.googleTasksFileHint;
@@ -169,7 +169,8 @@ export function createBackups({
       catch (err) { error.textContent = err.message; return; }
       lists = parsed;
       hint.textContent = [count(plan.lists, 'list'), count(plan.tasks, 'task'), `${plan.completed.toLocaleString('en')} completed`].join(' · ');
-      if (plan.leftOut) note.textContent = `${t.googleTasksLeftOut(plan.leftOut)} ${t.googleTasksNote}`;
+      note.textContent = plan.leftOut ? t.googleTasksLeftOut(plan.leftOut) : '';
+      note.hidden = !plan.leftOut;
       picker.dataset.state = 'ready';
       confirm.disabled = false;
     };

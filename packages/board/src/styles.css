@@ -876,6 +876,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
 }
+/* The tab's :hover rule outranks a :where() override, so clear it on the content that paints it. */
+:where(.mouse-hover body.has-category-tab-drag-ghost) .category-tab:not(.drag-ghost) .category-tab-content {
+  --hover-highlight-opacity:0
+}
 .task-highlight {
   /* The row's transparent border separates adjacent highlights. */
   inset-inline:-1px

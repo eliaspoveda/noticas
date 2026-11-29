@@ -9,6 +9,16 @@ export const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,
 export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
 export const taskMoveTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
 
+// A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping.
+export function growInSubtaskRow(row) {
+  if (reduce.matches) return;
+  const height = row.getBoundingClientRect().height;
+  row.animate([
+    { height: '0px', paddingBlock: '0px', borderBlockWidth: '0px', opacity: 0, overflow: 'hidden' },
+    { height: `${height}px`, opacity: 1, overflow: 'hidden' },
+  ], inlineEditTiming);
+}
+
 export function captureListTabs(strip) {
   const selected = strip.querySelector('.list-tab[aria-current]');
   const indicator = selected?.querySelector('.list-tab-indicator');

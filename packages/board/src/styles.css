@@ -2307,3 +2307,22 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-block-start:var(--space-0-5); margin-inline-start:var(--space-1) }
 .task-inline-reminder-clear>svg { width:16px; height:16px }
 @media(prefers-reduced-motion:reduce) { .task-reminder-prompt { transition:none } }
+.restore-warning {
+  display:grid; gap:var(--space-1); padding:var(--space-3) var(--space-3-5);
+  border-inline-start:3px solid var(--danger); background:color-mix(in srgb,var(--danger) 8%,transparent)
+}
+.restore-warning>strong { color:var(--danger); font-size:var(--text-md); font-weight:700 }
+.restore-warning>p { margin:0; color:var(--muted); font-size:var(--text-md); line-height:1.5; overflow-wrap:anywhere }
+.backup-picker {
+  position:relative; display:flex; align-items:center; gap:var(--space-3); min-height:64px; padding:var(--space-3) var(--space-4);
+  border:1px dashed var(--line); color:var(--muted); cursor:pointer
+}
+.backup-picker>svg { flex:none; width:24px; height:24px }
+.backup-picker-text { display:grid; gap:var(--space-0-5); min-width:0 }
+.backup-picker-name { color:var(--ink); font-size:var(--text-md); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.backup-picker-hint { font-size:var(--text-sm) }
+.mouse-hover .backup-picker:hover { border-color:var(--muted); background:var(--hover) }
+.backup-picker:has(>input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px }
+.backup-picker[data-state="ready"] { border-style:solid; border-color:var(--accent); color:var(--ink) }
+.backup-picker[data-state="ready"]>svg { color:var(--accent) }
+.backup-picker[data-state="invalid"] { border-style:solid; border-color:var(--danger) }

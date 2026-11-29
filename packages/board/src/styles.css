@@ -783,6 +783,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   inset-inline:calc(-1 * var(--task-add-highlight-outset))
     calc(-1 * (var(--task-add-menu-space) + var(--task-add-highlight-outset)))
 }
+.mouse-hover .list-head>.task-add-button:hover { color:var(--accent) }
 .completed-toggle::after,.search-history-row::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
 .board-navigation>.icon-button::after {
@@ -1158,6 +1159,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
 }
+/* Add task carries the accent that outlines floating menus, so it stands out from the tasks below. */
+.list-head>.task-add-button { color:var(--accent) }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 .task :is(h3,p) a { color:var(--ink); text-decoration:underline }

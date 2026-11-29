@@ -1,7 +1,8 @@
-import { MAX_WORKSPACE_BYTES, parseBackup, serializeBackup } from './core.js';
+import { GoogleTasksFileError, MAX_WORKSPACE_BYTES, parseBackup, parseGoogleTasks, readGoogleTasksFile, serializeBackup } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
+import { isAndroid } from './platform.js';
 
 // How long ago a backup was exported, in days, as people say it.
 export function exportedWhen(at, now = Date.now()) {
@@ -12,7 +13,10 @@ export function exportedWhen(at, now = Date.now()) {
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export function createBackups({ dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, storage = globalThis.localStorage }) {
+export function createBackups({
+  dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, planGoogleTasks, importGoogleTasks,
+  storage = globalThis.localStorage,
+}) {
   // Kept per device: the export happens here, and a synced workspace is shared with devices that made none.
   function lastExport() {
     let at = NaN;
@@ -112,10 +116,75 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     };
   }
 
-  return { download, exportWorkspace, showRestore, lastExport };
+  // Takes the Takeout download as it comes, so phones don't need a way to unzip it.
+  function showGoogleTasks() {
+    const link = `<a href="${TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleTasksTakeout}</a>`;
+    const content = `
+      <p class="dialog-description" id="google-tasks-detail">${t.googleTasksDetail}</p>
+      <ol class="google-tasks-steps">
+        <li>${t.googleTasksStep1} ${link}${t.googleTasksStep1End}</li>
+        <li>${t.googleTasksStep2}</li>
+      </ol>
+      <label class="backup-picker">
+        <input type="file" id="google-tasks-file" class="sr-only" accept=".zip,.json,application/zip,application/json" aria-describedby="google-tasks-detail google-tasks-file-hint">
+        ${icon('file')}
+        <span class="backup-picker-text">
+          <span class="backup-picker-name">${t.chooseGoogleTasksFile}</span>
+          <span class="backup-picker-hint" id="google-tasks-file-hint">${t.googleTasksFileHint}</span>
+        </span>
+      </label>
+      <p class="google-tasks-note" id="google-tasks-note">${t.googleTasksNote}</p>
+      <div class="danger-text backup-restore-error" role="alert"></div>`;
+    const actions = `<button type="button" id="confirm-google-tasks" class="primary-button" disabled>${t.importGoogleTasks}</button>`;
+    openPanel('backup.googleTasks', compactDialogHTML(t.googleTasks, content, actions, { wide: true, headerBack: true }));
+    const input = dialog.querySelector('#google-tasks-file');
+    const confirm = dialog.querySelector('#confirm-google-tasks');
+    const error = dialog.querySelector('[role="alert"]');
+    const note = dialog.querySelector('#google-tasks-note');
+    const picker = dialog.querySelector('.backup-picker');
+    const name = picker.querySelector('.backup-picker-name');
+    const hint = picker.querySelector('.backup-picker-hint');
+    let lists = null;
+    input.focus();
+    input.onchange = async () => {
+      lists = null;
+      confirm.disabled = true;
+      error.textContent = '';
+      note.textContent = t.googleTasksNote;
+      const file = input.files[0];
+      name.textContent = file?.name || t.chooseGoogleTasksFile;
+      hint.textContent = file ? t.chooseAnotherFile : t.googleTasksFileHint;
+      picker.dataset.state = file ? 'invalid' : '';
+      if (!file) return;
+      let parsed;
+      try { parsed = parseGoogleTasks(await readGoogleTasksFile(file)); }
+      catch (err) { parsed = err; }
+      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
+      if (parsed instanceof Error) {
+        error.textContent = parsed instanceof GoogleTasksFileError ? parsed.message : t.googleTasksUnreadable;
+        return;
+      }
+      let plan;
+      try { plan = planGoogleTasks(parsed); }
+      catch (err) { error.textContent = err.message; return; }
+      lists = parsed;
+      hint.textContent = [count(plan.lists, 'list'), count(plan.tasks, 'task'), `${plan.completed.toLocaleString('en')} completed`].join(' · ');
+      if (plan.leftOut) note.textContent = `${t.googleTasksLeftOut(plan.leftOut)} ${t.googleTasksNote}`;
+      picker.dataset.state = 'ready';
+      confirm.disabled = false;
+    };
+    confirm.onclick = () => {
+      if (!lists) return;
+      const message = importGoogleTasks(lists);
+      if (message) error.textContent = message;
+    };
+  }
+
+  return { download, exportWorkspace, showRestore, showGoogleTasks, lastExport };
 }
 
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';
+export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
 function summarize({ categories }) {
   const lists = categories.flatMap(category => category.lists);

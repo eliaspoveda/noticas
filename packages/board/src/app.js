@@ -1,6 +1,6 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, parentForNewSubtasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, importGoogleTasks,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -34,7 +34,7 @@ import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
 import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
-import { createBackups } from './backups.js';
+import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { icon } from './icons.js';
@@ -116,6 +116,8 @@ const backups = createBackups({
   dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   exportedKey: account.id ? `noticas.account.${account.id}.last-backup-export` : 'noticas.last-backup-export',
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
+  planGoogleTasks: lists => importGoogleTasks(state, lists),
+  importGoogleTasks: addGoogleTasks,
 });
 const categoryManager = document.querySelector('#category-manager');
 // Mirror dialog state on <body> so styles avoid `body:has(dialog[open])`, which makes Chrome
@@ -2415,6 +2417,18 @@ function restoreWorkspace(workspace) {
   announce(t.backupRestored);
 }
 
+// Planned again from the current state, which may have changed since the file was chosen.
+function addGoogleTasks(lists) {
+  let plan;
+  try { plan = importGoogleTasks(state, lists); }
+  catch (error) { return error.message; }
+  if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleTasksFailed;
+  closeDialog(true);
+  renderApp();
+  focusCategory();
+  announce(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
+}
+
 function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
   const list = app.querySelector(`[data-list="${listId}"]`);
   const section = list.querySelector('.completed-section');
@@ -2850,6 +2864,10 @@ document.addEventListener('click', event => {
     case 'backup.restore':
       activeInlineEdit?.();
       backups.showRestore(account.email);
+      break;
+    case 'backup.googleTasks':
+      activeInlineEdit?.();
+      backups.showGoogleTasks();
       break;
     case 'settings.backups': showBackups(); break;
     case 'settings.about':

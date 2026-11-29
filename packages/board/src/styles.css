@@ -873,7 +873,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.theme-card,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
-:where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab-actions>button,.list-head>button) {
+:where(.mouse-hover body.has-category-tab-drag-ghost) :is(.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
 }
 /* The tab's :hover rule outranks a :where() override, so clear it on the content that paints it. */
@@ -2034,7 +2034,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
   :root:not([data-platform="android"]) .task :is(h3,p) a { color:var(--accent); text-decoration:none }
-  :root:not([data-platform="android"]) .task :is(h3,p) a:hover { text-decoration:underline }
 }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }

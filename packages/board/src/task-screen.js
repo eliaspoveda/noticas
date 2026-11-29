@@ -17,6 +17,8 @@ export function showTaskScreen({
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
+  // A new task keeps an empty subtask field ready, like the inline draft on desktop.
+  const spareSubtask = isDraft && Boolean(subtaskParentId);
   dialog.inert = false;
   // Tasks open as a bottom sheet over the board.
   dialog.classList.add('task-sheet');
@@ -46,10 +48,10 @@ export function showTaskScreen({
         </div>
         <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
-          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId ? '' : ' hidden'}>
+          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
           </button>
-          <label class="task-screen-subtask-draft" hidden>
+          <label class="task-screen-subtask-draft"${spareSubtask ? '' : ' hidden'}>
             ${taskCheckHTML()}
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
@@ -197,15 +199,23 @@ export function showTaskScreen({
     if (child.id !== task.id) addSubtaskRow(child);
   }
 
-  function closeDraft() {
-    draftRow.hidden = true;
+  function clearDraft() {
     draft.value = '';
+    draft.enterKeyHint = 'done';
     syncPromptValue(draft);
-    addSubtask.hidden = false;
+    if (!autoSize) resizeTaskInput(draft);
     updateUnloadGuard?.();
   }
 
-  function commitDraft() {
+  function closeDraft() {
+    clearDraft();
+    if (spareSubtask) return;
+    draftRow.hidden = true;
+    addSubtask.hidden = false;
+  }
+
+  // `keepOpen` leaves the field open and empty for the next subtask, like Enter in the inline editor.
+  function commitDraft({ keepOpen = false } = {}) {
     if (draftRow.hidden) return true;
     const title = draft.value.trim();
     if (title) {
@@ -213,7 +223,10 @@ export function showTaskScreen({
       if (!isDraft && !apply({ type: 'task.subtask.add', taskId: subtaskParentId, ...subtask }, t.subtaskAdded)) return false;
       addSubtaskRow(subtask);
     }
-    closeDraft();
+    if (keepOpen && title) {
+      clearDraft();
+      draftRow.scrollIntoView({ block: 'nearest' });
+    } else closeDraft();
     return true;
   }
 
@@ -363,15 +376,21 @@ export function showTaskScreen({
     if (!autoSize) resizeTaskInput(draft);
     draft.focus();
   }, { signal });
-  draft.addEventListener('blur', commitDraft, { signal });
+  draft.addEventListener('blur', () => commitDraft(), { signal });
+  // The keyboard's Enter key reads Next while there's a subtask to add.
+  draft.addEventListener('input', () => { draft.enterKeyHint = draft.value.trim() ? 'next' : 'done'; }, { signal });
   draft.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (!commitDraft()) return;
+      // A typed subtask opens the next one; Enter on an empty field ends the run.
+      const typed = Boolean(draft.value.trim());
+      if (!commitDraft({ keepOpen: typed })) return;
+      if (typed) return;
       if (restoreSubtaskFocus) addSubtask.focus();
       else draft.blur();
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !spareSubtask) {
+      // The spare field of a new task leaves Escape to the sheet, like its other fields.
       event.preventDefault();
       closeDraft();
       addSubtask.focus();

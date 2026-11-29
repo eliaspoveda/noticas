@@ -20,7 +20,7 @@ import { attachTaskDrag } from './task-drag.js';
 import {
   animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
   captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
-  listSlideTiming, reduce, slideListTabs, taskMoveTiming,
+  growInSubtaskRow, listSlideTiming, reduce, slideListTabs, taskMoveTiming,
   reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
 import { account } from './account.js';
@@ -581,13 +581,7 @@ function watchSubtaskInputs(group, events) {
       if (input === inputs.at(-1) && input.value.trim()) addInput(true);
     }, { signal: events.signal });
     resizeTaskInput(input);
-    if (animate && !reduce.matches) {
-      const height = row.getBoundingClientRect().height;
-      row.animate([
-        { height: '0px', paddingBlock: '0px', borderBlockWidth: '0px', opacity: 0, overflow: 'hidden' },
-        { height: `${height}px`, opacity: 1, overflow: 'hidden' },
-      ], inlineEditTiming);
-    }
+    if (animate) growInSubtaskRow(row);
     return input;
   }
   group.replaceChildren();

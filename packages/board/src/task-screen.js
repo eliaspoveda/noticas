@@ -2,6 +2,7 @@ import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue } from './focus.js';
 import { icon } from './icons.js';
+import { growInSubtaskRow } from './board-motion.js';
 import { closeReminderPicker, describeRepeat, formatReminder, isOverdue, showReminderPicker } from './reminder-picker.js';
 import {
   button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
@@ -144,7 +145,7 @@ export function showTaskScreen({
     return true;
   }
 
-  function addSubtaskRow(subtask) {
+  function addSubtaskRow(subtask, { animate = false } = {}) {
     const row = document.createElement('li');
     row.className = spareSubtask ? 'task-screen-subtask task-screen-subtask-prompt' : 'task-screen-subtask';
     row.dataset.taskId = subtask.id;
@@ -190,7 +191,7 @@ export function showTaskScreen({
       field.addEventListener('input', () => {
         // The keyboard's Enter key reads Next while there's a subtask to add.
         field.enterKeyHint = field.value.trim() ? 'next' : 'done';
-        if (!row.nextElementSibling && field.value.trim()) addSubtaskRow(blankSubtask());
+        if (!row.nextElementSibling && field.value.trim()) addSubtaskRow(blankSubtask(), { animate: true });
       }, { signal });
     }
     check?.addEventListener('change', () => {
@@ -204,6 +205,7 @@ export function showTaskScreen({
     }, { signal });
     subtasks.append(row);
     if (!autoSize && dialog.open) resizeTaskInput(field);
+    if (animate) growInSubtaskRow(row);
   }
 
   for (const child of taskChildren(list.tasks, subtaskParentId ?? task.id)) {

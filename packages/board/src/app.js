@@ -2567,7 +2567,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
   let activeListId = listId;
   let addedId = null;
   const screen = showTaskScreen({
-    dialog: taskScreen, sourceCard: card, list, task, lists: category.lists, dismissOnBackdrop,
+    dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
     reminderHint: reminderHint(), onReminderSet: reminderSaved,
     create: addButton && ((destination, fields, { keepOpen = false } = {}) => {
       const id = addedId ? uid() : taskId;

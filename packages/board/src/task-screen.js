@@ -1,6 +1,5 @@
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
-import { animateTaskScreenFields } from './task-screen-motion.js';
 import { focusSubtaskInput, syncPromptValue } from './focus.js';
 import { icon } from './icons.js';
 import { closeReminderPicker, describeRepeat, formatReminder, isOverdue, showReminderPicker } from './reminder-picker.js';
@@ -10,7 +9,7 @@ import {
 } from './view.js';
 
 export function showTaskScreen({
-  dialog, sourceCard, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
+  dialog, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
   reminderHint = '', onReminderSet,
 }) {
   const isDraft = Boolean(create);
@@ -101,7 +100,6 @@ export function showTaskScreen({
   let saved = { title: task.title, details: task.details };
   let edited = false;
   let restoreSubtaskFocus = false;
-  let stopOpening;
   let closing = false;
   const events = new AbortController();
   const { signal } = events;
@@ -308,7 +306,6 @@ export function showTaskScreen({
     } else if (!commit()) return false;
     closing = true;
     updateUnloadGuard?.();
-    stopOpening?.();
     if (picker.open) picker.close();
     if (confirmation?.open) confirmation.close();
     const restored = restoreBoard(edited);
@@ -323,15 +320,10 @@ export function showTaskScreen({
       finish();
       return true;
     }
-
-    const returnsToSameList = !action && sourceCard?.dataset.listId === restored?.dataset.listId;
-    const destination = action === 'save' || returnsToSameList ? restored : null;
-    animateTaskScreenFields(dialog, destination, false);
-    // Keep the dialog in the top layer until the surface and fields have both finished moving.
+    // Keep the dialog in the top layer until the sheet has slid away.
     surface.inert = true;
     dialog.classList.add('task-screen-closing');
-    const fieldLayer = dialog.querySelector('.task-screen-flight');
-    const animations = [...surface.getAnimations(), ...(fieldLayer?.getAnimations({ subtree: true }) ?? [])];
+    const animations = surface.getAnimations();
     void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
     return true;
   }
@@ -452,10 +444,6 @@ export function showTaskScreen({
       if (event.target.matches('textarea')) resizeTaskInput(event.target);
     }, { signal });
     window.addEventListener('resize', resize, { signal });
-  }
-  stopOpening = animateTaskScreenFields(dialog, sourceCard, true);
-  for (const event of ['focusin', 'pointerdown']) {
-    dialog.addEventListener(event, () => stopOpening?.(), { signal, once: true });
   }
   return { back, close, isDraft, save: () => isDraft || commit() };
 }

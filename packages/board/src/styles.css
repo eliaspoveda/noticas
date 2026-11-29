@@ -1228,10 +1228,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen[open] { display:flex; flex-direction:column; animation:none }
 #task-screen::backdrop { background:transparent; pointer-events:none }
 .task-screen-surface { display:flex; flex:1; min-height:0; flex-direction:column; background:var(--paper) }
-.task-screen-flight { position:fixed; inset:0; overflow:hidden; pointer-events:none; user-select:none; z-index:2 }
-.task-screen-flight .task-check { margin:0; padding:0; height:auto }
-#task-screen .task-screen-flight .task-check > span { margin:0 }
-[data-task-flight-hidden] { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
   .task-screen-surface {
     opacity:0; transition:opacity 190ms ease-in
@@ -1512,17 +1508,18 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:4px 8px 4px 20px }
 #task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:4px 12px }
 @media(prefers-reduced-motion:no-preference) {
+  /* The sheet slides up from the bottom edge and back down, speeding up as it leaves. */
   #task-screen.task-sheet > .task-screen-surface {
-    transform:translateY(32px); transition:opacity 190ms ease-in, transform 190ms ease-in
+    opacity:1; transform:translateY(100%); transition:transform 200ms cubic-bezier(.3,0,1,1)
   }
   #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface {
-    transform:none; transition-duration:180ms; transition-timing-function:var(--ease)
+    transform:none; transition-duration:260ms; transition-timing-function:var(--ease)
   }
   @starting-style {
-    #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface { transform:translateY(32px) }
+    #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface { opacity:1; transform:translateY(100%) }
   }
-  #task-screen.task-sheet[open] { transition:background-color 180ms var(--ease) }
-  #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:190ms }
+  #task-screen.task-sheet[open] { transition:background-color 260ms var(--ease) }
+  #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:200ms; transition-timing-function:ease-in }
   @starting-style { #task-screen.task-sheet[open] { background:transparent } }
 }
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:24px 20px }

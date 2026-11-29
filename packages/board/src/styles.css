@@ -1100,7 +1100,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 .task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
-  .task-screen-subtask-draft:not(.has-value))>.task-check>span {
+  .task-screen-subtask-draft:not(.has-value),.task-screen-subtask-prompt:not(.has-value))>.task-check>span {
   color:var(--task-placeholder)
 }
 @media(max-width:720px) { .task-subtask-prompt { display:none } }

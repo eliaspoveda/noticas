@@ -29,7 +29,7 @@ document.addEventListener('focusin', () => {
 
 // Classes stand in for :has() checks on text fields, which made Chrome re-check ancestors
 // whenever cards were inserted into a large board.
-const promptRows = '.task-details-prompt,.task-subtask-prompt,.task-screen-subtask-draft';
+const promptRows = '.task-details-prompt,.task-subtask-prompt,.task-screen-subtask-draft,.task-screen-subtask-prompt';
 export function syncPromptValue(input) {
   input.closest?.(promptRows)?.classList.toggle('has-value', input.value !== '');
 }

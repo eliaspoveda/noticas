@@ -16,8 +16,9 @@ export function showTaskScreen({
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
-  // A new task keeps an empty subtask field ready, like the inline draft on desktop.
+  // A new task keeps an empty subtask line below the last one, like the inline draft on desktop.
   const spareSubtask = isDraft && Boolean(subtaskParentId);
+  const blankSubtask = () => ({ id: uid(), title: '', details: '', done: false });
   dialog.inert = false;
   // Tasks open as a bottom sheet over the board.
   dialog.classList.add('task-sheet');
@@ -50,7 +51,7 @@ export function showTaskScreen({
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
           </button>
-          <label class="task-screen-subtask-draft"${spareSubtask ? '' : ' hidden'}>
+          <label class="task-screen-subtask-draft" hidden>
             ${taskCheckHTML()}
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
           </label>
@@ -145,9 +146,10 @@ export function showTaskScreen({
 
   function addSubtaskRow(subtask) {
     const row = document.createElement('li');
-    row.className = 'task-screen-subtask';
+    row.className = spareSubtask ? 'task-screen-subtask task-screen-subtask-prompt' : 'task-screen-subtask';
     row.dataset.taskId = subtask.id;
-    row.innerHTML = `${taskCheckHTML(subtask)}
+    // Subtasks of a new task can't be completed before it's saved.
+    row.innerHTML = `${taskCheckHTML(spareSubtask ? undefined : subtask)}
       <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');
@@ -159,7 +161,7 @@ export function showTaskScreen({
       if (title !== saved.title) {
         if (!isDraft && !apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
         saved.title = title;
-        check.setAttribute('aria-label', taskToggleLabel(saved));
+        check?.setAttribute('aria-label', taskToggleLabel(saved));
       }
       if (field.value !== title) {
         field.value = title;
@@ -173,14 +175,25 @@ export function showTaskScreen({
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
       if (!commitTitle()) return;
-      if (!row.nextElementSibling && subtaskParentId) {
+      if (spareSubtask) {
+        const next = row.nextElementSibling?.querySelector('textarea');
+        if (next && field.value) focusSubtaskInput(next);
+        else field.blur();
+      } else if (!row.nextElementSibling && subtaskParentId) {
         addSubtask.hidden = true;
         draftRow.hidden = false;
         if (!autoSize) resizeTaskInput(draft);
         focusSubtaskInput(draft);
       } else field.blur();
     }, { signal });
-    check.addEventListener('change', () => {
+    if (spareSubtask) {
+      field.addEventListener('input', () => {
+        // The keyboard's Enter key reads Next while there's a subtask to add.
+        field.enterKeyHint = field.value.trim() ? 'next' : 'done';
+        if (!row.nextElementSibling && field.value.trim()) addSubtaskRow(blankSubtask());
+      }, { signal });
+    }
+    check?.addEventListener('change', () => {
       const message = check.checked ? t.taskCompleted : t.taskReopened;
       if (!isDraft && !apply({ type: 'task.toggle', taskId: saved.id }, message)) {
         check.checked = saved.done;
@@ -196,6 +209,7 @@ export function showTaskScreen({
   for (const child of taskChildren(list.tasks, subtaskParentId ?? task.id)) {
     if (child.id !== task.id) addSubtaskRow(child);
   }
+  if (spareSubtask) addSubtaskRow(blankSubtask());
 
   function clearDraft() {
     draft.value = '';
@@ -207,7 +221,6 @@ export function showTaskScreen({
 
   function closeDraft() {
     clearDraft();
-    if (spareSubtask) return;
     draftRow.hidden = true;
     addSubtask.hidden = false;
   }
@@ -245,6 +258,7 @@ export function showTaskScreen({
     reminder = null;
     renderReminder();
     closeDraft();
+    if (spareSubtask) addSubtaskRow(blankSubtask());
     clearTitleError();
     if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
     updateUnloadGuard?.();
@@ -381,8 +395,7 @@ export function showTaskScreen({
       if (typed) return;
       if (restoreSubtaskFocus) addSubtask.focus();
       else draft.blur();
-    } else if (event.key === 'Escape' && !spareSubtask) {
-      // The spare field of a new task leaves Escape to the sheet, like its other fields.
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       closeDraft();
       addSubtask.focus();

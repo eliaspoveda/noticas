@@ -21,13 +21,16 @@ export function showTaskScreen({
   const spareSubtask = isDraft && Boolean(subtaskParentId);
   const blankSubtask = () => ({ id: uid(), title: '', details: '', done: false });
   dialog.inert = false;
-  // Tasks open as a bottom sheet over the board.
+  // Tasks open as a bottom sheet over the board: a short one above the keyboard for a new task,
+  // and a full-height one for a saved task.
   dialog.classList.add('task-sheet');
+  dialog.classList.toggle('task-sheet-full', !isDraft);
   dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
         ${isDraft ? '' : `<header>
+          ${iconButton('task.screen-back', t.back, 'back', '', null)}
           ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>`}
         ${parent
@@ -61,7 +64,8 @@ export function showTaskScreen({
         ${workspaceLimitHTML}
       </div>
       ${storageWarningHTML('task-screen-warning')}
-      ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
+      ${isDraft ? button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')
+    : button('task.toggle-screen', task.done ? t.markUncompleted : t.markCompleted, null, 'primary-button fullscreen-primary-action')}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
@@ -82,7 +86,8 @@ export function showTaskScreen({
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const confirmation = dialog.querySelector('#task-discard-confirmation');
-  const saveButton = dialog.querySelector('[data-action="task.save"]');
+  // Saved tasks keep their edits as they go, so their main button completes them instead of saving.
+  const saveButton = dialog.querySelector('.fullscreen-primary-action');
   const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const parentLink = dialog.querySelector('[data-action="task.open-parent"]');
@@ -350,7 +355,11 @@ export function showTaskScreen({
   };
 
   title.addEventListener('input', () => { if (title.value.trim()) clearTitleError(); }, { signal });
-  saveButton.addEventListener('click', () => close('save'), { signal });
+  saveButton.addEventListener('click', () => {
+    if (isDraft) close('save');
+    else close('toggle');
+  }, { signal });
+  dialog.querySelector('[data-action="task.screen-back"]')?.addEventListener('click', back, { signal });
   // Tapping the dimmed board above the sheet: drafts work like Back, saved tasks keep their edits.
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;

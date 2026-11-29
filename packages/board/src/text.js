@@ -27,7 +27,7 @@ export const copy = {
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   taskTitleRequired: 'Enter a title before saving.',
   inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
-  taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',
+  taskCompleted: 'Task completed.', taskReopened: 'Task reopened.', markCompleted: 'Mark completed', markUncompleted: 'Mark uncompleted',
   subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtasksAdded: 'Subtasks added.',
   subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row or click away to save the task. Escape cancels.',
   firstTaskHint: 'Nothing here yet. Add a task to get started.',

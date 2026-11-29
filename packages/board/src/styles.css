@@ -1778,10 +1778,20 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
-.settings-value:has(>.theme-summary) { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-1) var(--space-3-5) }
-.theme-summary { display:inline-flex; align-items:center; gap:var(--space-1-5); white-space:nowrap }
-.theme-summary>svg { flex:none; width:14px; height:14px }
-.settings-theme { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px }
+.settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
+/* A tiny theme card the size of a mode button, sitting under its mode: the theme's background with its accent and
+   text colours as two lines. */
+.theme-swatch { display:block; flex:none; width:32px; height:32px; border:1px solid var(--line) }
+.theme-swatch>[data-palette] {
+  display:flex; flex-direction:column; justify-content:center; gap:5px; height:100%; padding-inline:7px; background:var(--paper)
+}
+.theme-swatch>[data-palette]::before,.theme-swatch>[data-palette]::after { content:""; height:3px; background:var(--highlight) }
+.theme-swatch>[data-palette]::after { width:70%; background:var(--task-ink) }
+.settings-theme {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px;
+  /* Leave room for the Themes row's chevron, so the light and dark buttons sit above their theme swatches. */
+  padding-inline-end:calc(var(--settings-chevron-space) + var(--space-3))
+}
 .theme-picker { display:flex; gap:var(--space-2) }
 .theme-option {
   display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--line); border-radius:0;
@@ -1818,8 +1828,9 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-preview-list>.theme-preview-add::after { width:45%; background:var(--highlight) }
 .theme-status { margin:var(--space-1-5) 0 0; font-size:var(--text-xs); line-height:1.6 }
 .theme-status:empty { display:none }
+.settings-page { --settings-chevron-space:9px }
 .settings-actions>button[aria-haspopup="dialog"]::before {
-  content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:3px;
+  content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:calc(var(--settings-chevron-space) - 6px);
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
 .settings-haptics {

@@ -89,9 +89,10 @@ export function backupsHTML({ hasRecoveryCopies, lastExport }) {
   return compactDialogHTML(t.backups, content, null, { headerBack: true });
 }
 
-// The chosen light and dark themes, each after its mode's icon.
+// The chosen light and dark themes as swatches in their own colours; their names stay for screen readers.
 function themeSummary(appearance) {
-  return ['light', 'dark'].map(mode => `<span class="theme-summary">${icon(themeIcons[mode])}<span class="sr-only">${t.modes[mode]}: </span>${t.colorThemes[appearance[mode]]}</span>`).join('');
+  return ['light', 'dark'].map(mode => `<span class="theme-swatch"><span data-palette="${appearance[mode]}" aria-hidden="true"></span>`
+    + `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span></span>`).join('');
 }
 
 // Each theme shows as a small board in its own colours: a list with Add task and two tasks.

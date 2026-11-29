@@ -766,7 +766,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 }
 @media (any-hover:hover) and (forced-colors:none) {
   .list-body { --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease }
-  .mouse-hover .list:hover>.list-body,
+  .mouse-hover body:not(.has-list-drag-ghost) .list:hover>.list-body,
   :root:not(.pointer-focus) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
 @supports selector(::-webkit-scrollbar-thumb) {

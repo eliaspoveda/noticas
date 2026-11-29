@@ -1250,8 +1250,17 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   --task-screen-check-column:22px;
   --task-screen-title-gap:16px;
   --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap));
-  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:56px;
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:56px; scrollbar-width:thin;
   padding:0 20px 20px; border-radius:20px; background:var(--surface)
+}
+/* Content cut off at the bottom fades out, and the fade goes as the end scrolls into view. */
+@property --task-screen-fade { syntax:'<length>'; inherits:false; initial-value:0px }
+@keyframes task-screen-fade { from { --task-screen-fade:32px } to { --task-screen-fade:0px } }
+@supports (animation-timeline:scroll()) {
+  .task-screen-panel {
+    mask-image:linear-gradient(#000 calc(100% - var(--task-screen-fade)), transparent);
+    animation:task-screen-fade linear both; animation-timeline:scroll(self); animation-range:calc(100% - 32px) 100%
+  }
 }
 .task-screen-surface:has(>.fullscreen-primary-action) {
   display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr); row-gap:8px

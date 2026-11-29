@@ -1496,6 +1496,13 @@ dialog.account-panel-dialog[open].dialog-closing {
   position:absolute; inset:6px 4px auto auto; margin:0; padding:0; background:none
 }
 #task-screen.task-sheet .task-screen-panel:has(>header) .task-screen-list { max-width:calc(100% - 40px) }
+/* A saved task fills the screen like a page, with Back and its options across the top. */
+#task-screen.task-sheet-full:not([data-short-viewport]) > .task-screen-surface { height:calc(100% - 24px) }
+#task-screen.task-sheet-full .task-screen-panel { flex:1 }
+#task-screen.task-sheet-full .task-screen-panel header {
+  position:sticky; inset:-12px auto auto; margin:-12px -20px 0; padding:4px 4px 0; background:var(--panel)
+}
+#task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
 #task-screen.task-sheet .task-screen-surface > .fullscreen-primary-action {
   align-self:flex-end; margin:4px 16px 12px; box-shadow:none
 }

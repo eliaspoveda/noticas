@@ -70,7 +70,9 @@
   font-family:var(--font);
   font-size:14px;
   color:var(--ink);
-  background:var(--paper)
+  background:var(--paper);
+  /* Every scrollbar takes the palette's thumb colour. Their size stays the browser's own, so they remain easy to see and grab. */
+  scrollbar-color:var(--scroll-thumb) transparent
 }
 /* Each palette sets these colours for light and dark. The default is Noticas's own: Omarchy's default dark theme
    (Tokyo Night) and Catppuccin Latte for light. A palette's name also scopes its colours to an element, which the

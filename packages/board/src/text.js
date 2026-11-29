@@ -58,6 +58,7 @@ export const copy = {
   haptics: 'Haptic feedback', hapticsDetail: 'Vibrate when you complete a task, drop an item or undo a deletion.',
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',
+  backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks. Keep one somewhere safe, or use it to move your lists to another device.',
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
   restoreWarning: 'Replaces your current workspace',
   restoreDetail: target => `${target}, including its undo history, will be replaced. Export a backup first if you want to keep a copy.`,

@@ -32,7 +32,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -113,7 +113,7 @@ const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
-  dialog, openPanel: openSettingsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
+  dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
 });
 const categoryManager = document.querySelector('#category-manager');
@@ -2300,7 +2300,7 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function settings(returnAction) {
-  openSettingsSurface(settingsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), haptics: state.haptics }),
+  openSettingsSurface(settingsHTML({ haptics: state.haptics }),
     returnAction ? 'back' : undefined);
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
@@ -2319,6 +2319,15 @@ function showAccountMenu(returnAction) {
 function openAccountDetails(action, content) {
   openSettingsSurface(content, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
+}
+function showBackups(returnAction) {
+  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length) }), returnAction ? 'back' : 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
+  focusSettingsRow(returnAction);
+}
+function openBackupsPanel(action, content) {
+  openSettingsSurface(content, 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showBackups(action);
 }
 function openSettingsPanel(action, content) {
   openSettingsSurface(content, 'forward');
@@ -2841,6 +2850,7 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showRestore(account.email);
       break;
+    case 'settings.backups': showBackups(); break;
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
@@ -2875,7 +2885,7 @@ document.addEventListener('click', event => {
       break;
     case 'backup.recovery':
       showRecoveryCopies({ sync, dialog, download: backups.download,
-        open: content => openSettingsPanel(action, content),
+        open: content => openBackupsPanel(action, content),
         confirm: content => openSettingsSurface(content, 'forward'),
         restore: content => openSettingsSurface(content, 'back'),
       });

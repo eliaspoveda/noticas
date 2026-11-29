@@ -27,7 +27,7 @@ export function accountMenuHTML() {
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-export function settingsHTML({ hasRecoveryCopies, haptics }) {
+export function settingsHTML({ haptics }) {
   const appearance = currentAppearance();
   const content = `<div class="settings-page">
     ${account.id ? `<section class="settings-actions">
@@ -53,10 +53,7 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
       <p class="theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
-      ${button('backup.export', t.exportBackup)}
-      <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
-      ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
-      ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
+      ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
     ${isAndroid ? `<section class="settings-actions">
       <h3>${t.deviceSettings}</h3>
@@ -73,6 +70,21 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
     </footer>
   </div>`;
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
+}
+
+export function backupsHTML({ hasRecoveryCopies }) {
+  const content = `<div class="settings-page backups-page">
+    <section class="backups-export">
+      <p class="dialog-description">${t.backupsDetail}</p>
+      <button type="button" data-action="backup.export" class="primary-button">${t.exportBackup}</button>
+      <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
+    </section>
+    <section class="settings-actions">
+      ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
+      ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
+    </section>
+  </div>`;
+  return compactDialogHTML(t.backups, content, null, { headerBack: true });
 }
 
 // The chosen light and dark themes, each after its mode's icon.

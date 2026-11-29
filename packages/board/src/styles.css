@@ -2326,3 +2326,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backup-picker[data-state="ready"] { border-style:solid; border-color:var(--accent); color:var(--ink) }
 .backup-picker[data-state="ready"]>svg { color:var(--accent) }
 .backup-picker[data-state="invalid"] { border-style:solid; border-color:var(--danger) }
+.backups-export { display:grid; justify-items:start; gap:var(--space-3) }
+.backups-export>.dialog-description { margin:0; line-height:1.5 }
+.backups-export>small:not([hidden]) { font-size:var(--text-xs); line-height:1.5 }

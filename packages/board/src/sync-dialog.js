@@ -154,7 +154,7 @@ export function showSyncDialog(options) {
 export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download }) {
   const recoveries = sync.recoveries();
   const content = recoveries.length ? `<section class="sync-recoveries" aria-label="${t.recoveryCopies}">
-      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} in Settings. Backup files are plain text.</p>
+      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} on the previous page. Backup files are plain text.</p>
       ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
         <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
         <small>${e(new Date(savedAt).toLocaleString())}</small></div>

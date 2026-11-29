@@ -885,8 +885,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   inset-inline:-1px
 }
 .task:not(.task-edit-panel)>.task-highlight { inset-block:-1px }
-/* Drop the old row's highlight at once, so moving between rows never crossfades through a dim gap. */
-:where(.mouse-hover) .task:not(:hover,.task-editing,.task-menu-open) .task-highlight { transition:none }
+/* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
+:where(.mouse-hover) .task:not(.task-editing,.task-menu-open) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
 .task[data-parent-task] .task-highlight {
   inset-inline-start:calc(var(--list-inset) - 10px);

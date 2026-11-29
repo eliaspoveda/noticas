@@ -40,7 +40,7 @@ import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPi
 import { icon } from './icons.js';
 import { isOverdue, refreshReminderChips, reminderChipHTML } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
-import { notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
+import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -382,6 +382,7 @@ function refreshStatus() {
   if (canReload) dragController?.cancel();
   refreshSyncStatus();
   refreshRecoveryReminder();
+  refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so their hints go once the first task exists.
   if (!firstTaskHint(state)) for (const hint of document.querySelectorAll?.('.list-empty-hint') ?? []) hint.remove();
 }
@@ -394,6 +395,20 @@ function hideRecoveryReminder() {
   const focused = app.querySelector('#recovery-reminder')?.contains(document.activeElement);
   showingRecoveryReminder = false;
   refreshRecoveryReminder();
+  refreshNotificationPrompt();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
+}
+// One banner at a time: the recovery code reminder goes first.
+function refreshNotificationPrompt() {
+  if (!sync) return;
+  const prompt = app.querySelector('#notification-prompt');
+  const show = !android && !showingRecoveryReminder && notificationPromptDue({ state, owner: account.id });
+  if (prompt && prompt.hidden === show) prompt.hidden = !show;
+}
+function hideNotificationPrompt() {
+  const focused = app.querySelector('#notification-prompt')?.contains(document.activeElement);
+  dismissNotificationPrompt(account.id);
+  refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
 function refreshSyncStatus() {
@@ -2676,7 +2691,12 @@ function reminderSaved(reminder) {
     android.requestNotifications();
     return;
   }
+  askForNotifications();
+}
+
+function askForNotifications() {
   void requestReminderPermission().then(permission => {
+    refreshNotificationPrompt();
     if (permission === 'granted') reminderPush?.receiveReminders();
     if (permission !== 'denied') return;
     const message = 'Allow notifications for Noticas to get reminders.';
@@ -2830,6 +2850,14 @@ document.addEventListener('click', event => {
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
+      break;
+    case 'notificationPrompt.enable':
+      hideNotificationPrompt();
+      askForNotifications();
+      break;
+    case 'notificationPrompt.dismiss':
+      hideNotificationPrompt();
+      announce('Dismissed. Noticas asks again when you set a reminder in this browser.');
       break;
     case 'recoveryReminder.dismiss':
       dismissRecoveryReminder(account.id);
@@ -3051,6 +3079,7 @@ if (sync) {
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
     refreshRecoveryReminder();
+    refreshNotificationPrompt();
   });
 }
 

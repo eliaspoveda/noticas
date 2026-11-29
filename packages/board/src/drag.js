@@ -91,7 +91,6 @@ function attachReorderDrag({
   const ghostMarker = lists ? 'list-drag-ghost' : tabs ? 'category-tab-drag-ghost' : category ? 'category-drag-ghost'
     : managedList ? 'list-reorder-drag-ghost' : '';
   const liftOffset = tabs ? 5 : 0;
-  const tilt = tabs ? ' rotate(1deg)' : '';
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs || listTabs ? itemSelector : '[data-drag]';
@@ -212,7 +211,7 @@ function attachReorderDrag({
     const { ghost, offsetX, offsetY } = drag;
     ghost.style.transform = lists
       ? liftedDragTransform(left, top, offsetX, offsetY)
-      : `translate3d(${left}px, ${top}px, 0)${tilt}`;
+      : `translate3d(${left}px, ${top}px, 0)`;
   }
   function move() {
     preview();

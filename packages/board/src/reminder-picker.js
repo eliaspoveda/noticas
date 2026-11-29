@@ -2,6 +2,7 @@ import { localDate, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
+import { weekStart as chosenWeekStart } from './week-start.js';
 
 export { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 
@@ -10,15 +11,6 @@ const dateFromParts = (year, month, day) => `${year}-${pad(month)}-${pad(day)}`;
 const partsOf = date => date.split('-').map(Number);
 const asDate = date => { const [y, m, d] = partsOf(date); return new Date(y, m - 1, d); };
 const addDays = (date, days) => { const d = asDate(date); d.setDate(d.getDate() + days); return localDate(d); };
-
-function firstWeekday() {
-  try {
-    const locale = new Intl.Locale(navigator.language);
-    const info = locale.getWeekInfo?.() ?? locale.weekInfo;
-    if (info?.firstDay) return info.firstDay % 7;
-  } catch { /* Fall back to Monday. */ }
-  return 1;
-}
 
 /** Reads typed times like 9, 930, 9:30, 9.30pm or 21:00. Returns '' for empty text and null when unreadable. */
 export function parseTime(text) {
@@ -59,7 +51,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   };
   let month = initialDate.slice(0, 7);
   let focusDate = initialDate;
-  const weekStart = firstWeekday();
+  const weekStart = chosenWeekStart();
   const ids = `reminder-${crypto.randomUUID().slice(0, 8)}`;
 
   const dialog = document.createElement('dialog');

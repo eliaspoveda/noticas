@@ -3,6 +3,8 @@ import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
+import { weekdayName } from './reminder-format.js';
+import { regionWeekStart, selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
@@ -51,6 +53,21 @@ export function settingsHTML({ haptics }) {
         <span>${t.themes}</span><span class="settings-value">${themeSummary(appearance)}</span>
       </button>
       <p class="theme-status danger-text" role="status"></p>
+    </section>
+    <section class="settings-actions">
+      <div class="settings-theme">
+        <span id="week-start-label">${t.weekStart}</span>
+        <div id="week-start-picker" class="theme-picker" role="radiogroup" aria-labelledby="week-start-label">
+          ${weekStartChoices.map(choice => {
+            const label = choice === 'auto' ? t.weekStartAuto(weekdayName(regionWeekStart())) : weekdayName(choice === 'monday' ? 1 : 0);
+            return `<label class="theme-option week-start-option" data-tooltip="${e(label)}">
+            <input type="radio" name="week-start" value="${choice}" class="sr-only" aria-label="${e(label)}"${choice === weekStartChoice() ? ' checked' : ''}>
+            <span aria-hidden="true">${t.weekStarts[choice]}</span>
+          </label>`;
+          }).join('')}
+        </div>
+      </div>
+      <p class="week-start-status theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
@@ -140,6 +157,13 @@ export function attachThemePicker(dialog) {
   for (const cards of dialog.querySelectorAll('.theme-cards')) {
     cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
   }
+}
+
+export function attachWeekStartPicker(dialog) {
+  const picker = dialog.querySelector('#week-start-picker');
+  if (!picker) return;
+  const status = dialog.querySelector('.week-start-status');
+  picker.onchange = ({ target }) => { status.textContent = selectWeekStart(target.value) ? '' : t.weekStartSaveFailed; };
 }
 
 export function updateSettingsTheme(dialog) {

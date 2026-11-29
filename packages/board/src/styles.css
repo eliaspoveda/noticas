@@ -1804,6 +1804,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   color:var(--muted); cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),box-shadow var(--duration-fast)
 }
 .theme-option svg { width:18px; height:18px }
+.week-start-option { width:auto; min-width:32px; padding-inline:var(--space-2); font-size:var(--text-sm) }
 .theme-option:has(input:checked) { --hover-highlight-opacity:0 }
 .theme-option:has(input:checked) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink) }
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }

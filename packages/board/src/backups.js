@@ -1,5 +1,6 @@
 import { MAX_WORKSPACE_BYTES, parseBackup, serializeBackup } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
+import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
 export function createBackups({ dialog, openPanel, restore, exportToFiles, announce, canExport }) {
@@ -28,15 +29,32 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
 
   function showRestore(email) {
     const content = `
-      <p id="restore-detail" class="dialog-description"><strong>${e(email || t.saved)}</strong><br>${t.restoreDetail}</p>
-      <div><label class="field-label" for="backup-file">${t.backupFile}</label>
-        <input type="file" id="backup-file" class="dialog-field" accept=".json,application/json" aria-describedby="restore-detail"></div>
+      <div class="restore-warning" id="restore-detail">
+        <strong>${t.restoreWarning}</strong>
+        <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
+      </div>
+      <label class="backup-picker">
+        <input type="file" id="backup-file" class="sr-only" accept=".json,application/json" aria-describedby="restore-detail backup-file-hint">
+        ${icon('file')}
+        <span class="backup-picker-text">
+          <span class="backup-picker-name">${t.chooseBackupFile}</span>
+          <span class="backup-picker-hint" id="backup-file-hint">${t.backupFileHint}</span>
+        </span>
+      </label>
       <div class="danger-text backup-restore-error" role="alert"></div>`;
     const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
     openPanel('backup.restore', compactDialogHTML(t.restoreFromBackup, content, actions, { wide: true, headerBack: true }));
     const input = dialog.querySelector('#backup-file');
     const confirm = dialog.querySelector('#confirm-restore');
     const error = dialog.querySelector('[role="alert"]');
+    const picker = dialog.querySelector('.backup-picker');
+    const name = picker.querySelector('.backup-picker-name');
+    const hint = picker.querySelector('.backup-picker-hint');
+    const show = (file, summary = t.backupFileHint, state = '') => {
+      name.textContent = file?.name || t.chooseBackupFile;
+      hint.textContent = summary;
+      picker.dataset.state = state;
+    };
     let workspace = null;
     input.focus();
     input.onchange = async () => {
@@ -44,6 +62,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
       confirm.disabled = true;
       error.textContent = '';
       const file = input.files[0];
+      show(file, file ? t.chooseAnotherFile : t.backupFileHint, file ? 'invalid' : '');
       if (!file) return;
       if (file.size > MAX_WORKSPACE_BYTES) {
         error.textContent = 'Choose a backup file of 1 MiB or smaller.';
@@ -57,6 +76,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
       }
       try { workspace = parseBackup(text); }
       catch (err) { error.textContent = err.message; return; }
+      show(file, summarize(workspace), 'ready');
       confirm.disabled = false;
     };
     confirm.onclick = () => {
@@ -67,4 +87,12 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
   }
 
   return { download, exportWorkspace, showRestore };
+}
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function summarize({ categories }) {
+  const lists = categories.flatMap(category => category.lists);
+  const tasks = lists.reduce((total, list) => total + list.tasks.length, 0);
+  return [count(categories.length, 'category', 'categories'), count(lists.length, 'list'), count(tasks, 'task')].join(' · ');
 }

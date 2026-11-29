@@ -221,7 +221,7 @@ dialog.signin-panel h2:focus { outline:none }
    filling the space under the text so the page stays one screen tall, and fading out at the bottom. */
 .landing-shot {
   overflow:hidden; border:1px solid var(--panel-line); border-radius:var(--panel-radius);
-  box-shadow:0 12px 40px light-dark(#0001,#0006)
+  box-shadow:none
 }
 .landing-shot img { display:block; width:100%; height:auto }
 @media (width <= 600px) {

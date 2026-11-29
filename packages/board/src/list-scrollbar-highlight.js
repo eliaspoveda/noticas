@@ -19,19 +19,25 @@ export function trackScrollbarHighlights(board) {
     if (!board.isConnected) return;
     const lists = new Map();
     const nextHighlights = new Set();
-    for (const highlight of highlights) {
+    // The open subtask editor highlights with the edit panel but has no fading highlight of its own to track.
+    const editors = [...board.querySelectorAll('.task-inline-subtasks:not([inert]) .task-subtask-editor')];
+    for (const highlight of [...highlights, ...editors]) {
+      const isEditor = highlight.matches('.task-subtask-editor');
       const body = highlight.closest('.list-body');
       if (!board.contains(body) || highlight.closest('.task-drop-placeholder')) {
         highlights.delete(highlight);
         continue;
       }
-      const isIndented = highlight.matches('.task[data-parent-task] > .task-highlight');
+      const isPanel = isEditor || highlight.matches('.task-edit-panel > .task-highlight');
+      const isIndented = !isPanel && highlight.matches('.task[data-parent-task] > .task-highlight');
       const isCompletedToggle = highlight.matches('.completed-toggle');
       const isSearchCue = highlight.matches('.search-target-cue');
-      const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : null);
-      const opacity = Number(style.opacity);
-      const fading = highlight.getAnimations({ subtree: isCompletedToggle })
-        .some(animation => isSearchCue || animation.transitionProperty === 'opacity');
+      const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : isEditor ? '::before' : null);
+      const opacity = isEditor ? 1 : Number(style.opacity);
+      // The editor grows in and out, so follow its size until it settles.
+      const fading = isEditor ? highlight.closest('.task-inline-subtasks').getAnimations().length > 0
+        : highlight.getAnimations({ subtree: isCompletedToggle })
+          .some(animation => isSearchCue || animation.transitionProperty === 'opacity');
       if (fading) schedule();
       else if (!opacity) highlights.delete(highlight);
       if (!opacity || style.visibility !== 'visible') continue;
@@ -50,7 +56,17 @@ export function trackScrollbarHighlights(board) {
       const y = top - bodyRect.top;
       // Paint the row and gutter together so their edges cannot round to different pixels.
       let band;
-      if (isIndented) {
+      if (isPanel) {
+        // The edit panel is opaque, so rows that overlap at their borders don't add up to brighter dividers.
+        const rtl = style.direction === 'rtl';
+        const x = rtl ? 0 : Math.max(0, left - bodyRect.left);
+        const width = rtl ? right - bodyRect.left : bodyRect.right - left;
+        const top = Math.floor(y), bandHeight = Math.ceil(y + height) - top;
+        if (width <= 0 || bandHeight <= 0) continue;
+        const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
+        const box = `${x}px ${top}px / ${width}px ${bandHeight}px no-repeat`;
+        band = `linear-gradient(${color},${color}) ${box},linear-gradient(var(--surface),var(--surface)) ${box}`;
+      } else if (isIndented) {
         const rtl = style.direction === 'rtl';
         const width = rtl ? right - bodyRect.left : bodyRect.right - left;
         if (width <= 0 || height <= 0) continue;

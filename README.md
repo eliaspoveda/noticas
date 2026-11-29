@@ -43,7 +43,16 @@ Requires Node.js 22+, JDK 17, and Android SDK Platform 36. From `apps/android`, 
 - **Hosted** (sign-in and sync; Gradle flavor `personal`): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`.
 - **Offline demo** (no sign-in; Gradle flavor `demo`): `./gradlew :app:assembleDemoLocal`.
 
-APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. Local builds use the debug signing key; keep it so updates install over the existing app.
+APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug signing key and are only for development.
+
+Release builds (`./gradlew :app:assemblePersonalRelease`, or `bundlePersonalRelease` for Google Play) are signed with the Noticas release key, the same key for Play and APK downloads so users can move between them. Android only installs an update signed with the key the app was installed with, so a lost key means no more updates: keep the keystore and its password backed up in two places. The key never goes in this repository; point Gradle to it in `~/.gradle/gradle.properties`:
+
+```properties
+noticasReleaseStoreFile=/path/to/noticas-release.jks
+noticasReleaseStorePassword=…
+```
+
+The key alias defaults to `noticas`; set `noticasReleaseKeyAlias` and `noticasReleaseKeyPassword` if yours differ. Without these properties, release builds come out unsigned.
 
 ## Hosted release
 

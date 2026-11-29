@@ -50,7 +50,7 @@ export const copy = {
   loadingListsOffline: 'You’re offline. Your lists will load when you reconnect.',
   theme: 'Theme', themes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
-  palette: 'Palette', palettes: { noticas: 'Noticas', kanagawa: 'Kanagawa' },
+  palette: 'Palette', palettes: { 'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa' },
   paletteSaveFailed: 'The palette could not be saved. It applies until you close or reload Noticas.',
   haptics: 'Haptic feedback', hapticsDetail: 'Vibrate when you complete a task, drop an item or undo a deletion.',
   back: 'Back', close: 'Close',

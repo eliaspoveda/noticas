@@ -13,7 +13,7 @@ export function currentTheme() {
 }
 
 export function currentPalette() {
-  return document.documentElement.dataset.palette || 'noticas';
+  return document.documentElement.dataset.palette || 'tokyo-night';
 }
 
 function isDark(theme) {
@@ -43,7 +43,7 @@ function stored(key, options, fallback) {
 }
 
 function restoreAppearance() {
-  applyAppearance(stored(themeKey, t.themes, 'auto'), stored(paletteKey, t.palettes, 'noticas'));
+  applyAppearance(stored(themeKey, t.themes, 'auto'), stored(paletteKey, t.palettes, 'tokyo-night'));
 }
 
 // Applies a choice and saves it. A square grows from the chosen option to reveal the new colours,

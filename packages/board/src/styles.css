@@ -74,10 +74,10 @@
   /* Every scrollbar takes the palette's thumb colour. Their size stays the browser's own, so they remain easy to see and grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
-/* Each palette sets these colours for light and dark. The default is Noticas's own: Omarchy's default dark theme
-   (Tokyo Night) and Catppuccin Latte for light. A palette's name also scopes its colours to an element, which the
-   palette picker uses to preview each one. */
-:root,[data-palette="noticas"] {
+/* Each palette sets these colours for light and dark. The default is Tokyo Night, Omarchy's default theme, which
+   takes Catppuccin Latte for light since Omarchy has no light Tokyo Night. A palette's name also scopes its colours
+   to an element, which the palette picker uses to preview each one. */
+:root,[data-palette="tokyo-night"] {
   --paper-light:#eff1f5;
   --paper-dark:#1a1b26;
   --paper:light-dark(var(--paper-light),var(--paper-dark));
@@ -110,16 +110,15 @@
   --warning:light-dark(#f7e6cc,#332b20);
   --warning-ink:light-dark(#8a5a12,#e0af68)
 }
-/* Kanagawa, by Tommaso Laurenzi (MIT): Wave for dark and Lotus for light. As in Omarchy's Kanagawa, the accent
-   is the text colour rather than a hue. A few of Lotus's inks are a shade darker than upstream so its text keeps
-   the contrast of the default palette. */
+/* Kanagawa, by Tommaso Laurenzi (MIT): Wave for dark and Lotus for light, each colour taken unchanged from it.
+   As in Omarchy's Kanagawa, the accent is the text colour rather than a hue. */
 [data-palette="kanagawa"] {
   --paper-light:#f2ecbc;
   --paper-dark:#1f1f28;
   --paper:light-dark(var(--paper-light),var(--paper-dark));
   --accent:light-dark(#545464,#dcd7ba);
   --ink:light-dark(#545464,#dcd7ba);
-  --muted:light-dark(#5d5c63,#b6b29d);
+  --muted:light-dark(#716e61,#938aa9);
   --line:light-dark(#a09cac,#363646);
   --surface:light-dark(#e5ddb0,#16161d);
   --hover:light-dark(#dcd5ac,#2a2a37);
@@ -127,24 +126,24 @@
   --panel:light-dark(#f2ecbc,#1f1f28);
   --panel-line:light-dark(#d5cea3,#2a2a37);
   --field-line:light-dark(#8a8980,#54546d);
-  --subtle:light-dark(#67645a,#938aa9);
+  --subtle:light-dark(#716e61,#938aa9);
   --task-ink:light-dark(#545464,#dcd7ba);
-  --task-placeholder:light-dark(#67645a,#7f7e76);
+  --task-placeholder:light-dark(#716e61,#727169);
   --hover-highlight:light-dark(#5454641a,#dcd7ba16);
   --scroll-thumb:light-dark(#a09cac,#54546d);
   --selected:light-dark(#d5cea3,#363646);
   --search-match-fill:light-dark(#de9800,#e6c384);
   --primary-ink:light-dark(#f2ecbc,#1f1f28);
-  --danger:light-dark(#a83a4b,#e46876);
-  --task-title-error:light-dark(#a83a4b,#e46876);
+  --danger:light-dark(#c84053,#e46876);
+  --task-title-error:light-dark(#c84053,#e46876);
   --danger-ink:light-dark(#f2ecbc,#1f1f28);
   --success:light-dark(#6f894e,#98bb6c);
-  --success-fill:light-dark(#dde3b4,#2b3328);
+  --success-fill:light-dark(#b7d0ae,#2b3328);
   --success-ink:light-dark(#f2ecbc,#1f1f28);
-  --discard:light-dark(#eccfb6,#43242b);
-  --discard-line:light-dark(#d9a594,#c34043);
+  --discard:light-dark(#d9a594,#43242b);
+  --discard-line:light-dark(#c84053,#c34043);
   --warning:light-dark(#f9d791,#49443c);
-  --warning-ink:light-dark(#6e5a2c,#e6c384)
+  --warning-ink:light-dark(#77713f,#e6c384)
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
@@ -1749,7 +1748,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 .settings-palette { display:grid; gap:10px; padding-block:6px 4px }
-.palette-picker { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:8px }
+.palette-picker { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:8px }
 .palette-option {
   display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; border:1px solid var(--line);
   color:var(--muted); cursor:pointer; transition:background 140ms,color 140ms,border-color 140ms

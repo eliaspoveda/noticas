@@ -660,7 +660,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
 .board-add-list {
-  display:none; flex:none; justify-content:flex-start; margin-block-start:6px; margin-inline-start:4px;
+  display:none; flex:none; justify-content:flex-start; margin-inline-start:4px;
   min-height:44px; padding:0 12px; border-radius:0; color:var(--muted); white-space:nowrap
 }
 .board-add-list svg { width:16px; height:16px }

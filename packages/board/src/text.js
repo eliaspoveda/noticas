@@ -31,7 +31,6 @@ export const copy = {
   subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtasksAdded: 'Subtasks added.',
   subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row or click away to save the task. Escape cancels.',
   firstTaskHint: 'Nothing here yet. Add a task to get started.',
-  firstTaskHintAndroid: 'Nothing here yet. Add a task, or share text or a link to Noticas from any app.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
   undoLatestListMove: 'Undo the most recent move for this list first.',
   undoListMoveMissingCategory: 'Restore the original category before undoing this move.',

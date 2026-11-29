@@ -1,7 +1,7 @@
 import { account } from './account.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { currentTheme, selectTheme } from './theme.js';
+import { currentPalette, currentTheme, selectPalette, selectTheme } from './theme.js';
 import { icon } from './icons.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
@@ -43,6 +43,16 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
           ${Object.keys(themeIcons).map(theme => `<label class="theme-option" data-tooltip="${t.themes[theme]}">
             <input type="radio" name="theme" value="${theme}" class="sr-only" aria-label="${t.themes[theme]}"${theme === currentTheme() ? ' checked' : ''}>
             ${icon(themeIcons[theme])}
+          </label>`).join('')}
+        </div>
+      </div>
+      <div class="settings-palette">
+        <span id="palette-label">${t.palette}</span>
+        <div id="palette-picker" class="palette-picker" role="radiogroup" aria-labelledby="palette-label">
+          ${Object.keys(t.palettes).map(palette => `<label class="palette-option">
+            <input type="radio" name="palette" value="${palette}" class="sr-only"${palette === currentPalette() ? ' checked' : ''}>
+            <span class="palette-swatch" data-palette="${palette}" aria-hidden="true"><i></i></span>
+            ${t.palettes[palette]}
           </label>`).join('')}
         </div>
       </div>
@@ -94,10 +104,17 @@ export function attachThemePicker(dialog) {
       status.textContent = saved ? '' : t.themeSaveFailed;
     });
   };
+  dialog.querySelector('#palette-picker').onchange = ({ target }) => {
+    selectPalette(target.value, target.closest('.palette-option'), saved => {
+      status.textContent = saved ? '' : t.paletteSaveFailed;
+    });
+  };
 }
 
 export function updateSettingsTheme(dialog) {
   if (!dialog.open) return;
-  const input = dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`);
-  if (input) input.checked = true;
+  for (const input of [dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`),
+    dialog.querySelector(`[name="palette"][value="${currentPalette()}"]`)]) {
+    if (input) input.checked = true;
+  }
 }

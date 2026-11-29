@@ -42,50 +42,18 @@
   font-display:swap;
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
 }
-/* Omarchy's look: its default dark theme (Tokyo Night), Catppuccin Latte for light,
-   square corners, JetBrains Mono, and panels framed by the accent instead of shadowed,
+/* Omarchy's look: square corners, JetBrains Mono, and panels framed by the accent instead of shadowed,
    the way Hyprland frames the active window. */
 :root {
   color-scheme:light dark;
   --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace;
-  --paper-light:#eff1f5;
-  --paper-dark:#1a1b26;
-  --paper:light-dark(var(--paper-light),var(--paper-dark));
-  --accent:light-dark(#1e66f5,#7aa2f7);
-  --ink:light-dark(#4c4f69,#c0caf5);
-  --muted:light-dark(#5c5f77,#a9b1d6);
-  --line:light-dark(#acb0be,#414868);
-  --surface:light-dark(#e6e9ef,#16161e);
-  --hover:light-dark(#dce0e8,#24283b);
-  --control-hover:light-dark(#ccd0da,#292e42);
-  --panel:light-dark(#eff1f5,#1a1b26);
-  --panel-line:light-dark(#ccd0da,#292e42);
   --panel-radius:0;
   --panel-shadow:0 0 0 2px var(--accent);
-  --field-line:light-dark(#8c8fa1,#565f89);
-  --subtle:light-dark(#6c6f85,#9aa5ce);
-  --task-ink:light-dark(#4c4f69,#a9b1d6);
-  --task-placeholder:light-dark(#6c6f85,#737aa2);
-  --hover-highlight:light-dark(#4c4f691a,#c0caf516);
   --hover-highlight-transition:100ms ease;
-  --scroll-thumb:light-dark(#9ca0b0,#565f89);
   --scrollbar-thumb-size:4px;
   --focus:var(--accent);
-  --selected:light-dark(#ccd0da,#292e42);
-  --search-match-fill:light-dark(#df8e1d,#e0af68);
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
   --primary-fill:var(--accent);
-  --primary-ink:light-dark(#eff1f5,#1a1b26);
-  --danger:light-dark(#d20f39,#f7768e);
-  --task-title-error:light-dark(#d20f39,#f7768e);
-  --danger-ink:light-dark(#eff1f5,#1a1b26);
-  --success:light-dark(#40a02b,#9ece6a);
-  --success-fill:light-dark(#dcefd6,#1f2a1d);
-  --success-ink:light-dark(#eff1f5,#1a1b26);
-  --discard:light-dark(#f6dbe0,#2d202a);
-  --discard-line:light-dark(#d97a8c,#a8566a);
-  --warning:light-dark(#f7e6cc,#332b20);
-  --warning-ink:light-dark(#8a5a12,#e0af68);
   --toast:var(--panel);
   --toast-ink:var(--ink);
   --toast-control:var(--muted);
@@ -103,6 +71,78 @@
   font-size:14px;
   color:var(--ink);
   background:var(--paper)
+}
+/* Each palette sets these colours for light and dark. The default is Noticas's own: Omarchy's default dark theme
+   (Tokyo Night) and Catppuccin Latte for light. A palette's name also scopes its colours to an element, which the
+   palette picker uses to preview each one. */
+:root,[data-palette="noticas"] {
+  --paper-light:#eff1f5;
+  --paper-dark:#1a1b26;
+  --paper:light-dark(var(--paper-light),var(--paper-dark));
+  --accent:light-dark(#1e66f5,#7aa2f7);
+  --ink:light-dark(#4c4f69,#c0caf5);
+  --muted:light-dark(#5c5f77,#a9b1d6);
+  --line:light-dark(#acb0be,#414868);
+  --surface:light-dark(#e6e9ef,#16161e);
+  --hover:light-dark(#dce0e8,#24283b);
+  --control-hover:light-dark(#ccd0da,#292e42);
+  --panel:light-dark(#eff1f5,#1a1b26);
+  --panel-line:light-dark(#ccd0da,#292e42);
+  --field-line:light-dark(#8c8fa1,#565f89);
+  --subtle:light-dark(#6c6f85,#9aa5ce);
+  --task-ink:light-dark(#4c4f69,#a9b1d6);
+  --task-placeholder:light-dark(#6c6f85,#737aa2);
+  --hover-highlight:light-dark(#4c4f691a,#c0caf516);
+  --scroll-thumb:light-dark(#9ca0b0,#565f89);
+  --selected:light-dark(#ccd0da,#292e42);
+  --search-match-fill:light-dark(#df8e1d,#e0af68);
+  --primary-ink:light-dark(#eff1f5,#1a1b26);
+  --danger:light-dark(#d20f39,#f7768e);
+  --task-title-error:light-dark(#d20f39,#f7768e);
+  --danger-ink:light-dark(#eff1f5,#1a1b26);
+  --success:light-dark(#40a02b,#9ece6a);
+  --success-fill:light-dark(#dcefd6,#1f2a1d);
+  --success-ink:light-dark(#eff1f5,#1a1b26);
+  --discard:light-dark(#f6dbe0,#2d202a);
+  --discard-line:light-dark(#d97a8c,#a8566a);
+  --warning:light-dark(#f7e6cc,#332b20);
+  --warning-ink:light-dark(#8a5a12,#e0af68)
+}
+/* Kanagawa, by Tommaso Laurenzi (MIT): Wave for dark and Lotus for light. As in Omarchy's Kanagawa, the accent
+   is the text colour rather than a hue. A few of Lotus's inks are a shade darker than upstream so its text keeps
+   the contrast of the default palette. */
+[data-palette="kanagawa"] {
+  --paper-light:#f2ecbc;
+  --paper-dark:#1f1f28;
+  --paper:light-dark(var(--paper-light),var(--paper-dark));
+  --accent:light-dark(#545464,#dcd7ba);
+  --ink:light-dark(#545464,#dcd7ba);
+  --muted:light-dark(#5d5c63,#b6b29d);
+  --line:light-dark(#a09cac,#363646);
+  --surface:light-dark(#e5ddb0,#16161d);
+  --hover:light-dark(#dcd5ac,#2a2a37);
+  --control-hover:light-dark(#d5cea3,#363646);
+  --panel:light-dark(#f2ecbc,#1f1f28);
+  --panel-line:light-dark(#d5cea3,#2a2a37);
+  --field-line:light-dark(#8a8980,#54546d);
+  --subtle:light-dark(#67645a,#938aa9);
+  --task-ink:light-dark(#545464,#dcd7ba);
+  --task-placeholder:light-dark(#67645a,#7f7e76);
+  --hover-highlight:light-dark(#5454641a,#dcd7ba16);
+  --scroll-thumb:light-dark(#a09cac,#54546d);
+  --selected:light-dark(#d5cea3,#363646);
+  --search-match-fill:light-dark(#de9800,#e6c384);
+  --primary-ink:light-dark(#f2ecbc,#1f1f28);
+  --danger:light-dark(#a83a4b,#e46876);
+  --task-title-error:light-dark(#a83a4b,#e46876);
+  --danger-ink:light-dark(#f2ecbc,#1f1f28);
+  --success:light-dark(#6f894e,#98bb6c);
+  --success-fill:light-dark(#dde3b4,#2b3328);
+  --success-ink:light-dark(#f2ecbc,#1f1f28);
+  --discard:light-dark(#eccfb6,#43242b);
+  --discard-line:light-dark(#d9a594,#c34043);
+  --warning:light-dark(#f9d791,#49443c);
+  --warning-ink:light-dark(#6e5a2c,#e6c384)
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
@@ -134,7 +174,7 @@ button {
   touch-action:manipulation;
   transition:background 140ms,box-shadow 140ms,color 140ms
 }
-:where(button,.theme-option,.settings-haptics) {
+:where(button,.theme-option,.palette-option,.settings-haptics) {
   position:relative; isolation:isolate; --hover-highlight-opacity:0
 }
 button:disabled { cursor:default; opacity:.4 }
@@ -191,7 +231,7 @@ a { color:inherit; text-underline-offset:3px }
 /* A shade darker than the board, so the screenshot of it stands out from the page. */
 .signin-landing { --landing-width:min(100%,480px); background:var(--surface) }
 .landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:16px; width:var(--landing-width); margin:0 auto 24px }
-.landing-sign-in { min-height:44px; margin-inline-end:-12px; padding-inline:12px; border-radius:0; color:var(--ink); font-size:15px; font-weight:600 }
+.landing-sign-in { min-height:48px; margin-inline-end:-16px; padding-inline:16px; border-radius:0; color:var(--ink); font-size:17px; font-weight:600 }
 .mouse-hover .landing-sign-in:hover { background:var(--hover) }
 .landing-layout { display:grid; gap:56px; align-items:center; width:var(--landing-width); margin:auto }
 .landing-copy { display:grid; gap:28px; container-type:inline-size }
@@ -203,7 +243,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-points li { display:grid; grid-template-columns:20px 1fr; gap:12px }
 /* The same tick a done task shows. */
 .landing-points svg { width:20px; height:20px; margin-top:2.75px; stroke-width:2.2; color:var(--task-ink) }
-.landing-points strong { color:var(--ink); font-weight:600 }
+.landing-points strong { color:var(--accent); font-weight:600 }
 .landing-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:12px }
 .landing-actions button { min-height:48px; padding-inline:24px; font-weight:600 }
 /* Sign in and Create account open over the landing page: a floating panel, or the whole screen on phones. */
@@ -762,7 +802,7 @@ input.list-title-input[type="text"] {
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-highlight,
-:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.settings-haptics)::after {
+:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.palette-option,.settings-haptics)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
@@ -798,7 +838,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
-  .search-history-row,.theme-option,.settings-haptics:has(input:enabled)
+  .search-history-row,.theme-option,.palette-option,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
 :where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
@@ -1706,6 +1746,23 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-option:has(input:checked) { background:color-mix(in srgb,var(--ink) 12%,transparent); color:var(--ink); box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent) }
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+.settings-palette { display:grid; gap:10px; padding-block:6px 4px }
+.palette-picker { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:8px }
+.palette-option {
+  display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; border:1px solid var(--line);
+  color:var(--muted); cursor:pointer; transition:background 140ms,color 140ms,border-color 140ms
+}
+.palette-option:has(input:checked) {
+  --hover-highlight-opacity:0; border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
+}
+:where(.mouse-hover) .palette-option:not(:has(input:checked)):hover { color:var(--ink) }
+:where(:root:not(.pointer-focus)) .palette-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+/* A preview of the palette in the current theme: its accent on its background. */
+.palette-swatch {
+  display:flex; flex:none; width:30px; height:20px; padding:4px;
+  border:1px solid var(--line); background:var(--paper)
+}
+.palette-swatch>i { flex:1; background:var(--accent) }
 .theme-status { margin:6px 0 0; font-size:12px; line-height:1.6 }
 .theme-status:empty { display:none }
 .settings-actions>button[aria-haspopup="dialog"]::before {
@@ -2211,10 +2268,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .list { border-color:var(--panel-line) }
 .list-head h2 { font-size:15px; font-weight:700 }
 .primary-button {
-  border:1px solid var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent);
+  border:1px solid var(--accent); background:color-mix(in srgb,var(--accent) 8%,transparent);
   color:var(--ink); font-weight:700
 }
-.mouse-hover .primary-button:enabled:hover { background:color-mix(in srgb,var(--accent) 26%,transparent) }
+.mouse-hover .primary-button:enabled:hover { background:color-mix(in srgb,var(--accent) 16%,transparent) }
 .secondary-button { border-color:var(--line); color:var(--muted) }
 .mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }

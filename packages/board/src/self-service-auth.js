@@ -33,7 +33,7 @@ export function pendingEmailCode() {
   } catch { return null; }
 }
 
-function rememberPendingCode(email, type) {
+export function rememberPendingCode(email, type) {
   try { localStorage.setItem(pendingCodeKey, JSON.stringify({ email, type, sentAt: Date.now() })); }
   catch { /* The code screen just won't come back after a reload. */ }
 }

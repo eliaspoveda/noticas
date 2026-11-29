@@ -71,79 +71,89 @@
   font-size:14px;
   color:var(--ink);
   background:var(--paper);
-  /* Every scrollbar takes the palette's thumb colour. Their size stays the browser's own, so they remain easy to see and grab. */
+  /* Every scrollbar takes the theme's thumb colour. Their size stays the browser's own, so they remain easy to see and grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
-/* Each palette sets these colours for light and dark. The default is Tokyo Night, Omarchy's default theme, which
-   takes Catppuccin Latte for light since Omarchy has no light Tokyo Night. A palette's name also scopes its colours
-   to an element, which the palette picker uses to preview each one. */
-:root,[data-palette="tokyo-night"] {
-  --paper-light:#eff1f5;
-  --paper-dark:#1a1b26;
-  --paper:light-dark(var(--paper-light),var(--paper-dark));
-  --accent:light-dark(#1e66f5,#7aa2f7);
-  --ink:light-dark(#4c4f69,#c0caf5);
-  --muted:light-dark(#5c5f77,#a9b1d6);
-  --line:light-dark(#acb0be,#414868);
-  --surface:light-dark(#e6e9ef,#16161e);
-  --hover:light-dark(#dce0e8,#24283b);
-  --control-hover:light-dark(#ccd0da,#292e42);
-  --panel:light-dark(#eff1f5,#1a1b26);
-  --panel-line:light-dark(#ccd0da,#292e42);
-  --field-line:light-dark(#8c8fa1,#565f89);
-  --subtle:light-dark(#6c6f85,#9aa5ce);
-  --task-ink:light-dark(#4c4f69,#a9b1d6);
-  --task-placeholder:light-dark(#6c6f85,#737aa2);
-  --hover-highlight:light-dark(#4c4f691a,#c0caf516);
-  --scroll-thumb:light-dark(#9ca0b0,#565f89);
-  --selected:light-dark(#ccd0da,#292e42);
-  --search-match-fill:light-dark(#df8e1d,#e0af68);
-  --primary-ink:light-dark(#eff1f5,#1a1b26);
-  --danger:light-dark(#d20f39,#f7768e);
-  --task-title-error:light-dark(#d20f39,#f7768e);
-  --danger-ink:light-dark(#eff1f5,#1a1b26);
-  --success:light-dark(#40a02b,#9ece6a);
-  --success-fill:light-dark(#dcefd6,#1f2a1d);
-  --success-ink:light-dark(#eff1f5,#1a1b26);
-  --discard:light-dark(#f6dbe0,#2d202a);
-  --discard-line:light-dark(#d97a8c,#a8566a);
-  --warning:light-dark(#f7e6cc,#332b20);
-  --warning-ink:light-dark(#8a5a12,#e0af68)
+/* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
+   colours come only from those roles, so adding a theme is copying its file. A theme's name also scopes its colours
+   to an element, which the theme picker uses to preview each one. */
+:root,[data-palette] {
+  --paper:var(--theme-background);
+  --panel:var(--theme-background);
+  --surface:var(--theme-dark-background);
+  --hover:var(--theme-lighter-background);
+  --control-hover:var(--theme-selection);
+  --panel-line:var(--theme-selection);
+  --selected:var(--theme-selection);
+  --line:var(--theme-muted);
+  --field-line:var(--theme-dark-foreground);
+  --scroll-thumb:var(--theme-dark-foreground);
+  --task-placeholder:var(--theme-dark-foreground);
+  --ink:var(--theme-foreground);
+  --task-ink:var(--theme-foreground);
+  --task-detail-ink:var(--theme-foreground);
+  /* Secondary text is the foreground faded toward the background, so it always sits below the main text. */
+  --muted:color-mix(in srgb,var(--theme-foreground) 90%,var(--theme-background));
+  --subtle:color-mix(in srgb,var(--theme-foreground) 80%,var(--theme-background));
+  --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
+  --accent:var(--theme-accent);
+  /* What should stand out from the tasks, such as Add task. */
+  --highlight:var(--theme-accent);
+  --primary-ink:var(--theme-background);
+  --danger:var(--theme-red);
+  --task-title-error:var(--theme-red);
+  --danger-ink:var(--theme-background);
+  --success:var(--theme-green);
+  --success-ink:var(--theme-background);
+  --search-match-fill:var(--theme-yellow);
+  /* Notices take a tint of their colour behind the main text. */
+  --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
+  --discard:color-mix(in srgb,var(--theme-red) 16%,var(--theme-background));
+  --discard-line:var(--theme-red);
+  --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
+  --warning-ink:var(--theme-foreground)
 }
-/* Kanagawa, by Tommaso Laurenzi (MIT): Wave for dark and Lotus for light, each colour taken unchanged from it.
-   As in Omarchy's Kanagawa, the accent is the text colour rather than a hue. */
+/* Until the saved theme loads, the defaults' background and text follow the system. */
+:root:not([data-palette]) {
+  --theme-background:light-dark(#eff1f5,#1a1b26);
+  --theme-foreground:light-dark(#4c4f69,#a9b1d6)
+}
+[data-palette="catppuccin-latte"] {
+  --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
+  --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
+  --theme-foreground:#4c4f69; --theme-dark-foreground:#9ca0b0;
+  --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b
+}
+[data-palette="rose-pine"] {
+  --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
+  --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
+  --theme-foreground:#575279; --theme-dark-foreground:#9893a5;
+  --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983
+}
+[data-palette="flexoki-light"] {
+  --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
+  --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
+  --theme-foreground:#100f0f; --theme-dark-foreground:#878580;
+  --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39
+}
+[data-palette="tokyo-night"] {
+  --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
+  --theme-background:#1a1b26; --theme-dark-background:#13141c; --theme-lighter-background:#24283b;
+  --theme-foreground:#a9b1d6; --theme-dark-foreground:#565f89;
+  --theme-red:#f7768e; --theme-yellow:#e0af68; --theme-green:#9ece6a
+}
+[data-palette="gruvbox"] {
+  --theme-accent:#7daea3; --theme-selection:#504945; --theme-muted:#665c54;
+  --theme-background:#282828; --theme-dark-background:#1e1e1e; --theme-lighter-background:#3c3836;
+  --theme-foreground:#d4be98; --theme-dark-foreground:#7c6f64;
+  --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665
+}
+/* Omarchy's Kanagawa uses the text colour as its accent. */
 [data-palette="kanagawa"] {
-  --paper-light:#f2ecbc;
-  --paper-dark:#1f1f28;
-  --paper:light-dark(var(--paper-light),var(--paper-dark));
-  --accent:light-dark(#545464,#dcd7ba);
-  --ink:light-dark(#545464,#dcd7ba);
-  --muted:light-dark(#716e61,#938aa9);
-  --line:light-dark(#a09cac,#363646);
-  --surface:light-dark(#e5ddb0,#16161d);
-  --hover:light-dark(#dcd5ac,#2a2a37);
-  --control-hover:light-dark(#d5cea3,#363646);
-  --panel:light-dark(#f2ecbc,#1f1f28);
-  --panel-line:light-dark(#d5cea3,#2a2a37);
-  --field-line:light-dark(#8a8980,#54546d);
-  --subtle:light-dark(#716e61,#938aa9);
-  --task-ink:light-dark(#545464,#dcd7ba);
-  --task-placeholder:light-dark(#716e61,#727169);
-  --hover-highlight:light-dark(#5454641a,#dcd7ba16);
-  --scroll-thumb:light-dark(#a09cac,#54546d);
-  --selected:light-dark(#d5cea3,#363646);
-  --search-match-fill:light-dark(#de9800,#e6c384);
-  --primary-ink:light-dark(#f2ecbc,#1f1f28);
-  --danger:light-dark(#c84053,#e46876);
-  --task-title-error:light-dark(#c84053,#e46876);
-  --danger-ink:light-dark(#f2ecbc,#1f1f28);
-  --success:light-dark(#6f894e,#98bb6c);
-  --success-fill:light-dark(#b7d0ae,#2b3328);
-  --success-ink:light-dark(#f2ecbc,#1f1f28);
-  --discard:light-dark(#d9a594,#43242b);
-  --discard-line:light-dark(#c84053,#c34043);
-  --warning:light-dark(#f9d791,#49443c);
-  --warning-ink:light-dark(#77713f,#e6c384)
+  --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
+  --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
+  --theme-foreground:#dcd7ba; --theme-dark-foreground:#727169;
+  --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
@@ -175,7 +185,7 @@ button {
   touch-action:manipulation;
   transition:background 140ms,box-shadow 140ms,color 140ms
 }
-:where(button,.theme-option,.palette-option,.settings-haptics) {
+:where(button,.theme-option,.theme-card,.settings-haptics) {
   position:relative; isolation:isolate; --hover-highlight-opacity:0
 }
 button:disabled { cursor:default; opacity:.4 }
@@ -810,7 +820,7 @@ input.list-title-input[type="text"] {
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-highlight,
-:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.palette-option,.settings-haptics)::after {
+:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.theme-card,.settings-haptics)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
@@ -837,7 +847,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   inset-inline:calc(-1 * var(--task-add-highlight-outset))
     calc(-1 * (var(--task-add-menu-space) + var(--task-add-highlight-outset)))
 }
-.mouse-hover .list-head>.task-add-button:hover { color:var(--accent) }
+.mouse-hover .list-head>.task-add-button:hover { color:var(--highlight) }
 .completed-toggle::after,.search-history-row::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:3px 8px }
 .board-navigation>.icon-button::after {
@@ -846,7 +856,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
-  .search-history-row,.theme-option,.palette-option,.settings-haptics:has(input:enabled)
+  .search-history-row,.theme-option,.theme-card,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
 :where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
@@ -1210,10 +1220,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
 }
-/* Add task carries the accent that outlines floating menus, so it stands out from the tasks below. */
-.list-head>.task-add-button { color:var(--accent) }
+/* Add task carries the highlight colour, usually the accent that outlines floating menus, so it stands out from the tasks below. */
+.list-head>.task-add-button { color:var(--highlight) }
 .task h3 { margin:0; white-space:pre-wrap }
-.task p { font-size:var(--task-detail-size); color:var(--muted); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
+.task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 .task :is(h3,p) a { color:var(--ink); text-decoration:underline }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
 .empty-board-button { min-height:56px; padding:14px 28px; gap:10px; border-radius:0; font-size:16px }
@@ -1743,6 +1753,9 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:13px; overflow-wrap:anywhere; text-align:end }
+.settings-value:has(>.theme-summary) { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 14px }
+.theme-summary { display:inline-flex; align-items:center; gap:6px; white-space:nowrap }
+.theme-summary>svg { flex:none; width:14px; height:14px }
 .settings-theme { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px }
 .theme-picker { display:flex; gap:2px; padding:2px; border-radius:0; background:color-mix(in srgb,var(--ink) 6%,transparent) }
 .theme-option {
@@ -1754,23 +1767,30 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-option:has(input:checked) { background:color-mix(in srgb,var(--ink) 12%,transparent); color:var(--ink); box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent) }
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
-.settings-palette { display:grid; gap:10px; padding-block:6px 4px }
-.palette-picker { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:8px }
-.palette-option {
-  display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; border:1px solid var(--line);
-  color:var(--muted); cursor:pointer; transition:background 140ms,color 140ms,border-color 140ms
+.settings-page h3.theme-cards-heading { display:flex; align-items:center; gap:6px; margin-bottom:10px }
+.theme-cards-heading>svg { flex:none; width:14px; height:14px }
+.theme-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px }
+.theme-card {
+  display:grid; gap:8px; padding:6px 6px 8px; border:1px solid var(--line);
+  color:var(--muted); font-size:13px; cursor:pointer; transition:background 140ms,color 140ms,border-color 140ms
 }
-.palette-option:has(input:checked) {
+.theme-card:has(input:checked) {
   --hover-highlight-opacity:0; border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
 }
-:where(.mouse-hover) .palette-option:not(:has(input:checked)):hover { color:var(--ink) }
-:where(:root:not(.pointer-focus)) .palette-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
-/* A preview of the palette in the current theme: its accent on its background. */
-.palette-swatch {
-  display:flex; flex:none; width:30px; height:20px; padding:4px;
-  border:1px solid var(--line); background:var(--paper)
+:where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
+:where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+/* A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks. */
+.theme-preview { display:block; padding:8px; background:var(--paper) }
+.theme-preview-list {
+  display:grid; gap:7px; padding:8px; border:1px solid var(--panel-line); background:var(--surface)
 }
-.palette-swatch>i { flex:1; background:var(--accent) }
+.theme-preview-list>i { display:flex; align-items:center; gap:5px; height:7px }
+.theme-preview-list>i::before { content:""; flex:none; width:7px; height:7px; border:1px solid var(--task-ink) }
+.theme-preview-list>i::after { content:""; width:55%; height:3px; background:var(--task-ink) }
+.theme-preview-list>i+i+i::after { width:38% }
+.theme-preview-list>.theme-preview-add::before { border:0; background:linear-gradient(var(--highlight) 0 0) center / 100% 1px no-repeat,
+  linear-gradient(var(--highlight) 0 0) center / 1px 100% no-repeat }
+.theme-preview-list>.theme-preview-add::after { width:45%; background:var(--highlight) }
 .theme-status { margin:6px 0 0; font-size:12px; line-height:1.6 }
 .theme-status:empty { display:none }
 .settings-actions>button[aria-haspopup="dialog"]::before {

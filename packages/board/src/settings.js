@@ -1,7 +1,7 @@
 import { account } from './account.js';
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
-import { currentPalette, currentTheme, selectPalette, selectTheme } from './theme.js';
+import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
@@ -28,6 +28,7 @@ export function accountMenuHTML() {
 }
 
 export function settingsHTML({ hasRecoveryCopies, haptics }) {
+  const appearance = currentAppearance();
   const content = `<div class="settings-page">
     ${account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
@@ -38,24 +39,17 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
     </section>` : ''}
     <section class="settings-actions">
       <div class="settings-theme">
-        <span id="theme-label">${t.theme}</span>
+        <span id="theme-label">${t.mode}</span>
         <div id="theme-picker" class="theme-picker" role="radiogroup" aria-labelledby="theme-label">
-          ${Object.keys(themeIcons).map(theme => `<label class="theme-option" data-tooltip="${t.themes[theme]}">
-            <input type="radio" name="theme" value="${theme}" class="sr-only" aria-label="${t.themes[theme]}"${theme === currentTheme() ? ' checked' : ''}>
-            ${icon(themeIcons[theme])}
+          ${Object.keys(themeIcons).map(mode => `<label class="theme-option" data-tooltip="${t.modes[mode]}">
+            <input type="radio" name="theme" value="${mode}" class="sr-only" aria-label="${t.modes[mode]}"${mode === appearance.mode ? ' checked' : ''}>
+            ${icon(themeIcons[mode])}
           </label>`).join('')}
         </div>
       </div>
-      <div class="settings-palette">
-        <span id="palette-label">${t.palette}</span>
-        <div id="palette-picker" class="palette-picker" role="radiogroup" aria-labelledby="palette-label">
-          ${Object.keys(t.palettes).map(palette => `<label class="palette-option">
-            <input type="radio" name="palette" value="${palette}" class="sr-only"${palette === currentPalette() ? ' checked' : ''}>
-            <span class="palette-swatch" data-palette="${palette}" aria-hidden="true"><i></i></span>
-            ${t.palettes[palette]}
-          </label>`).join('')}
-        </div>
-      </div>
+      <button type="button" data-action="settings.themes" aria-haspopup="dialog">
+        <span>${t.themes}</span><span class="settings-value">${themeSummary(appearance)}</span>
+      </button>
       <p class="theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
@@ -81,6 +75,32 @@ export function settingsHTML({ hasRecoveryCopies, haptics }) {
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
 
+// The chosen light and dark themes, each after its mode's icon.
+function themeSummary(appearance) {
+  return ['light', 'dark'].map(mode => `<span class="theme-summary">${icon(themeIcons[mode])}<span class="sr-only">${t.modes[mode]}: </span>${t.colorThemes[appearance[mode]]}</span>`).join('');
+}
+
+// Each theme shows as a small board in its own colours: a list with Add task and two tasks.
+export function themesHTML() {
+  const appearance = currentAppearance();
+  const content = `<div class="settings-page">
+    ${['light', 'dark'].map(mode => `<section>
+      <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.modes[mode]}</h3>
+      <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
+        ${colorThemes[mode].map(theme => `<label class="theme-card">
+          <input type="radio" name="${mode}-theme" value="${theme}" class="sr-only"${theme === appearance[mode] ? ' checked' : ''}>
+          <span class="theme-preview" data-palette="${theme}" aria-hidden="true">
+            <span class="theme-preview-list"><i class="theme-preview-add"></i><i></i><i></i></span>
+          </span>
+          <span>${t.colorThemes[theme]}</span>
+        </label>`).join('')}
+      </div>
+    </section>`).join('')}
+    <p class="theme-status danger-text" role="status"></p>
+  </div>`;
+  return compactDialogHTML(t.themes, content, null, { headerBack: true });
+}
+
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
     const { bottom, right } = trigger.getBoundingClientRect();
@@ -99,22 +119,21 @@ export function positionAccountPanel(dialog, trigger) {
 
 export function attachThemePicker(dialog) {
   const status = dialog.querySelector('.theme-status');
-  dialog.querySelector('#theme-picker').onchange = ({ target }) => {
-    selectTheme(target.value, target.closest('.theme-option'), saved => {
-      status.textContent = saved ? '' : t.themeSaveFailed;
-    });
-  };
-  dialog.querySelector('#palette-picker').onchange = ({ target }) => {
-    selectPalette(target.value, target.closest('.palette-option'), saved => {
-      status.textContent = saved ? '' : t.paletteSaveFailed;
-    });
-  };
+  const report = saved => { status.textContent = saved ? '' : t.themeSaveFailed; };
+  const modes = dialog.querySelector('#theme-picker');
+  if (modes) modes.onchange = ({ target }) => selectMode(target.value, target.closest('.theme-option'), report);
+  for (const cards of dialog.querySelectorAll('.theme-cards')) {
+    cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
+  }
 }
 
 export function updateSettingsTheme(dialog) {
   if (!dialog.open) return;
-  for (const input of [dialog.querySelector(`[name="theme"][value="${currentTheme()}"]`),
-    dialog.querySelector(`[name="palette"][value="${currentPalette()}"]`)]) {
+  const appearance = currentAppearance();
+  for (const [name, value] of [['theme', appearance.mode], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
+    const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }
+  const summary = dialog.querySelector('[data-action="settings.themes"] .settings-value');
+  if (summary) summary.innerHTML = themeSummary(appearance);
 }

@@ -1,36 +1,42 @@
 import { copy as t } from './text.js';
 
-const themeKey = 'noticas.theme.v1';
-const paletteKey = 'noticas.palette.v1';
+// As in Omarchy, each colour theme is either light or dark. The mode picks which of the two chosen themes shows:
+// Auto follows the system.
+export const colorThemes = {
+  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light'],
+  dark: ['tokyo-night', 'gruvbox', 'kanagawa'],
+};
+const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1' };
+const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night' };
+let choice = { ...defaults };
 let system;
 let storage;
 let reveal;
 let pendingSelection;
-let pendingWanted;
+let pendingChoice;
 
-export function currentTheme() {
-  return document.documentElement.dataset.theme || 'auto';
+export function currentAppearance() {
+  return { ...choice };
 }
 
-export function currentPalette() {
-  return document.documentElement.dataset.palette || 'tokyo-night';
+function isDark(mode) {
+  return mode === 'dark' || (mode === 'auto' && system.matches);
 }
 
-function isDark(theme) {
-  return theme === 'dark' || (theme === 'auto' && system.matches);
+function shownTheme({ mode, light, dark }) {
+  return isDark(mode) ? dark : light;
 }
 
 export function themeAppearance() {
-  const dark = isDark(currentTheme());
-  const background = getComputedStyle(document.documentElement)
-    .getPropertyValue(dark ? '--paper-dark' : '--paper-light').trim();
-  return { dark, background };
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+  return { dark: isDark(choice.mode), background };
 }
 
-function applyAppearance(theme, palette) {
+function applyAppearance(next) {
+  choice = next;
   const root = document.documentElement;
-  root.dataset.theme = theme;
-  root.dataset.palette = palette;
+  root.dataset.theme = next.mode;
+  root.dataset.palette = shownTheme(next);
   const { background } = themeAppearance();
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
   document.dispatchEvent(new Event('noticas-themechange'));
@@ -39,35 +45,38 @@ function applyAppearance(theme, palette) {
 function stored(key, options, fallback) {
   let value;
   try { value = storage?.getItem(key); } catch { /* Fall back to the default. */ }
-  return Object.hasOwn(options, value) ? value : fallback;
+  return options.includes(value) ? value : fallback;
 }
 
 function restoreAppearance() {
-  applyAppearance(stored(themeKey, t.themes, 'auto'), stored(paletteKey, t.palettes, 'tokyo-night'));
+  applyAppearance({
+    mode: stored(keys.mode, Object.keys(t.modes), defaults.mode),
+    light: stored(keys.light, colorThemes.light, defaults.light),
+    dark: stored(keys.dark, colorThemes.dark, defaults.dark),
+  });
 }
 
 // Applies a choice and saves it. A square grows from the chosen option to reveal the new colours,
-// unless nothing visible changes or motion is reduced. Choices made while a reveal runs are kept together.
-function select(key, value, origin, onSave) {
-  const wanted = pendingWanted ?? { [themeKey]: currentTheme(), [paletteKey]: currentPalette() };
-  wanted[key] = value;
+// unless the theme on screen stays the same or motion is reduced. Choices made while a reveal runs are kept together.
+function select(field, value, origin, onSave) {
+  const wanted = pendingChoice ?? { ...choice };
+  wanted[field] = value;
   const apply = () => {
     if (pendingSelection !== apply) return;
     pendingSelection = null;
-    pendingWanted = null;
-    applyAppearance(wanted[themeKey], wanted[paletteKey]);
+    pendingChoice = null;
+    applyAppearance(wanted);
     let saved = false;
     try {
-      storage.setItem(themeKey, wanted[themeKey]);
-      storage.setItem(paletteKey, wanted[paletteKey]);
+      for (const name of Object.keys(keys)) storage.setItem(keys[name], wanted[name]);
       saved = true;
     } catch { /* Keep the choice for this session. */ }
     onSave(saved);
   };
   pendingSelection = apply;
-  pendingWanted = wanted;
+  pendingChoice = wanted;
   reveal?.skipTransition();
-  const unchanged = wanted[paletteKey] === currentPalette() && isDark(wanted[themeKey]) === isDark(currentTheme());
+  const unchanged = shownTheme(wanted) === shownTheme(choice);
   if (unchanged || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     apply();
     return;
@@ -97,12 +106,12 @@ function select(key, value, origin, onSave) {
   void transition.finished.then(finish, finish);
 }
 
-export function selectTheme(theme, origin, onSave) {
-  select(themeKey, theme, origin, onSave);
+export function selectMode(mode, origin, onSave) {
+  select('mode', mode, origin, onSave);
 }
 
-export function selectPalette(palette, origin, onSave) {
-  select(paletteKey, palette, origin, onSave);
+export function selectColorTheme(mode, theme, origin, onSave) {
+  select(mode, theme, origin, onSave);
 }
 
 export function initializeTheme() {
@@ -110,9 +119,9 @@ export function initializeTheme() {
   try { storage = window.localStorage; } catch { /* The theme can still change for this session. */ }
   restoreAppearance();
   system.addEventListener('change', () => {
-    if (currentTheme() === 'auto') applyAppearance('auto', currentPalette());
+    if (choice.mode === 'auto') applyAppearance(choice);
   });
   window.addEventListener('storage', event => {
-    if (event.storageArea === storage && [themeKey, paletteKey, null].includes(event.key)) restoreAppearance();
+    if (event.storageArea === storage && [...Object.values(keys), null].includes(event.key)) restoreAppearance();
   });
 }

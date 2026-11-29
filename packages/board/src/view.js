@@ -2,11 +2,10 @@ import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
 import { sortedTaskGroups, taskCount } from './core.js';
-import { isAndroid } from './platform.js';
 import { reminderChipHTML } from './reminder-format.js';
 
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
-export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : isAndroid ? t.firstTaskHintAndroid : t.firstTaskHint;
+export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;

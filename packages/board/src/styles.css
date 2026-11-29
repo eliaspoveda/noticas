@@ -2004,8 +2004,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:101 }
 /* Reminders */
 .reminder-chip {
   /* No outline: an icon and text like the task's other lines. The side padding, pulled back by the
-     margin, keeps the bell in line with the text and gives the hover highlight room. */
-  display:inline-flex; gap:6px; max-width:calc(100% + 8px); min-height:28px; margin-block-start:2px; margin-inline-start:-8px;
+     margin, keeps the bell in line with the text and gives the hover highlight room. A block (not inline) box
+     adds no line-box space, and the bottom margin tucks the tap area's lower padding into the row's own,
+     so the next task sits its usual distance away. */
+  display:flex; width:fit-content; gap:6px; max-width:calc(100% + 8px); min-height:28px; margin-block:2px -5px; margin-inline-start:-8px;
   padding:3px 8px; border:0; color:var(--task-ink);
   font-size:13px; line-height:18px; position:relative; z-index:2; cursor:pointer
 }

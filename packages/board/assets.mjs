@@ -19,7 +19,8 @@ export async function readBoardIndex({ android = false, installable = false } = 
         + '  <script type="module" src="./src/startup.js"></script>');
   }
   if (installable) {
-    html = html.replace('<link rel="icon"', '<link rel="manifest" href="./manifest.webmanifest">\n  <link rel="icon"');
+    html = html.replace('<link rel="icon"', '<link rel="manifest" href="./manifest.webmanifest">\n'
+      + '  <link rel="apple-touch-icon" href="./apple-touch-icon.png">\n  <link rel="icon"');
   }
   return html;
 }

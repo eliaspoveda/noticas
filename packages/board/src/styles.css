@@ -323,11 +323,18 @@ dialog.signin-panel h2:focus { outline:none }
 .signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin-top:8px }
 .signin-auth-actions button { min-height:44px }
 .compact-dialog .signin-fields input { min-height:44px; font-size:16px }
-.compact-dialog .signin-fields input+.field-label { margin-top:12px }
-.compact-dialog .signin-fields :is(.password-field, .signin-hint)+.field-label { margin-top:12px }
-.credential-forgot { min-height:44px; margin-top:2px; padding:0; color:var(--muted); text-decoration:underline; text-underline-offset:3px }
+.compact-dialog .signin-fields>.signin-hint:first-child { margin:0 0 4px }
+.compact-dialog .signin-fields .field-label { margin:0 0 8px }
+.compact-dialog .signin-fields :is(input, .password-field, .signin-hint)+:is(.field-label, .field-label-row) { margin-top:24px }
+.compact-dialog .signin-fields .password-field+.signin-hint { margin:8px 0 0; font-size:13px }
+.field-label-row { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 0 8px }
+.field-label-row>.field-label { margin:0 }
+/* Keeps a 44px touch target without making the label row taller. */
+.credential-forgot {
+  min-height:44px; margin-block:-14px; padding:0; font-size:14px; color:var(--muted);
+  text-decoration:underline; text-underline-offset:3px; white-space:nowrap
+}
 .mouse-hover .credential-forgot:hover { color:var(--ink) }
-.compact-dialog .signin-fields .credential-forgot+.field-label { margin-top:4px }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:0; color:var(--muted) }
 .mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not(:has(>.account-avatar),[aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {

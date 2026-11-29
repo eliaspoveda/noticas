@@ -50,6 +50,9 @@ export const copy = {
   loadingListsOffline: 'You’re offline. Your lists will load when you reconnect.',
   mode: 'Mode', modes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
   themes: 'Themes',
+  weekStart: 'Week starts on', weekStarts: { auto: 'Auto', monday: 'Mon', sunday: 'Sun' },
+  weekStartAuto: day => `Auto (${day}, from your region)`,
+  weekStartSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',

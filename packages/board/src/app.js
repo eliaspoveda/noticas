@@ -32,7 +32,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, attachWeekStartPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -2308,6 +2308,7 @@ function settings(returnAction) {
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
   attachThemePicker(dialog);
+  attachWeekStartPicker(dialog);
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });

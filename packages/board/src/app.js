@@ -32,7 +32,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSharedTaskDialog } from './share-dialog.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, positionAccountPanel, settingsHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -2843,6 +2843,11 @@ document.addEventListener('click', event => {
       break;
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
+      focusSettingsRow();
+      break;
+    case 'settings.themes':
+      openSettingsPanel(action, themesHTML());
+      attachThemePicker(dialog);
       focusSettingsRow();
       break;
     case 'notificationPrompt.enable':

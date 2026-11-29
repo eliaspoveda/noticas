@@ -102,6 +102,22 @@ export function updateReminderAlerts(state) {
 export const notificationsBlocked = () => !nativeSchedule && globalThis.Notification?.permission === 'denied';
 export const notificationsUnsupported = () => !nativeSchedule && !('Notification' in globalThis);
 
+// A browser signed in to a workspace that already has reminders gets one prompt to turn on
+// notifications, since otherwise it only asks when a reminder is saved there.
+const promptDismissedKey = owner => `noticas.account.${owner}.notification-prompt-dismissed`;
+
+export function notificationPromptDue({ state, owner, now = Date.now() }) {
+  if (nativeSchedule || !owner || globalThis.Notification?.permission !== 'default') return false;
+  try { if (localStorage.getItem(promptDismissedKey(owner)) !== null) return false; }
+  catch { return false; } // Without storage the prompt couldn’t stay dismissed, so don’t show it.
+  return pendingReminders(state).some(reminder => reminder.at > now);
+}
+
+export function dismissNotificationPrompt(owner) {
+  try { localStorage.setItem(promptDismissedKey(owner), new Date().toISOString()); }
+  catch { /* It stays hidden until the app reloads. */ }
+}
+
 /** Asks for notification permission after the person sets their first reminder. */
 export async function requestReminderPermission() {
   if (nativeSchedule || globalThis.Notification?.permission !== 'default') return globalThis.Notification?.permission ?? 'unsupported';

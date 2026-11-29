@@ -303,6 +303,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
         ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
       </div>
+      <div id="notification-prompt" role="note" hidden>
+        <span id="notification-prompt-text">${t.notificationPrompt}</span>
+        ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
+        ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
+      </div>
       ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

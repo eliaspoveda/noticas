@@ -1723,25 +1723,38 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .storage-warning .primary-button { min-height:44px; padding-inline:16px; font-size:inherit; font-weight:600 }
 .storage-warning.can-reload .primary-button { padding-inline:24px }
 .storage-warning .text-button {
-  min-height:44px; padding:0 10px; border-radius:6px; font-weight:600; text-decoration:underline; text-underline-offset:3px
+  min-height:32px; padding:5px 14px; border-radius:16px; font-weight:600; white-space:nowrap;
+  border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent; color:inherit
 }
+.storage-warning .text-button:hover { background:color-mix(in srgb, currentColor 10%, transparent) }
 .storage-warning button[hidden] { display:none }
 #sync-notice:not([hidden]) {
-  display:flex; align-items:center; justify-content:space-between; flex-shrink:0; gap:12px;
-  margin:0 var(--board-gutter) 8px; padding-inline:12px 4px; border-radius:8px;
+  display:flex; align-items:center; flex-shrink:0; gap:12px;
+  margin:0 var(--board-gutter) 8px; padding-inline:12px 8px; border-radius:8px;
   background:var(--warning); color:var(--warning-ink); font-size:13px; line-height:1.4
 }
+/* Board banners fit their message, so the action sits right after the text. */
+:is(#sync-notice,#recovery-reminder,#notification-prompt):not([hidden]) {
+  inline-size:fit-content; max-inline-size:calc(100% - 2 * var(--board-gutter)); box-sizing:border-box
+}
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:8px 12px; background:var(--hover); color:var(--muted) }
-#sync-notice button { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
+/* Banner actions are small outlined pills, like secondary buttons. */
+:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button) {
+  min-height:32px; margin-block:6px; padding:5px 14px; flex-shrink:0; border-radius:16px;
+  border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
+  color:inherit; font-weight:600; white-space:nowrap
+}
+:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button):hover {
+  background:color-mix(in srgb, currentColor 10%, transparent)
+}
 #sync-notice button[hidden] { display:none }
-#recovery-reminder:not([hidden]) {
-  display:flex; align-items:center; flex-shrink:0; gap:4px;
+:is(#recovery-reminder,#notification-prompt):not([hidden]) {
+  display:flex; align-items:center; flex-shrink:0; gap:4px 10px;
   margin:0 var(--board-gutter) 8px; padding-inline:12px 0; border-radius:8px;
   background:var(--hover); color:var(--ink); font-size:13px; line-height:1.4
 }
-#recovery-reminder>span { flex:1; padding-block:8px }
-#recovery-reminder>button:not(.icon-button) { min-height:44px; padding-inline:10px; flex-shrink:0; font-weight:600; text-decoration:underline }
-#recovery-reminder>.icon-button { flex-shrink:0 }
+:is(#recovery-reminder,#notification-prompt)>span { flex:0 1 auto; padding-block:8px }
+:is(#recovery-reminder,#notification-prompt)>.icon-button { flex-shrink:0 }
 .list-empty-hint { margin:4px 16px 12px; color:var(--muted); font-size:14px; line-height:1.5 }
 /* A new task draft replaces the hint. */
 .task-list:not(:empty)+.list-empty-hint { display:none }

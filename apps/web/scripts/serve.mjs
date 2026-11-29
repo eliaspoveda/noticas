@@ -12,7 +12,7 @@ if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'] : [])];
+const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : [])];
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
   if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;

@@ -19,7 +19,7 @@ await copyBoard(output);
 
 if (hosted) {
   const html = authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL);
-  const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+  const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
   await copyAuthAssets(output, {
     supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY,

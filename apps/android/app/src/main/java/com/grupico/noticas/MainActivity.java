@@ -469,6 +469,7 @@ public final class MainActivity extends Activity {
         String message = saved ? "Noticas backup saved." : "Couldn’t save this backup. Try a different location.";
         runOnUiThread(() -> {
             exportPending = false;
+            if (saved && port != null) port.postMessage(new WebMessage("{\"type\":\"backupSaved\"}"));
             if (!isDestroyed()) notice(message);
         });
     }

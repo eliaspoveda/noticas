@@ -5,6 +5,7 @@ let shareHandler;
 let lastShareId;
 let refreshHandler;
 let reminders;
+let backupSaved;
 
 if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
@@ -18,6 +19,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     if (type === 'keyboard') {
       document.documentElement.toggleAttribute('data-native-keyboard-open', visible);
       document.dispatchEvent(new Event('noticas-keyboardchange'));
+      return;
+    }
+    if (type === 'backupSaved') {
+      backupSaved?.();
+      backupSaved = undefined;
       return;
     }
     if (type === 'refresh') {
@@ -67,8 +73,11 @@ async function refreshWorkspace() {
   finally { send({ type: 'refreshFinished' }); }
 }
 
-export function exportToFiles(backup, filename) {
-  return send({ type: 'exportBackup', backup, filename });
+// onSaved runs only once Android has written the file, not when the save is cancelled.
+export function exportToFiles(backup, filename, onSaved) {
+  const sent = send({ type: 'exportBackup', backup, filename });
+  if (sent) backupSaved = onSaved;
+  return sent;
 }
 
 export function androidHaptic() {

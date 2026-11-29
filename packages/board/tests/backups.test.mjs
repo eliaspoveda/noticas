@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
-import { createBackups } from '../src/backups.js';
+import { createBackups, exportedWhen } from '../src/backups.js';
 import { createSync, emptyState, parseBackup, workspaceStorageKey } from '../src/core.js';
 import { copy } from '../src/text.js';
 
@@ -61,4 +61,34 @@ test('Export backup waits for a new session to have a workspace', t => {
   assert.equal(alert.hidden, true);
   assert.equal(exports.length, 1);
   assert.deepEqual(parseBackup(exports[0]), exampleWorkspace());
+});
+
+test('the last export reads as today, yesterday, or a date', () => {
+  const now = new Date(2026, 10, 29, 9).getTime();
+  assert.equal(exportedWhen(new Date(2026, 10, 29, 0, 5).getTime(), now), 'today');
+  assert.equal(exportedWhen(new Date(2026, 10, 28, 23, 50).getTime(), now), 'yesterday');
+  assert.match(exportedWhen(new Date(2026, 10, 20).getTime(), now), /2026/);
+});
+
+test('the last export is recorded only once the backup is saved', () => {
+  const saved = new Map();
+  const storage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+  const status = { textContent: '' };
+  const alert = { hidden: true, textContent: '' };
+  let finish;
+  const backups = createBackups({
+    dialog: { querySelector: selector => selector === '#backup-last-export' ? status : alert },
+    canExport: () => true,
+    exportToFiles(backup, filename, onSaved) { finish = onSaved; return true; },
+    exportedKey: 'last-export', storage,
+  });
+
+  assert.equal(backups.lastExport(), copy.lastExport(''));
+  backups.exportWorkspace(emptyState());
+  assert.equal(saved.has('last-export'), false, 'a cancelled save leaves the date alone');
+
+  finish();
+  assert.equal(Number.isFinite(Date.parse(saved.get('last-export'))), true);
+  assert.equal(status.textContent, copy.lastExport('today'));
+  assert.equal(backups.lastExport(), copy.lastExport('today'));
 });

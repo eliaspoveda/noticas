@@ -3,11 +3,36 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
-export function createBackups({ dialog, openPanel, restore, exportToFiles, announce, canExport }) {
-  function download(backup, suffix = '') {
+// How long ago a backup was exported, in days, as people say it.
+export function exportedWhen(at, now = Date.now()) {
+  const day = time => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(at)) / 86400000);
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function createBackups({ dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, storage = globalThis.localStorage }) {
+  // Kept per device: the export happens here, and a synced workspace is shared with devices that made none.
+  function lastExport() {
+    let at = NaN;
+    try { at = Date.parse(storage?.getItem(exportedKey) ?? ''); }
+    catch { /* Unknown, as if never exported. */ }
+    return t.lastExport(Number.isFinite(at) ? exportedWhen(at) : '');
+  }
+
+  function recordExport() {
+    try { storage?.setItem(exportedKey, new Date().toISOString()); }
+    catch { /* The date shows again after the next export. */ }
+    const status = dialog.querySelector('#backup-last-export');
+    if (status) status.textContent = lastExport();
+  }
+
+  // onSaved runs once the file is saved, or, in a browser, once its download starts.
+  function download(backup, suffix = '', onSaved) {
     const date = new Date().toISOString().slice(0, 10);
     const filename = `noticas-backup-${date}${suffix ? '-' + suffix : ''}.json`;
-    if (exportToFiles?.(backup, filename)) return;
+    if (exportToFiles?.(backup, filename, onSaved)) return;
     const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
@@ -17,6 +42,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     announce(t.backupDownloaded);
+    onSaved?.();
   }
 
   function exportWorkspace(workspace) {
@@ -24,7 +50,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     const available = canExport();
     error.hidden = available;
     error.textContent = available ? '' : t.backupExportUnavailable;
-    if (available) download(serializeBackup(workspace));
+    if (available) download(serializeBackup(workspace), '', recordExport);
   }
 
   function showRestore(email) {
@@ -86,7 +112,7 @@ export function createBackups({ dialog, openPanel, restore, exportToFiles, annou
     };
   }
 
-  return { download, exportWorkspace, showRestore };
+  return { download, exportWorkspace, showRestore, lastExport };
 }
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

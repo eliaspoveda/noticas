@@ -330,7 +330,10 @@ export function showTaskScreen({
     if (picker.open) picker.close();
     if (confirmation?.open) confirmation.close();
     const restored = restoreBoard(edited);
+    let finished = false;
     const finish = () => {
+      if (finished) return;
+      finished = true;
       events.abort();
       dialog.close();
       dialog.classList.remove('task-screen-closing');
@@ -346,6 +349,8 @@ export function showTaskScreen({
     dialog.classList.add('task-screen-closing');
     const animations = surface.getAnimations();
     void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
+    // A slide that never gets a frame to start, such as in a hidden page, still closes the sheet.
+    setTimeout(finish, 500);
     return true;
   }
   const back = () => {

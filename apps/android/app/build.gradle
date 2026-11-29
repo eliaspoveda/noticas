@@ -62,7 +62,26 @@ android {
         }
     }
 
+    // The release key and its password come from Gradle properties outside this repository,
+    // such as ~/.gradle/gradle.properties. Without them, release builds come out unsigned.
+    def releaseStoreFile = providers.gradleProperty('noticasReleaseStoreFile')
+    if (releaseStoreFile.present) {
+        signingConfigs {
+            release {
+                storeFile file(releaseStoreFile.get())
+                storePassword providers.gradleProperty('noticasReleaseStorePassword').get()
+                keyAlias providers.gradleProperty('noticasReleaseKeyAlias').orElse('noticas').get()
+                keyPassword providers.gradleProperty('noticasReleaseKeyPassword')
+                    .orElse(providers.gradleProperty('noticasReleaseStorePassword')).get()
+            }
+        }
+    }
+
     buildTypes {
+        release {
+            if (releaseStoreFile.present) signingConfig signingConfigs.release
+        }
+        // Signed with the debug key, for quick installs while developing.
         local {
             initWith release
             signingConfig signingConfigs.debug

@@ -286,6 +286,13 @@ export function transition(current, action) {
       state.selectedId = id;
       break;
     }
+    case 'category.import': {
+      // Imported categories arrive whole, with their lists and tasks.
+      categories.push(...structuredClone(action.categories));
+      state.selectedId = action.categories[0]?.id ?? state.selectedId;
+      if (!validateState(state)) throw new Error('These lists could not be imported.');
+      break;
+    }
     case 'category.rename': if (category) category.name = nameValue(action.name, CATEGORY_NAME_LIMIT); break;
     case 'category.select': if (category) state.selectedId = category.id; break;
     case 'category.move': if (category) move(categories, category, action.index); break;

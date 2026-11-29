@@ -1,0 +1,248 @@
+// Import from a Google Takeout export of Google Tasks. Everything runs on the device, because
+// the workspace is end-to-end encrypted and the server never sees tasks.
+//
+// Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
+// parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
+import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, transition, uid } from './model.js';
+import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
+import { isReminderDate, localDate } from './reminders.js';
+
+// A Takeout download is larger than a Noticas backup: Google adds links and IDs to every task.
+export const MAX_GOOGLE_TASKS_FILE_BYTES = 32 * 1024 * 1024;
+export const GOOGLE_TASKS_CATEGORY = 'Google Tasks';
+const LISTS_PER_CATEGORY = 30;
+const MAX_CATEGORIES = 25;
+const TASKS_PER_LIST = 500;
+const TASKS_PER_WORKSPACE = 2000;
+const TITLE_LIMIT = 300;
+const DETAILS_LIMIT = 10000;
+
+export class GoogleTasksFileError extends Error {}
+const notGoogleTasks = () => new GoogleTasksFileError('This isn’t a Google Tasks export. Choose the .zip file from Google Takeout, or the Tasks.json inside it.');
+
+const shorten = (value, limit) => value.length > limit ? `${value.slice(0, limit - 1).trimEnd()}…` : value;
+const clean = value => typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
+const timeOf = value => {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : 0;
+};
+
+/** The Tasks.json text from a Takeout .zip, or the file itself when it is the JSON. @param {Blob} file */
+export async function readGoogleTasksFile(file) {
+  if (file.size > MAX_GOOGLE_TASKS_FILE_BYTES) throw new GoogleTasksFileError('Choose a file of 32 MB or smaller.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  return zip ? unzipTasksJson(bytes) : new TextDecoder().decode(bytes);
+}
+
+// Reads the zip's central directory to find Tasks.json, then inflates just that entry.
+/** @param {Uint8Array<ArrayBuffer>} bytes */
+async function unzipTasksJson(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  }
+  if (end < 0) throw notGoogleTasks();
+  const entries = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  for (let n = 0; n < entries && at + 46 <= bytes.length; n++) {
+    if (view.getUint32(at, true) !== 0x02014b50) break;
+    const method = view.getUint16(at + 10, true);
+    const size = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    at += 46 + nameLength + extraLength + commentLength;
+    if (!/(^|\/)Tasks\.json$/i.test(name) || local + 30 > bytes.length) continue;
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + size);
+    if (method === 0) return decoder.decode(data);
+    if (method !== 8) throw notGoogleTasks();
+    try {
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return await new Response(stream).text();
+    } catch { throw new GoogleTasksFileError('The Google Takeout file could not be opened. Download it again and try once more.'); }
+  }
+  throw new GoogleTasksFileError('This .zip has no Google Tasks in it. In Google Takeout, select Tasks and export again.');
+}
+
+function reminderOf(task) {
+  // A task with a time carries it in scheduled_time. Its due field is only a date, at midnight UTC.
+  const times = Array.isArray(task.scheduled_time) ? task.scheduled_time : [];
+  const start = timeOf((times.find(entry => entry?.current) ?? times[0])?.start);
+  if (start) {
+    const at = new Date(start);
+    const pad = n => String(n).padStart(2, '0');
+    return { date: localDate(at), time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
+  }
+  const date = typeof task.due === 'string' ? task.due.slice(0, 10) : '';
+  return isReminderDate(date) ? { date } : null;
+}
+
+function taskFields(task) {
+  let title = clean(task.title).replace(/\s*\n\s*/g, ' ');
+  let details = clean(task.notes);
+  if (!title && details) {
+    const [first, ...rest] = details.split('\n');
+    title = first.trim();
+    details = rest.join('\n').trim();
+  }
+  if (!title) return null;
+  if (title.length > TITLE_LIMIT) {
+    details = [title, details].filter(Boolean).join('\n\n');
+    title = shorten(title, TITLE_LIMIT);
+  }
+  const links = (Array.isArray(task.links) ? task.links : [])
+    .filter(link => typeof link?.link === 'string' && /^https?:\/\/\S+$/i.test(link.link))
+    .map(link => clean(link.description) ? `${clean(link.description)}: ${link.link}` : link.link);
+  return { title, details: shorten([details, ...links].filter(Boolean).join('\n\n'), DETAILS_LIMIT) };
+}
+
+function convert(task, id, parentId) {
+  const fields = taskFields(task);
+  if (!fields) return null;
+  const done = task.status === 'completed';
+  const reminder = done ? null : reminderOf(task);
+  return {
+    id, ...fields, done, ...(parentId ? { parentId } : {}), ...(reminder ? { reminder } : {}),
+    completedAt: done ? timeOf(task.completed) || timeOf(task.updated) : 0,
+  };
+}
+
+/**
+ * The lists in a Google Tasks export, in Google's order. Each group is a task followed by its
+ * subtasks. Completed tasks keep when they were completed, so the oldest can be left out first.
+ * @param {string} json
+ */
+export function parseGoogleTasks(json) {
+  let data;
+  try { data = JSON.parse(json); } catch { throw notGoogleTasks(); }
+  const sourceLists = data?.items;
+  if (!Array.isArray(sourceLists) || sourceLists.some(list => !list || typeof list !== 'object' || ('items' in list && !Array.isArray(list.items)))) {
+    throw notGoogleTasks();
+  }
+  if (!sourceLists.length) throw new GoogleTasksFileError('This export has no task lists.');
+
+  const byPosition = (a, b) => String(a.position ?? '').localeCompare(String(b.position ?? ''));
+  return sourceLists.map(source => {
+    const items = (source.items ?? []).filter(task => task && typeof task === 'object' && !task.deleted && !task.hidden);
+    const ids = new Set(items.map(task => task.id).filter(Boolean));
+    const isChild = task => Boolean(task.parent) && task.parent !== task.id && ids.has(task.parent);
+    const children = new Map();
+    for (const task of items.filter(isChild)) children.set(task.parent, [...children.get(task.parent) ?? [], task]);
+    const groups = items.filter(task => !isChild(task)).sort(byPosition).flatMap(root => {
+      const id = uid();
+      const parent = convert(root, id);
+      if (!parent) return [];
+      const subtasks = (children.get(root.id) ?? []).sort(byPosition).map(task => convert(task, uid(), id)).filter(Boolean);
+      return [[parent, ...subtasks]];
+    });
+    return { name: shorten(clean(source.title).replace(/\s+/g, ' ') || 'Untitled list', LIST_NAME_LIMIT), groups };
+  });
+}
+
+// Completed tasks leave in units: a completed task with its completed subtasks, or a completed
+// subtask of an open task on its own. Units are newest first, as the completed section shows them.
+function completedUnits(groups) {
+  const units = [];
+  for (const [root, ...subtasks] of groups) {
+    if (root.done) units.push({ at: root.completedAt, tasks: [root, ...subtasks.filter(task => task.done)] });
+    for (const task of subtasks) if (task.done && !root.done) units.push({ at: task.completedAt, tasks: [task] });
+  }
+  return units.sort((a, b) => b.at - a.at);
+}
+
+function listTasks(groups, leftOut) {
+  const tasks = groups.flat().filter(task => !leftOut.has(task)).map(({ completedAt, ...task }) => {
+    // A subtask whose completed parent was left out becomes a task of its own.
+    if (task.parentId && groups.some(([root]) => root.id === task.parentId && leftOut.has(root))) delete task.parentId;
+    return task;
+  });
+  const order = completedUnits(groups).flatMap(unit => unit.tasks).filter(task => !leftOut.has(task));
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  order.forEach((task, index) => { byId.get(task.id).completedOrder = order.length - index; });
+  return tasks;
+}
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/**
+ * Adds the lists to the workspace in a new Google Tasks category, or more than one when there
+ * are over 30 lists. When the workspace limits don't leave room for everything, the oldest
+ * completed tasks are left out; open tasks are never left out.
+ * @param {any} workspace @param {ReturnType<typeof parseGoogleTasks>} lists
+ */
+export function importGoogleTasks(workspace, lists) {
+  const existingTasks = workspace.categories.reduce((n, category) => n + category.lists.reduce((m, list) => m + list.tasks.length, 0), 0);
+  const categoryCount = Math.max(1, Math.ceil(lists.length / LISTS_PER_CATEGORY));
+  if (workspace.categories.length + categoryCount > MAX_CATEGORIES) {
+    throw new WorkspaceLimitError(`A workspace can have up to ${MAX_CATEGORIES} categories. Delete ${plural(workspace.categories.length + categoryCount - MAX_CATEGORIES, 'category', 'categories')} to make room for Google Tasks.`);
+  }
+
+  const leftOut = new Set();
+  const count = groups => groups.flat().filter(task => !leftOut.has(task)).length;
+  const leaveOut = (units, excess) => {
+    for (const unit of units.slice().reverse()) {
+      if (excess <= 0) break;
+      if (unit.tasks.some(task => leftOut.has(task))) continue;
+      unit.tasks.forEach(task => leftOut.add(task));
+      excess -= unit.tasks.length;
+    }
+  };
+  for (const { name, groups } of lists) {
+    leaveOut(completedUnits(groups), count(groups) - TASKS_PER_LIST);
+    const open = groups.flat().filter(task => !task.done).length;
+    if (open > TASKS_PER_LIST) throw new WorkspaceLimitError(`“${name}” has ${plural(open, 'open task')}. A Noticas list can have up to ${TASKS_PER_LIST}.`);
+  }
+  const allGroups = lists.flatMap(list => list.groups);
+  const room = TASKS_PER_WORKSPACE - existingTasks;
+  leaveOut(completedUnits(allGroups), count(allGroups) - room);
+  const open = allGroups.flat().filter(task => !task.done).length;
+  if (open > room) {
+    throw new WorkspaceLimitError(`Google Tasks has ${plural(open, 'open task')}, and your workspace has room for ${plural(Math.max(0, room), 'more task', 'more tasks')}. A workspace can have up to ${TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`);
+  }
+
+  const taken = new Set(workspace.categories.map(category => category.name.toLocaleLowerCase()));
+  const categoryName = () => {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? GOOGLE_TASKS_CATEGORY : `${GOOGLE_TASKS_CATEGORY} ${n}`;
+      if (!taken.has(name.toLocaleLowerCase()) && name.length <= CATEGORY_NAME_LIMIT) {
+        taken.add(name.toLocaleLowerCase());
+        return name;
+      }
+    }
+  };
+  const build = () => Array.from({ length: categoryCount }, (_, index) => ({
+    id: uid(), name: categoryName(),
+    lists: lists.slice(index * LISTS_PER_CATEGORY, (index + 1) * LISTS_PER_CATEGORY)
+      .map(list => ({ id: uid(), name: list.name, tasks: listTasks(list.groups, leftOut) })),
+  }));
+
+  // The saved workspace is limited to 1 MiB. Leave out more completed tasks until it fits.
+  const names = [...taken];
+  for (;;) {
+    taken.clear();
+    names.forEach(name => taken.add(name));
+    const categories = build();
+    const next = transition(workspace, { type: 'category.import', categories });
+    try { encodeWorkspaceData(serializeBackup(next)); }
+    catch (error) {
+      const units = completedUnits(allGroups).filter(unit => !unit.tasks.some(task => leftOut.has(task)));
+      if (!(error instanceof WorkspaceLimitError) || !units.length) {
+        throw new WorkspaceLimitError('Google Tasks doesn’t fit in your workspace, which can hold up to 1 MiB. Delete some tasks or lists and try again.');
+      }
+      leaveOut(units, Math.ceil(units.reduce((n, unit) => n + unit.tasks.length, 0) / 4));
+      continue;
+    }
+    const imported = categories.flatMap(category => category.lists);
+    const tasks = imported.flatMap(list => list.tasks);
+    return {
+      workspace: next, categories,
+      lists: imported.length, tasks: tasks.length, completed: tasks.filter(task => task.done).length, leftOut: leftOut.size,
+    };
+  }
+}

@@ -111,8 +111,12 @@
 .theme-revealing::view-transition-old(root),.theme-revealing::view-transition-new(root) { mix-blend-mode:normal }
 .theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms cubic-bezier(.4,0,.2,1) both }
 @keyframes theme-reveal {
-  from { clip-path:circle(0px at var(--theme-reveal-x) var(--theme-reveal-y)) }
-  to { clip-path:circle(var(--theme-reveal-radius) at var(--theme-reveal-x) var(--theme-reveal-y)) }
+  /* A square grows from the theme button, matching the app's square corners. */
+  from { clip-path:inset(var(--theme-reveal-y) calc(100% - var(--theme-reveal-x)) calc(100% - var(--theme-reveal-y)) var(--theme-reveal-x)) }
+  to {
+    clip-path:inset(calc(var(--theme-reveal-y) - var(--theme-reveal-radius)) calc(100% - var(--theme-reveal-x) - var(--theme-reveal-radius))
+      calc(100% - var(--theme-reveal-y) - var(--theme-reveal-radius)) calc(var(--theme-reveal-x) - var(--theme-reveal-radius)))
+  }
 }
 * { box-sizing:border-box }
 body { margin:0 }
@@ -968,16 +972,13 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   --task-ring-stroke:1.9px;
   --task-ring-color:currentColor;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--task-ink));
-  width:var(--task-ring-size); height:var(--task-ring-size); border-radius:50%; display:grid;
+  /* A square box, drawn as an inset shadow so the tick can replace it when the task is done. */
+  width:var(--task-ring-size); height:var(--task-ring-size); border-radius:0; display:grid;
+  box-shadow:inset 0 0 0 var(--task-ring-stroke) var(--task-ring-color); scale:.84;
   place-content:center; pointer-events:none; transition:background-color 150ms,--task-ring-color 150ms
 }
-/* The ring reaches the SVG edges, where rounding to device pixels can clip its stroke. */
+/* A done task's enlarged tick reaches past the SVG edges. */
 .task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2; overflow:visible }
-.task-check circle {
-  r:calc(12px - var(--task-ring-stroke) / 2);
-  stroke-width:var(--task-ring-stroke);
-  stroke:var(--task-ring-color)
-}
 .task-check path { opacity:0 }
 :where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { --task-ring-color:transparent }
@@ -987,7 +988,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   position:relative; animation:check-pop 380ms var(--ease)
 }
 .task-completing .task-check>span::after {
-  content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:50%;
+  content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:0;
   animation:check-ripple 400ms 45ms var(--ease) both
 }
 .task-completing .task-check>span::before {
@@ -2224,18 +2225,10 @@ dialog h2 { font-size:18px; font-weight:700 }
 .settings-switch::before { width:14px; height:14px }
 .settings-haptics input:checked+.settings-switch { background:var(--hover); border-color:var(--line) }
 .settings-haptics input:checked+.settings-switch::before { background:var(--accent) }
-/* A square box instead of a ring. */
-.task-check>span {
-  border-radius:0; box-shadow:inset 0 0 0 var(--task-ring-stroke) var(--task-ring-color);
-  scale:.84
-}
-.task-check circle { display:none }
 /* A done task shows only the tick, enlarged to fill the space the box leaves. */
 .task-check input:checked+span svg { scale:1.35 }
 .task-check input:checked+span path { stroke:var(--accent) }
-.task-completing .task-check>span::after { border-radius:0 }
 .toast-undo { color:var(--accent) }
-.landing-points svg circle { display:none }
 /* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps, instead of drawing an outline. */
 :where(:root:not(.pointer-focus)) :is(.popover-menu button,.settings-actions>button):focus-visible {
   outline:none; background:none; --hover-highlight-opacity:1

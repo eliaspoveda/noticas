@@ -59,6 +59,7 @@ export const copy = {
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',
   backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks. Keep one somewhere safe, or use it to move your lists to another device.',
+  lastExport: when => when ? `Last export from this ${isAndroid ? 'device' : 'browser'}: ${when}` : `No export from this ${isAndroid ? 'device' : 'browser'} yet`,
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup', backupFile: 'Noticas backup file',
   restoreWarning: 'Replaces your current workspace',
   restoreDetail: target => `${target}, including its undo history, will be replaced. Export a backup first if you want to keep a copy.`,

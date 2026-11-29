@@ -114,6 +114,7 @@ const notification = document.querySelector('#toast');
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
   dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
+  exportedKey: account.id ? `noticas.account.${account.id}.last-backup-export` : 'noticas.last-backup-export',
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
 });
 const categoryManager = document.querySelector('#category-manager');
@@ -2321,7 +2322,7 @@ function openAccountDetails(action, content) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function showBackups(returnAction) {
-  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length) }), returnAction ? 'back' : 'forward');
+  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), lastExport: backups.lastExport() }), returnAction ? 'back' : 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
   focusSettingsRow(returnAction);
 }

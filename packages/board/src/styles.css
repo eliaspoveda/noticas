@@ -2329,3 +2329,4 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backups-export { display:grid; justify-items:start; gap:var(--space-3) }
 .backups-export>.dialog-description { margin:0; line-height:1.5 }
 .backups-export>small:not([hidden]) { font-size:var(--text-xs); line-height:1.5 }
+.backup-last-export { color:var(--muted); font-size:var(--text-sm) }

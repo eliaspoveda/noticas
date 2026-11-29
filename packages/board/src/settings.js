@@ -72,11 +72,12 @@ export function settingsHTML({ haptics }) {
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
 
-export function backupsHTML({ hasRecoveryCopies }) {
+export function backupsHTML({ hasRecoveryCopies, lastExport }) {
   const content = `<div class="settings-page backups-page">
     <section class="backups-export">
       <p class="dialog-description">${t.backupsDetail}</p>
-      <button type="button" data-action="backup.export" class="primary-button">${t.exportBackup}</button>
+      <button type="button" data-action="backup.export" class="primary-button" aria-describedby="backup-last-export">${t.exportBackup}</button>
+      <small id="backup-last-export" class="backup-last-export">${e(lastExport)}</small>
       <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
     </section>
     <section class="settings-actions">

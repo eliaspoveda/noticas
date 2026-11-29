@@ -9,6 +9,13 @@ export function trackScrollbarHighlights(board) {
   let painted = new Set();
   let paintedHighlights = new Set();
   let frame = null;
+  let syncHover = false;
+
+  function addHovered() {
+    for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
+      highlights.add(highlight);
+    }
+  }
 
   function schedule() {
     frame ??= requestAnimationFrame(paint);
@@ -17,6 +24,10 @@ export function trackScrollbarHighlights(board) {
   function paint() {
     frame = null;
     if (!board.isConnected) return;
+    if (syncHover) {
+      syncHover = false;
+      addHovered();
+    }
     const lists = new Map();
     const nextHighlights = new Set();
     // The open subtask editor highlights with the edit panel but has no fading highlight of its own to track.
@@ -115,16 +126,19 @@ export function trackScrollbarHighlights(board) {
   board.addEventListener('transitionrun', trackTransition);
   board.addEventListener('transitionend', trackTransition);
   board.addEventListener('transitioncancel', trackTransition);
+  // Mouse hover switches row highlights without a transition, so follow the pointer instead.
+  const trackHover = () => {
+    syncHover = true;
+    schedule();
+  };
+  board.addEventListener('pointerover', trackHover);
+  board.addEventListener('pointerout', trackHover);
   board.addEventListener('scroll', () => {
     if (highlights.size) schedule();
   }, true);
   return cue => {
     if (cue) highlights.add(cue);
-    else {
-      for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
-        highlights.add(highlight);
-      }
-    }
+    else addHovered();
     if (highlights.size || painted.size) schedule();
   };
 }

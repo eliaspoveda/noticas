@@ -1,7 +1,9 @@
 import { aboutHTML } from './about.js';
 import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
-import { deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, workspaceStorageKey } from './core.js';
+import {
+  deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
+} from './core.js';
 import {
   changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
   passwordKeyEmail, unlockPasswordKey,
@@ -12,7 +14,7 @@ import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import { landingHeaderHTML, landingIntroHTML, landingScreenshotHTML } from './landing.js';
-import { forgetPendingCode, pendingEmailCode, selfServiceForms } from './self-service-auth.js';
+import { forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms } from './self-service-auth.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -275,6 +277,28 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
       return saveError ? credentialUpdateError(saveError, passwordErrors) : null;
     } catch { return passwordErrors.failed; }
   };
+
+  // A forgotten password is reset with an email code on the sign-in page, where this device's saved
+  // key keeps the notes unlocked. The code is sent first, so a failure leaves the person signed in.
+  if (passwordResetEnabled) {
+    account.canRecoverNotes = () => trustedDeviceKey(id).then(Boolean, () => false);
+    account.resetPassword = async () => {
+      if (!navigator.onLine) return t.changePasswordOffline;
+      const email = normalizeAccountEmail(account.email || '');
+      if (!email) return passwordErrors.expired;
+      const login = createClient();
+      try {
+        const { error } = await login.auth.resetPasswordForEmail(email);
+        if (error) return error.status === 429 ? t.codeRateLimit : passwordErrors.failed;
+      } catch { return passwordErrors.failed; }
+      finally { await login.auth.dispose(); }
+      // Signing out reloads the app, which reopens the code screen.
+      rememberPendingCode(email, 'recovery');
+      const error = await account.signOut();
+      if (error) forgetPendingCode();
+      return error;
+    };
+  }
 
   // The sign-in credential and the password envelope are derived from the email, so the new
   // address gets its own, prepared before the change and saved as soon as both codes are confirmed.

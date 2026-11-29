@@ -235,6 +235,9 @@ dialog.signin-panel h2:focus { outline:none }
 .compact-dialog .signin-fields input { min-height:44px; font-size:16px }
 .compact-dialog .signin-fields input+.field-label { margin-top:12px }
 .compact-dialog .signin-fields :is(.password-field, .signin-hint)+.field-label { margin-top:12px }
+.credential-forgot { min-height:44px; margin-top:2px; padding:0; color:var(--muted); text-decoration:underline; text-underline-offset:3px }
+.mouse-hover .credential-forgot:hover { color:var(--ink) }
+.compact-dialog .signin-fields .credential-forgot+.field-label { margin-top:4px }
 .icon-button { width:40px; min-width:40px; height:40px; border-radius:50%; color:var(--muted) }
 .mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not(:has(>.account-avatar),[aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {

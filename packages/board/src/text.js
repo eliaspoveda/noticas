@@ -74,6 +74,8 @@ export const copy = {
   changePassword: 'Change password', currentPassword: 'Current password', changingPassword: 'Changing…',
   changePasswordDetail: 'Your notes stay encrypted with the same key. Other devices will be signed out and need your new password.',
   changePasswordOffline: 'Connect to the internet to change your password.',
+  resetPasswordNotesKept: 'This device can unlock your notes, so you won’t need your recovery code.',
+  resetPasswordNotesLocked: 'To keep access to your notes, you’ll need your recovery code or a device that can still open them.',
   changePasswordExpired: 'Sign in again before changing your password.',
   changePasswordFailed: 'Couldn’t change your password. Check your connection and try again.',
   passwordChanged: 'Password changed. Other devices will need your new password.',
@@ -128,6 +130,7 @@ export const copy = {
   discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {
+  resetPasswordSignOut: email => `We’ll email a reset code to ${email} and sign you out on this device. Enter the code to choose a new password.`,
   removeRecentSearch: query => `Remove “${query}” from recent searches`,
   verificationCodeSent: email => `Enter the verification code sent to ${email}.`,
   resetCodeSent: email => `If an account exists for ${email}, you’ll receive a password reset code.`,

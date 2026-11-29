@@ -43,15 +43,18 @@ function accountForm({ open, setPending, title, body, submit, action }) {
     field?.focus();
     field?.select?.();
   };
-  form.querySelector(editable).focus();
+  (form.querySelector(editable) || button).focus();
   return form;
 }
 
 export function showChangePassword({ open, setPending, done }) {
-  accountForm({ open, setPending, title: t.changePassword, submit: t.changePassword,
+  const forgot = account.resetPassword
+    ? `<button type="button" class="text-button credential-forgot" data-forgot-password>${t.forgotPassword}</button>` : '';
+  const form = accountForm({ open, setPending, title: t.changePassword, submit: t.changePassword,
     body: `<p class="signin-hint">${t.changePasswordDetail}</p>
       <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
       ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword' })}
+      ${forgot}
       ${newPasswordFields({ id: 'new-password', label: t.newPassword, name: 'newPassword' })}`,
     async action(fields, isCurrent) {
       const mismatch = passwordMismatch(fields, 'newPassword');
@@ -60,6 +63,19 @@ export function showChangePassword({ open, setPending, done }) {
       if (error) return error;
       if (isCurrent()) done(t.passwordChanged);
     },
+  });
+  const forgotButton = form.querySelector('[data-forgot-password]');
+  if (forgotButton) forgotButton.onclick = () => showResetPassword({ open, setPending });
+}
+
+// Resetting from Settings signs out here and continues on the sign-in page, where this device's key
+// keeps the notes unlocked, so a forgotten password doesn't need the recovery code.
+async function showResetPassword({ open, setPending }) {
+  const notesKept = await account.canRecoverNotes?.();
+  accountForm({ open, setPending, title: t.resetPassword, submit: t.sendResetCode,
+    body: `<p class="signin-hint">${e(p.resetPasswordSignOut(account.email || ''))}</p>
+      <p class="signin-hint">${notesKept ? t.resetPasswordNotesKept : t.resetPasswordNotesLocked}</p>`,
+    action: () => account.resetPassword(),
   });
 }
 

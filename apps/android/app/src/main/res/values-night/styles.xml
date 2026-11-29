@@ -5,7 +5,7 @@
         <item name="android:windowBackground">@color/workspace_background</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:colorAccent">#A8C7FA</item>
+        <item name="android:colorAccent">#7AA2F7</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

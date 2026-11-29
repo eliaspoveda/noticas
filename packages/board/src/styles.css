@@ -764,7 +764,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   color:var(--hover-highlight); background:currentColor
 }
 .list-body .task:not(.task-drop-placeholder) .task-highlight[data-scrollbar-highlight],
-.completed-toggle[data-scrollbar-highlight]::after { background:none }
+.completed-toggle[data-scrollbar-highlight]::after,
+.task-inline-subtasks:not([inert]) .task-subtask-editor[data-scrollbar-highlight]::before { background:none }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .task-highlight,
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {

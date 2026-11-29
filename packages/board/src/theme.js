@@ -58,7 +58,8 @@ export function selectTheme(theme, origin, onSave) {
   const bounds = origin.getBoundingClientRect();
   const x = bounds.left + bounds.width / 2;
   const y = bounds.top + bounds.height / 2;
-  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  // Half the side of the square that reaches the farthest edge.
+  const radius = Math.max(x, innerWidth - x, y, innerHeight - y);
   root.style.setProperty('--theme-reveal-x', `${x}px`);
   root.style.setProperty('--theme-reveal-y', `${y}px`);
   root.style.setProperty('--theme-reveal-radius', `${radius}px`);

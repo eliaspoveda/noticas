@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Noticas mark, a square checkbox with a tick, inside the adaptive icon's 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="5"
-        android:pathData="M54,31 A23,23 0,1 0,54 77 A23,23 0,1 0,54 31"/>
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="5"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M44,54 L50.5,60.5 L64,46.5"/>
+    <path android:strokeColor="#C0CAF5" android:strokeWidth="4.7"
+        android:strokeLineJoin="miter"
+        android:pathData="M33,33 L75,33 L75,75 L33,75 Z"/>
+    <path android:strokeColor="#7AA2F7" android:strokeWidth="4.7"
+        android:strokeLineCap="square" android:strokeLineJoin="miter"
+        android:pathData="M43.5,55.17 L50.5,62.17 L64.5,47"/>
 </vector>

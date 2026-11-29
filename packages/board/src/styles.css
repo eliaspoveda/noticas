@@ -1223,7 +1223,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   #share-destination option:focus-visible { background:var(--paper) }
   .mouse-hover #share-destination option:hover { background:var(--hover-highlight) }
 }
-#task-screen { background:transparent }
+/* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
+   scroll the dialog toward it and make the slide jump. */
+#task-screen { background:transparent; overflow:clip }
 #task-screen:not(:has(.fullscreen-primary-action)) { inset:0; width:100%; height:100dvh }
 #task-screen[open] { display:flex; flex-direction:column; animation:none }
 #task-screen::backdrop { background:transparent; pointer-events:none }

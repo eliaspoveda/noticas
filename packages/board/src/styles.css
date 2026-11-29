@@ -1063,8 +1063,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
 .task-check input:checked+span { --task-ring-color:transparent }
 /* A done task shows only the tick, enlarged to fill the space the box leaves. */
-.task-check input:checked+span svg { scale:1.35 }
+.task-check input:checked+span svg,.task-reopening .task-check svg { scale:1.35 }
 .task-check input:checked+span path { opacity:1; stroke:var(--accent) }
+/* A reopened task's tick keeps its done size and colour while it undraws, instead of snapping smaller first. */
+.task-reopening .task-check path { stroke:var(--accent) }
 .task.task-completing { animation:completion-glow 540ms ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--ease)
@@ -1076,10 +1078,12 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .task-completing .task-check>span::before {
   content:""; position:absolute; top:50%; left:50%; width:32px; height:32px;
   translate:-50% -50%; pointer-events:none;
+  /* Square specks, matching the box. */
   background:
-    radial-gradient(circle at 17% 29%, var(--muted) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 71% 14%, var(--muted) 0 1.2px, transparent 1.8px),
-    radial-gradient(circle at 88% 68%, var(--muted) 0 .8px, transparent 1.4px);
+    linear-gradient(var(--muted),var(--muted)) 4.4px 8.3px / 2px 2px,
+    linear-gradient(var(--muted),var(--muted)) 21.5px 3.3px / 2.4px 2.4px,
+    linear-gradient(var(--muted),var(--muted)) 27.4px 21px / 1.6px 1.6px;
+  background-repeat:no-repeat;
   animation:check-sparks 360ms 90ms var(--ease) both
 }
 .task-completing .task-check path {
@@ -1099,10 +1103,12 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   27% { background-color:color-mix(in srgb,var(--ink) 5%,transparent) }
 }
 @keyframes check-pop {
-  0% { transform:scale(.86); background-color:transparent; --task-ring-color:currentColor }
-  34% { transform:scale(1.13); background-color:var(--hover); --task-ring-color:color-mix(in srgb,var(--ink) 40%,transparent) }
-  64% { transform:scale(.98); background-color:var(--hover); --task-ring-color:color-mix(in srgb,var(--ink) 15%,transparent) }
-  100% { transform:scale(1); background-color:transparent; --task-ring-color:transparent }
+  0% { transform:scale(1); --task-ring-color:currentColor }
+  /* A quick press from the rest size, instead of starting already shrunk. */
+  9% { transform:scale(.86); --task-ring-color:currentColor }
+  34% { transform:scale(1.13); --task-ring-color:color-mix(in srgb,var(--ink) 40%,transparent) }
+  64% { transform:scale(.98); --task-ring-color:color-mix(in srgb,var(--ink) 15%,transparent) }
+  100% { transform:scale(1); --task-ring-color:transparent }
 }
 @keyframes check-ripple {
   from { opacity:.55; transform:scale(.85) }

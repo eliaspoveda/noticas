@@ -53,8 +53,7 @@ export function showChangePassword({ open, setPending, done }) {
   const form = accountForm({ open, setPending, title: t.changePassword, submit: t.changePassword,
     body: `<p class="signin-hint">${t.changePasswordDetail}</p>
       <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
-      ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword' })}
-      ${forgot}
+      ${passwordField({ id: 'current-password', label: t.currentPassword, name: 'currentPassword', action: forgot })}
       ${newPasswordFields({ id: 'new-password', label: t.newPassword, name: 'newPassword' })}`,
     async action(fields, isCurrent) {
       const mismatch = passwordMismatch(fields, 'newPassword');

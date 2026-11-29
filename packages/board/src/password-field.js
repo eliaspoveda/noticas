@@ -2,9 +2,11 @@ import { icon } from './icons.js';
 import { copy as t } from './text.js';
 import { minimumPasswordLength } from './account-keys.js';
 
-export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew }) {
+// `action` is an optional control, such as a Forgot password link, shown on the label's row.
+export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew, action = '' }) {
+  const labelHTML = `<label class="field-label" for="${id}">${label}</label>`;
   return `
-    <label class="field-label" for="${id}">${label}</label>
+    ${action ? `<div class="field-label-row">${labelHTML}${action}</div>` : labelHTML}
     <div class="password-field">
       <input id="${id}" name="${name}" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"
         spellcheck="false" autocapitalize="off" autocorrect="off"${isNew ? ` minlength="${minimumPasswordLength}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} required>

@@ -873,7 +873,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.theme-card,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
-:where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab,.category-tab-actions>button,.list-head>button) {
+:where(.mouse-hover body.has-category-tab-drag-ghost) :where(.category-tab-actions>button,.list-head>button) {
   --hover-highlight-opacity:0
 }
 .task-highlight {

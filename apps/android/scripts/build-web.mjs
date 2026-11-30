@@ -1,7 +1,9 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
-import { authenticatedIndex, copyAuthAssets, hostedAuthFields, placeholderPublishableKey } from '../../../packages/board/auth-assets.mjs';
+import {
+  authenticatedIndex, copyAuthAssets, hostedAuthFields, placeholderPublishableKey, publishableKeyProblem,
+} from '../../../packages/board/auth-assets.mjs';
 
 const [, , mode, outputArg] = process.argv;
 if (!['demo', 'personal'].includes(mode) || !outputArg) {
@@ -29,6 +31,13 @@ if (personal) {
   if (placeholderPublishableKey.test(config.publishableKey)) {
     throw new Error(`${configPath} has a placeholder Supabase key, so this app could not sign anyone in. `
       + 'Rebuild apps/web in hosted mode with the real SUPABASE_PUBLISHABLE_KEY, or set NOTICAS_CONFIG.');
+  }
+  // A key can look real and still be refused, so the project itself confirms it before the app is built with it.
+  if (process.env.NOTICAS_SKIP_KEY_CHECK === '1') {
+    console.warn(`Not checking the publishable key with ${config.supabaseUrl}, because NOTICAS_SKIP_KEY_CHECK=1.`);
+  } else {
+    const problem = await publishableKeyProblem(config);
+    if (problem) throw new Error(problem);
   }
   config.signupEnabled = /^export const signupEnabled = true;$/m.test(source);
   config.passwordResetEnabled = /^export const passwordResetEnabled = true;$/m.test(source);

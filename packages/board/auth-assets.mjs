@@ -9,6 +9,26 @@ export const hostedAuthFields = {
 // can never sign anyone in.
 export const placeholderPublishableKey = /^sb_publishable_(?:.*[_-])?(?:test|fixture|example|placeholder|dummy|fake|x{3,})(?:[_-]|$)/i;
 
+// Asks the Supabase project whether it accepts the key, which also catches a real-looking key that is wrong, revoked
+// or from another project. Returns why the key can't be used, or an empty string when the project accepted it.
+export async function publishableKeyProblem({ supabaseUrl, publishableKey }, request = fetch) {
+  let response;
+  try {
+    response = await request(`${supabaseUrl}/auth/v1/settings`, {
+      headers: { apikey: publishableKey }, signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    return `Couldn't reach ${supabaseUrl} to check its publishable key (${error?.message ?? error}). `
+      + 'Check your connection and build again, or set NOTICAS_SKIP_KEY_CHECK=1 to build without checking.';
+  }
+  if (response.ok) return '';
+  if (response.status === 401 || response.status === 403) {
+    return `${supabaseUrl} rejected the publishable key, so this app could not sign anyone in. `
+      + 'Rebuild apps/web in hosted mode with the project\'s current SUPABASE_PUBLISHABLE_KEY, or set NOTICAS_CONFIG.';
+  }
+  return `${supabaseUrl} answered ${response.status} when its publishable key was checked. Try building again.`;
+}
+
 export const authLibraries = {
   'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
   'src/supabase.LICENSE.txt': 'node_modules/@supabase/supabase-js/LICENSE',

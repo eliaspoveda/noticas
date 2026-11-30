@@ -39,7 +39,7 @@ npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth
 
 Requires Node.js 22+, JDK 17, and Android SDK Platform 36. From `apps/android`, run `npm ci` and `npm test`, then:
 
-- **Hosted** (sign-in and sync; Gradle flavor `personal`): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`.
+- **Hosted** (sign-in and sync; Gradle flavor `personal`): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`. The build asks that Supabase project to confirm its publishable key and stops if the key is refused; offline, set `NOTICAS_SKIP_KEY_CHECK=1` to build without the check.
 - **Offline demo** (no sign-in; Gradle flavor `demo`): `./gradlew :app:assembleDemoLocal`.
 
 APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug signing key and are only for development.

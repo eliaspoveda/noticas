@@ -1,3 +1,5 @@
+import { pauseMouseHover } from './mouse-hover.js';
+
 // Own the temporary listeners and timers for a gesture. The controllers own
 // placement, preview, and the decision to commit a drop.
 export function attachDragInput(board, { begin, move, up, finish, arrowKeys, moveKeyboard, touch = false }) {
@@ -97,6 +99,7 @@ function updateGhostMarker(marker) {
   // A ghost removed without removeDragGhost is dropped here, so the class cannot get stuck.
   for (const ghost of ghosts) if (!ghost.isConnected) ghosts.delete(ghost);
   document.body.classList.toggle(`has-${marker}`, ghosts.size > 0);
+  pauseMouseHover([...ghostsByMarker.values()].some(set => [...set].some(ghost => ghost.isConnected)));
 }
 
 export function removeDragGhost(ghost) {

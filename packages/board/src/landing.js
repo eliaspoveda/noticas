@@ -12,7 +12,7 @@ export const landingIntroHTML = () => {
   return `<div class="landing-intro">
   <h1 class="landing-headline">${before}<em>${highlight}</em><br class="landing-headline-break">${after}</h1>
   <p class="landing-lede">${t.landingLede}</p>
-  <ul class="landing-points">${t.landingPoints.map(([title, text]) => `<li>${icon('check')}<span><strong>${title}</strong> ${text}</span></li>`).join('')}</ul>
+  <ul class="landing-points">${t.landingPoints.map(point => `<li>${icon('check')}<strong>${point}</strong></li>`).join('')}</ul>
 </div>`;
 };
 

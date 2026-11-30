@@ -141,11 +141,7 @@ export const copy = {
       ] },
     ],
   },
-  landingPoints: [
-    ['Encrypted.', 'Only you can read your tasks.'],
-    ['Open source.', 'Anyone can check the code.'],
-    ['Cloud or self-hosted.', 'Use it here or run your own copy.'],
-  ],
+  landingPoints: ['Encrypted', 'Open source', 'Cloud or self-hosted'],
   signInTitle: 'Sign in to Noticas', signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
   showPassword: 'Show password', hidePassword: 'Hide password',

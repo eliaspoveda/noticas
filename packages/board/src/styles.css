@@ -813,7 +813,7 @@ input.list-title-input[type="text"] {
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip>span {
-  display:block; padding:var(--space-1-5) var(--space-2-5); border:1px solid color-mix(in srgb,var(--line) 50%,var(--hover));
+  display:block; padding:var(--space-1-5) var(--space-2-5); border:1px solid var(--line);
   border-radius:0; background:var(--hover); color:var(--ink); box-shadow:0 3px 8px #0005;
   font-size:var(--text-sm); line-height:1.2; overflow-wrap:anywhere
 }

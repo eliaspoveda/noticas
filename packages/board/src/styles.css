@@ -289,6 +289,7 @@ a { color:inherit; text-underline-offset:3px }
 /* Shrinks to keep the headline on one line: 21 monospace characters, each 0.6em wide. */
 .landing-headline { margin:0; font-size:min(46px,100cqi / 12.6); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
 /* The key word sits on an accent bar, like a selection in the terminal. */
+.landing-headline-break { display:none }
 .landing-headline em {
   font-style:normal; color:var(--accent-text);
   background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
@@ -403,7 +404,27 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 @media (width > 960px) {
   .signin-landing { --landing-width:min(100%,1160px) }
   .landing-layout { grid-template-columns:minmax(0,500px) minmax(0,1fr) }
+  /* Taller windows show more of each list. */
+  .landing-shot { height:clamp(360px,40vh,400px) }
 }
+/* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
+   list. The headline grows onto two lines; the description and points get larger type but keep a readable measure. */
+@media (width > 1440px) {
+  .signin-landing { --landing-width:min(100%,1520px) }
+  .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
+  .landing-headline { font-size:clamp(46px,3.6vw,68px); white-space:normal }
+  .landing-headline-break { display:inline }
+  /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
+  .landing-shot { height:clamp(400px,42vh,470px) }
+  .landing-shot>* { zoom:1.15 }
+  .landing-lede { font-size:20px }
+  .landing-points { max-width:52ch; font-size:var(--text-xl) }
+  .landing-points svg { margin-top:4px }
+}
+/* Very large screens draw the whole page bigger, as a 1920px-wide window would show it, instead of leaving it small in
+   the middle. */
+@media (width > 2200px) { .signin-landing { zoom:1.25 } }
+@media (width > 2800px) { .signin-landing { zoom:1.5 } }
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:0; font-size:var(--text-lg) }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }

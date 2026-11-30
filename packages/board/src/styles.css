@@ -99,7 +99,8 @@
   --line:var(--theme-muted);
   --field-line:var(--theme-dark-foreground);
   --scroll-thumb:var(--theme-dark-foreground);
-  --task-placeholder:var(--theme-dark-foreground);
+  /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
+  --task-placeholder:var(--subtle);
   --ink:var(--theme-foreground);
   --task-ink:var(--theme-foreground);
   --task-detail-ink:var(--theme-foreground);

@@ -66,6 +66,7 @@
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
+  --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
   --toast:var(--panel);
   --toast-ink:var(--ink);
@@ -1716,6 +1717,33 @@ dialog.account-panel-dialog[open].dialog-closing {
   border-inline-start:3px solid var(--search-match-fill)
 }
 .search-target-cue[data-scrollbar-highlight] { background:none }
+/* Changes from another device: new and edited rows keep a brief tint, removed rows fade where they were,
+   and tabs holding changes not yet opened show a dot. */
+.sync-change-cue {
+  position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));
+  pointer-events:none; opacity:0;
+  background:var(--sync-change-cue-fill);
+  border-inline-start:3px solid var(--accent)
+}
+.list-head>.sync-change-cue { inset-inline:calc(1px - var(--list-inset)) }
+.sync-change-cue[data-scrollbar-highlight] { background:none }
+.list-content.holds-sync-outgoing { position:relative }
+.sync-outgoing-task { position:absolute; margin:0; pointer-events:none }
+.sync-outgoing-list { position:fixed; z-index:1; margin:0; pointer-events:none }
+.sync-change-dot { flex:none; width:6px; height:6px; background:var(--accent); pointer-events:none }
+.category-tab-content>.sync-change-dot { position:absolute; inset-block-start:7px; inset-inline-end:1px }
+#desktop-category-picker>.sync-change-dot { position:absolute; inset-block-start:8px; inset-inline-end:6px }
+#sync-progress {
+  position:fixed; z-index:var(--layer-toast); inset:env(safe-area-inset-top,0px) 0 auto; height:2px;
+  overflow:hidden; pointer-events:none; opacity:0; transition:opacity var(--duration-medium) ease
+}
+#sync-progress.active { opacity:1 }
+#sync-progress::before { content:''; position:absolute; inset-block:0; width:30%; background:var(--accent) }
+#sync-progress.active::before { animation:sync-progress 1.2s cubic-bezier(.4,0,.2,1) infinite }
+@keyframes sync-progress { from { inset-inline-start:-30% } to { inset-inline-start:100% } }
+@media (prefers-reduced-motion:reduce) {
+  #sync-progress::before,#sync-progress.active::before { width:100%; animation:none; opacity:.5 }
+}
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
 #category-manager[open] { animation-name:category-manager-in }
@@ -2267,6 +2295,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     forced-color-adjust:none; color:HighlightText; background:Highlight
   }
   .search-target-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
+  :root { --sync-change-cue-fill:transparent }
+  .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
+  .sync-change-dot,#sync-progress::before { forced-color-adjust:none; background:Highlight }
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
   :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
     outline-color:Highlight; outline-offset:2px

@@ -61,7 +61,7 @@
   --panel-radius:0;
   --panel-shadow:0 0 0 2px var(--accent);
   --hover-highlight-transition:var(--duration-quick) ease;
-  --scrollbar-thumb-size:4px;
+  --scrollbar-thumb-size:3px;
   /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));

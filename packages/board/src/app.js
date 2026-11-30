@@ -80,7 +80,6 @@ let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let menuExit = null;
 const listArrivals = new Map();
-// Categories and lists that another device changed and this one hasn't opened since.
 // When the person last pressed, scrolled or typed. A sync waits until they pause, so rows never move under a tap.
 let lastInteraction = -Infinity;
 let interactionWake = null;
@@ -254,6 +253,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
+  if (!render) markOverdueReminders();
   toasts.stage(banner, dismissBanner);
   if (render) {
     renderApp(banner ? null : focus, {
@@ -375,6 +375,51 @@ function showSyncChanges(previous, layout) {
   const changes = workspaceChanges(previous, state);
   if (layout) animateSyncChanges(app, layout, changes, { onCue: cue => listPadding?.refreshScrollbarHighlights(cue) });
   if (changes.count) announce(t.syncChangesArrived);
+}
+// A category or list holding a task whose reminder has passed shows a red dot, in the red of that reminder, on its
+// tab and its row in the category menu. The phone picker shows one while any category has one, and More while a
+// category it holds does.
+function markOverdueReminders() {
+  if (!state) return;
+  const overdue = overdueCategoryIds();
+  for (const tab of app.querySelectorAll('.category-tab[data-category]')) {
+    markOverdue(tab, tab.querySelector('.category-tab-content'), overdue.has(tab.dataset.category), t.hasOverdueReminders);
+  }
+  const now = new Date();
+  const lists = new Map(current()?.lists.map(list => [list.id, list]));
+  for (const tab of app.querySelectorAll('.list-tab[data-id]')) {
+    const list = lists.get(tab.dataset.id);
+    markOverdue(tab, tab, Boolean(list?.tasks.some(task => isOverdue(task, now))), t.hasOverdueReminders);
+  }
+  if (menu?.element.matches('.category-picker-menu')) markOverdueMenuRows(menu.element, overdue);
+  const picker = app.querySelector('#active-category');
+  if (picker) markOverdue(picker, picker.querySelector('.category-picker-label'), overdue.size > 0, t.categoriesHaveOverdueReminders);
+  const more = app.querySelector('#desktop-category-picker');
+  const hidden = categoryOverflow?.hiddenIds ?? new Set();
+  if (more) markOverdue(more, more, [...hidden].some(id => overdue.has(id)), t.categoriesHaveOverdueReminders);
+}
+function overdueCategoryIds() {
+  const now = new Date();
+  return new Set(state.categories
+    .filter(cat => cat.lists.some(list => list.tasks.some(task => isOverdue(task, now)))).map(cat => cat.id));
+}
+function markOverdueMenuRows(element, overdue = overdueCategoryIds()) {
+  for (const row of element.querySelectorAll('[data-action="category.select"]')) {
+    markOverdue(row, row, overdue.has(row.dataset.id), t.hasOverdueReminders);
+  }
+}
+// Adds or removes the dot inside `host`, and describes it on `control` for screen readers.
+function markOverdue(control, host, show, description) {
+  const dot = control.querySelector('.overdue-dot');
+  if (show === Boolean(dot)) return;
+  if (dot) {
+    dot.remove();
+    control.removeAttribute('aria-description');
+    return;
+  }
+  if (!host) return;
+  host.insertAdjacentHTML('beforeend', '<span class="overdue-dot" aria-hidden="true"></span>');
+  control.setAttribute('aria-description', description);
 }
 function interactionSettled() {
   const wait = lastInteraction + interactionPause - performance.now();
@@ -1450,6 +1495,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     // Keep the open menu stable while the search field retracts beside it.
     canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
     onChange: () => {
+      markOverdueReminders();
       if (menu?.trigger.hidden) {
         closeMenu(false, { animate: false });
         picker.focus({ preventScroll: true });
@@ -1481,6 +1527,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
+  markOverdueReminders();
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
@@ -1536,7 +1583,7 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = destinations.map(cat => {
       const selected = showSelection && cat.id === state.selectedId;
       const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
-      return button(id ? 'list.move-to-category' : 'category.select', cat.name, selected ? 'check' : null, '',
+      return button(id ? 'list.move-to-category' : 'category.select', cat.name, null, '',
         `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
     }).join('');
     if (!id) {
@@ -1544,6 +1591,7 @@ function showMenu(kind, id, trigger, point) {
       el.innerHTML += (destinations.length ? divider : '')
         + (showSelection || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
+      markOverdueMenuRows(el);
     }
   } else if (kind === 'task') {
     el.innerHTML = button('task.delete', t.deleteTask, null, 'danger-text', 'role="menuitem"');
@@ -3187,7 +3235,7 @@ if (android) window.noticasBack = () => {
   return true;
 };
 
-startReminderAlerts({ schedule: android?.scheduleReminders, due: () => refreshReminderChips(app), pushDelivers: () => Boolean(reminderPush?.receiving) });
+startReminderAlerts({ schedule: android?.scheduleReminders, due: () => { refreshReminderChips(app); markOverdueReminders(); }, pushDelivers: () => Boolean(reminderPush?.receiving) });
 updateReminderAlerts(state);
 
 android?.readyForShares(showSharedTask);

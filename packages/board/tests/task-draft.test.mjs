@@ -27,7 +27,7 @@ async function fixture() {
     classList: { add() {}, remove() {}, toggle() {} }, scrollHeight: 30,
     setAttribute(key, value) { this.attributes.set(key, value); },
     removeAttribute(key) { this.attributes.delete(key); },
-    querySelectorAll() { return []; },
+    querySelector() { return null; }, querySelectorAll() { return []; },
     focus() { doc.activeElement = this; },
     setSelectionRange() {}, scrollIntoView() {},
   });

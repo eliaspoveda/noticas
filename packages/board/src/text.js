@@ -45,7 +45,7 @@ export const copy = {
   syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
   refreshLists: 'Refresh lists', refreshingLists: 'Refreshing lists…', listsRefreshed: 'Lists refreshed.',
-  syncChangesArrived: 'Lists updated from another device.',
+  syncChangesArrived: 'Lists updated from another device.', hasOverdueReminders: 'Has overdue reminders', categoriesHaveOverdueReminders: 'Some categories have overdue reminders',
   loadingLists: 'Loading your lists…',
   loadingListsRetry: 'Can’t reach Noticas right now. Your lists will load when it connects.',
   loadingListsOffline: 'You’re offline. Your lists will load when you reconnect.',

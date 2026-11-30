@@ -2807,7 +2807,7 @@ function reminderHint() {
   if (android) return '';
   if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks.';
   if (notificationsBlocked()) return 'Notifications are blocked for Noticas. Allow them in your browser’s site settings to get reminders.';
-  if (reminderPush?.available) return 'Reminders arrive even when Noticas is closed, while your browser is running.';
+  if (reminderPush?.available) return '';
   return 'Reminders arrive while Noticas is open.';
 }
 

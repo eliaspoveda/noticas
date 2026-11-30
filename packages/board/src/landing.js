@@ -65,6 +65,11 @@ export function startLandingDemo(root) {
   const animate = (element, frames, duration) => reducedMotion()
     ? Promise.resolve() : element.animate(frames, { duration, easing: ease }).finished.catch(() => {});
 
+  // The board holds still while the tab is hidden or a panel such as Sign in is open over it, so the visitor comes
+  // back to it where they left it.
+  const whilePaused = async () => {
+    while (playing && (document.hidden || document.querySelector('dialog[open]'))) await sleep(250);
+  };
   const lists = () => categories[current];
   const listElement = index => /** @type {HTMLElement} */ (board.querySelector(`[data-demo-list="${index}"]`));
 
@@ -129,6 +134,7 @@ export function startLandingDemo(root) {
     const text = row.querySelector('.landing-demo-typing');
     for (const character of title) {
       await sleep(45 + Math.random() * 60);
+      await whilePaused();
       if (!playing || !row.isConnected) return;
       text.textContent += character;
     }
@@ -162,8 +168,7 @@ export function startLandingDemo(root) {
     while (playing) {
       for (const [delay, step] of steps) {
         await sleep(delay);
-        // Wait while the tab is hidden, so the visitor comes back to the board where they left it.
-        while (playing && document.hidden) await sleep(500);
+        await whilePaused();
         if (!playing || !root.isConnected) return;
         await step();
       }

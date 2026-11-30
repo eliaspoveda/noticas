@@ -573,6 +573,22 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab.list-drop-arrival .category-tab-content::after { transition:none }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:0 }
 .category-name { overflow:hidden; text-overflow:ellipsis }
+/* Overdue reminders: a dot in the top left corner of the category's or list's box. It overlays the box,
+   so nothing moves when it comes and goes. */
+.overdue-dot {
+  position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
+  background:var(--task-title-error); pointer-events:none
+}
+:is(.category-picker-label,#desktop-category-picker,.category-picker-menu [data-action="category.select"]) { position:relative }
+/* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
+   beside the name it shows: 4px before it and a little above its letters. */
+.category-picker-menu .overdue-dot {
+  inset-block-start:calc(50% - .5lh - .47em); inset-inline-start:calc(var(--space-4) - 6px - var(--space-1))
+}
+/* More and the list tabs draw their box as a highlight centered in the taller button. */
+:is(#desktop-category-picker,.list-tab)>.overdue-dot {
+  inset-block-start:calc((100% - var(--toolbar-highlight-size)) / 2 + var(--space-1))
+}
 .category-tab[aria-selected="true"] .category-name { font-weight:700 }
 /* Reserve the bold width so tabs keep their size when the selection moves. */
 .category-tab .category-name::after {
@@ -1303,11 +1319,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .list-sort-menu { min-width:min(180px,calc(100vw - 16px)) }
 .menu-section-label { padding:var(--space-2) var(--space-4) var(--space-0-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
-/* The tick sits in the same 20px slot as the plus and pen icons below, so names line up. */
-.category-picker-menu [role="menuitemradio"][aria-checked="false"] { padding-inline-start:var(--space-12) }
-.category-picker-menu [role="menuitemradio"][aria-checked="true"]>svg {
-  flex:none; width:18px; height:18px; margin-inline:1px; color:var(--ink); stroke-width:2.2
-}
+/* The current category takes the selected tab's box and weight, which also holds while keyboard focus is on it. */
+.category-picker-menu [role="menuitemradio"][aria-checked="true"] { background:var(--surface); font-weight:700 }
 .list-sort-menu [role="group"] { margin-inline-start:var(--space-3) }
 .list-sort-menu [role="menuitemradio"]>svg {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
@@ -2295,7 +2308,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .search-target-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
   :root { --sync-change-cue-fill:transparent }
   .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
-  #sync-progress::before { forced-color-adjust:none; background:Highlight }
+  #sync-progress::before,.overdue-dot { forced-color-adjust:none; background:Highlight }
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
   :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
     outline-color:Highlight; outline-offset:2px

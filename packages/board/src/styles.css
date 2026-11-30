@@ -554,11 +554,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
-  background:var(--surface); box-shadow:inset 0 0 0 1px var(--panel-line); pointer-events:none
+  background:var(--surface); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
 .category-picker-label { color:var(--ink); font-weight:600 }
-.category-picker .category-picker-label { box-shadow:inset 0 0 0 1px var(--panel-line) }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
@@ -708,7 +707,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
   display:flex; flex-direction:column; overflow:clip;
-  border-radius:var(--board-surface-radius); padding-inline:calc(var(--list-inset) - 1px); border:1px solid var(--panel-line)
+  border-radius:var(--board-surface-radius); padding-inline:var(--list-inset)
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
 .board-add-list {

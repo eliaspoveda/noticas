@@ -88,7 +88,7 @@ export const copy = {
   signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
   accountSaveBeforeSignOut: 'Save your changes before signing out. If saving still fails, export a backup from Settings.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete account?', deletingAccount: 'Deleting…',
-  deleteAccountDetail: 'Your account and tasks will be permanently deleted.',
+  deleteAccountDetail: 'Your account and tasks will be permanently deleted.', deleteAccountExport: 'Export a backup first',
   deleteAccountOffline: 'Connect to the internet to delete your account.',
   deleteAccountExpired: 'Sign in again before deleting your account.',
   passwordRejected: 'Incorrect password.',

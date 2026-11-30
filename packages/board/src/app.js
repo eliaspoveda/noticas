@@ -2338,8 +2338,7 @@ function openSettingsPanel(action, content) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
 function confirmSignOut() {
-  const description = `<p class="dialog-description"><strong>${e(account.email || t.account)}</strong></p>
-    <p class="dialog-description">${t.signOutDetail}</p>
+  const description = `<p class="dialog-description">${t.signOutDetail}</p>
     <p class="danger-text" role="alert" hidden></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
     <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;

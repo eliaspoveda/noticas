@@ -84,7 +84,7 @@ export const copy = {
   googleTasksFailed: 'Google Tasks could not be imported. Your workspace hasn’t changed.',
   googleTasksImported: (lists, tasks) => `Imported ${lists} from Google Tasks, with ${tasks}.`,
   signedInAs: 'Signed in as',
-  signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to access this workspace.',
+  signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to see your tasks.',
   signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
   accountSaveBeforeSignOut: 'Save your changes before signing out. If saving still fails, export a backup from Settings.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete account?', deletingAccount: 'Deleting…',

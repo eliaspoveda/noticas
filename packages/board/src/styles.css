@@ -2251,11 +2251,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root {
     --board-gutter:var(--space-3);
     --board-gap:var(--board-gutter); --board-snap:x mandatory;
-    --list-width:100%; --list-header-touch:auto
+    --list-width:100%; --list-header-touch:auto;
+    /* Line the column edges and their content up with the topbar. */
+    --list-inset:var(--space-3)
   }
-  /* Line the column edges and their content up with the topbar. */
-  :root:not([data-platform="android"]) { --list-inset:var(--space-3) }
-  :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
+  .board { --board-side-padding:var(--board-gutter) }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }

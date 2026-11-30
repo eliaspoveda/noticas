@@ -19,6 +19,6 @@
         <item name="android:colorAccent">#7DAEA3</item>
     </style>
     <style name="ThemeOverlay.Noticas.Kanagawa" parent="android:ThemeOverlay.Material.Dark">
-        <item name="android:colorAccent">#6A9589</item>
+        <item name="android:colorAccent">#DCD7BA</item>
     </style>
 </resources>

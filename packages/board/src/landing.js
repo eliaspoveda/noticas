@@ -48,7 +48,9 @@ const listHTML = (list, index) => `<section class="landing-demo-list" data-demo-
 // The real board's timings, so the sample moves the same way: smooth easing that settles without overshoot or bounce.
 const switchTiming = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
 const rowTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: /** @type {const} */ ('both') };
-// A row's space and its clip change at the same rate, so the rows around it glide instead of jumping.
+// A row's space and its clip change at the same rate, so the rows around it glide instead of jumping. Heights come from
+// offsetHeight, in the row's own pixels: on large screens the board is zoomed, and a zoomed measurement would be zoomed
+// again as a margin, carrying the rows past their place.
 const shownRow = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
 const hiddenRow = height => ({ marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' });
 const moveRow = (row, frames) => row.animate(frames, rowTiming).finished.catch(() => {});
@@ -97,7 +99,7 @@ export function startLandingDemo(root) {
     row.classList.add('done');
     await sleep(600);
     if (!row.isConnected) return;
-    await moveRow(row, [shownRow, hiddenRow(row.getBoundingClientRect().height)]);
+    await moveRow(row, [shownRow, hiddenRow(row.offsetHeight)]);
     row.remove();
     const counter = section.querySelector('.landing-demo-completed');
     counter.hidden = false;
@@ -110,7 +112,7 @@ export function startLandingDemo(root) {
       <span class="landing-demo-box"></span><span class="landing-demo-title landing-demo-typing"></span>
     </li>`);
     listElement(listIndex).querySelector('ul').prepend(row);
-    void moveRow(row, [hiddenRow(row.getBoundingClientRect().height), shownRow]);
+    void moveRow(row, [hiddenRow(row.offsetHeight), shownRow]);
     const text = row.querySelector('.landing-demo-typing');
     for (const character of title) {
       await sleep(45 + Math.random() * 60);

@@ -89,7 +89,8 @@
   scrollbar-color:var(--scroll-thumb) transparent
 }
 /* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
-   colours come only from those roles, so adding a theme is copying its file. Where Omarchy's accent, red or green is too
+   colours come only from those roles, so adding a theme is copying its file. The one exception is Kanagawa's accent,
+   which Omarchy sets to the text colour: Noticas uses Kanagawa's blue so highlights stand out from the tasks. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
    --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. A theme's
    name also scopes its colours to an element, which the theme picker uses to preview each one. */
@@ -180,9 +181,9 @@
   --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
   --theme-red-text:#ef6e66
 }
-/* Omarchy's Kanagawa uses the text colour as its accent. */
+/* Kanagawa's own blue, not Omarchy's text-coloured accent, so Add task stands out from the tasks. */
 [data-palette="kanagawa"] {
-  --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
+  --theme-accent:#7e9cd8; --theme-selection:#363646; --theme-muted:#54546d;
   --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
   --theme-foreground:#dcd7ba; --theme-dark-foreground:#727169;
   --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;

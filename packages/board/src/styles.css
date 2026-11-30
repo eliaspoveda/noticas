@@ -926,6 +926,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .task:is(.task-editing,.task-menu-open) {
   --hover-highlight-opacity:1
 }
+/* Rows passing under a still pointer while a list scrolls don't light up; the row under it does once scrolling stops. */
+:where(.mouse-hover .scrolling) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover {
+  --hover-highlight-opacity:0
+}
 :where(.mouse-hover body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .list-head>.task-add-button {
   --hover-highlight-opacity:0
 }
@@ -1194,6 +1198,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .task:is(:hover,.task-editing) .task-title>.icon-button,
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
+  :where(.mouse-hover .scrolling) .task:not(.task-editing):hover:not(:focus-within)
+    .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }

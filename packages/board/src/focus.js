@@ -1,3 +1,5 @@
+import { setMousePointer } from './mouse-hover.js';
+
 export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
 
 export function focusSubtaskInput(input) {
@@ -10,7 +12,7 @@ export function focusSubtaskInput(input) {
 const root = document.documentElement;
 let pointerInput = false;
 function updateMouseHover(event) {
-  root.classList.toggle('mouse-hover', event.pointerType === 'mouse');
+  setMousePointer(event.pointerType === 'mouse');
 }
 // Layout changes can fire pointerover for a stationary mouse after a touch.
 document.addEventListener('pointermove', updateMouseHover, { capture: true, passive: true });

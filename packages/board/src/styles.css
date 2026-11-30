@@ -599,7 +599,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity var(--duration-medium) ease }
-  #desktop-category-picker:hover { color:var(--ink) }
+  .mouse-hover #desktop-category-picker:hover { color:var(--ink) }
   body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
   #desktop-category-picker { position:relative }
   :where(body.has-category-tab-drag-ghost) #desktop-category-picker { transition:none }
@@ -786,7 +786,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 }
 @media (any-hover:hover) and (forced-colors:none) {
   .list-body { --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease }
-  .mouse-hover body:not(.has-list-drag-ghost) .list:hover>.list-body,
+  .mouse-hover .list:hover>.list-body,
   :root:not(.pointer-focus) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
 @supports selector(::-webkit-scrollbar-thumb) {
@@ -893,13 +893,6 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     .drag-ghost,.list-drop-target,.list-drop-arrival),
   .search-history-row,.theme-option,.theme-card,.settings-haptics:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
-:where(.mouse-hover body.has-category-tab-drag-ghost) :is(.category-tab-actions>button,.list-head>button) {
-  --hover-highlight-opacity:0
-}
-/* The tab's :hover rule outranks a :where() override, so clear it on the content that paints it. */
-:where(.mouse-hover body.has-category-tab-drag-ghost) .category-tab:not(.drag-ghost) .category-tab-content {
-  --hover-highlight-opacity:0
-}
 .task-highlight {
   /* Extend over the row's transparent border so adjacent highlights touch with no gap. */
   inset-inline:-1px
@@ -921,7 +914,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {
   transition:none
 }
-:where(.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
+:where(.mouse-hover)
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
 .task:is(.task-editing,.task-menu-open) {
   --hover-highlight-opacity:1
@@ -930,12 +923,9 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(.mouse-hover .scrolling) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover {
   --hover-highlight-opacity:0
 }
-:where(.mouse-hover body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .list-head>.task-add-button {
-  --hover-highlight-opacity:0
-}
 /* Match the drag preview's highlight before revealing the hovered item. */
-:where(.mouse-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover,
-:where(.mouse-hover #editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-row.drop-placeholder:hover {
+:where(.mouse-drag-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover,
+:where(.mouse-drag-hover #editor:has(>.list-reorder-row.drag-ghost)) .list-reorder-row.drop-placeholder:hover {
   --hover-highlight-opacity:1
 }
 :where(body:is(.has-category-tab-drag-ghost,.has-category-drag-ghost))

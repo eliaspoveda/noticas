@@ -58,39 +58,41 @@ export function trackScrollbarHighlights(board) {
         const { paddingInlineEnd } = getComputedStyle(body);
         lists.set(body, {
           hasGutter: body.offsetWidth > body.clientWidth || parseFloat(paddingInlineEnd) > 0,
+          // A band stays put while the rows scroll on their own layer, so a scrolling list shows the
+          // rows' own highlights until it stops.
+          scrolling: body.classList.contains('scrolling'),
           rect: body.getBoundingClientRect(),
-          // Bands scroll with the rows, so measure them from the top of the content.
-          offset: body.scrollTop - body.clientTop,
           bands: [],
         });
       }
-      const { hasGutter, rect: bodyRect, offset, bands } = lists.get(body);
-      if (!hasGutter) continue;
+      const { hasGutter, scrolling, rect: bodyRect, bands } = lists.get(body);
+      if (!hasGutter || scrolling) continue;
       const { left, right, top, height } = highlight.getBoundingClientRect();
-      const y = top - bodyRect.top + offset;
+      // Bands are measured from the list's border box, which includes the scrollbar on either side.
+      const y = top - bodyRect.top;
+      const rtl = style.direction === 'rtl';
       // Paint the row and gutter together so their edges cannot round to different pixels.
       let band;
-      if (isPanel) {
-        // The edit panel is opaque, so rows that overlap at their borders don't add up to brighter dividers.
-        const rtl = style.direction === 'rtl';
+      if (isPanel || isIndented) {
+        // The edit panel and indented rows run from their leading edge across the gutter.
         const x = rtl ? 0 : Math.max(0, left - bodyRect.left);
         const width = rtl ? right - bodyRect.left : bodyRect.right - left;
-        const top = Math.floor(y), bandHeight = Math.ceil(y + height) - top;
-        if (width <= 0 || bandHeight <= 0) continue;
-        const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
-        const box = `${x}px ${top}px / ${width}px ${bandHeight}px no-repeat local`;
-        band = `linear-gradient(${color},${color}) ${box},linear-gradient(var(--surface),var(--surface)) ${box}`;
-      } else if (isIndented) {
-        const rtl = style.direction === 'rtl';
-        const width = rtl ? right - bodyRect.left : bodyRect.right - left;
         if (width <= 0 || height <= 0) continue;
-        const radius = parseFloat(style.borderStartStartRadius);
-        const image = roundedLeadingBand(width, height, radius, style.color, opacity, rtl);
-        band = `${image} ${rtl ? 'left' : 'right'} ${y}px / ${width}px ${height}px no-repeat local`;
+        if (isPanel) {
+          // The edit panel is opaque, so rows that overlap at their borders don't add up to brighter dividers.
+          const top = Math.floor(y), bandHeight = Math.ceil(y + height) - top;
+          const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
+          const box = `${x}px ${top}px / ${width}px ${bandHeight}px no-repeat border-box`;
+          band = `linear-gradient(${color},${color}) ${box},linear-gradient(var(--surface),var(--surface)) ${box}`;
+        } else {
+          const radius = parseFloat(style.borderStartStartRadius);
+          const image = roundedLeadingBand(width, height, radius, style.color, opacity, rtl);
+          band = `${image} ${x}px ${y}px / ${width}px ${height}px no-repeat border-box`;
+        }
       } else {
         const fill = isSearchCue ? 'var(--search-target-cue-fill)' : isCue ? 'var(--sync-change-cue-fill)' : 'var(--hover-highlight)';
         const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
-        band = `linear-gradient(${color},${color}) left ${y}px / 100% ${height}px no-repeat local`;
+        band = `linear-gradient(${color},${color}) 0 ${y}px / 100% ${height}px no-repeat border-box`;
       }
       if (isCue) bands.unshift(band);
       else bands.push(band);
@@ -137,7 +139,7 @@ export function trackScrollbarHighlights(board) {
   board.addEventListener('pointerover', trackHover);
   board.addEventListener('pointerout', trackHover);
   // Hide hover highlights while a list scrolls, so they don't flicker across the rows passing under
-  // a still pointer, and show the row under it once scrolling stops.
+  // a still pointer, and show the row under it once scrolling stops. Bands step aside meanwhile.
   const scrollEnds = new Map();
   const endScroll = scroller => {
     clearTimeout(scrollEnds.get(scroller));
@@ -150,7 +152,7 @@ export function trackScrollbarHighlights(board) {
     if (!target.classList.contains('scrolling')) {
       target.classList.add('scrolling');
       trackHover();
-    } else if (highlights.size) schedule();
+    }
     // Browsers without scrollend still end the pause once scroll events stop arriving.
     clearTimeout(scrollEnds.get(target));
     scrollEnds.set(target, setTimeout(endScroll, 'onscrollend' in window ? 1000 : 150, target));

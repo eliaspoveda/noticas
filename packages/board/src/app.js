@@ -81,8 +81,6 @@ let menu = null;
 let menuExit = null;
 const listArrivals = new Map();
 // Categories and lists that another device changed and this one hasn't opened since.
-const unseenCategories = new Set();
-const unseenLists = new Set();
 // When the person last pressed, scrolled or typed. A sync waits until they pause, so rows never move under a tap.
 let lastInteraction = -Infinity;
 let interactionWake = null;
@@ -375,55 +373,8 @@ function showSyncChanges(previous, layout) {
   // A device's first lists replace the loading status, so there is nothing to compare them with.
   if (!previous?.categories.length) return;
   const changes = workspaceChanges(previous, state);
-  if (!changes.count && !changes.changedCategories.size) return;
-  for (const id of changes.changedCategories) unseenCategories.add(id);
-  if (app.querySelector('.list-tabs')) {
-    for (const id of [...changes.changedLists, ...changes.addedLists]) unseenLists.add(id);
-    // The open list shows its changes itself.
-    const open = app.querySelector('.list-tabs [aria-current]')?.dataset.id;
-    if (open) unseenLists.delete(open);
-  }
-  markUnseenChanges();
   if (layout) animateSyncChanges(app, layout, changes, { onCue: cue => listPadding?.refreshScrollbarHighlights(cue) });
   if (changes.count) announce(t.syncChangesArrived);
-}
-// A dot on each category or list tab with changes from another device, until it's opened.
-let showingUnseenChanges = false;
-function markUnseenChanges() {
-  // Most renders have no changes to mark and none to clear.
-  if (!state || (!showingUnseenChanges && !unseenCategories.size && !unseenLists.size)) return;
-  const categories = new Set(state.categories.map(category => category.id));
-  for (const id of unseenCategories) if (id === state.selectedId || !categories.has(id)) unseenCategories.delete(id);
-  const lists = new Set(state.categories.flatMap(category => category.lists.map(list => list.id)));
-  const open = app.querySelector('.list-tabs [aria-current]')?.dataset.id;
-  for (const id of unseenLists) if (id === open || !lists.has(id)) unseenLists.delete(id);
-  for (const tab of app.querySelectorAll('.category-tab[data-category]')) {
-    markUnseen(tab, tab.querySelector('.category-tab-content'), unseenCategories.has(tab.dataset.category));
-  }
-  for (const tab of app.querySelectorAll('.list-tab[data-id]')) {
-    markUnseen(tab, tab.querySelector('.list-tab-name'), unseenLists.has(tab.dataset.id), 'after');
-  }
-  const overflow = app.querySelector('#desktop-category-picker');
-  if (overflow) markUnseen(overflow, overflow, Boolean(app.querySelector('.category-tab[hidden].has-sync-changes')));
-  const picker = app.querySelector('#active-category');
-  if (picker) markUnseen(picker, picker.querySelector('.category-picker-label .category-name'), unseenCategories.size > 0, 'after');
-  showingUnseenChanges = unseenCategories.size > 0 || unseenLists.size > 0;
-}
-function markUnseen(control, host, unseen, place = 'append') {
-  control.classList.toggle('has-sync-changes', unseen);
-  let dot = control.querySelector('.sync-change-dot');
-  if (!unseen || !host) {
-    dot?.remove();
-    control.removeAttribute('aria-description');
-    return;
-  }
-  control.setAttribute('aria-description', t.hasSyncChanges);
-  if (dot) return;
-  dot = document.createElement('span');
-  dot.className = 'sync-change-dot';
-  dot.setAttribute('aria-hidden', 'true');
-  if (place === 'after') host.after(dot);
-  else host.append(dot);
 }
 function interactionSettled() {
   const wait = lastInteraction + interactionPause - performance.now();
@@ -1499,7 +1450,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     // Keep the open menu stable while the search field retracts beside it.
     canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
     onChange: () => {
-      markUnseenChanges();
       if (menu?.trigger.hidden) {
         closeMenu(false, { animate: false });
         picker.focus({ preventScroll: true });
@@ -1521,10 +1471,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-      id => {
-        rememberList(cat.id, id);
-        if (unseenLists.delete(id)) markUnseenChanges();
-      }) : null;
+      id => rememberList(cat.id, id)) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
   if (listTabs) {
@@ -1534,7 +1481,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
-  markUnseenChanges();
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }

@@ -27,7 +27,6 @@ Requires Node.js 22+ and Docker. From `apps/web`:
 - `npm run dev:offline`: run without sign-in or Docker.
 - `npm test`: run the tests.
 - `npm run build`: build to `dist/`; `npm run preview` serves it.
-- `npm run screenshots`: recapture the board screenshots on the sign-in page (`packages/board/src/landing-board-*.webp`) after the board's look changes. Needs Chromium; set `CHROME` to use another binary.
 
 The local Supabase stack persists between sessions:
 

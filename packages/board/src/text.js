@@ -114,8 +114,35 @@ export const copy = {
   finishEmailChangeDetail: 'Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.',
   accountDeleted: 'Your Noticas account was deleted.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
-  landingHeadline: 'A private task board.',
-  landingScreenshot: 'A Noticas board with lists of tasks.',
+  // The middle part is highlighted.
+  landingHeadline: ['A ', 'private', ' task board.'],
+  landingLede: 'Sort tasks into lists, set reminders, and pick up where you left off on any device.',
+  createAccountIntro: 'Your password encrypts your tasks, so not even Noticas can read them.',
+  // A sample board on the landing page that plays itself until the visitor uses it. Nothing on it is saved.
+  landingDemo: {
+    label: 'Sample board',
+    caption: 'A sample board. Try it: nothing here is saved.',
+    newTask: 'New task',
+    // Typed into the first list of the first and third categories while the board plays itself.
+    typed: ['Pick up dry cleaning', 'Sunglasses'],
+    categories: [
+      { name: 'Home', lists: [
+        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Call Grandma', 'Water the plants'] },
+        { name: 'Errands', tasks: ['Renew passport', 'Return library books', 'Buy birthday card for Ana'] },
+        { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons'] },
+      ] },
+      { name: 'Work', lists: [
+        { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday'] },
+        { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki'] },
+        { name: 'Ideas', tasks: ['Weekly demo day'] },
+      ] },
+      { name: 'Trip', lists: [
+        { name: 'Packing', tasks: ['Passport', 'Phone charger', 'Sunscreen'] },
+        { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes'] },
+        { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata'] },
+      ] },
+    ],
+  },
   landingPoints: [
     ['Encrypted.', 'Only you can read your tasks.'],
     ['Open source.', 'Anyone can check the code.'],

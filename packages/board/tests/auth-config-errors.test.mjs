@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authUnavailable } from '../src/self-service-auth.js';
-import { hostedAuthFields, placeholderPublishableKey } from '../auth-assets.mjs';
+import { hostedAuthFields, placeholderPublishableKey, publishableKeyProblem } from '../auth-assets.mjs';
 
 test('a rejected API key reads as sign-in being unavailable, not as a wrong password', () => {
   assert.equal(authUnavailable({ name: 'AuthApiError', status: 401, message: 'Invalid API key' }), true);
@@ -22,4 +22,20 @@ test('the Android build tells placeholder publishable keys apart from real ones'
     'sb_publishable_Testa9Kq2LmPzR8vW1xY3n_Fakeb7Qc']) {
     assert.equal(placeholderPublishableKey.test(key), false, key);
   }
+});
+
+test('the Android build asks the Supabase project whether it accepts the publishable key', async () => {
+  const config = { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_real' };
+  const requests = [];
+  const answering = status => async (url, { headers }) => {
+    requests.push({ url, key: headers.apikey });
+    return { ok: status >= 200 && status < 300, status };
+  };
+  assert.equal(await publishableKeyProblem(config, answering(200)), '');
+  assert.deepEqual(requests[0], { url: 'https://project.supabase.co/auth/v1/settings', key: 'sb_publishable_real' });
+  assert.match(await publishableKeyProblem(config, answering(401)), /rejected the publishable key/);
+  assert.match(await publishableKeyProblem(config, answering(403)), /rejected the publishable key/);
+  assert.match(await publishableKeyProblem(config, answering(503)), /answered 503/);
+  const unreachable = async () => { throw new TypeError('fetch failed'); };
+  assert.match(await publishableKeyProblem(config, unreachable), /Couldn't reach .*fetch failed.*NOTICAS_SKIP_KEY_CHECK=1/);
 });

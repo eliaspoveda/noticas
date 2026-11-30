@@ -13,7 +13,7 @@ import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
-import { landingHeaderHTML, landingIntroHTML, landingScreenshotHTML } from './landing.js';
+import { landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo } from './landing.js';
 import { forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms } from './self-service-auth.js';
 import './focus.js';
 
@@ -579,10 +579,10 @@ const landingHTML = () => `${landingHeaderHTML()}<div class="landing-layout"><di
       ${landingIntroHTML()}
       <div class="landing-actions">
         ${signupEnabled
-          ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>`
-          : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}</button>`}
+          ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>`
+          : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}${icon('chevron-right')}</button>`}
       </div>
-    </div>${landingScreenshotHTML()}</div>`;
+    </div>${landingDemoHTML()}</div>`;
 
 // On Android, the landing page, Sign in and Create account each fill the screen, and Back returns to the landing page.
 // A sign-in message or notice skips the landing page, as it does on the web.
@@ -591,6 +591,7 @@ function showSignIn(message = '', details, androidView = message || details ? 's
   const content = !isAndroid ? `${landingHTML()}
     <dialog id="signin-panel" class="signin-panel">
       <button type="button" class="icon-button signin-panel-close" aria-label="${t.close}">${icon('close')}</button>
+      <img class="signin-panel-logo" src="./favicon.svg#brand" alt="" width="32" height="32">
       <div data-auth-panel></div>
     </dialog>` : landing ? landingHTML() : `<div class="signin-card" data-auth-panel>
       <h1 id="signin-title">${t.signInTitle}</h1>
@@ -605,6 +606,7 @@ function showSignIn(message = '', details, androidView = message || details ? 's
     </footer>
     <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>
   </main>`;
+  if (landing) startLandingDemo(app.querySelector('.landing-demo'));
   const about = app.querySelector('#signin-about');
   app.querySelector('#signin-about-button').onclick = () => {
     about.showModal();

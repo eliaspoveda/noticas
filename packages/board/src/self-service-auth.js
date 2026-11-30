@@ -129,7 +129,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   function createAccount(email, { leave } = {}) {
-    render({ title: t.createAccount,
+    render({ title: t.createAccount, description: t.createAccountIntro,
       fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
       submit: t.createAccount, email, leave,
       async action(fields, isCurrent) {

@@ -2140,6 +2140,8 @@ function addTask(listId) {
   // Reopen a collapsing draft in place when Add task is clicked again.
   if (!activeTasks.firstElementChild?.inert) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
   const draft = activeTasks.firstElementChild;
+  // The new task stays highlighted while it's open, like a task being edited.
+  const draftCard = draft.firstElementChild;
   const titleInput = draft.querySelector('[name="title"]');
   const detailsInput = draft.querySelector('[name="details"]');
   const subtaskGroup = draft.querySelector('.task-subtask-inputs');
@@ -2185,12 +2187,14 @@ function addTask(listId) {
       refreshSortedTaskCards(listId);
       if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
     } else {
+      draftCard.classList.remove('task-editing', 'task-edit-panel');
       collapseInlinePanel(draft, () => draft.remove());
       if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
   }
   activeInlineEdit = finish;
+  draftCard.classList.add('task-editing', 'task-edit-panel');
   const inputs = [titleInput, detailsInput];
   const events = watchInlineEdit(inputs, finish);
   titleInput.removeAttribute('aria-invalid');
@@ -2236,7 +2240,7 @@ function addTask(listId) {
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
-  draft.firstElementChild.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   titleInput.focus({ preventScroll: true });
 }
 function removeEntity(kind, id, returnTo) {

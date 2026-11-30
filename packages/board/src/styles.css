@@ -1719,8 +1719,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   border-inline-start:3px solid var(--search-match-fill)
 }
 .search-target-cue[data-scrollbar-highlight] { background:none }
-/* Changes from another device: new and edited rows keep a brief tint, removed rows fade where they were,
-   and tabs holding changes not yet opened show a dot. */
+/* Changes from another device: new and edited rows keep a brief tint, removed rows fade where they were. */
 .sync-change-cue {
   position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));
   pointer-events:none; opacity:0;
@@ -1732,9 +1731,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .list-content.holds-sync-outgoing { position:relative }
 .sync-outgoing-task { position:absolute; margin:0; pointer-events:none }
 .sync-outgoing-list { position:fixed; z-index:1; margin:0; pointer-events:none }
-.sync-change-dot { flex:none; width:6px; height:6px; background:var(--accent); pointer-events:none }
-.category-tab-content>.sync-change-dot { position:absolute; inset-block-start:7px; inset-inline-end:1px }
-#desktop-category-picker>.sync-change-dot { position:absolute; inset-block-start:8px; inset-inline-end:6px }
 #sync-progress {
   position:fixed; z-index:var(--layer-toast); inset:env(safe-area-inset-top,0px) 0 auto; height:2px;
   overflow:hidden; pointer-events:none; opacity:0; transition:opacity var(--duration-medium) ease
@@ -2299,7 +2295,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .search-target-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
   :root { --sync-change-cue-fill:transparent }
   .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
-  .sync-change-dot,#sync-progress::before { forced-color-adjust:none; background:Highlight }
+  #sync-progress::before { forced-color-adjust:none; background:Highlight }
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
   :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
     outline-color:Highlight; outline-offset:2px

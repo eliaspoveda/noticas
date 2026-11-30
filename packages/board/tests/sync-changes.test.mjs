@@ -24,20 +24,16 @@ test('reports added, edited, moved-between-lists and removed tasks', () => {
   assert.deepEqual([...changes.addedTasks], ['e']);
   assert.deepEqual([...changes.editedTasks].sort(), ['b', 'c']);
   assert.deepEqual([...changes.removedTasks], ['a']);
-  assert.deepEqual([...changes.changedLists].sort(), ['l1', 'l2']);
-  assert.deepEqual([...changes.changedCategories], ['c1']);
   assert.equal(changes.count, 4);
 });
 
-test('a reorder changes the list and category but no task', () => {
+test('a reorder changes no task', () => {
   const lists = tasks => workspace([{ id: 'c1', name: 'Home', lists: [{ id: 'l1', name: 'To-Do', tasks }] }]);
   const changes = workspaceChanges(lists([task('a'), task('b')]), lists([task('b'), task('a')]));
   assert.equal(changes.count, 0);
-  assert.deepEqual([...changes.changedLists], ['l1']);
-  assert.deepEqual([...changes.changedCategories], ['c1']);
 });
 
-test('reports added, renamed and removed lists and new categories', () => {
+test('reports added, renamed and removed lists', () => {
   const before = workspace([{ id: 'c1', name: 'Home', lists: [
     { id: 'l1', name: 'To-Do', tasks: [] }, { id: 'l2', name: 'Old', tasks: [task('x')] },
   ] }]);
@@ -50,12 +46,10 @@ test('reports added, renamed and removed lists and new categories', () => {
   assert.deepEqual([...changes.renamedLists], ['l1']);
   assert.deepEqual([...changes.removedLists], ['l2']);
   assert.deepEqual([...changes.removedTasks], ['x']);
-  assert.deepEqual([...changes.changedCategories].sort(), ['c1', 'c3']);
 });
 
 test('identical workspaces report nothing', () => {
   const lists = () => workspace([{ id: 'c1', name: 'Home', lists: [{ id: 'l1', name: 'To-Do', tasks: [task('a', { reminder: { at: 1 } })] }] }]);
   const changes = workspaceChanges(lists(), lists());
   assert.equal(changes.count, 0);
-  assert.equal(changes.changedCategories.size, 0);
 });

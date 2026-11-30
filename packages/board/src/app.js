@@ -1438,6 +1438,21 @@ function renderableLists(listIds) {
 // `listIds` names the lists a change touched. When they are all on the open board, only those
 // lists are replaced: the browser then lays out just them instead of every card, and the
 // navigation, drag and highlight handlers attached to the board stay in place.
+// The new category's lists come in from the side of the tab that was chosen, so the switch reads as a move along the
+// tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
+// the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
+function animateCategorySwitch(previousId, nextId, board, listTabs) {
+  if (reduce.matches || !board || !previousId || previousId === nextId) return;
+  const ids = state.categories.map(category => category.id);
+  const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
+  const slide = !isAndroid && !narrow.matches;
+  const timing = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  board.animate(slide
+    ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
+    : { opacity: [.4, 1] }, timing);
+  listTabs?.animate({ opacity: [.4, 1] }, timing);
+}
+
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
   if (finishSearchClose || searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
   hideTooltip();
@@ -1527,6 +1542,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
+  if (keepNavigation) animateCategorySwitch(previousCategory, cat.id, board, listTabs);
   markOverdueReminders();
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());

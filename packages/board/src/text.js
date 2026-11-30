@@ -125,19 +125,19 @@ export const copy = {
     typed: ['Pick up dry cleaning', 'Sunglasses'],
     categories: [
       { name: 'Home', lists: [
-        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Call Grandma', 'Water the plants'] },
-        { name: 'Errands', tasks: ['Renew passport', 'Return library books', 'Buy birthday card for Ana'] },
-        { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons'] },
+        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Call Grandma', 'Water the plants', 'Fix the leaky tap', 'Pay electricity bill'] },
+        { name: 'Errands', tasks: ['Renew passport', 'Return library books', 'Buy birthday card for Ana', 'Drop off parcel'] },
+        { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons', 'Sourdough', 'Spinach'] },
       ] },
       { name: 'Work', lists: [
-        { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday'] },
-        { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki'] },
-        { name: 'Ideas', tasks: ['Weekly demo day'] },
+        { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday', 'Approve design changes', 'Prep 1:1 notes'] },
+        { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki', 'Plan Q4 roadmap', 'Renew software licences'] },
+        { name: 'Ideas', tasks: ['Weekly demo day', 'Shorter standups', 'Shared reading list'] },
       ] },
       { name: 'Trip', lists: [
-        { name: 'Packing', tasks: ['Passport', 'Phone charger', 'Sunscreen'] },
-        { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes'] },
-        { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata'] },
+        { name: 'Packing', tasks: ['Passport', 'Phone charger', 'Sunscreen', 'Walking shoes', 'Travel adapter'] },
+        { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes', 'Ask Leo to feed the cat', 'Exchange some euros'] },
+        { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata', 'Sunset at Miradouro', 'Day trip to Sintra'] },
       ] },
     ],
   },

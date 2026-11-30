@@ -58,13 +58,15 @@ export function trackScrollbarHighlights(board) {
         lists.set(body, {
           hasGutter: body.offsetWidth > body.clientWidth || parseFloat(paddingInlineEnd) > 0,
           rect: body.getBoundingClientRect(),
+          // Bands scroll with the rows, so measure them from the top of the content.
+          offset: body.scrollTop - body.clientTop,
           bands: [],
         });
       }
-      const { hasGutter, rect: bodyRect, bands } = lists.get(body);
+      const { hasGutter, rect: bodyRect, offset, bands } = lists.get(body);
       if (!hasGutter) continue;
       const { left, right, top, height } = highlight.getBoundingClientRect();
-      const y = top - bodyRect.top;
+      const y = top - bodyRect.top + offset;
       // Paint the row and gutter together so their edges cannot round to different pixels.
       let band;
       if (isPanel) {
@@ -75,7 +77,7 @@ export function trackScrollbarHighlights(board) {
         const top = Math.floor(y), bandHeight = Math.ceil(y + height) - top;
         if (width <= 0 || bandHeight <= 0) continue;
         const color = `color-mix(in srgb,var(--hover-highlight) ${opacity * 100}%,transparent)`;
-        const box = `${x}px ${top}px / ${width}px ${bandHeight}px no-repeat`;
+        const box = `${x}px ${top}px / ${width}px ${bandHeight}px no-repeat local`;
         band = `linear-gradient(${color},${color}) ${box},linear-gradient(var(--surface),var(--surface)) ${box}`;
       } else if (isIndented) {
         const rtl = style.direction === 'rtl';
@@ -83,11 +85,11 @@ export function trackScrollbarHighlights(board) {
         if (width <= 0 || height <= 0) continue;
         const radius = parseFloat(style.borderStartStartRadius);
         const image = roundedLeadingBand(width, height, radius, style.color, opacity, rtl);
-        band = `${image} ${rtl ? 'left' : 'right'} ${y}px / ${width}px ${height}px no-repeat`;
+        band = `${image} ${rtl ? 'left' : 'right'} ${y}px / ${width}px ${height}px no-repeat local`;
       } else {
         const fill = isSearchCue ? 'var(--search-target-cue-fill)' : 'var(--hover-highlight)';
         const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
-        band = `linear-gradient(${color},${color}) left ${y}px / 100% ${height}px no-repeat`;
+        band = `linear-gradient(${color},${color}) left ${y}px / 100% ${height}px no-repeat local`;
       }
       if (isSearchCue) bands.unshift(band);
       else bands.push(band);

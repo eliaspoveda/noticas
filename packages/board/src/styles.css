@@ -66,7 +66,7 @@
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
-  --primary-fill:var(--accent);
+  --primary-fill:var(--accent-text);
   --toast:var(--panel);
   --toast-ink:var(--ink);
   --toast-control:var(--muted);
@@ -88,8 +88,10 @@
   scrollbar-color:var(--scroll-thumb) transparent
 }
 /* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
-   colours come only from those roles, so adding a theme is copying its file. A theme's name also scopes its colours
-   to an element, which the theme picker uses to preview each one. */
+   colours come only from those roles, so adding a theme is copying its file. Where Omarchy's accent, red or green is too
+   pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
+   --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. A theme's
+   name also scopes its colours to an element, which the theme picker uses to preview each one. */
 :root,[data-palette] {
   --paper:var(--theme-background);
   --panel:var(--theme-background);
@@ -114,14 +116,21 @@
   --muted:color-mix(in srgb,var(--theme-foreground) 90%,var(--theme-background));
   --subtle:color-mix(in srgb,var(--theme-foreground) 85%,var(--theme-background));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
+  /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
+     inheriting the shown theme's. */
+  --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial;
   --accent:var(--theme-accent);
+  /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
+  --accent-text:var(--theme-accent-text,var(--theme-accent));
+  --red-text:var(--theme-red-text,var(--theme-red));
+  --green-text:var(--theme-green-text,var(--theme-green));
   /* What should stand out from the tasks, such as Add task. */
-  --highlight:var(--theme-accent);
+  --highlight:var(--accent-text);
   --primary-ink:var(--theme-background);
-  --danger:var(--theme-red);
-  --task-title-error:var(--theme-red);
+  --danger:var(--red-text);
+  --task-title-error:var(--red-text);
   --danger-ink:var(--theme-background);
-  --success:var(--theme-green);
+  --success:var(--green-text);
   --success-ink:var(--theme-background);
   --search-match-fill:var(--theme-yellow);
   /* Notices take a tint of their colour behind the main text. */
@@ -140,19 +149,22 @@
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
   --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
   --theme-foreground:#4c4f69; --theme-dark-foreground:#9ca0b0;
-  --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b
+  --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
+  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
   --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
   --theme-foreground:#575279; --theme-dark-foreground:#9893a5;
-  --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983
+  --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
+  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
   --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
   --theme-foreground:#100f0f; --theme-dark-foreground:#878580;
-  --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39
+  --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
+  --theme-red-text:#b02d25; --theme-green-text:#566506
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
@@ -164,14 +176,16 @@
   --theme-accent:#7daea3; --theme-selection:#504945; --theme-muted:#665c54;
   --theme-background:#282828; --theme-dark-background:#1e1e1e; --theme-lighter-background:#3c3836;
   --theme-foreground:#d4be98; --theme-dark-foreground:#7c6f64;
-  --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665
+  --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
+  --theme-red-text:#ef6e66
 }
 /* Omarchy's Kanagawa uses the text colour as its accent. */
 [data-palette="kanagawa"] {
   --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
   --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
   --theme-foreground:#dcd7ba; --theme-dark-foreground:#727169;
-  --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a
+  --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
+  --theme-red-text:#ed6766; --theme-green-text:#83a277
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
@@ -272,7 +286,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-points li { display:grid; grid-template-columns:20px 1fr; gap:var(--space-3) }
 /* The same tick a done task shows. */
 .landing-points svg { width:20px; height:20px; margin-top:2.75px; stroke-width:2.2; color:var(--task-ink) }
-.landing-points strong { color:var(--accent); font-weight:600 }
+.landing-points strong { color:var(--accent-text); font-weight:600 }
 .landing-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:var(--space-3) }
 .landing-actions button { min-height:48px; padding-inline:var(--space-6); font-weight:600 }
 /* Sign in and Create account open over the landing page: a floating panel, or the whole screen on phones. */
@@ -1856,7 +1870,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .settings-switch::before { content:""; width:14px; height:14px; border-radius:0; background:var(--muted) }
 .settings-haptics input:checked+.settings-switch { justify-content:flex-end }
-.settings-haptics input:checked+.settings-switch::before { background:var(--accent) }
+.settings-haptics input:checked+.settings-switch::before { background:var(--accent-text) }
 :where(:root:not(.pointer-focus)) .settings-haptics input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
 .discard-prompt { background:var(--discard); padding:var(--space-4); border:1px solid var(--discard-line); border-radius:0; margin-top:var(--space-4) }
 .discard-prompt strong { font-size:var(--text-md) }
@@ -1885,7 +1899,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-list-picker>[data-workspace-limit] { margin:0 var(--space-4) var(--space-2); font-size:var(--text-sm) }
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
-.toast-undo { color:var(--accent); font-size:var(--text-md); font-weight:600; padding:var(--space-2) var(--space-2); border-radius:0; min-height:36px }
+.toast-undo { color:var(--accent-text); font-size:var(--text-md); font-weight:600; padding:var(--space-2) var(--space-2); border-radius:0; min-height:36px }
 /* The board warning floats above the lists so it stays in view and never shifts them. */
 body { --storage-warning-bottom:calc(24px + var(--safe-area-bottom)) }
 #storage-warning {
@@ -2059,7 +2073,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
-  :root:not([data-platform="android"]) .task :is(h3,p) a { color:var(--accent); text-decoration:none }
+  :root:not([data-platform="android"]) .task :is(h3,p) a { color:var(--accent-text); text-decoration:none }
 }
 @media(width > 720px) {
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
@@ -2160,7 +2174,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .task-screen-reminder-button.is-overdue .task-screen-reminder-label { border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
 dialog.reminder-picker {
-  --reminder-accent:var(--accent);
+  --reminder-accent:var(--accent-text);
   width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:0; overflow:visible;
   max-height:calc(100dvh - 16px); box-shadow:var(--panel-shadow)
 }

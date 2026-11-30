@@ -577,7 +577,8 @@ const landingHTML = () => isAndroid ? androidLandingHTML(signupEnabled) : `${lan
       ${landingIntroHTML()}
       <div class="landing-actions">
         ${signupEnabled
-          ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>`
+          ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
+            <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>`
           : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}${icon('chevron-right')}</button>`}
       </div>
     </div>${landingDemoHTML()}</div>`;

@@ -118,11 +118,9 @@ export const copy = {
   landingHeadline: ['A ', 'private', ' task board.'],
   landingLede: 'Sort tasks into lists, set reminders, and pick up where you left off on any device.',
   createAccountIntro: 'Your password encrypts your tasks, so not even Noticas can read them.',
-  // A sample board on the landing page that plays itself until the visitor uses it. Nothing on it is saved.
+  // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
-    label: 'Sample board',
-    caption: 'A sample board. Try it: nothing here is saved.',
-    newTask: 'New task',
+    label: 'A Noticas board with lists of tasks.',
     // Typed into the first list of the first and third categories while the board plays itself.
     typed: ['Pick up dry cleaning', 'Sunglasses'],
     categories: [

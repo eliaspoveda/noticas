@@ -14,7 +14,9 @@ import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import { landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo } from './landing.js';
-import { forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms } from './self-service-auth.js';
+import {
+  authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
+} from './self-service-auth.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -100,10 +102,6 @@ function selectedAccount() {
     const id = localStorage.getItem(activeKey) ?? '';
     return userIdPattern.test(id) ? id : '';
   } catch { return ''; }
-}
-
-function authUnavailable(error) {
-  return error?.name === 'AuthRetryableFetchError' || error?.status >= 500;
 }
 
 async function deleteRemoteAccount(id, client) {

@@ -46,8 +46,9 @@
    the way Hyprland frames the active window. */
 :root {
   color-scheme:light dark;
-  /* Type scale. */
-  --text-xs:12px; --text-sm:13px; --text-md:14px; --text-lg:16px; --text-xl:18px; --text-2xl:24px; --text-3xl:28px;
+  /* Type scale. JetBrains Mono's wide glyphs and tall x-height read about 1px larger than a proportional font at the same
+     size, so each step sits 1px below the usual one. The two smallest meet at 12px, the floor for readable text. */
+  --text-xs:12px; --text-sm:12px; --text-md:13px; --text-lg:15px; --text-xl:17px; --text-2xl:22px; --text-3xl:26px;
   /* Spacing on a 4px grid, with half steps for tight spots: --space-2 is 8px and --space-1-5 is 6px. */
   --space-0-5:2px; --space-1:4px; --space-1-5:6px; --space-2:8px; --space-2-5:10px; --space-3:12px; --space-3-5:14px;
   --space-4:16px; --space-5:20px; --space-6:24px; --space-7:28px; --space-8:32px; --space-10:40px; --space-12:48px;
@@ -1111,8 +1112,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :is(.task,.list-head,.completed-toggle) {
   --task-circle-size:20px;
   --task-circle-gap:19px;
-  /* JetBrains Mono's wide glyphs and tall x-height read about 1px larger than a proportional font at the same size. */
-  --task-title-size:15px;
+  --task-title-size:var(--text-lg);
   --task-title-line-height:22px;
 }
 .task {
@@ -2207,7 +2207,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :root:not([data-platform="android"]) :is(.task,.list-head,.completed-toggle) {
-    --task-title-size:var(--text-sm);
+    --task-title-size:var(--text-md);
     --task-title-line-height:20px;
     --task-circle-gap:18px
   }
@@ -2536,3 +2536,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .google-tasks-steps { display:grid; gap:var(--space-1); margin:0; padding-inline-start:var(--space-5); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 .google-tasks-steps a { color:var(--ink) }
 .google-tasks-note { margin:0; color:var(--muted); font-size:var(--text-sm); line-height:1.5 }
+/* iPhone and iPad browsers zoom the page into any text field set below 16px when it gains focus. Their WebKit alone
+   supports -webkit-touch-callout, so only they get fields of at least 16px. !important outranks each field's own size. */
+@supports (-webkit-touch-callout:none) {
+  :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],[type="button"],[type="submit"],[type="reset"]),textarea,select,[contenteditable]:not([contenteditable="false"])) {
+    font-size:max(16px,1em) !important
+  }
+}

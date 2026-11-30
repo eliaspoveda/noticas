@@ -5,6 +5,10 @@ export const hostedAuthFields = {
   publishableKey: /^sb_publishable_[\w-]+$/,
 };
 
+// Keys made up for tests and examples have the right shape but Supabase rejects them, so an app built with one
+// can never sign anyone in.
+export const placeholderPublishableKey = /^sb_publishable_(?:.*[_-])?(?:test|fixture|example|placeholder|dummy|fake|x{3,})(?:[_-]|$)/i;
+
 export const authLibraries = {
   'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
   'src/supabase.LICENSE.txt': 'node_modules/@supabase/supabase-js/LICENSE',

@@ -43,11 +43,18 @@ export function forgetPendingCode() {
   catch { /* Nothing was saved. */ }
 }
 
+// Sign-in can't work right now: the network or Supabase failed, or Supabase turned down the app's own API key,
+// such as a build that shipped a placeholder key. None of these say anything about the person's email or password.
+export function authUnavailable(error) {
+  return error?.name === 'AuthRetryableFetchError' || error?.status >= 500
+    || (error?.status === 401 && /\bapi key\b/i.test(error.message));
+}
+
 function errorMessage(error, fallback = t.accountRequestFailed) {
   if (error?.status === 429) return t.codeRateLimit;
   if (error?.code === 'weak_password') return t.passwordTooWeak;
   if (error?.code === 'same_password') return t.samePassword;
-  if (error?.name === 'AuthRetryableFetchError' || error?.status >= 500) return t.signInUnavailable;
+  if (authUnavailable(error)) return t.signInUnavailable;
   return fallback;
 }
 

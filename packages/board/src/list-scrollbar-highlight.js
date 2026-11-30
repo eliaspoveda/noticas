@@ -135,8 +135,27 @@ export function trackScrollbarHighlights(board) {
   };
   board.addEventListener('pointerover', trackHover);
   board.addEventListener('pointerout', trackHover);
-  board.addEventListener('scroll', () => {
-    if (highlights.size) schedule();
+  // Hide hover highlights while a list scrolls, so they don't flicker across the rows passing under
+  // a still pointer, and show the row under it once scrolling stops.
+  const scrollEnds = new Map();
+  const endScroll = scroller => {
+    clearTimeout(scrollEnds.get(scroller));
+    scrollEnds.delete(scroller);
+    scroller.classList.remove('scrolling');
+    trackHover();
+  };
+  board.addEventListener('scroll', ({ target }) => {
+    if (!(target instanceof Element)) return;
+    if (!target.classList.contains('scrolling')) {
+      target.classList.add('scrolling');
+      trackHover();
+    } else if (highlights.size) schedule();
+    // Browsers without scrollend still end the pause once scroll events stop arriving.
+    clearTimeout(scrollEnds.get(target));
+    scrollEnds.set(target, setTimeout(endScroll, 'onscrollend' in window ? 1000 : 150, target));
+  }, true);
+  board.addEventListener('scrollend', ({ target }) => {
+    if (target instanceof Element && target.classList.contains('scrolling')) endScroll(target);
   }, true);
   return cue => {
     if (cue) highlights.add(cue);

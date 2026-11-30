@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android draws some controls itself, such as date pickers, dropdown lists and text selection handles. Each overlay
+     gives them the shown Noticas theme's light or dark look and its highlight colour, the highlight in styles.css.
+     A test keeps these in step with styles.css. -->
+<resources>
+    <style name="ThemeOverlay.Noticas.CatppuccinLatte" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#024EDC</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.RosePine" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#286772</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.FlexokiLight" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#205EA6</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.TokyoNight" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#7AA2F7</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Gruvbox" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#7DAEA3</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Kanagawa" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#6A9589</item>
+    </style>
+</resources>

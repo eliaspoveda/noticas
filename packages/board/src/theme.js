@@ -29,7 +29,7 @@ function shownTheme({ mode, light, dark }) {
 
 export function themeAppearance() {
   const background = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
-  return { dark: isDark(choice.mode), background };
+  return { dark: isDark(choice.mode), background, palette: shownTheme(choice) };
 }
 
 function applyAppearance(next) {

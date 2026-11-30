@@ -276,7 +276,7 @@ a { color:inherit; text-underline-offset:3px }
    the page's edge without making the page scroll sideways. */
 .signin-landing { --landing-width:min(100%,480px); background:var(--surface); overflow-x:hidden }
 .landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-4); width:var(--landing-width); margin:0 auto var(--space-6) }
-/* Quieter than Create account, which is the page's one call to action; returning visitors look here anyway. */
+/* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot. */
 .landing-header .landing-sign-in {
   min-height:48px; padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
   color:var(--ink); font-size:var(--text-lg); font-weight:600
@@ -286,6 +286,11 @@ a { color:inherit; text-underline-offset:3px }
 .landing-copy { display:grid; gap:var(--space-8); container-type:inline-size }
 .signin-brand { display:flex; align-items:center; gap:var(--space-2-5); margin:0; font-size:var(--text-3xl); line-height:1.1; letter-spacing:0; font-weight:600 }
 .signin-brand img { flex:none; width:36px; height:36px }
+/* On phones the brand steps back, so the headline and the two buttons lead. */
+@media (width <= 600px) {
+  .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
+  .signin-brand img { width:24px; height:24px }
+}
 /* Shrinks to keep the headline on one line: 21 monospace characters, each 0.6em wide. */
 .landing-headline { margin:0; font-size:min(46px,100cqi / 12.6); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
 /* The key word sits on an accent bar, like a selection in the terminal. */
@@ -308,7 +313,17 @@ a { color:inherit; text-underline-offset:3px }
 .landing-actions .primary-button svg { width:20px; height:20px; stroke-width:2.2; transition:translate var(--duration-fast) var(--ease) }
 .mouse-hover .landing-actions .primary-button:enabled:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
 .mouse-hover .landing-actions .primary-button:enabled:hover svg { translate:3px 0 }
-.landing-actions .primary-button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+/* Sign in sits beside Create account at the same size, so returning visitors find it where the page's eye goes. */
+.landing-actions .secondary-button {
+  min-height:52px; padding-inline:var(--space-7); border-color:var(--field-line); color:var(--ink); font-size:var(--text-lg); font-weight:600
+}
+.mouse-hover .landing-actions .secondary-button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.landing-actions :is(.primary-button,.secondary-button):focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+/* Phones stack the two buttons at full width, as the Android app does. */
+@media (width <= 600px) {
+  .landing-actions:not([hidden]) { display:grid }
+  .landing-actions .primary-button { justify-content:center; padding-inline:var(--space-5) }
+}
 @media(forced-colors:active) {
   .landing-actions .primary-button { border-color:ButtonText }
 }

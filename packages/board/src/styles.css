@@ -273,7 +273,6 @@ dialog.signin-panel {
   width:min(420px,calc(100vw - 32px)); padding:var(--space-7); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
   --signin-autofill-background:var(--panel)
 }
-dialog.signin-panel::backdrop { background:rgb(0 0 0 / 44%) }
 dialog.signin-panel h2 { margin:0 0 var(--space-4); padding-inline-end:var(--space-10); font-size:var(--text-2xl); font-weight:500 }
 dialog.signin-panel h2:focus { outline:none }
 .signin-panel-close { position:absolute; inset:16px 16px auto auto; width:44px; min-width:44px; height:44px; border-radius:0 }
@@ -1307,7 +1306,8 @@ dialog {
   max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow)
 }
 dialog[open]:not(.dialog-navigating) { animation:dialog-in var(--duration-medium) var(--ease) }
-dialog::backdrop { background:#0008 }
+/* Every dimmed dialog takes the same dim, so the board recedes the same way whatever opens over it. */
+dialog::backdrop { background:rgb(0 0 0 / 44%) }
 dialog h2 { font-weight:700; font-size:var(--text-xl); letter-spacing:0; margin:var(--space-2) 0 var(--space-6); line-height:1.25; overflow-wrap:anywhere }
 .field-label { display:flex; gap:var(--space-2); font-size:var(--text-md); font-weight:500; margin:var(--space-5) 0 var(--space-2) }
 input:not([type="checkbox"],[type="radio"]),textarea { width:100%; border:1px solid var(--field-line); border-radius:0; padding:var(--space-3); color:var(--ink); background:transparent; line-height:1.6; font-size:var(--text-md) }
@@ -1471,7 +1471,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   border:0; border-radius:0; background:var(--panel); overflow:hidden; box-shadow:none
 }
 #task-list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in var(--duration-medium) var(--ease) }
-#task-list-picker::backdrop { background:#0006 }
 #task-list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-md); letter-spacing:normal; color:var(--muted) }
 .task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
 .task-list-choices button {
@@ -1489,7 +1488,6 @@ dialog:has(>.compact-dialog) {
   border-radius:var(--panel-radius); padding:0; overflow:hidden; box-shadow:var(--panel-shadow)
 }
 dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
-dialog:has(>.compact-dialog)::backdrop { background:rgb(0 0 0 / 44%) }
 dialog.account-panel-dialog {
   position:fixed; inset:var(--account-viewport-top,0px) 0 auto; margin:0;
   width:100%; height:min(100dvh,var(--account-viewport-height,100dvh)); max-height:none;
@@ -2158,7 +2156,6 @@ dialog.reminder-picker {
   width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:0; overflow:visible;
   max-height:calc(100dvh - 16px); box-shadow:var(--panel-shadow)
 }
-dialog.reminder-picker::backdrop { background:rgb(0 0 0 / 44%) }
 dialog.reminder-picker.is-anchored { position:fixed; margin:0 }
 dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-picker h2 { margin:0; font-size:var(--text-lg); font-weight:500; letter-spacing:0; line-height:1.4 }

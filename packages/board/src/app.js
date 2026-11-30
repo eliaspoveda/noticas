@@ -23,6 +23,8 @@ import {
   growInSubtaskRow, listSlideTiming, reduce, slideListTabs, taskMoveTiming,
   reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
+import { workspaceChanges } from './sync-changes.js';
+import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account } from './account.js';
 import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
@@ -61,8 +63,9 @@ let showingRecoveryReminder = false;
 let showingLoading = false;
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
-  canApply: canApplySync,
-  applyWorkspace(workspace) { state = workspace; toasts.clear(); renderApp(); updateReminderAlerts(state); },
+  canApply: () => canApplySync() && interactionSettled(),
+  applyWorkspace,
+  checking: showSyncCheck,
   changed() {
     refreshStatus();
     reminderPush?.synced(sync.syncedRevision, sync.workspace);
@@ -77,6 +80,16 @@ let storageError = sync?.error || loaded?.error || '';
 let menu = null;
 let menuExit = null;
 const listArrivals = new Map();
+// Categories and lists that another device changed and this one hasn't opened since.
+const unseenCategories = new Set();
+const unseenLists = new Set();
+// When the person last pressed, scrolled or typed. A sync waits until they pause, so rows never move under a tap.
+let lastInteraction = -Infinity;
+let interactionWake = null;
+const interactionPause = 450;
+// The first check after opening or returning to Noticas shows a progress line when the cloud is slow to answer.
+let showNextSyncCheck = true;
+let syncCheckDelay = null;
 let dialogReturn = null;
 let dialogMotion = [];
 let dialogDirty = () => false;
@@ -346,6 +359,93 @@ const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.remin
 function changedLists(action) {
   if (!listActions.has(action.type) || (action.categoryId && action.categoryId !== state.selectedId)) return undefined;
   return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
+}
+function applyWorkspace(workspace) {
+  const previous = state;
+  const layout = !showingLoading && app.querySelector('#board') ? captureSyncLayout(app) : null;
+  state = workspace;
+  // Undo stays offered for anything deleted here that the synced lists still keep in the trash.
+  toasts.clear(entry => Boolean(entry.deletedId) && state.trash.some(item => item.entity.id === entry.deletedId));
+  renderApp();
+  updateReminderAlerts(state);
+  showSyncChanges(previous, layout);
+}
+// Another device's changes appear where they happened instead of the board redrawing at once.
+function showSyncChanges(previous, layout) {
+  // A device's first lists replace the loading status, so there is nothing to compare them with.
+  if (!previous?.categories.length) return;
+  const changes = workspaceChanges(previous, state);
+  if (!changes.count && !changes.changedCategories.size) return;
+  for (const id of changes.changedCategories) unseenCategories.add(id);
+  if (app.querySelector('.list-tabs')) {
+    for (const id of [...changes.changedLists, ...changes.addedLists]) unseenLists.add(id);
+    // The open list shows its changes itself.
+    const open = app.querySelector('.list-tabs [aria-current]')?.dataset.id;
+    if (open) unseenLists.delete(open);
+  }
+  markUnseenChanges();
+  if (layout) animateSyncChanges(app, layout, changes, { onCue: cue => listPadding?.refreshScrollbarHighlights(cue) });
+  if (changes.count) announce(t.syncChangesArrived);
+}
+// A dot on each category or list tab with changes from another device, until it's opened.
+let showingUnseenChanges = false;
+function markUnseenChanges() {
+  // Most renders have no changes to mark and none to clear.
+  if (!state || (!showingUnseenChanges && !unseenCategories.size && !unseenLists.size)) return;
+  const categories = new Set(state.categories.map(category => category.id));
+  for (const id of unseenCategories) if (id === state.selectedId || !categories.has(id)) unseenCategories.delete(id);
+  const lists = new Set(state.categories.flatMap(category => category.lists.map(list => list.id)));
+  const open = app.querySelector('.list-tabs [aria-current]')?.dataset.id;
+  for (const id of unseenLists) if (id === open || !lists.has(id)) unseenLists.delete(id);
+  for (const tab of app.querySelectorAll('.category-tab[data-category]')) {
+    markUnseen(tab, tab.querySelector('.category-tab-content'), unseenCategories.has(tab.dataset.category));
+  }
+  for (const tab of app.querySelectorAll('.list-tab[data-id]')) {
+    markUnseen(tab, tab.querySelector('.list-tab-name'), unseenLists.has(tab.dataset.id), 'after');
+  }
+  const overflow = app.querySelector('#desktop-category-picker');
+  if (overflow) markUnseen(overflow, overflow, Boolean(app.querySelector('.category-tab[hidden].has-sync-changes')));
+  const picker = app.querySelector('#active-category');
+  if (picker) markUnseen(picker, picker.querySelector('.category-picker-label .category-name'), unseenCategories.size > 0, 'after');
+  showingUnseenChanges = unseenCategories.size > 0 || unseenLists.size > 0;
+}
+function markUnseen(control, host, unseen, place = 'append') {
+  control.classList.toggle('has-sync-changes', unseen);
+  let dot = control.querySelector('.sync-change-dot');
+  if (!unseen || !host) {
+    dot?.remove();
+    control.removeAttribute('aria-description');
+    return;
+  }
+  control.setAttribute('aria-description', t.hasSyncChanges);
+  if (dot) return;
+  dot = document.createElement('span');
+  dot.className = 'sync-change-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  if (place === 'after') host.after(dot);
+  else host.append(dot);
+}
+function interactionSettled() {
+  const wait = lastInteraction + interactionPause - performance.now();
+  if (wait <= 0) return true;
+  clearTimeout(interactionWake);
+  interactionWake = setTimeout(() => sync?.wake(), wait + 20);
+  return false;
+}
+let syncCheckRunning = false;
+function showSyncCheck(active) {
+  clearTimeout(syncCheckDelay);
+  const line = document.querySelector('#sync-progress');
+  if (!active) {
+    line?.classList.remove('active');
+    if (syncCheckRunning) showNextSyncCheck = false;
+    syncCheckRunning = false;
+    return;
+  }
+  syncCheckRunning = true;
+  // A quick answer shows nothing, so most openings stay still. The loading status already says it's waiting.
+  if (!line || !showNextSyncCheck || showingLoading) return;
+  syncCheckDelay = setTimeout(() => line.classList.add('active'), 800);
 }
 // A device with no saved lists for this account waits for the first sync instead of showing an empty board.
 // Sync keeps retrying while the cloud can't be reached; an error or a locked key shows the board and its notice.
@@ -1399,6 +1499,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     // Keep the open menu stable while the search field retracts beside it.
     canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
     onChange: () => {
+      markUnseenChanges();
       if (menu?.trigger.hidden) {
         closeMenu(false, { animate: false });
         picker.focus({ preventScroll: true });
@@ -1420,7 +1521,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-      id => rememberList(cat.id, id)) : null;
+      id => {
+        rememberList(cat.id, id);
+        if (unseenLists.delete(id)) markUnseenChanges();
+      }) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
   if (listTabs) {
@@ -1430,6 +1534,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
+  markUnseenChanges();
   refreshStatus();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
@@ -3105,7 +3210,14 @@ if (sync) {
     sync.wake();
   });
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.wake(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    showNextSyncCheck = true;
+    sync.wake();
+  });
+  for (const type of ['pointerdown', 'wheel', 'touchmove', 'keydown']) {
+    window.addEventListener(type, () => { lastInteraction = performance.now(); }, { capture: true, passive: true });
+  }
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;

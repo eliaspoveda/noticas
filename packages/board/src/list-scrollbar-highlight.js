@@ -43,12 +43,13 @@ export function trackScrollbarHighlights(board) {
       const isIndented = !isPanel && highlight.matches('.task[data-parent-task] > .task-highlight');
       const isCompletedToggle = highlight.matches('.completed-toggle');
       const isSearchCue = highlight.matches('.search-target-cue');
+      const isCue = isSearchCue || highlight.matches('.sync-change-cue');
       const style = getComputedStyle(highlight, isCompletedToggle ? '::after' : isEditor ? '::before' : null);
       const opacity = isEditor ? 1 : Number(style.opacity);
       // The editor grows in and out, so follow its size until it settles.
       const fading = isEditor ? highlight.closest('.task-inline-subtasks').getAnimations().length > 0
         : highlight.getAnimations({ subtree: isCompletedToggle })
-          .some(animation => isSearchCue || animation.transitionProperty === 'opacity');
+          .some(animation => isCue || animation.transitionProperty === 'opacity');
       if (fading) schedule();
       else if (!opacity) highlights.delete(highlight);
       if (!opacity || style.visibility !== 'visible') continue;
@@ -87,11 +88,11 @@ export function trackScrollbarHighlights(board) {
         const image = roundedLeadingBand(width, height, radius, style.color, opacity, rtl);
         band = `${image} ${rtl ? 'left' : 'right'} ${y}px / ${width}px ${height}px no-repeat local`;
       } else {
-        const fill = isSearchCue ? 'var(--search-target-cue-fill)' : 'var(--hover-highlight)';
+        const fill = isSearchCue ? 'var(--search-target-cue-fill)' : isCue ? 'var(--sync-change-cue-fill)' : 'var(--hover-highlight)';
         const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
         band = `linear-gradient(${color},${color}) left ${y}px / 100% ${height}px no-repeat local`;
       }
-      if (isSearchCue) bands.unshift(band);
+      if (isCue) bands.unshift(band);
       else bands.push(band);
       nextHighlights.add(highlight);
     }

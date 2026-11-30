@@ -13,7 +13,7 @@ const mergeLimitDetail = message => message ? `The combined workspace exceeds a 
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {} }) {
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {} }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false;
@@ -262,6 +262,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
         return;
       }
+      // The board can show that it is checking when the cloud is slow to answer.
+      checking(true);
       cloud = await remoteRevision();
       if (blocked || !current()) return;
       if (!cloud && record.revision) {
@@ -304,6 +306,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch (error) {
       if (!stopped) report(error);
     } finally {
+      checking(false);
       releaseSync();
       request?.finish();
     }

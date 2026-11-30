@@ -92,7 +92,12 @@ export function startLandingDemo(root) {
     row.classList.add('done');
     await sleep(600);
     if (!row.isConnected) return;
-    await animate(row, [{ height: `${row.offsetHeight}px`, opacity: 1 }, { height: '0px', opacity: 0 }], 240);
+    // As on the real board, the row gives up its space while being clipped at the same rate, so the tasks below glide up.
+    const height = row.getBoundingClientRect().height;
+    await row.animate([
+      { marginBlockEnd: '0px', clipPath: 'inset(0)' },
+      { marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' },
+    ], { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }).finished.catch(() => {});
     row.remove();
     const counter = section.querySelector('.landing-demo-completed');
     counter.hidden = false;

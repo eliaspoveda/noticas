@@ -116,7 +116,6 @@ export const copy = {
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
   // The middle part is highlighted.
   landingHeadline: ['A ', 'private', ' task board.'],
-  landingLede: 'Sort tasks into lists, set reminders, and pick up where you left off on any device.',
   createAccountIntro: 'Your password encrypts your tasks, so not even Noticas can read them.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {

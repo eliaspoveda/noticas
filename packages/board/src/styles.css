@@ -333,7 +333,8 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 /* The sample board. Wide windows show it beside the text, and medium ones below it. Phones show its corner at a legible
    size, the first list with the next one peeking in, filling the space under the text so the page stays one screen
    tall, and fading out at the bottom. It is framed in the accent like Omarchy's active window, with a soft glow. */
-.landing-demo { position:relative; display:grid; gap:var(--space-3); min-width:0; margin:0 }
+/* A picture of the board, not one to use: it ignores the pointer and shows no hover. */
+.landing-demo { position:relative; display:grid; min-width:0; pointer-events:none; user-select:none }
 .landing-demo::before {
   content:''; position:absolute; z-index:-1; inset:-14% -10%; pointer-events:none;
   background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 30%,transparent),transparent);
@@ -344,13 +345,11 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
   display:flex; flex-direction:column; height:360px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
   background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
 }
-.landing-demo-caption { color:var(--muted); font-size:var(--text-sm); text-align:center }
 .landing-demo-tabs { display:flex; flex:none; align-items:center; gap:var(--space-1); margin-block-end:var(--space-3) }
 .landing-demo-tab {
-  min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
+  display:grid; place-items:center; min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
 }
-.landing-demo-tab[aria-pressed="true"] { border-color:var(--panel-line); background:var(--surface); color:var(--ink) }
-.mouse-hover .landing-demo-tab[aria-pressed="false"]:hover { color:var(--ink) }
+.landing-demo-tab[data-current] { border-color:var(--panel-line); background:var(--surface); color:var(--ink) }
 .landing-demo-more { display:grid; place-items:center; width:36px; color:var(--muted) }
 .landing-demo-more svg { width:18px; height:18px }
 .landing-demo-board { display:flex; align-items:flex-start; gap:var(--space-2); min-height:0 }
@@ -361,17 +360,14 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 .landing-demo-list h3 { margin:0; font-size:var(--text-md); font-weight:700 }
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
-.landing-demo-add,.landing-demo-task label,.landing-demo-draft,.landing-demo-completed {
+.landing-demo-add,.landing-demo-task,.landing-demo-completed {
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
 }
-.landing-demo-add { width:100%; color:var(--highlight) }
+.landing-demo-add { margin:0; color:var(--highlight) }
 .landing-demo-add svg { width:18px; height:18px }
-.landing-demo-task { overflow:hidden }
-.landing-demo-task label { position:relative; cursor:pointer; transition:background-color var(--duration-quick) ease }
-.landing-demo-task.pressing label,.mouse-hover .landing-demo-task:not(.done) label:hover { background:var(--hover-highlight) }
-.landing-demo-task input[type="checkbox"] { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit }
-.landing-demo-task input[type="checkbox"]:focus-visible+.landing-demo-box { outline:2px solid var(--focus); outline-offset:3px }
+.landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
+.landing-demo-task.pressing { background:var(--hover-highlight) }
 .landing-demo-box {
   display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px;
   box-shadow:inset 0 0 0 1.8px var(--task-ink); transition:box-shadow var(--duration-fast)
@@ -381,15 +377,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 .landing-demo-task.done .landing-demo-box { box-shadow:none }
 .landing-demo-task.done .landing-demo-box path { stroke-dashoffset:0; transition:stroke-dashoffset var(--duration-slow) var(--ease) }
 .landing-demo-title { min-width:0; overflow:hidden; color:var(--task-ink); text-overflow:ellipsis; white-space:nowrap }
-.landing-demo-task.done .landing-demo-title {
-  color:var(--muted); text-decoration:line-through; text-decoration-color:var(--line);
-  transition:color var(--duration-fast)
-}
-.landing-demo-draft input.landing-demo-title {
-  min-height:30px; padding:0 var(--space-1-5); margin-inline-start:calc(-1 * var(--space-1-5));
-  border:1px solid var(--field-line); line-height:1.4
-}
-.landing-demo-draft input.landing-demo-title:focus { outline:none; border-color:var(--accent) }
+.landing-demo-task.done .landing-demo-title { color:var(--muted); transition:color var(--duration-fast) }
 /* The demo's own typing shows a block cursor, as in a terminal. */
 .landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
 @keyframes landing-caret { 50% { opacity:0 } }
@@ -405,7 +393,6 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
     flex:1 1 0; min-height:0; height:auto;
     mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
   }
-  .landing-demo-caption { display:none }
 }
 /* Too short to fit a useful piece of the board under the text. */
 @media (width <= 600px) and (height <= 640px) { .landing-demo { display:none } }

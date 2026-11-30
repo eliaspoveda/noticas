@@ -62,7 +62,9 @@
   --panel-shadow:0 0 0 2px var(--accent);
   --hover-highlight-transition:var(--duration-quick) ease;
   --scrollbar-thumb-size:4px;
-  --focus:var(--accent);
+  /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
+     falls short on its own. */
+  --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
   --primary-fill:var(--accent);
   --toast:var(--panel);
@@ -1279,9 +1281,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-4); min-height:44px; border-radius:0;
   font-size:var(--text-md); gap:var(--space-3); text-align:start; overflow-wrap:anywhere
 }
-/* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps, instead of drawing an outline. */
+/* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps. The tint alone is too faint
+   to follow, so the focus ring also frames the row from inside. */
 :where(:root:not(.pointer-focus)) :is(.popover-menu button,.settings-actions>button):focus-visible {
-  outline:none; background:none; --hover-highlight-opacity:1
+  outline-offset:-2px; background:none; --hover-highlight-opacity:1
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }

@@ -649,9 +649,9 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   display:none; position:absolute; z-index:2;
   inset-inline-end:var(--board-bottom-inset); inset-block-end:calc(var(--board-bottom-inset) + var(--android-bottom-inset,0px));
   padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius);
-  /* Float above the lists: they use --surface, so the panel tier keeps the chevrons visible over them. */
-  background:var(--panel); border:1px solid var(--panel-line);
-  box-shadow:0 4px 14px light-dark(#0002,#0009)
+  /* Float above the lists: they use --surface, so the panel tier and a muted edge keep the chevrons visible over them,
+     without a shadow, as in Omarchy. */
+  background:var(--panel); border:1px solid var(--line)
 }
 @media (min-width:721px) {
   .board-navigation:not([hidden]) { display:flex }
@@ -814,7 +814,7 @@ input.list-title-input[type="text"] {
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip>span {
   display:block; padding:var(--space-1-5) var(--space-2-5); border:1px solid var(--line);
-  border-radius:0; background:var(--hover); color:var(--ink); box-shadow:0 3px 8px #0005;
+  border-radius:0; background:var(--hover); color:var(--ink);
   font-size:var(--text-sm); line-height:1.2; overflow-wrap:anywhere
 }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
@@ -1614,10 +1614,9 @@ dialog.account-panel-dialog[open].dialog-closing {
 .new-list-page>header .icon-button { width:48px; height:48px; flex:none }
 .new-list-page h2 { flex:1; font-size:var(--text-xl); font-weight:500; letter-spacing:normal; margin:0 }
 .fullscreen-primary-action {
-  align-self:flex-end; flex:none; min-height:48px; margin:auto var(--space-4) var(--space-4);
-  box-shadow:0 3px 12px #0003
+  align-self:flex-end; flex:none; min-height:48px; margin:auto var(--space-4) var(--space-4)
 }
-.fullscreen-primary-action:disabled { box-shadow:none; background:var(--primary-fill) }
+.fullscreen-primary-action:disabled { background:var(--primary-fill) }
 .task-screen-surface > .fullscreen-primary-action {
   grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
 }
@@ -1886,7 +1885,7 @@ body { --storage-warning-bottom:calc(24px + var(--safe-area-bottom)) }
 #storage-warning {
   position:fixed; z-index:3; bottom:var(--storage-warning-bottom);
   left:max(16px,env(safe-area-inset-left)); right:max(16px,env(safe-area-inset-right));
-  max-inline-size:560px; margin:0 auto; box-shadow:0 8px 28px light-dark(#0002,#000a)
+  max-inline-size:560px; margin:0 auto; box-shadow:var(--panel-shadow)
 }
 body.has-storage-warning > .toast-stack {
   bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px)
@@ -2109,7 +2108,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .storage-warning.can-reload:not([hidden]) { grid-template-columns:minmax(0,1fr); padding:var(--space-4) }
   .storage-warning>.primary-button { align-self:stretch; margin-block-start:var(--space-2); text-align:center }
   .storage-warning.can-reload>.primary-button { grid-column:1 / -1; margin-block-start:var(--space-1) }
-  #task-screen-warning { box-shadow:0 4px 18px #0003 }
   #storage-warning { max-inline-size:480px }
   #task-screen-warning { margin:var(--space-3) var(--space-4) var(--space-4) }
   .toast { gap:var(--space-2) }

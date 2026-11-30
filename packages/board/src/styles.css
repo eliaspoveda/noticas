@@ -97,7 +97,9 @@
   --panel-line:var(--theme-selection);
   --selected:var(--theme-selection);
   --line:var(--theme-muted);
-  --field-line:var(--theme-dark-foreground);
+  /* Field borders keep 3:1 on the background in every theme, so a field shows where it is. The theme's dark foreground is
+     too faint for that on light themes and Tokyo Night. */
+  --field-line:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
   --scroll-thumb:var(--theme-dark-foreground);
   /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
   --task-placeholder:var(--subtle);

@@ -100,7 +100,8 @@
   /* Field borders keep 3:1 on the background in every theme, so a field shows where it is. The theme's dark foreground is
      too faint for that on light themes and Tokyo Night. */
   --field-line:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
-  --scroll-thumb:var(--theme-dark-foreground);
+  /* Scrollbars share the field border colour, the app's one edge colour. */
+  --scroll-thumb:var(--field-line);
   /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
   --task-placeholder:var(--subtle);
   --ink:var(--theme-foreground);

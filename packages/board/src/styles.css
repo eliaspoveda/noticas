@@ -1111,8 +1111,9 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :is(.task,.list-head,.completed-toggle) {
   --task-circle-size:20px;
   --task-circle-gap:19px;
-  --task-title-size:var(--text-lg);
-  --task-title-line-height:24px;
+  /* JetBrains Mono's wide glyphs and tall x-height read about 1px larger than a proportional font at the same size. */
+  --task-title-size:15px;
+  --task-title-line-height:22px;
 }
 .task {
   --task-child-indent:34px;
@@ -2206,7 +2207,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :root:not([data-platform="android"]) :is(.task,.list-head,.completed-toggle) {
-    --task-title-size:var(--text-md);
+    --task-title-size:var(--text-sm);
     --task-title-line-height:20px;
     --task-circle-gap:18px
   }

@@ -10,7 +10,7 @@ export const landingHeaderHTML = () => `<header class="landing-header">
 export const landingIntroHTML = () => {
   const [before, highlight, after] = t.landingHeadline;
   return `<div class="landing-intro">
-  <h1 class="landing-headline">${before}<em>${highlight}</em>${after}</h1>
+  <h1 class="landing-headline">${before}<em>${highlight}</em><br class="landing-headline-break">${after}</h1>
   <p class="landing-lede">${t.landingLede}</p>
   <ul class="landing-points">${t.landingPoints.map(([title, text]) => `<li>${icon('check')}<span><strong>${title}</strong> ${text}</span></li>`).join('')}</ul>
 </div>`;

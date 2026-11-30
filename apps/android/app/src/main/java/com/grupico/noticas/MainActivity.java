@@ -57,6 +57,14 @@ public final class MainActivity extends Activity {
     private static final int NOTIFICATIONS = 3;
     private static final int MAX_SHARES = 4;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
+    // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
+    private static final Map<String, Integer> THEME_OVERLAYS = Map.of(
+            "catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte,
+            "rose-pine", R.style.ThemeOverlay_Noticas_RosePine,
+            "flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight,
+            "tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight,
+            "gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox,
+            "kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa);
 
     private final ArrayList<Bundle> shares = new ArrayList<>();
     private WebView web;
@@ -371,7 +379,8 @@ public final class MainActivity extends Activity {
                 case "appearance":
                     String background = message.optString("background");
                     if (background.matches("#[0-9a-fA-F]{6}")) {
-                        updateAppearance(Color.parseColor(background), message.optBoolean("dark"));
+                        updateAppearance(Color.parseColor(background), message.optBoolean("dark"),
+                                THEME_OVERLAYS.get(message.optString("palette")));
                     }
                     break;
             }
@@ -406,7 +415,9 @@ public final class MainActivity extends Activity {
         port.postMessage(new WebMessage("{\"type\":\"refresh\"}"));
     }
 
-    private void updateAppearance(int background, boolean dark) {
+    private void updateAppearance(int background, boolean dark, Integer overlay) {
+        // Dialogs and selection handles created from now on read the activity's theme, so they pick this up.
+        if (overlay != null) getTheme().applyStyle(overlay, true);
         web.setBackgroundColor(background);
         ((View) refreshLayout.getParent()).setBackgroundColor(background);
         refreshLayout.setColorSchemeColors(dark ? Color.WHITE : Color.BLACK);
@@ -466,10 +477,11 @@ public final class MainActivity extends Activity {
         } finally {
             pendingBackup.delete();
         }
+        boolean backupSaved = saved;
         String message = saved ? "Noticas backup saved." : "Couldn’t save this backup. Try a different location.";
         runOnUiThread(() -> {
             exportPending = false;
-            if (saved && port != null) port.postMessage(new WebMessage("{\"type\":\"backupSaved\"}"));
+            if (backupSaved && port != null) port.postMessage(new WebMessage("{\"type\":\"backupSaved\"}"));
             if (!isDestroyed()) notice(message);
         });
     }

@@ -45,7 +45,13 @@ const listHTML = (list, index) => `<section class="landing-demo-list" data-demo-
   <p class="landing-demo-completed"${list.done ? '' : ' hidden'}>${icon('chevron-right')}<span>${p.completed(list.done)}</span></p>
 </section>`;
 
-const ease = 'cubic-bezier(.2,.8,.2,1)';
+// The real board's timings, so the sample moves the same way: smooth easing that settles without overshoot or bounce.
+const switchTiming = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const rowTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: /** @type {const} */ ('both') };
+// A row's space and its clip change at the same rate, so the rows around it glide instead of jumping.
+const shownRow = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
+const hiddenRow = height => ({ marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' });
+const moveRow = (row, frames) => row.animate(frames, rowTiming).finished.catch(() => {});
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
@@ -60,7 +66,6 @@ export function startLandingDemo(root) {
   const tabs = [...root.querySelectorAll('[data-demo-category]')];
   let categories = sampleBoard();
   let current = 0;
-  const animate = (element, frames, duration) => element.animate(frames, { duration, easing: ease }).finished.catch(() => {});
 
   // The board holds still while the tab is hidden or a panel such as Sign in is open over it, so the visitor comes
   // back to it where they left it.
@@ -75,7 +80,7 @@ export function startLandingDemo(root) {
     current = index;
     tabs.forEach((tab, i) => tab.toggleAttribute('data-current', i === index));
     board.innerHTML = lists().map(listHTML).join('');
-    if (slide) void animate(board, [{ opacity: 0, translate: `${direction * 16}px 0` }, { opacity: 1, translate: '0 0' }], 280);
+    if (slide) board.animate({ opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }, switchTiming);
   }
 
   // The demo hovers a task for a moment before ticking it, like a pointer would, then files it under Completed.
@@ -92,17 +97,11 @@ export function startLandingDemo(root) {
     row.classList.add('done');
     await sleep(600);
     if (!row.isConnected) return;
-    // As on the real board, the row gives up its space while being clipped at the same rate, so the tasks below glide up.
-    const height = row.getBoundingClientRect().height;
-    await row.animate([
-      { marginBlockEnd: '0px', clipPath: 'inset(0)' },
-      { marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' },
-    ], { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' }).finished.catch(() => {});
+    await moveRow(row, [shownRow, hiddenRow(row.getBoundingClientRect().height)]);
     row.remove();
     const counter = section.querySelector('.landing-demo-completed');
     counter.hidden = false;
     counter.querySelector('span').textContent = p.completed(list.done);
-    void animate(counter, [{ scale: 1 }, { scale: 1.06, color: 'var(--accent-text)' }, { scale: 1 }], 360);
   }
 
   // A new task typed into the top of a list, behind a block cursor.
@@ -111,7 +110,7 @@ export function startLandingDemo(root) {
       <span class="landing-demo-box"></span><span class="landing-demo-title landing-demo-typing"></span>
     </li>`);
     listElement(listIndex).querySelector('ul').prepend(row);
-    void animate(row, [{ height: '0px', opacity: 0 }, { height: `${row.offsetHeight}px`, opacity: 1 }], 200);
+    void moveRow(row, [hiddenRow(row.getBoundingClientRect().height), shownRow]);
     const text = row.querySelector('.landing-demo-typing');
     for (const character of title) {
       await sleep(45 + Math.random() * 60);

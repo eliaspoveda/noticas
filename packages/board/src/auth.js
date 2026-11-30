@@ -13,7 +13,7 @@ import { bindPasswordVisibility, passwordField } from './password-field.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
-import { landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo } from './landing.js';
+import { androidLandingHTML, landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo } from './landing.js';
 import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
@@ -573,7 +573,7 @@ function bindSignInPanel(panel) {
   });
 }
 
-const landingHTML = () => `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
+const landingHTML = () => isAndroid ? androidLandingHTML(signupEnabled) : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
       ${landingIntroHTML()}
       <div class="landing-actions">
         ${signupEnabled

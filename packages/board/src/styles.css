@@ -294,7 +294,6 @@ a { color:inherit; text-underline-offset:3px }
   font-style:normal; color:var(--accent-text);
   background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
 }
-.landing-lede { margin:var(--space-4) 0 0; max-width:44ch; color:var(--ink); font-size:var(--text-xl); line-height:1.5 }
 .landing-points { display:grid; gap:var(--space-2); margin:var(--space-6) 0 0; padding:0; list-style:none; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
 .landing-points li { display:grid; grid-template-columns:20px 1fr; gap:var(--space-3) }
 /* The same tick a done task shows. */
@@ -312,6 +311,33 @@ a { color:inherit; text-underline-offset:3px }
 .landing-actions .primary-button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
 @media(forced-colors:active) {
   .landing-actions .primary-button { border-color:ButtonText }
+}
+/* The Android app's first screen: the brand in the middle, and Create account and Sign in at the bottom, full width and
+   within reach of a thumb. */
+.android-landing {
+  display:flex; flex:1 0 auto; flex-direction:column; gap:var(--space-10); width:min(100%,420px); margin-inline:auto;
+  padding-block-start:env(safe-area-inset-top)
+}
+.android-landing-brand { display:flex; flex:1 0 auto; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-3); text-align:center }
+.android-landing-brand img { width:72px; height:72px; margin-block-end:var(--space-2) }
+.android-landing-brand h1 { margin:0; font-size:36px; line-height:1.1; letter-spacing:0; font-weight:700 }
+.android-landing-brand p { margin:0; color:var(--muted); font-size:var(--text-xl); line-height:1.4 }
+.android-landing-brand em { font-style:normal; color:var(--accent-text) }
+.android-landing-actions { display:grid; gap:var(--space-3) }
+.android-landing-actions button { min-height:52px; font-size:var(--text-lg); font-weight:600 }
+.android-landing-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
+.android-landing-actions .secondary-button { border-color:var(--field-line); color:var(--ink) }
+.android-landing-actions button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+@media(forced-colors:active) {
+  .android-landing-actions .primary-button { border-color:ButtonText }
+}
+/* Short screens, such as a phone on its side, keep both buttons and the footer on one screen. */
+@media (height <= 480px) {
+  .android-landing { gap:var(--space-5) }
+  .android-landing-brand { gap:var(--space-1-5) }
+  .android-landing-brand img { width:48px; height:48px; margin-block-end:0 }
+  .android-landing-brand h1 { font-size:var(--text-3xl) }
+  .android-landing-actions button { min-height:48px }
 }
 /* Sign in and Create account open over the landing page: a floating panel, or the whole screen on phones. */
 dialog.signin-panel {
@@ -408,7 +434,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
   .landing-shot { height:clamp(420px,52vh,500px) }
 }
 /* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
-   list. The headline grows onto two lines; the description and points get larger type but keep a readable measure. */
+   list. The headline grows onto two lines; the points get larger type. */
 @media (width > 1440px) {
   .signin-landing { --landing-width:min(100%,1520px) }
   .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
@@ -417,7 +443,6 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
   /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
   .landing-shot { height:clamp(480px,54vh,600px) }
   .landing-shot>* { zoom:1.15 }
-  .landing-lede { font-size:20px }
   .landing-points { max-width:52ch; font-size:var(--text-xl) }
   .landing-points svg { margin-top:4px }
 }

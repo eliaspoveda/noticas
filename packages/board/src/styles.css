@@ -343,7 +343,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 }
 .landing-shot {
   --demo-list-width:288px;
-  display:flex; flex-direction:column; height:360px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
+  display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
   background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
 }
 .landing-demo-tabs { display:flex; flex:none; align-items:center; gap:var(--space-1); margin-block-end:var(--space-3) }
@@ -388,7 +388,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 @media (width <= 600px) {
   .landing-layout { display:flex; flex:1 0 auto; flex-direction:column; align-items:stretch; justify-content:center; gap:var(--space-8); margin-block:0 }
   .landing-copy { flex:none }
-  .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:144px; max-height:360px }
+  .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:144px; max-height:440px }
   .landing-demo::before { inset:-10% 0 }
   .landing-shot {
     flex:1 1 0; min-height:0; height:auto;
@@ -405,7 +405,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
   .signin-landing { --landing-width:min(100%,1160px) }
   .landing-layout { grid-template-columns:minmax(0,500px) minmax(0,1fr) }
   /* Taller windows show more of each list. */
-  .landing-shot { height:clamp(360px,40vh,400px) }
+  .landing-shot { height:clamp(420px,52vh,500px) }
 }
 /* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
    list. The headline grows onto two lines; the description and points get larger type but keep a readable measure. */
@@ -415,7 +415,7 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
   .landing-headline { font-size:clamp(46px,3.6vw,68px); white-space:normal }
   .landing-headline-break { display:inline }
   /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
-  .landing-shot { height:clamp(400px,42vh,470px) }
+  .landing-shot { height:clamp(480px,54vh,600px) }
   .landing-shot>* { zoom:1.15 }
   .landing-lede { font-size:20px }
   .landing-points { max-width:52ch; font-size:var(--text-xl) }

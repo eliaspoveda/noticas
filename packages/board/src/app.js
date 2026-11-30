@@ -2363,11 +2363,8 @@ function confirmSignOut() {
   };
 }
 function confirmDeleteAccount() {
-  const description = `<p class="dialog-description"><strong>${e(account.email || t.account)}</strong></p>
-    <p class="dialog-description">${t.deleteAccountDetail}</p>
-    <p class="dialog-description">${t.deleteAccountCopies}</p>
+  const description = `<p class="dialog-description">${t.deleteAccountDetail}</p>
     <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
-    <p class="dialog-description">${t.deleteAccountPassword}</p>
     ${passwordField({ id: 'delete-account-password' })}
     <p class="danger-text" role="alert"></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>

@@ -277,6 +277,7 @@ export function showTaskScreen({
     closeDraft();
     if (spareSubtask) addSubtaskRow(blankSubtask());
     clearTitleError();
+    updateSaveButton();
     if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
     updateUnloadGuard?.();
     title.focus({ preventScroll: true });
@@ -369,7 +370,13 @@ export function showTaskScreen({
     else close();
   };
 
-  title.addEventListener('input', () => { if (title.value.trim()) clearTitleError(); }, { signal });
+  // A new task can't be saved without a title, so its Save stays disabled until one is typed.
+  function updateSaveButton() { if (isDraft) saveButton.disabled = !title.value.trim(); }
+  updateSaveButton();
+  title.addEventListener('input', () => {
+    if (title.value.trim()) clearTitleError();
+    updateSaveButton();
+  }, { signal });
   saveButton.addEventListener('click', () => {
     if (isDraft) close('save');
     else close('toggle');

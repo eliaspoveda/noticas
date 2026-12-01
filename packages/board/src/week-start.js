@@ -34,7 +34,7 @@ export function languageWeekStart(language) {
 }
 
 // The time zone comes first because many devices keep a US English language wherever they are.
-export function regionWeekStart() {
+function regionWeekStart() {
   let timeZone;
   try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* Fall back to the language. */ }
   return zoneWeekStart(timeZone) ?? languageWeekStart(navigator.language) ?? 1;
@@ -43,7 +43,7 @@ export function regionWeekStart() {
 let session = null;
 
 // Regions that start on Saturday or Friday get Sunday, the nearer of the two days on offer.
-export function regionWeekStartChoice() {
+function regionWeekStartChoice() {
   return regionWeekStart() === 1 ? 'monday' : 'sunday';
 }
 

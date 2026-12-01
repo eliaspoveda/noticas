@@ -16,7 +16,7 @@ Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK
 From the repository root, run `npm ci`, then `npm run check` to lint, type-check and run all tests. GitHub Actions runs the same checks on every push to `main` and every pull request.
 
 - `npm run lint`: ESLint over the app, scripts and tests.
-- `npm run typecheck`: TypeScript checks `packages/core` (workspace model, storage, sync, merge and encryption) with strict null checks. Add other files to `jsconfig.json` once they have JSDoc types.
+- `npm run typecheck`: TypeScript checks `packages/core` (workspace model, storage, sync, merge and encryption) and `packages/board/src/board-motion.js` with strict null checks. Add other files to `jsconfig.json` once they have JSDoc types.
 - `npm test`: the web and Android test suites.
 
 ## Web development
@@ -39,7 +39,7 @@ npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth
 
 Requires Node.js 22+, JDK 17, and Android SDK Platform 36. From `apps/android`, run `npm ci` and `npm test`, then:
 
-- **Hosted** (sign-in and sync; Gradle flavor `personal`): run the hosted build below first, then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`. The build asks that Supabase project to confirm its publishable key and stops if the key is refused; offline, set `NOTICAS_SKIP_KEY_CHECK=1` to build without the check.
+- **Hosted** (sign-in and sync; Gradle flavor `personal`): run `npm run build:hosted` in `apps/web` first (see [Hosted release](#hosted-release)), then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`. The build asks that Supabase project to confirm its publishable key and stops if the key is refused; offline, set `NOTICAS_SKIP_KEY_CHECK=1` to build without the check.
 - **Offline demo** (no sign-in; Gradle flavor `demo`): `./gradlew :app:assembleDemoLocal`.
 
 APKs are written to `app/build/outputs/apk/`. Install over USB with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug signing key and are only for development.
@@ -99,7 +99,9 @@ Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirma
 
 ## Source and license
 
-- [`packages/board/`](packages/board/): shared UI and tests.
+- [`apps/web/`](apps/web/): web build, local server and service worker.
+- [`apps/android/`](apps/android/): Android app wrapping the shared UI in a WebView.
+- [`packages/board/`](packages/board/): shared UI and all JavaScript tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption, and sync.
 - [`supabase/`](supabase/): local config, migrations, and the account deletion and reminder push functions.
 - [`VERSION`](VERSION): app version.

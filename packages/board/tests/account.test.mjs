@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reauthenticate, signOutAccount } from '../src/account.js';
 import { copy } from '../src/text.js';
 import { createSync, transition, workspaceStorageKey } from '../src/core.js';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 
 test('sign-out keeps a task in the open workspace after a failed save and succeeds after saving it', async t => {
   const owner = 'sign-out-test';

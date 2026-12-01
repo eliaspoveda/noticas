@@ -1,13 +1,14 @@
 name: Deploy
 
 # Every push to main that changes the hosted app is released to noticas.grupico.com.
-# Supabase migrations and the delete-account function are still deployed by hand.
+# Supabase migrations and edge functions are still deployed by hand.
 on:
   push:
     branches: [main]
     paths:
       - 'apps/web/**'
       - 'packages/**'
+      - 'VERSION'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 

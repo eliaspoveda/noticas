@@ -39,8 +39,6 @@ if (personal) {
     const problem = await publishableKeyProblem(config);
     if (problem) throw new Error(problem);
   }
-  config.signupEnabled = /^export const signupEnabled = true;$/m.test(source);
-  config.passwordResetEnabled = /^export const passwordResetEnabled = true;$/m.test(source);
 }
 
 await rm(output, { recursive: true, force: true });

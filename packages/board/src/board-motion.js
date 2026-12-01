@@ -84,7 +84,7 @@ export function animateInlineDetails(field, input, before) {
   return () => { spacing.cancel(); text.cancel(); };
 }
 
-export function animateClosingInlinePanel(panel, height) {
+function animateClosingInlinePanel(panel, height) {
   const track = 'minmax(0,1fr)';
   return panel.animate([
     { height: `${height}px`, opacity: 1, gridTemplateRows: track },

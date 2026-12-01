@@ -9,12 +9,14 @@ export const MAX_WORKSPACE_GENERATION = 999_999_999_999_999;
 export const MAX_WORKSPACE_CIPHERTEXT_BYTES = 'v2.'.length + String(MAX_WORKSPACE_GENERATION).length + 1 + 16 + 1
   + Math.ceil((MAX_WORKSPACE_BYTES + 16) * 4 / 3);
 
-function encode(bytes) {
+/** Unpadded base64url, as used in stored ciphertexts, recovery codes and push keys. @param {Uint8Array} bytes */
+export function base64url(bytes) {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
-const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
+/** @param {string} value */
+export const fromBase64url = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -32,7 +34,7 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
   const plaintext = encodeWorkspaceData(serializeBackup(workspace));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(parameters(iv, workspaceContext(owner, revision, generation)), key, plaintext);
-  return `v2.${generation}.${encode(iv)}.${encode(new Uint8Array(ciphertext))}`;
+  return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 
 // Returns the workspace and its generation. Snapshots from before generations existed report 0.
@@ -46,7 +48,7 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
   } else if (parts[0] !== 'v1') throw new Error('Unrecognized encrypted workspace.');
   const [, iv, payload, extra] = parts;
   if (iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
-  const plaintext = await crypto.subtle.decrypt(parameters(decode(iv), workspaceContext(owner, revision, generation)), key, decode(payload));
+  const plaintext = await crypto.subtle.decrypt(parameters(fromBase64url(iv), workspaceContext(owner, revision, generation)), key, fromBase64url(payload));
   return { workspace: parseBackup(decoder.decode(plaintext)), generation };
 }
 
@@ -76,7 +78,7 @@ export async function deriveAccountKeys(email, password) {
       crypto.subtle.deriveBits(parameters('sign-in'), key, 256),
       crypto.subtle.deriveKey(parameters('workspace-key'), key, { name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']),
     ]);
-    return { credential: `N1!${encode(new Uint8Array(signIn))}`, wrappingKey };
+    return { credential: `N1!${base64url(new Uint8Array(signIn))}`, wrappingKey };
   } finally {
     new Uint8Array(root).fill(0);
   }
@@ -88,29 +90,29 @@ export function newWorkspaceKey() {
 
 export function newRecoveryCode() {
   const secret = crypto.getRandomValues(new Uint8Array(32));
-  return `noticas-recovery-v1.${encode(secret)}`;
+  return `noticas-recovery-v1.${base64url(secret)}`;
 }
 
 export async function importRecoveryCode(code) {
   const match = /^noticas-recovery-v1\.([\w-]{43})$/.exec(code.trim());
   if (!match) throw new Error('Enter the full Noticas recovery code.');
-  const bytes = decode(match[1]);
-  if (encode(bytes) !== match[1]) throw new Error('Enter the full Noticas recovery code.');
+  const bytes = fromBase64url(match[1]);
+  if (base64url(bytes) !== match[1]) throw new Error('Enter the full Noticas recovery code.');
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['wrapKey', 'unwrapKey']);
 }
 
 export async function sealWorkspaceKey(key, wrappingKey, context) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const wrapped = await crypto.subtle.wrapKey('raw', key, wrappingKey, parameters(iv, context));
-  return `v1.${encode(iv)}.${encode(new Uint8Array(wrapped))}`;
+  return `v1.${base64url(iv)}.${base64url(new Uint8Array(wrapped))}`;
 }
 
 export async function openWorkspaceKey(envelope, wrappingKey, context) {
   const match = /^v1\.([\w-]{16})\.([\w-]{64})$/.exec(envelope);
   if (!match) throw new Error('Invalid encrypted workspace key.');
   const [, iv, wrapped] = match;
-  return crypto.subtle.unwrapKey('raw', decode(wrapped), wrappingKey,
-    parameters(decode(iv), context), 'AES-GCM', true, workspaceKeyUsages);
+  return crypto.subtle.unwrapKey('raw', fromBase64url(wrapped), wrappingKey,
+    parameters(fromBase64url(iv), context), 'AES-GCM', true, workspaceKeyUsages);
 }
 
 export async function prepareDeviceKey(key) {

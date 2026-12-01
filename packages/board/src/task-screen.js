@@ -3,7 +3,8 @@ import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
-import { closeReminderPicker, describeRepeat, formatReminder, isOverdue, showReminderPicker } from './reminder-picker.js';
+import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
+import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
   button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,

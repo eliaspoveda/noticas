@@ -40,9 +40,9 @@ import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appea
 import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
-import { closeReminderPicker, formatReminder, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { icon } from './icons.js';
-import { isOverdue, refreshReminderChips, reminderChipHTML } from './reminder-format.js';
+import { formatReminder, isOverdue, refreshReminderChips, reminderChipHTML } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
@@ -523,7 +523,7 @@ function refreshStatus() {
   refreshRecoveryReminder();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so their hints go once the first task exists.
-  if (!firstTaskHint(state)) for (const hint of document.querySelectorAll?.('.list-empty-hint') ?? []) hint.remove();
+  if (!firstTaskHint(state)) for (const hint of document.querySelectorAll('.list-empty-hint')) hint.remove();
 }
 function refreshRecoveryReminder() {
   if (!sync) return;
@@ -567,7 +567,7 @@ function refreshSyncStatus() {
     notice.hidden = !message;
     action.hidden = !needsReview && !needsAttention;
     const actionLabel = needsReview ? t.reviewChanges : t.details;
-    if (action.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
+    if (action.firstElementChild.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
   const live = document.querySelector('#sync-announcer');
   const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
@@ -3690,6 +3690,7 @@ function recentShareLists() {
   try { return JSON.parse(storage.getItem('noticas.share-lists')) ?? []; } catch { return []; }
 }
 function rememberShareList(listId) {
+  if (!android) return;
   const recent = [listId, ...recentShareLists().filter(id => id !== listId)].slice(0, 8);
   try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
   updateShareTargets(state);

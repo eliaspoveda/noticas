@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sharedTask } from '../../../packages/board/src/shared-task.js';
+import { sharedTask } from '../src/shared-task.js';
 
 test('shared text fills a new task without treating it as markup', () => {
   assert.deepEqual(sharedTask('  <b>Read later</b>\r\nSecond line  '), {

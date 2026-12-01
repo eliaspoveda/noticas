@@ -1,19 +1,16 @@
-import { localDate, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core.js';
+import { DEFAULT_REMINDER_TIME, localDate, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
+import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
 import { weekStart as chosenWeekStart } from './week-start.js';
-
-export { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 
 const pad = n => String(n).padStart(2, '0');
 const dateFromParts = (year, month, day) => `${year}-${pad(month)}-${pad(day)}`;
 const partsOf = date => date.split('-').map(Number);
-const asDate = date => { const [y, m, d] = partsOf(date); return new Date(y, m - 1, d); };
 const addDays = (date, days) => { const d = asDate(date); d.setDate(d.getDate() + days); return localDate(d); };
 
 /** Reads typed times like 9, 930, 9:30, 9.30pm or 21:00. Returns '' for empty text and null when unreadable. */
-export function parseTime(text) {
+function parseTime(text) {
   const value = text.trim().toLowerCase().replace(/\s+/g, '');
   if (!value) return '';
   const match = /^(\d{1,2})(?:[:.h]?(\d{2}))?(a|am|p|pm)?$/.exec(value);
@@ -183,7 +180,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   // Time suggestions
   let activeOption = -1;
   function openTimes() {
-    const typed = parseTime(timeInput.value) || draft.time || (draft.date === today ? null : '09:00');
+    const typed = parseTime(timeInput.value) || draft.time || (draft.date === today ? null : DEFAULT_REMINDER_TIME);
     // Today the list starts at the next quarter hour.
     const now = new Date();
     const quarter = Math.min(95, Math.floor((now.getHours() * 60 + now.getMinutes()) / 15) + 1);

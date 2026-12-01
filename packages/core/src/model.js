@@ -118,7 +118,7 @@ export function sortedTaskGroups(tasks, sortOrder) {
   return { ...groups, active: sort(groups.active), completed: sort(groups.completed) };
 }
 
-export const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
+const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
 export function parentForNewSubtasks(task, tasks) {

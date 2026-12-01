@@ -5,7 +5,7 @@ import { button, iconButton } from './view.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
-  return `<span id="${messageId}"${toast.error || toast.listMove ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
+  return `<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
@@ -92,7 +92,8 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       }
       const position = notification.children[index];
       if (element !== position) notification.insertBefore(element, position || null);
-      if (entering && entry.undoAction) startUndoToastTimer(entry, element);
+      // Confirmations marked timed leave on the same timer as undo toasts.
+      if (entering && (entry.undoAction || entry.timed)) startUndoToastTimer(entry, element);
     }
     const slides = [];
     for (const element of toastElements.values()) {

@@ -127,6 +127,7 @@ function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash)
 
 function pruneRestoredChildren(entry, records) {
   const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => !records.has(task.id)) });
+  if (entry.kind === 'task') return withChildren(entry, entry.children?.filter(task => !records.has(task.id)));
   if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
   if (entry.kind === 'category') {
     const lists = entry.entity.lists.filter(list => !records.has(list.id)).map(pruneList);
@@ -135,8 +136,15 @@ function pruneRestoredChildren(entry, records) {
   return entry;
 }
 
-// Tasks and lists held inside a deleted list or category entry.
+// A deleted task's entry lists its child tasks only while it has some.
+function withChildren(entry, children) {
+  const { children: _, ...rest } = entry;
+  return children?.length ? { ...rest, children } : rest;
+}
+
+// Tasks and lists held inside a deleted list, category or parent task entry.
 function nestedIds(entry) {
+  if (entry.kind === 'task') return entry.children?.map(task => task.id) ?? [];
   if (entry.kind === 'list') return entry.entity.tasks.map(task => task.id);
   if (entry.kind === 'category') return entry.entity.lists.flatMap(list => [list.id, ...list.tasks.map(task => task.id)]);
   return [];
@@ -150,6 +158,7 @@ function holderOf(entry, id) {
 
 function withoutNested(entry, id) {
   const pruneList = list => ({ ...list, tasks: list.tasks.filter(task => task.id !== id) });
+  if (entry.kind === 'task') return withChildren(entry, entry.children?.filter(task => task.id !== id));
   if (entry.kind === 'list') return { ...entry, entity: pruneList(entry.entity) };
   const lists = entry.entity.lists.filter(list => list.id !== id).map(pruneList);
   return { ...entry, entity: { ...entry.entity, lists } };

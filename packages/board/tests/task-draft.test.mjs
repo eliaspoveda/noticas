@@ -196,7 +196,7 @@ test('abandoned new tasks leave saved data and undo history untouched', async t 
   for (const [name, value, action] of [
     ['empty title on blur', '', 'blur'],
     ['whitespace title on blur', '  \n ', 'blur'],
-    ['Escape after typing', 'An unfinished idea', 'Escape'],
+    ['Escape without a title', '  ', 'Escape'],
     ['page exit without a title', '', 'pagehide'],
   ]) await t.test(name, async () => {
     const f = await fixture();
@@ -262,6 +262,22 @@ test('saving a draft with only details asks for a title and preserves the detail
     assert.equal(title.attributes.has('aria-invalid'), false);
     f.key(title, 'Enter');
     assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Keep these details');
+  } finally { f.cleanup(); }
+});
+
+test('Escape saves a new task like clicking away', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    const details = f.list.firstElementChild.querySelector('[name="details"]');
+    title.value = 'Saved with Escape';
+    f.blur(title, details);
+    details.value = 'And its details';
+    f.key(details, 'Escape');
+    const [saved] = f.saved().categories[0].lists[0].tasks;
+    assert.equal(saved.title, 'Saved with Escape');
+    assert.equal(saved.details, 'And its details');
+    assert.equal(f.writes(), 1);
   } finally { f.cleanup(); }
 });
 
@@ -389,27 +405,29 @@ test('editing a title reveals an empty details and saves both fields together', 
     assert.equal(details.placeholder, 'Details');
     title.value = 'New title';
     f.blur(title, details);
-    details.value = 'Cancelled details';
+    details.value = 'Escaped details';
     f.key(details, 'Escape');
     assert.equal(f.doc.activeElement, card.fields.title.trigger);
-    assert.equal(card.details.inert, true);
-    assert.equal(details.value, '');
-    assert.equal(f.writes(), 1);
+    assert.equal(f.writes(), 2);
+    const [escaped] = f.saved().categories[0].lists[0].tasks;
+    assert.equal(escaped.title, 'New title');
+    assert.equal(escaped.details, 'Escaped details');
 
     const edit = f.editTitle(card);
+    const editDetails = card.fields.details.container.input;
     edit.value = 'Updated title';
-    f.blur(edit, details);
-    details.value = 'Added details';
-    assert.equal(f.writes(), 1);
+    f.blur(edit, editDetails);
+    editDetails.value = 'Added details';
+    assert.equal(f.writes(), 2);
     let prevented = false;
-    f.key(details, 'Enter', { preventDefault: () => { prevented = true; } });
+    f.key(editDetails, 'Enter', { preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(f.doc.activeElement, f.doc.body);
     const [saved] = f.saved().categories[0].lists[0].tasks;
     assert.equal(saved.title, 'Updated title');
     assert.equal(saved.details, 'Added details');
     assert.equal(card.details, null);
-    assert.equal(f.writes(), 2);
+    assert.equal(f.writes(), 3);
   } finally { f.cleanup(); }
 });
 
@@ -438,10 +456,10 @@ test('editing a task with saved details opens both fields in one edit', async ()
     f.doc.emit('click', { target: card.fields.details.trigger });
     const reopened = card.fields.details.container.input;
     assert.equal(f.doc.activeElement, reopened);
-    reopened.value = '';
+    reopened.value = 'Escaped details';
     f.key(reopened, 'Escape');
     assert.equal(f.doc.activeElement, card.fields.details.trigger);
-    assert.equal(f.writes(), 2);
-    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Updated details');
+    assert.equal(f.writes(), 3);
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Escaped details');
   } finally { f.cleanup(); }
 });

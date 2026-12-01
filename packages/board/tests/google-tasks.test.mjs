@@ -52,14 +52,14 @@ test('Google Tasks lists arrive in a new category, in Google’s order, with sub
       open('Hidden', { hidden: true }), open('Deleted', { deleted: true }), open('   '),
       open('', { notes: 'Note title\nThe rest', position: '9' }),
     ]],
-    ['A list name well over twenty-four characters', []],
+    ['A list name that runs well over forty characters long', []],
   ]);
   assert.equal(validateState(workspace), true);
   assert.equal(workspace.categories.length, 2);
   assert.equal(workspace.selectedId, categories[0].id);
   const [category] = categories;
   assert.equal(category.name, 'Google Tasks');
-  assert.deepEqual(category.lists.map(list => list.name), ['My Tasks', 'A list name well over t…']);
+  assert.deepEqual(category.lists.map(list => list.name), ['My Tasks', 'A list name that runs well over forty c…']);
   assert.deepEqual({ lists, tasks, completed, leftOut }, { lists: 2, tasks: 6, completed: 3, leftOut: 0 });
 
   const list = category.lists[0].tasks;

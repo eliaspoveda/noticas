@@ -272,3 +272,21 @@ test('encrypted sync merges from a persisted base and reviews a later overlappin
     assert.deepEqual(restored.categories[0].lists[1].tasks, moved.categories[0].lists[1].tasks);
   });
 });
+
+test('a child task edited on one side while the other deletes its parent is asked about, then kept or deleted once', () => {
+  const base = act(exampleWorkspace(), 'task.subtask.add', { listId: 'today', taskId: 'draft', id: 'child', title: 'Child', details: '', done: false });
+  const device = act(base, 'task.delete', { listId: 'today', taskId: 'draft' });
+  assert.deepEqual(device.trash[0].children.map(child => child.id), ['child']);
+  const cloud = act(base, 'task.edit', { listId: 'today', taskId: 'child', title: 'Child, edited', details: '' });
+  assert.deepEqual(mergeWorkspace(base, device, cloud).issues.map(({ id }) => id), ['delete:child']);
+  const ids = workspace => workspace.categories[0].lists[0].tasks.map(item => item.id);
+
+  const kept = mergeWorkspace(base, device, cloud, new Map([['delete:child', 'cloud']])).workspace;
+  assert.equal(ids(kept).includes('child'), true);
+  assert.equal(kept.trash[0].children, undefined);
+  assert.equal(ids(act(kept, 'undo')).filter(id => id === 'child').length, 1);
+
+  const deleted = mergeWorkspace(base, device, cloud, new Map([['delete:child', 'device']])).workspace;
+  assert.equal(ids(deleted).includes('child'), false);
+  assert.deepEqual(ids(act(deleted, 'undo')), ['draft', 'child', 'review']);
+});

@@ -1,6 +1,6 @@
 import { parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
-import { focusSubtaskInput, syncPromptValue } from './focus.js';
+import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { closeReminderPicker, describeRepeat, formatReminder, isOverdue, showReminderPicker } from './reminder-picker.js';
@@ -412,9 +412,10 @@ export function showTaskScreen({
       if (restoreSubtaskFocus) addSubtask.focus();
       else draft.blur();
     } else if (event.key === 'Escape') {
+      // Escape keeps a typed subtask, like leaving the field.
       event.preventDefault();
-      closeDraft();
-      addSubtask.focus();
+      if (!commitDraft()) return;
+      focusQuietly(addSubtask);
     }
   }, { signal });
   parentLink?.addEventListener('click', () => { close('parent'); }, { signal });

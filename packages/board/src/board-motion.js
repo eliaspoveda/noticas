@@ -7,6 +7,10 @@ export const listFadeDuration = 180;
 export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 export const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
 export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
+// A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
+export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
+export const taskDeleteGap = 160;
+export const taskDeleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' };
 export const taskMoveTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
 
 // A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping.

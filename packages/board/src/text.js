@@ -22,14 +22,14 @@ export const copy = {
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Rename category',
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details',
-  inlineHelp: 'Edit in place. Press Enter or click away to save. Escape cancels.',
+  inlineHelp: 'Edit in place. Press Enter or Escape, or click away, to save.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
   taskTitleRequired: 'Enter a title before saving.',
   inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.', markCompleted: 'Mark completed', markUncompleted: 'Mark uncompleted',
   subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtasksAdded: 'Subtasks added.',
-  subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row or click away to save the task. Escape cancels.',
+  subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row, Escape, or click away to save the task.',
   firstTaskHint: 'Nothing here yet. Add a task to get started.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
   undoLatestListMove: 'Undo the most recent move for this list first.',
@@ -120,12 +120,13 @@ export const copy = {
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
     label: 'A Noticas board with lists of tasks.',
-    // Typed into the first list of the first and third categories while the board plays itself.
-    typed: ['Pick up dry cleaning', 'Sunglasses'],
+    // Typed into the first list of the first and third categories while the board plays itself. Renew passport is
+    // carried from Home to Trip, and a Work task is deleted.
+    typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
       { name: 'Home', lists: [
-        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Call Grandma', 'Water the plants', 'Fix the leaky tap', 'Pay electricity bill'] },
-        { name: 'Errands', tasks: ['Renew passport', 'Return library books', 'Buy birthday card for Ana', 'Drop off parcel'] },
+        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Renew passport', 'Call Grandma', 'Water the plants', 'Pay electricity bill'] },
+        { name: 'Errands', tasks: ['Return library books', 'Buy birthday card for Ana', 'Drop off parcel', 'Fix the leaky tap'] },
         { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons', 'Sourdough', 'Spinach'] },
       ] },
       { name: 'Work', lists: [
@@ -134,8 +135,8 @@ export const copy = {
         { name: 'Ideas', tasks: ['Weekly demo day', 'Shorter standups', 'Shared reading list'] },
       ] },
       { name: 'Trip', lists: [
-        { name: 'Packing', tasks: ['Passport', 'Phone charger', 'Sunscreen', 'Walking shoes', 'Travel adapter'] },
         { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes', 'Ask Leo to feed the cat', 'Exchange some euros'] },
+        { name: 'Packing', tasks: ['Phone charger', 'Sunscreen', 'Sunglasses', 'Walking shoes', 'Travel adapter'] },
         { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata', 'Sunset at Miradouro', 'Day trip to Sintra'] },
       ] },
     ],

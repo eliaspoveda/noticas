@@ -24,6 +24,13 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (!['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) pointerInput = false;
 }, true);
+// Moves focus without its ring, as after Escape closes an edit. The ring comes back once a key moves focus on.
+export function focusQuietly(element) {
+  if (!element) return;
+  pointerInput = true;
+  root.classList.add('pointer-focus');
+  element.focus({ preventScroll: true });
+}
 document.addEventListener('focusin', () => {
   // Typing in a clicked field keeps its editing indicator until focus moves.
   if (!pointerInput) root.classList.remove('pointer-focus');

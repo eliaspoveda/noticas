@@ -164,7 +164,7 @@ function withdrawNextOccurrence(list, item) {
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 export const CATEGORY_NAME_LIMIT = 24;
-export const LIST_NAME_LIMIT = 24;
+export const LIST_NAME_LIMIT = 40;
 const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
@@ -375,7 +375,14 @@ export function transition(current, action) {
       else delete item.reminder;
       break;
     }
-    case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;
+    case 'task.delete': {
+      if (!item) break;
+      // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
+      const children = taskChildren(list.tasks, item.id);
+      list.tasks = list.tasks.filter(task => !children.includes(task));
+      remove('task', list.tasks, item, { categoryId: category.id, listId: list.id, ...(children.length && { children }) });
+      break;
+    }
     case 'task.move': {
       const destinationCategory = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
@@ -411,13 +418,15 @@ export function transition(current, action) {
       const items = entry.kind === 'category' ? categories : entry.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
       if (!items) throw new Error('Restore the containing category or list first.');
       let index = entry.index;
-      // Replay later deletions from this collection with the restored item present.
+      // A deleted parent task comes back with its child tasks right after it.
+      const restored = [entry.entity, ...(entry.kind === 'task' ? entry.children ?? [] : [])];
+      // Replay later deletions from this collection with the restored items present.
       for (const later of trash.slice(entryIndex + 1)) {
         if (later.kind !== entry.kind || later.categoryId !== entry.categoryId || later.listId !== entry.listId) continue;
-        if (later.index < index) index--;
-        else later.index++;
+        if (later.index < index) index -= 1 + (later.children?.length ?? 0);
+        else later.index += restored.length;
       }
-      items.splice(Math.min(index, items.length), 0, entry.entity);
+      items.splice(Math.min(Math.max(0, index), items.length), 0, ...restored);
       state.selectedId = entry.kind === 'category' ? entry.entity.id : entry.categoryId;
       trash.splice(entryIndex, 1);
       break;
@@ -443,7 +452,8 @@ export function validateState(s) {
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0) return false;
-    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string' : true) return false;
+    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
+      || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
 }

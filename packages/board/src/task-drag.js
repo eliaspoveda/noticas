@@ -468,8 +468,9 @@ export function attachTaskDrag({
       for (const { ghost } of childLandings) removeDragGhost(ghost);
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
-      // The haptic and the drop sound play as the card lands, not when the finger lifts.
-      if (landed && placed) pulse('confirm', 'drop');
+      // The haptic and the sound play as the card lands, not when the finger lifts. Landing in or out of
+      // Completed plays the completion animation below, so it gets the matching sound instead of the drop click.
+      if (landed && placed) pulse('confirm', !statusCards.length ? 'drop' : destination.completed ? 'complete' : 'reopen');
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
       else previous.arrow.remove();
       if (!previous.element.isConnected) return;

@@ -1,9 +1,9 @@
-// Which day calendars start their weeks on. Auto follows the region of the device's time zone; 0 is Sunday, 1 is Monday.
+// Which day calendars start their weeks on: Monday (1) or Sunday (0). Until someone picks one, the day follows the region of the device's time zone.
 // The time zone is read on the device to pick a day and is never stored or sent anywhere.
 import { zoneWeekStarts } from './week-start-zones.js';
 
 const key = 'noticas.week-start.v1';
-export const weekStartChoices = ['auto', 'monday', 'sunday'];
+export const weekStartChoices = ['monday', 'sunday'];
 const days = { monday: 1, sunday: 0 };
 
 let zoneDays = null;
@@ -42,15 +42,20 @@ export function regionWeekStart() {
 
 let session = null;
 
+// Regions that start on Saturday or Friday get Sunday, the nearer of the two days on offer.
+export function regionWeekStartChoice() {
+  return regionWeekStart() === 1 ? 'monday' : 'sunday';
+}
+
+// Nothing is stored until someone picks a day, so the region keeps deciding until then. An old stored 'auto' counts as no pick.
 export function weekStartChoice() {
   let value = session;
   try { value = window.localStorage.getItem(key) ?? session; } catch { /* Use this session's choice. */ }
-  return weekStartChoices.includes(value) ? value : 'auto';
+  return weekStartChoices.includes(value) ? value : regionWeekStartChoice();
 }
 
 export function weekStart() {
-  const choice = weekStartChoice();
-  return choice === 'auto' ? regionWeekStart() : days[choice];
+  return days[weekStartChoice()];
 }
 
 /** Saves the choice and reports whether it was stored beyond this session. */

@@ -582,11 +582,11 @@ test('task moves can carry a task and its subtasks into a list in another catego
   assert.deepEqual(completedTasks(home.tasks).map(task => task.id), ['done']);
   assert.ok(validateState(moved));
 
-  const single = act(original, { ...move, taskId: 'review', withSubtasks: false, selectDestination: true });
-  assert.equal(single.selectedId, 'personal');
+  const single = act(original, { ...move, taskId: 'review', withSubtasks: false });
+  assert.equal(single.selectedId, 'work');
   assert.deepEqual(single.categories[1].lists[0].tasks, [original.categories[0].lists[0].tasks[1]]);
   const back = act(single, { ...move, categoryId: 'personal', listId: 'home', taskId: 'review', toCategoryId: 'work',
-    toListId: 'today', index: 1, withSubtasks: false, selectDestination: true });
+    toListId: 'today', index: 1, withSubtasks: false });
   assert.deepEqual(back, original);
 });
 

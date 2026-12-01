@@ -112,7 +112,10 @@
   --task-placeholder:var(--subtle);
   --ink:var(--theme-foreground);
   --task-ink:var(--theme-foreground);
-  --task-detail-ink:var(--theme-foreground);
+  /* Details sit below the title in colour, not only size: at 12px the line is too close to the title for size alone.
+     They take 70% of the foreground, which keeps 4.5:1 in most themes; themes whose text is already low in contrast set a
+     stronger --theme-detail-strength. */
+  --task-detail-ink:color-mix(in srgb,var(--theme-foreground) var(--theme-detail-strength,70%),var(--theme-background));
   /* Secondary text is the foreground faded toward the background, so it always sits below the main text. Subtle text,
      such as section labels, fades a little further but keeps 4.5:1 on panels in every theme, Rosé Pine being the closest. */
   --muted:color-mix(in srgb,var(--theme-foreground) 90%,var(--theme-background));
@@ -120,7 +123,7 @@
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
-  --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial;
+  --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -152,14 +155,16 @@
   --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
   --theme-foreground:#4c4f69; --theme-dark-foreground:#9ca0b0;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
-  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03
+  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
+  --theme-detail-strength:90%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
   --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
   --theme-foreground:#575279; --theme-dark-foreground:#9893a5;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
-  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680
+  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
+  --theme-detail-strength:90%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;

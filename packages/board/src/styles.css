@@ -692,7 +692,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   background:var(--selected); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
-.category-picker-label { color:var(--ink); font-weight:600 }
+/* The active category stands as the screen's title wherever the picker replaces the tabs: on phones and on
+   Android tablets alike. Alone, a selected fill would read as a lone button, so it only tints while pressed or open. */
+.category-picker-label {
+  min-height:40px; border-radius:0; color:var(--ink); font-size:var(--text-xl); font-weight:700;
+  background:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent)
+}
+/* The label carries its own pressed tint; the button is taller and would leak it above and below. */
+#active-category::after { display:none }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
 :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
@@ -2287,13 +2294,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
-  /* Same pill as the selected tab on desktop. */
-  .category-picker-label {
-    min-height:40px; border-radius:0;
-    background:linear-gradient(color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent) 0 0),var(--selected)
-  }
-  /* The pill carries its own pressed tint; the button is taller and would leak it above and below. */
-  #active-category::after { display:none }
   .board { padding-bottom:0 }
   .board > .list[data-overflowing] {
     --list-end-gap:var(--space-3);

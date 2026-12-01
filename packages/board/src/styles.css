@@ -2032,7 +2032,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px; padding-block:var(--space-1)
 }
 .settings-haptics:has(input:enabled) { cursor:pointer }
-.settings-haptics small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
 .settings-switch {
   display:flex; align-items:center; flex:none; width:40px; height:22px; padding:3px;
   border:1px solid var(--line); border-radius:0; background:var(--hover)

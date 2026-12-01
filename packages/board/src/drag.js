@@ -194,6 +194,7 @@ function attachReorderDrag({
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.ghost = createDragGhost(drag.element, ghostHost, rect, ghostClass, true, ghostMarker);
+    if (drag.touch) pulse('pickup');
     if (type === 'list') {
       drag.listBody = drag.element.querySelector('.list-body');
       drag.scrollTop = drag.listBody.scrollTop;
@@ -277,7 +278,7 @@ function attachReorderDrag({
         onFinish();
         previous.element.classList.remove(placeholder);
       }
-      pulse(12);
+      pulse('confirm');
       return;
     }
     const inPlace = lists || listTabs;
@@ -312,7 +313,7 @@ function attachReorderDrag({
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!rejected) {
       if (!inPlace) onDrop(previous.element.dataset[idKey], index);
-      pulse(12);
+      pulse('confirm');
     }
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });

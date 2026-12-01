@@ -193,6 +193,8 @@ export function attachTaskDrag({
     const heights = before && previous.taskGroup !== taskGroup &&
       (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
     if (previous.taskGroup !== taskGroup) {
+      // Crossing into or out of Completed changes the task's status when it is dropped.
+      if (previous.taskGroup && previous.completed !== completed) pulse('step');
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
       drag.revealed = completed && !section.open ? section : null;
@@ -379,6 +381,7 @@ export function attachTaskDrag({
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     onListPreview(drag.listId, 0);
+    if (drag.touch && !drag.carried) pulse('pickup');
     announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
       : 'Task picked up. Use arrows to move, or Shift and Left or Right to change indentation. Enter to place. Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
@@ -476,7 +479,7 @@ export function attachTaskDrag({
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    if (placed) pulse(12);
+    if (placed) pulse('confirm');
   }
   function categoryTabAt(x, y) {
     if (!categoryStrip || !onCategoryOpen || drag.keyboard || drag.touch) return null;
@@ -614,7 +617,7 @@ export function attachTaskDrag({
     };
     settlePrevious = settle;
     settleDragGhost(previous.ghost, rect, reducedMotion, settle, TASK_LANDING_EASING);
-    pulse(12);
+    pulse('confirm');
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';

@@ -699,3 +699,40 @@ test('a deleted task entry is invalid when a stored child belongs to another par
   deleted.trash[0].children[0].parentId = 'review';
   assert.equal(validateState(deleted), false);
 });
+test('a tab takes up another tab’s save and keeps working from it', () => {
+  const owner = 'test-owner';
+  const storage = memory();
+  const key = `noticas.account.${owner}.sync.v1`;
+  storage.setItem(key, JSON.stringify({ workspace: initialState(), revision: null, generation: 0, pending: null, sent: null }));
+  const first = createSync({ owner, storage, changed() {} });
+  const second = createSync({ owner, storage, changed() {} });
+  try {
+    const added = act(first.workspace, { type: 'category.add', name: 'From the first tab' });
+    assert.ok(first.saveWorkspace(added));
+
+    // The second tab's older copy is refused instead of overwriting the first tab's save.
+    assert.equal(second.saveWorkspace(act(second.workspace, { type: 'category.add', name: 'Lost' })), false);
+    assert.equal(second.error, STORAGE_CONFLICT);
+    assert.ok(second.adopt());
+    assert.equal(second.error, '');
+    assert.equal(second.readOnly, false);
+    assert.deepEqual(second.workspace, added);
+
+    const both = act(second.workspace, { type: 'category.add', name: 'From the second tab' });
+    assert.ok(second.saveWorkspace(both));
+    assert.deepEqual(JSON.parse(storage.getItem(key)).workspace, both);
+    assert.equal(first.saveWorkspace(added), false);
+    assert.ok(first.adopt());
+    assert.deepEqual(first.workspace, both);
+
+    // A save this tab can't read leaves it out of date, to be reloaded.
+    storage.setItem(key, '{broken');
+    assert.equal(first.adopt(), false);
+    assert.equal(first.saveWorkspace(both), false);
+    storage.data.delete(key);
+    assert.equal(first.adopt(), false);
+  } finally {
+    first.stop();
+    second.stop();
+  }
+});

@@ -10,6 +10,23 @@ const attention = 'Sync needs attention';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
 const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
 
+function parseRecord(raw) {
+  if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
+  const record = JSON.parse(raw);
+  for (const field of ['revision', 'pending', 'sent']) {
+    if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
+  }
+  // Records saved before generations existed start at 0.
+  record.generation ??= 0;
+  if (!Number.isSafeInteger(record.generation) || record.generation < 0 || record.generation > MAX_WORKSPACE_GENERATION) throw new Error();
+  record.workspace = normalizeWorkspace(record.workspace);
+  if (record.base?.revision && record.base.revision === record.revision) {
+    try { record.base.workspace = normalizeWorkspace(record.base.workspace); }
+    catch { delete record.base; }
+  } else delete record.base;
+  return record;
+}
+
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void } & Record<string, any>} options */
@@ -18,32 +35,17 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false;
   let hasWorkspace = false;
+  const blankRecord = () => ({ workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null });
   try {
     raw = storage.getItem(storageKey);
-    if (raw === null) {
-      record = { workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null };
-    } else {
-      if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
-      record = JSON.parse(raw);
-      for (const field of ['revision', 'pending', 'sent']) {
-        if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
-      }
-      // Records saved before generations existed start at 0.
-      record.generation ??= 0;
-      if (!Number.isSafeInteger(record.generation) || record.generation < 0 || record.generation > MAX_WORKSPACE_GENERATION) throw new Error();
-      record.workspace = normalizeWorkspace(record.workspace);
-      if (record.base?.revision && record.base.revision === record.revision) {
-        try { record.base.workspace = normalizeWorkspace(record.base.workspace); }
-        catch { delete record.base; }
-      } else delete record.base;
-    }
+    record = raw === null ? blankRecord() : parseRecord(raw);
     hasWorkspace = raw !== null;
   } catch (failure) {
     error = failure instanceof WorkspaceLimitError
       ? `${failure.message} Your saved data is still in browser storage.`
       : 'Saved data could not be read. Your workspace has been left in browser storage.';
     readOnly = true;
-    record = { workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null };
+    record = blankRecord();
   }
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
@@ -60,6 +62,27 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     readOnly = true;
     error = STORAGE_CONFLICT;
     setStatus(attention, 'error', error);
+  }
+
+  // Takes up the record another tab saved, so this tab carries on from it instead of going read-only.
+  // That tab keeps syncing what it saved, so this one waits for its own next wake to check the cloud.
+  function adopt() {
+    if (stopped) return false;
+    let next, nextRaw;
+    try {
+      nextRaw = storage.getItem(storageKey);
+      if (nextRaw === null) return false;
+      next = parseRecord(nextRaw);
+    } catch { return false; }
+    raw = nextRaw;
+    record = next;
+    hasWorkspace = true;
+    readOnly = blocked = false;
+    error = '';
+    conflict = null;
+    if (record.pending || !record.revision) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+    else setStatus('Synced', 'synced');
+    return true;
   }
 
   function current() {
@@ -370,7 +393,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get error() { return error; },
     get readOnly() { return readOnly; },
     get conflict() { return conflict; },
-    storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale,
+    storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale, adopt,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
     stop() {
       stopped = true;

@@ -2275,7 +2275,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
 }
+/* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
+@media (min-width:721px) {
+  :root[data-list-width="wide"] { --list-width:420px }
+  :root[data-list-width="wider"] { --list-width:540px }
+}
 @media(max-width:720px) {
+  .list-width-setting { display:none }
   .task-title>[data-action="task.menu"] { display:none }
   [data-action="task.open"] { display:block }
   [data-action="task.inline"] { display:none }

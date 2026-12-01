@@ -6,6 +6,7 @@ const authenticated = document.querySelector('script[data-authenticated]');
 try {
   const { initializeTheme } = await import('./theme.js');
   initializeTheme();
+  (await import('./list-width.js')).applyListWidth();
   if (authenticated) await import('./auth.js');
   else await import('./app.js');
 } catch (error) {

@@ -1,19 +1,20 @@
 import { icon } from './icons.js';
-import { copy as t } from './text.js';
+import { copy as t, phrases as p } from './text.js';
 import { minimumPasswordLength } from './account-keys.js';
 
 // `action` is an optional control, such as a Forgot password link, shown on the label's row.
+// A new password's field shows the length rule and counts toward it as the person types.
 export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew, action = '' }) {
   const labelHTML = `<label class="field-label" for="${id}">${label}</label>`;
   return `
     ${action ? `<div class="field-label-row">${labelHTML}${action}</div>` : labelHTML}
     <div class="password-field">
       <input id="${id}" name="${name}" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"
-        spellcheck="false" autocapitalize="off" autocorrect="off"${isNew ? ` minlength="${minimumPasswordLength}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} required>
+        spellcheck="false" autocapitalize="off" autocorrect="off"${hint ? ` minlength="${minimumPasswordLength}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} required>
       <button type="button" class="icon-button password-toggle" aria-controls="${id}"
         aria-label="${t.showPassword}" title="${t.showPassword}">${icon('eye')}</button>
     </div>
-    ${hint ? `<p id="${id}-hint" class="signin-hint">Use at least ${minimumPasswordLength} characters.</p>` : ''}`;
+    ${hint ? `<p id="${id}-hint" class="signin-hint password-length">${p.passwordLength(0, minimumPasswordLength)}</p>` : ''}`;
 }
 
 // A new password is typed hidden and opens the account's notes, so it is entered twice to catch a typo.
@@ -31,8 +32,59 @@ export function passwordMismatch(fields, name = 'password') {
   return mismatch ? t.passwordMismatch : '';
 }
 
-export function bindPasswordVisibility(form) {
+const characters = value => [...value].length;
+
+// Account forms check their own fields: a browser's built-in checks cancel the submit and explain it in
+// a bubble that Android's WebView never shows, so the button would seem to do nothing.
+export function prepareAccountForm(form) {
+  form.method = 'post';
+  form.noValidate = true;
   for (const toggle of form.querySelectorAll('.password-toggle')) bindToggle(form, toggle);
+  for (const input of form.querySelectorAll('.password-field>input[minlength]')) bindLengthHint(form, input);
+  form.addEventListener('input', event => {
+    if (event.target instanceof HTMLInputElement) event.target.removeAttribute('aria-invalid');
+  });
+}
+
+function bindLengthHint(form, input) {
+  const hint = form.querySelector(`#${input.id}-hint`);
+  if (!hint) return;
+  const update = () => {
+    const count = characters(input.value);
+    hint.textContent = p.passwordLength(count, input.minLength);
+    hint.classList.toggle('is-met', count >= input.minLength);
+  };
+  input.addEventListener('input', update);
+  update();
+}
+
+const checkedFields = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([hidden]):not([disabled]):not([readonly])';
+
+// Returns the message for the first field that can't be submitted, after marking and focusing it.
+export function fieldProblem(form) {
+  for (const field of form.querySelectorAll(checkedFields)) {
+    const message = problemWith(field);
+    if (!message) continue;
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+    return message;
+  }
+  return '';
+}
+
+function problemWith(field) {
+  const isPassword = Boolean(field.closest('.password-field'));
+  const value = isPassword ? field.value : field.value.trim();
+  if (!value) {
+    if (!field.required) return '';
+    if (field.type === 'email') return t.emailRequired;
+    if (field.pattern) return t.codeRequired;
+    return field.name.endsWith('Confirm') ? t.confirmPasswordRequired : t.passwordRequired;
+  }
+  if (field.type === 'email' && field.validity.typeMismatch) return t.emailInvalid;
+  if (field.validity.patternMismatch) return t.codeInvalid;
+  if (field.minLength > 0 && characters(value) < field.minLength) return p.passwordTooShort(characters(value), field.minLength);
+  return '';
 }
 
 function bindToggle(form, toggle) {

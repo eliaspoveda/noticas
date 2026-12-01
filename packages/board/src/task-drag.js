@@ -36,6 +36,9 @@ export function attachTaskDrag({
   getChildIds = () => [], previewChildren = () => true, canStart = () => true, onStart = () => {},
   onListPreview = () => {}, onFinish = () => {}, onSettle = () => {},
   categoryStrip = null, onCategoryOpen = null, onCategoryDrop = () => null,
+  // A task dropped into its own list's Completed section can leave the list with nothing open:
+  // isListCleared(listId) asks, and onListCleared(listId) celebrates it, as checking the task off does.
+  isListCleared = () => false, onListCleared = () => {},
 }) {
   let drag = null;
   let settlePrevious;
@@ -470,12 +473,18 @@ export function attachTaskDrag({
       onSettle();
       // The haptic and the sound play as the card lands, not when the finger lifts. Landing in or out of
       // Completed plays the completion animation below, so it gets the matching sound instead of the drop click.
-      if (landed && placed) pulse('confirm', !statusCards.length ? 'drop' : destination.completed ? 'complete' : 'reopen');
+      const listId = destination.list.dataset.list;
+      const cleared = landed && placed && statusCards.length > 0 && destination.completed
+        && listId === previous.listId && isListCleared(listId);
+      if (landed && placed) {
+        pulse('confirm', !statusCards.length ? 'drop' : cleared ? 'cleared' : destination.completed ? 'complete' : 'reopen');
+      }
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
       else previous.arrow.remove();
       if (!previous.element.isConnected) return;
       if (landed && placed && statusCards.length && !reducedMotion()) {
         playStatusFeedback(statusCards, destination.completed);
+        if (cleared) onListCleared(listId);
       }
       const focused = document.activeElement;
       if (previous.keyboard) {

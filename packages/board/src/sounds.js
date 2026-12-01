@@ -5,6 +5,11 @@ const volume = 0.35;
 // The moment a completing task's box springs back from its press, when its tick, ripple and sparks start.
 // Keep in step with --check-release in styles.css.
 const CHECK_RELEASE = 0.034;
+// When the last open task in a list is done, a rising run of notes, one every CLEARED_STEP from the release,
+// keeps pace with the light crossing the list; the last note lands as the list's edge glows.
+// Keep in step with the .list-cleared animations in styles.css.
+const CLEARED_NOTES = [1046, 1318, 1568, 2093];
+const CLEARED_STEP = 0.07;
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
@@ -12,6 +17,12 @@ let session = null;
 let context = null;
 let output = null;
 let noiseBuffer = null;
+// After this long without a sound the audio device is released, which saves battery on phones.
+// The next press wakes it again before its sound plays.
+const IDLE_MS = 4000;
+let idleTimer = 0;
+// Seconds every note of the sound being played waits, to start with an animation that begins later.
+let soundDelay = 0;
 
 export function soundsEnabled() {
   let value = session;
@@ -46,6 +57,10 @@ function audio() {
   }
   // Browsers start audio suspended until a tap or key press; every sound here follows one.
   if (context.state !== 'running') context.resume().catch(() => {});
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (context.state === 'running') context.suspend().catch(() => {});
+  }, IDLE_MS);
   return context;
 }
 
@@ -54,8 +69,9 @@ function audio() {
  * instead of waiting for the audio device to resume.
  */
 export function primeSounds() {
+  // Also keeps running audio awake, so it isn't released between a press and its sound.
   const wake = () => {
-    if (context?.state === 'running' || !soundsEnabled()) return;
+    if (!soundsEnabled()) return;
     try { audio(); } catch { /* Sound is never required for an interaction. */ }
   };
   for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, wake, { capture: true, passive: true });
@@ -64,6 +80,7 @@ export function primeSounds() {
 // Where audio reaches the speakers later than a frame reaches the screen (often on Android),
 // later notes start that much earlier so they still land with the animation.
 function startTime(ac, at) {
+  at += soundDelay;
   if (!at) return ac.currentTime;
   const audioLag = ac.outputLatency || ac.baseLatency || 0;
   return ac.currentTime + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
@@ -116,6 +133,16 @@ const sounds = {
     tone(ac, { type: 'triangle', at: CHECK_RELEASE, from: 1568, length: 0.26, gain: 0.45, attack: 0.003 });
     tone(ac, { at: CHECK_RELEASE, from: 3136, length: 0.12, gain: 0.08, attack: 0.003 });
   },
+  // The last open task in a list is done: the same tap, then a rising C–E–G–C run in place of the ring.
+  cleared(ac) {
+    tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
+    CLEARED_NOTES.forEach((hz, index) => {
+      const last = index === CLEARED_NOTES.length - 1;
+      tone(ac, { type: 'triangle', at: CHECK_RELEASE + index * CLEARED_STEP, from: hz,
+        length: last ? 0.5 : 0.12, gain: last ? 0.42 : 0.32, attack: 0.003 });
+    });
+    tone(ac, { at: CHECK_RELEASE + (CLEARED_NOTES.length - 1) * CLEARED_STEP, from: 4186, length: 0.3, gain: 0.06, attack: 0.003 });
+  },
   // A falling glide that lasts as long as the tick takes to undraw, ending as the box settles.
   reopen(ac) {
     tone(ac, { type: 'triangle', from: 784, to: 392, glide: 0.2, length: 0.26, gain: 0.3, attack: 0.008 });
@@ -123,8 +150,10 @@ const sounds = {
   add(ac) {
     tone(ac, { from: 420, to: 960, length: 0.07, gain: 0.55 });
   },
+  // A deleted task: a falling whoosh as the row is swiped away. Like the row's ease-out slide it is loudest
+  // at the start, then fades with the row over the same 220ms (taskDeleteFade in board-motion.js).
   delete(ac) {
-    whoosh(ac, { from: 2400, to: 500, length: 0.18, gain: 0.5 });
+    whoosh(ac, { from: 2600, to: 600, length: 0.22, gain: 0.5, attack: 0.02 });
   },
   // The deletion whoosh in reverse.
   undo(ac) {
@@ -135,17 +164,46 @@ const sounds = {
     tone(ac, { from: 1800, to: 1200, length: 0.025, gain: 0.35, attack: 0.001 });
     whoosh(ac, { from: 4000, to: 3000, length: 0.02, gain: 0.5, q: 1.5, attack: 0.001 });
   },
+  // A new list: a round, rising pop with an octave above it, settling as the list finishes growing in.
+  listAdd(ac) {
+    tone(ac, { from: 260, to: 620, glide: 0.12, length: 0.18, gain: 0.5, attack: 0.005 });
+    tone(ac, { from: 520, to: 1240, glide: 0.12, length: 0.14, gain: 0.14, attack: 0.005 });
+  },
+  // A deleted list: the same pop falling, with a breath of air, over the 180ms the list fades and shrinks.
+  listDelete(ac) {
+    tone(ac, { from: 620, to: 260, glide: 0.16, length: 0.18, gain: 0.45, attack: 0.005 });
+    tone(ac, { from: 1240, to: 520, glide: 0.16, length: 0.12, gain: 0.12, attack: 0.005 });
+    whoosh(ac, { from: 1800, to: 400, length: 0.18, gain: 0.22 });
+  },
+  // A new category: the list's rising pop as a chord, with a fifth and an octave, for a larger space opening.
+  categoryAdd(ac) {
+    tone(ac, { from: 196, to: 466, glide: 0.14, length: 0.24, gain: 0.45, attack: 0.005 });
+    tone(ac, { from: 294, to: 698, glide: 0.14, length: 0.22, gain: 0.22, attack: 0.005 });
+    tone(ac, { from: 392, to: 932, glide: 0.14, length: 0.16, gain: 0.1, attack: 0.005 });
+  },
+  // A deleted category: the chord falling, with a breath of air, while the other tabs close the gap.
+  categoryDelete(ac) {
+    tone(ac, { from: 466, to: 196, glide: 0.18, length: 0.22, gain: 0.4, attack: 0.005 });
+    tone(ac, { from: 698, to: 294, glide: 0.18, length: 0.2, gain: 0.2, attack: 0.005 });
+    whoosh(ac, { from: 1600, to: 300, length: 0.2, gain: 0.22 });
+  },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {
     tone(ac, { from: 1200, to: 480, length: 0.13, gain: 0.4, attack: 0.006 });
   },
 };
 
-/** @param {keyof typeof sounds} name */
-export function playSound(name) {
+/**
+ * @param {keyof typeof sounds} name
+ * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
+ */
+export function playSound(name, delay = 0) {
   if (document.visibilityState !== 'visible' || !soundsEnabled()) return;
   try {
     const ac = audio();
-    if (ac) sounds[name](ac);
+    if (!ac) return;
+    soundDelay = delay / 1000;
+    sounds[name](ac);
   } catch { /* Sound is never required for an interaction. */ }
+  finally { soundDelay = 0; }
 }

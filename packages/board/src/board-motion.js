@@ -8,6 +8,7 @@ export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 export const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
 export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
 // A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
+// A deleted task's row slides away and fades; the delete sound in sounds.js lasts as long.
 export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
 export const taskDeleteGap = 160;
 export const taskDeleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' };

@@ -435,6 +435,42 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 .landing-demo-task.done .landing-demo-box path { stroke-dashoffset:0; transition:stroke-dashoffset var(--duration-slow) var(--ease) }
 .landing-demo-title { min-width:0; overflow:hidden; color:var(--task-ink); text-overflow:ellipsis; white-space:nowrap }
 .landing-demo-task.done .landing-demo-title { color:var(--muted); transition:color var(--duration-fast) }
+/* The demo plays the board's task motions (the .task-completing and .task-added rules), on its simpler rows. */
+/* Completing: the box presses and pops as its outline fades; at the 34ms release the tick draws as the ripple and
+   sparks start, and the row glows. */
+.landing-demo-task.completing { animation:completion-glow 540ms ease-out }
+.landing-demo-task.completing .landing-demo-box { position:relative; animation:landing-demo-pop 380ms var(--ease) }
+.landing-demo-task.completing .landing-demo-box path { animation:check-draw var(--duration-medium) 34ms ease-out both }
+.landing-demo-task.completing .landing-demo-box::after {
+  content:""; position:absolute; inset:-1px; border:1px solid var(--task-ink);
+  animation:check-ripple 400ms 34ms var(--ease) both
+}
+.landing-demo-task.completing .landing-demo-box::before {
+  content:""; position:absolute; top:50%; left:50%; width:32px; height:32px; translate:-50% -50%;
+  background:
+    linear-gradient(var(--muted),var(--muted)) 4.4px 8.3px / 2px 2px,
+    linear-gradient(var(--muted),var(--muted)) 21.5px 3.3px / 2.4px 2.4px,
+    linear-gradient(var(--muted),var(--muted)) 27.4px 21px / 1.6px 1.6px;
+  background-repeat:no-repeat;
+  animation:check-sparks 360ms 34ms var(--ease) both
+}
+@keyframes landing-demo-pop {
+  0% { transform:scale(1); box-shadow:inset 0 0 0 1.8px var(--task-ink) }
+  9% { transform:scale(.86); box-shadow:inset 0 0 0 1.8px var(--task-ink) }
+  34% { transform:scale(1.13); box-shadow:inset 0 0 0 1.8px color-mix(in srgb,var(--task-ink) 40%,transparent) }
+  64% { transform:scale(.98); box-shadow:inset 0 0 0 1.8px color-mix(in srgb,var(--task-ink) 15%,transparent) }
+  100% { transform:scale(1); box-shadow:inset 0 0 0 1.8px transparent }
+}
+/* Adding: the row being typed is highlighted like the board's draft; the saved task's box springs and the highlight
+   warms toward the accent, then fades. */
+.landing-demo-draft { background:var(--hover-highlight) }
+.landing-demo-task.added { animation:landing-demo-added 420ms ease-out }
+.landing-demo-task.added .landing-demo-box { animation:task-added-pop 200ms var(--ease) }
+@keyframes landing-demo-added {
+  0% { background-color:var(--hover-highlight) }
+  20% { background-color:color-mix(in srgb,var(--accent) 14%,var(--hover-highlight)) }
+  100% { background-color:transparent }
+}
 /* The demo's own typing shows a block cursor, as in a terminal. */
 .landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
 @keyframes landing-caret { 50% { opacity:0 } }
@@ -1307,6 +1343,39 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   100% { opacity:0; transform:scale(1.38) }
 }
 @keyframes check-draw { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
+/* A new task lands with the add sound. The row's highlight carries on from the draft's editing highlight,
+   warms toward the accent as the pop's pitch tops out, then settles to the resting state; the box springs
+   from its own size to a slight overshoot at 70ms. Kept light, as tasks are often added several in a row. */
+.task-added>.task-highlight { animation:task-added-settle 420ms ease-out }
+.task-added .task-check>span { animation:task-added-pop 200ms var(--ease) }
+@keyframes task-added-pop {
+  0%,100% { transform:scale(1) }
+  35% { transform:scale(1.12) }
+}
+/* No end frame: the highlight eases into whatever it rests at, lit if the pointer is on the row. */
+@keyframes task-added-settle {
+  0% { opacity:1 }
+  20% { opacity:1; background-color:color-mix(in srgb,var(--accent) 14%,var(--hover-highlight)) }
+}
+/* The last open task in a list is done. From --check-release a band of accent light crosses the list, in step
+   with the rising notes of the cleared sound, then fades at the far edge as the list's border and surface glow
+   on the last note (34ms + 3 × 70ms). Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */
+.list.list-cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
+.list.list-cleared::after {
+  content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
+  background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
+  animation:list-cleared-sweep 210ms 34ms linear both
+}
+@keyframes list-cleared-sweep {
+  /* The band's centre starts at the list's left edge and reaches the right edge on the last note. */
+  0% { translate:-50% 0; opacity:1 }
+  80% { opacity:1 }
+  100% { translate:50% 0; opacity:0 }
+}
+@keyframes list-cleared-glow {
+  0%,100% { box-shadow:inset 0 0 0 1px transparent; background-color:var(--surface) }
+  12% { box-shadow:inset 0 0 0 1px var(--accent); background-color:color-mix(in srgb,var(--accent) 7%,var(--surface)) }
+}
 .task-text { min-width:0 }
 .task-title {
   --task-menu-size:28px;

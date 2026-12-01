@@ -91,7 +91,7 @@ export function overlayKeyboard(enabled) {
   return send({ type: 'keyboardOverlay', enabled });
 }
 
-// kind is 'confirm', 'reject', 'pickup', 'step' or 'tick'.
+// kind is 'confirm', 'reject', 'pickup', 'step', 'slot' or 'tick'.
 export function androidHaptic(kind = 'tick') {
   return send({ type: 'haptic', kind });
 }

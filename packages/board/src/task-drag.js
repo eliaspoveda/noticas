@@ -194,12 +194,13 @@ export function attachTaskDrag({
     drag.targetParentId = parentId;
     drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
     if (previous.taskGroup === taskGroup && previous.index === index) return;
+    // Each time the other tasks make room, a light tick. Crossing into or out of Completed, which changes
+    // the task's status when it is dropped, gets a firmer one.
+    if (previous.taskGroup) pulse(previous.completed !== completed ? 'step' : 'slot');
     const before = reducedMotion() ? null : positions(previous.list, list, drag.list);
     const heights = before && previous.taskGroup !== taskGroup &&
       (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
     if (previous.taskGroup !== taskGroup) {
-      // Crossing into or out of Completed changes the task's status when it is dropped.
-      if (previous.taskGroup && previous.completed !== completed) pulse('step');
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
       drag.revealed = completed && !section.open ? section : null;

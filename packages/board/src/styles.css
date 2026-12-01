@@ -906,6 +906,10 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .list-body { background:none }
+/* While a task is dragged or lands, its gap can move above the top visible row. Scroll anchoring would
+   then scroll the list by the gap's height, putting another row under the finger, so the gap moved again
+   and dragging upward stuttered. */
+:where(body.has-task-drag-ghost) .list-body { overflow-anchor:none }
 .list-content { display:flow-root }
 .list-scrollbar-track { display:none }
 @supports selector(::-moz-range-thumb) {

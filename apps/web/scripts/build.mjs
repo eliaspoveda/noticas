@@ -1,6 +1,6 @@
 import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
@@ -18,10 +18,12 @@ await mkdir(output, { recursive: true });
 await copyBoard(output);
 
 if (hosted) {
-  const html = authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL);
   const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
   await copyAuthAssets(output, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY });
+  // The sign-in page's modules; the board's load after signing in, while the service worker stores them.
+  const signInModules = await staticImports(`${output}/src`, ['recovery.js', 'theme.js', 'list-width.js', 'auth.js']);
+  const html = preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules);
   const worker = await readFile('scripts/sw.js', 'utf8');
   const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets];
@@ -61,7 +63,8 @@ if (hosted) {
     worker,
   ].join('\n'));
   // X-Robots-Tag: noindex keeps the hosted site out of search results until the public launch. Remove it then.
-  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n`);
+  // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
+  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());
 }

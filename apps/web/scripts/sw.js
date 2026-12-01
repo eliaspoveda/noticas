@@ -10,10 +10,12 @@ const staticAssets = new Set(assets.filter(url => !new URL(url).pathname.startsW
 const shareTarget = new URL('share-target', scope);
 const shareCacheName = 'noticas-shares';
 
+// Release files never change, so the copies the page just downloaded are reused. Files outside the release, such as
+// the icons, are fetched fresh.
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
-    assets.map(url => new Request(url, { cache: 'reload', redirect: 'error' }))
-  )).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(url => new Request(url, {
+    cache: staticAssets.has(url) ? 'reload' : 'default', redirect: 'error',
+  })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -31,11 +33,12 @@ async function cleanOldCaches() {
     .map(name => caches.delete(name)));
 }
 
-async function navigate(request) {
-  const response = await fetch(request, { cache: 'no-cache', signal: AbortSignal.timeout(4000) })
-    .catch(() => null);
-  if (response?.ok || response?.type === 'opaqueredirect') return response;
-  return await caches.match(shell, { cacheName }) || response || Response.error();
+// Opening Noticas never waits for the network: the page comes from the stored release. The browser checks for a new
+// worker on every visit, which stores the next release in the background, and that release opens next time.
+// A specific release page opens from whichever stored release has it.
+async function navigate(request, page) {
+  const stored = await (releasePage.test(page) ? caches.match(request) : caches.match(shell, { cacheName }));
+  return stored || await fetch(request, { cache: 'no-cache' }).catch(() => Response.error());
 }
 
 async function cleanExpiredShares() {
@@ -85,7 +88,7 @@ self.addEventListener('fetch', event => {
   if (url.origin !== scope.origin) return;
   const page = url.pathname.slice(scope.pathname.length);
   if (request.mode === 'navigate' && (page === '' || page === 'index.html' || releasePage.test(page))) {
-    event.respondWith(navigate(request));
+    event.respondWith(navigate(request, page));
     event.waitUntil(cleanOldCaches().catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));
   } else if (url.pathname.startsWith(releasePath)) {

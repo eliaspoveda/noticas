@@ -79,6 +79,11 @@ android {
 
     buildTypes {
         release {
+            // R8 drops the AndroidX code the app never calls, which was most of the APK. Nothing is reached through
+            // reflection, so the default rules are enough.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             if (releaseStoreFile.present) signingConfig signingConfigs.release
         }
         // Signed with the debug key, for quick installs while developing.

@@ -1780,7 +1780,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .fullscreen-primary-action {
   align-self:flex-end; flex:none; min-height:48px; margin:auto var(--space-4) var(--space-4)
 }
-.fullscreen-primary-action:disabled { background:var(--primary-fill) }
 .task-screen-surface > .fullscreen-primary-action {
   grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
 }

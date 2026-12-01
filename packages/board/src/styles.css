@@ -76,7 +76,7 @@
   --board-gutter:18px;
   --board-bottom-inset:var(--space-3);
   --safe-area-bottom:var(--android-bottom-inset,env(safe-area-inset-bottom));
-  --board-surface-radius:0;
+  --board-surface-radius:0px;
   --category-tab-min-height:32px;
   --toolbar-highlight-size:36px;
   --list-inset:var(--space-2);
@@ -2445,10 +2445,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { padding-bottom:0 }
   .board > .list[data-overflowing] {
     --list-end-gap:var(--space-3);
+    /* How far above the screen's bottom the card ends once the list is scrolled to its end. */
+    --list-card-end:calc(var(--list-end-gap) + var(--safe-area-bottom));
     border-end-start-radius:0; border-end-end-radius:0;
     /* The bottom of the card travels with the end of the task content. */
     clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
-      calc(var(--list-end-gap) + var(--safe-area-bottom) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
+      calc(var(--list-card-end) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
   }
   body { --storage-warning-bottom:calc(16px + var(--safe-area-bottom)) }
   .storage-warning:not([hidden]) {
@@ -2476,7 +2478,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media(max-width:720px) {
   body {
     --fab-height:56px;
-    --fab-bottom:calc(16px + var(--safe-area-bottom));
+    --fab-bottom:calc(24px + var(--safe-area-bottom));
     --fab-clearance:calc(var(--fab-bottom) + var(--fab-height) + var(--space-3))
   }
   body.has-storage-warning { --fab-bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px) }
@@ -2484,10 +2486,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
   main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
-  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] { display:inline-flex }
+  /* Same widths and gap as Search and the account button above, so the plus sits under the
+     magnifier and List options under the account button. */
+  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
+    display:inline-flex; width:44px; min-width:44px; margin-inline-start:var(--space-2)
+  }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
-    inset-inline-end:max(16px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
+    inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
     width:var(--fab-height); height:var(--fab-height); padding:0;
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
@@ -2501,6 +2507,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     opacity:0; translate:0 8px; pointer-events:none
   }
   /* Once a list scrolls, its last task and the Completed toggle can scroll up past the button. */
+  /* The room kept for the button sits below the card, so the card still ends just under the last row. */
+  main:has(.add-task-fab) .board > .list[data-overflowing] {
+    --list-card-end:calc(var(--fab-clearance) + var(--list-end-gap) - var(--space-3))
+  }
   main:has(.add-task-fab) .list[data-overflowing] .list-body {
     padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
     scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))

@@ -1,4 +1,5 @@
 import { cp, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const boardSource = fileURLToPath(new URL('./src', import.meta.url));
@@ -31,3 +32,24 @@ export async function copyBoard(output) {
   // Replace the source-only core re-export with the actual core modules.
   await cp(coreSource, `${output}/src`, { recursive: true });
 }
+
+// The modules that load with `entries` through static imports, found by following them in the built `src` directory.
+// Imports written as `import('./x.js')` load later and are left out.
+export async function staticImports(directory, entries) {
+  const found = new Set();
+  const pending = [...entries];
+  while (pending.length) {
+    const file = pending.pop();
+    if (found.has(file)) continue;
+    found.add(file);
+    const source = await readFile(join(directory, file), 'utf8');
+    for (const [, imported] of source.matchAll(/^\s*(?:import|export)\b[^;'"()]*?['"]\.\/([\w.-]+\.js)['"]/gm)) {
+      pending.push(imported);
+    }
+  }
+  return [...found].sort();
+}
+
+// Lists `modules` in the page so the browser fetches them all at once instead of finding them one import at a time.
+export const preloadModules = (html, modules) => html.replace('  <script type="module" src="./src/startup.js"',
+  modules.map(file => `  <link rel="modulepreload" href="./src/${file}">\n`).join('') + '  <script type="module" src="./src/startup.js"');

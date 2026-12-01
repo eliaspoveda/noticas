@@ -2475,7 +2475,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media(max-width:720px) {
   body {
     --fab-height:56px;
-    --fab-bottom:calc(16px + var(--safe-area-bottom));
+    --fab-bottom:calc(24px + var(--safe-area-bottom));
     --fab-clearance:calc(var(--fab-bottom) + var(--fab-height) + var(--space-3))
   }
   body.has-storage-warning { --fab-bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px) }
@@ -2486,7 +2486,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] { display:inline-flex }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
-    inset-inline-end:max(16px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
+    inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
     width:var(--fab-height); height:var(--fab-height); padding:0;
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)

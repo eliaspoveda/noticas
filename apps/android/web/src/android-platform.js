@@ -11,7 +11,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text, visible, value } = JSON.parse(data);
+    const { type, id, text, visible, value, ...move } = JSON.parse(data);
+    if (type === 'keyboardMove') {
+      document.dispatchEvent(new CustomEvent('noticas-keyboardmove', { detail: move }));
+      return;
+    }
     if (type === 'bottomSafeInset') {
       document.documentElement.style.setProperty('--android-bottom-inset', `${value}px`);
       return;
@@ -74,6 +78,12 @@ export function exportToFiles(backup, filename, onSaved) {
   const sent = send({ type: 'exportBackup', backup, filename });
   if (sent) backupSaved = onSaved;
   return sent;
+}
+
+// While enabled, the keyboard covers the page instead of resizing it, and each keyboard slide arrives
+// as a `noticas-keyboardmove` event for the page to animate along with.
+export function overlayKeyboard(enabled) {
+  return send({ type: 'keyboardOverlay', enabled });
 }
 
 // kind is 'confirm', 'reject', 'pickup', 'step' or 'tick'.

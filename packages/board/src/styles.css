@@ -1792,7 +1792,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 /* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:rgb(0 0 0 / 44%) }
 #task-screen.task-sheet > .task-screen-surface {
-  display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px);
+  display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px - var(--keyboard-lift,0px));
   border-radius:0; background:var(--panel);
   padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
 }
@@ -1823,7 +1823,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
-  flex-direction:row; align-items:center; max-height:100%; border-radius:0
+  flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px)); border-radius:0
 }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
 #task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:var(--space-1) var(--space-3) }
@@ -1838,6 +1838,8 @@ dialog.account-panel-dialog[open].dialog-closing {
   @starting-style {
     #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface { opacity:1; transform:translateY(100%) }
   }
+  /* On Android the sheet waits below the screen until the keyboard starts to open, then rides up with it. */
+  #task-screen.task-sheet[open].task-sheet-awaiting-keyboard > .task-screen-surface { transform:translateY(100%); transition:none }
   /* The saved-task page slides in from the side like the other full-screen pages, and back out. */
   #task-screen.task-sheet-full > .task-screen-surface {
     transform:translateX(100%); transition-timing-function:cubic-bezier(.4,0,1,1)

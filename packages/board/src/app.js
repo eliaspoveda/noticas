@@ -2790,7 +2790,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     : list.tasks.find(item => item.id === card.dataset.task);
   if (!task) return false;
   const taskId = task.id;
-  const categoryId = category?.id ?? uid();
+  let categoryId = category?.id ?? uid();
   let activeListId = listId;
   let addedId = null;
   // On Android a new task's sheet slides up on top of the keyboard instead of the page resizing under it.
@@ -2805,10 +2805,14 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   };
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
+    // A new task can be added to a list in another category; its sheet lists the open category first.
+    listGroups: isNew && !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
+      .filter(cat => cat?.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill),
     create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
+      categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
         { render: false, message: 'Task added.' })) return false;
       playSound('add');

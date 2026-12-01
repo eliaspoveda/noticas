@@ -2483,7 +2483,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
   main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
-  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] { display:inline-flex }
+  /* Same widths and gap as Search and the account button above, so the plus sits under the
+     magnifier and List options under the account button. */
+  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
+    display:inline-flex; width:44px; min-width:44px; margin-inline-start:var(--space-2)
+  }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
     inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);

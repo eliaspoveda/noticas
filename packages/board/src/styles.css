@@ -1196,12 +1196,26 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
 .completed-task-list { padding-block-start:var(--space-2) }
 @media(prefers-reduced-motion:no-preference) {
-  .completed-toggle::before { transition:transform var(--duration-medium) var(--ease) }
+  /* Opening eases in gently and settles, with the rows fading in and drifting down just behind the
+     height. Closing is a little quicker: the rows fade out first, then the height folds away. */
+  .completed-section {
+    --completed-open:300ms cubic-bezier(.2,0,0,1);
+    --completed-close:240ms cubic-bezier(.4,0,.2,1);
+  }
+  .completed-toggle::before { transition:transform var(--completed-close) }
+  .completed-section[open]>.completed-toggle::before { transition:transform var(--completed-open) }
   .completed-section::details-content {
     display:grid; grid-template-rows:minmax(0,0fr); overflow:clip; opacity:0;
-    transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-medium) ease,content-visibility var(--duration-medium) allow-discrete
+    transition:grid-template-rows var(--completed-close),opacity var(--duration-fast) ease-in,
+      content-visibility 240ms allow-discrete
   }
-  .completed-section[open]::details-content { grid-template-rows:minmax(0,1fr); opacity:1 }
+  .completed-section[open]::details-content {
+    grid-template-rows:minmax(0,1fr); opacity:1;
+    transition:grid-template-rows var(--completed-open),opacity 220ms ease-out 40ms,
+      content-visibility 300ms allow-discrete
+  }
+  .completed-task-list { translate:0 -8px; transition:translate var(--completed-close) }
+  .completed-section[open] .completed-task-list { translate:none; transition:translate var(--completed-open) }
   /* The list edge animates the height of sections opened during a drag. */
   :where(body.has-task-drag-ghost) .board .completed-section::details-content { transition:opacity var(--duration-medium) ease }
 }

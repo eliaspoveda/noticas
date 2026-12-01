@@ -37,9 +37,10 @@ export function restoreListScroll(board, offsets) {
 }
 
 // Keeps each list clear of the storage warning and in step with its scrollbar while the board resizes. `narrow` is the
-// phone layout's media query, and `notification` the toast, which sits above the warning. A partial render keeps the
-// board, so it passes the previous result as `previous` to reuse its highlight tracker, which listens on the board itself.
-export function observeListPadding(board, { onResize, previous, narrow, notification }) {
+// phone layout's media query. The warning's height goes on the page, so the toast and the phone's add-task button can sit
+// above it. A partial render keeps the board, so it passes the previous result as `previous` to reuse its highlight
+// tracker, which listens on the board itself.
+export function observeListPadding(board, { onResize, previous, narrow }) {
   const warning = document.querySelector('#storage-warning');
   if (!warning) return;
   const storageWarning = warning;
@@ -66,7 +67,7 @@ export function observeListPadding(board, { onResize, previous, narrow, notifica
     const warningBounds = storageWarning.getBoundingClientRect();
     const mobile = narrow.matches;
     const floatingWarning = warningBounds.height > 0;
-    notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
+    document.body.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const extra = Math.max(0, Math.ceil(boardBottom - clearAt));

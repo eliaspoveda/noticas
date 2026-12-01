@@ -118,6 +118,12 @@ const expandedCompleted = new Set();
 const narrow = matchMedia('(max-width: 720px)');
 // Phones turned sideways are wider than the mobile layout but still add tasks in the sheet.
 const phoneLandscape = matchMedia('(pointer: coarse) and (max-height: 540px)');
+// Phones add tasks from one floating button for the list on screen instead of each list's header.
+const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
+// Phones also show List options beside the list tabs, for the list on screen, instead of a header row in each list.
+const listMenuSelector = listId => narrow.matches ? '.list-navigation>[data-action="list.menu"]'
+  : `[data-list="${listId}"] [data-action="list.menu"]`;
+const visibleListId = () => app.querySelector('.list-tab[aria-current]')?.dataset.id;
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
@@ -1106,7 +1112,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     boardNavigation = !isAndroid && boardControls
       ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
   }
-  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, previous: listPadding, narrow, notification });
+  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, previous: listPadding, narrow });
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -1206,12 +1212,13 @@ function showMenu(kind, id, trigger, point) {
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
+    // Actions on the list come first, then sorting as a section of its own, then the deletes.
     el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : 'Rename', null, '', attrs)
-      + sortOptions
       + (list && compactCategories() && current().lists.length > 1
         ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
+      + sortOptions
       + divider
       + (list ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '')
@@ -1306,7 +1313,7 @@ function openListReorder(trigger) {
   const triggerId = trigger.dataset.id;
   const returnToTab = trigger.matches('.list-tab');
   const returnTo = () => returnToTab ? listTab(triggerId)
-    : document.getElementById(`board-list-${triggerId}`)?.querySelector('[data-action="list.menu"]');
+    : document.querySelector(listMenuSelector(triggerId));
   activeInlineEdit?.();
   closeMenu(false);
   listNavigation.interrupt();
@@ -1599,7 +1606,7 @@ function editListTitle(listId, { added = false } = {}) {
   if (!title) return;
   closeMenu(false);
   const original = title.textContent;
-  const menuButton = list.querySelector('[data-action="list.menu"]');
+  const menuButton = document.querySelector(listMenuSelector(listId));
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'list-title-input';
@@ -1713,7 +1720,7 @@ function addTask(listId) {
     } else {
       draftCard.classList.remove('task-editing', 'task-edit-panel');
       collapseInlinePanel(draft, () => draft.remove());
-      const addButton = document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`);
+      const addButton = document.querySelector(addTaskSelector(listId));
       if (escape) focusQuietly(addButton);
       else if (focus || submit) addButton?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
@@ -1844,7 +1851,7 @@ function deleteCompletedTasks(listId) {
     const banner = { message: p.deletedCompleted(count) };
     if (dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
       message: banner.message, banner,
-      focus: `[data-list="${listId}"] [data-action="list.menu"]`,
+      focus: listMenuSelector(listId),
     })) playSound('delete');
   };
 }
@@ -2093,7 +2100,7 @@ function toggleTask(task, completed) {
     const listSelector = `[data-list="${listId}"]`;
     focus = adjacent ? `[data-task="${adjacent.dataset.task}"] input`
       : animate && !list.tasks.some(item => item.done)
-        ? `${listSelector} [data-action="task.add"]` : `${listSelector} .completed-toggle`;
+        ? addTaskSelector(listId) : `${listSelector} .completed-toggle`;
   }
 
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: completed ? t.taskCompleted : t.taskReopened })) {
@@ -2165,7 +2172,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   closeMenu(false);
   const category = current();
   // Shared text goes to the list it was shared to, or else the list on screen.
-  const requestedListId = addButton?.dataset.id ?? card?.dataset.listId ?? prefill?.listId ?? activeLists.get(category?.id);
+  // The floating button on phones belongs to no list, so it adds to the one on screen.
+  const requestedListId = addButton?.dataset.id ?? card?.dataset.listId ?? prefill?.listId
+    ?? visibleListId() ?? activeLists.get(category?.id);
   const isNew = Boolean(addButton || prefill);
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
@@ -2268,8 +2277,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       else if (isNew) {
         // Point out the task the sheet just saved, now that the board is back in view.
         if (action === 'save' && restored && addedId) markAddedTasks([addedId], { saved: true });
-        app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
-          ?.focus({ preventScroll: true });
+        app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId))?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
         // History may change again while the dialog is animating out.
@@ -2489,7 +2497,7 @@ function undo(banner) {
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
   const closed = restored && restored.closest('.completed-section:not([open])');
   const restoredListFocus = deleted.kind === 'list' && (compactCategories() ? listTab(deleted.entity.id)
-    : document.querySelector(`[data-list="${deleted.entity.id}"] [data-action="list.menu"]`));
+    : document.querySelector(listMenuSelector(deleted.entity.id)));
   const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : restoredListFocus;
   if (deleted.kind === 'category') focusCategory();
   else if (focus) focus.focus({ preventScroll: compactCategories() && deleted.kind === 'list' });
@@ -2550,9 +2558,14 @@ document.addEventListener('click', event => {
     case 'list.rename': editListTitle(id); break;
     case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
-    case 'list.menu': showMenu('list', id, target); break;
+    case 'list.menu': {
+      // The phone's List options button follows the list on screen.
+      if (target.closest('.list-navigation')) target.dataset.id = visibleListId() ?? '';
+      if (target.dataset.id) showMenu('list', target.dataset.id, target);
+      break;
+    }
     case 'list.set-sort': dispatch({ type: 'list.sort', listId: id, sortOrder: target.dataset.sortOrder },
-      { focus: `[data-list="${id}"] [data-action="list.menu"]` }); break;
+      { focus: listMenuSelector(id) }); break;
     case 'list.move-picker': showMenu('category-picker', id, menu.trigger); break;
     case 'list.move-to-category': moveListToCategory(target.dataset.listId, id); break;
     case 'category.delete': removeEntity('category', id, target); break;
@@ -2561,7 +2574,7 @@ document.addEventListener('click', event => {
     case 'task.add': {
       toasts.dismissUndo();
       if (isAndroid || narrow.matches || phoneLandscape.matches) openTaskScreen(null, { addButton: target });
-      else addTask(id);
+      else if (id) addTask(id);
       break;
     }
     case 'task.menu':

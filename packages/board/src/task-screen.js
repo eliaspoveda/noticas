@@ -10,10 +10,13 @@ import {
 } from './view.js';
 
 export function showTaskScreen({
-  dialog, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
+  dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
   reminderHint = '', onReminderSet, closeOnEnter = false,
 }) {
   const isDraft = Boolean(create);
+  // A new task can go to a list in any category, so its picker groups every list under its category.
+  const groups = isDraft && listGroups?.length ? listGroups : null;
+  const choosable = groups ? groups.flatMap(group => group.lists) : lists;
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
@@ -436,15 +439,20 @@ export function showTaskScreen({
   }, { signal });
   trigger?.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
-    choices.innerHTML = lists.map(({ id, name }) => button('task.choose-list', name, 'check', '',
-      `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`)).join('');
+    const choice = ({ id, name }) => button('task.choose-list', name, 'check', '',
+      `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`);
+    choices.innerHTML = groups && groups.length > 1
+      ? groups.map(group => `<section class="task-list-group" aria-labelledby="task-list-group-${e(group.id)}">
+          <h3 id="task-list-group-${e(group.id)}">${e(group.name)}</h3>${group.lists.map(choice).join('')}
+        </section>`).join('')
+      : choosable.map(choice).join('');
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });
   picker.addEventListener('close', () => trigger?.setAttribute('aria-expanded', 'false'), { signal });
   choices.addEventListener('click', event => {
     const id = event.target.closest('[data-action="task.choose-list"]')?.dataset.id;
-    const destination = lists.find(list => list.id === id);
+    const destination = choosable.find(list => list.id === id);
     if (!destination) return;
     if (destination.id !== list.id) {
       if (!isDraft) {

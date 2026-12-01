@@ -17,7 +17,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   });
   const classes = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); }, toggle(name, value) { if (value) this.values.add(name); else this.values.delete(name); } });
   const floating = [], commits = [], announcements = [];
-  let animations = 0, pulses = 0;
+  let animations = 0, pulses = 0, slots = 0;
   const copyNode = (dataset = {}, classNames = []) => {
     const classList = classes();
     classList.add(...classNames);
@@ -153,14 +153,14 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     commits.push(args);
     commitDrop?.(...args);
     return acceptDrop;
-  }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; }, ...options });
+  }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse(kind) { if (kind === 'slot') slots++; else pulses++; }, ...options });
   return { board, doc, win, controller, commits, floating, elements, announcements,
     order: () => board.lists.map(list => list.active.querySelectorAll().map(element => element.dataset.task)),
     lift(id) { board.emit('keydown', { target: elements.get(id), key: ' ' }); },
     key(key) { doc.emit('keydown', { key }); },
     pointer(id, extra = {}) { const element = elements.get(id); const rect = element.getBoundingClientRect(); board.emit('pointerdown', { target: element, button: 0, pointerId: 1, clientX: rect.left + 20, clientY: rect.top + 20, ...extra }); },
     tick,
-    animations: () => animations, pulses: () => pulses,
+    animations: () => animations, pulses: () => pulses, slots: () => slots,
     cleanup() { controller.cancel(); for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } },
   };
 }
@@ -182,6 +182,7 @@ test('keyboard moves reorder and cross into an empty list, committing only on dr
     assert.equal(f.elements.get('a2').dataset.listId, 'c');
     assert.equal(f.doc.activeElement, f.elements.get('a2'));
     assert.equal(f.floating.length, 0); assert.equal(f.animations(), 0); assert.equal(f.pulses(), 1);
+    assert.equal(f.slots(), 3);
   } finally { f.cleanup(); }
 });
 

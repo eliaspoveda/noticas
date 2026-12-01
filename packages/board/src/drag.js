@@ -134,6 +134,7 @@ function attachReorderDrag({
           const before = positions();
           drag.element.classList.add('list-gap-closed');
           flip(before);
+          pulse('slot');
         }
         return;
       }
@@ -153,6 +154,8 @@ function attachReorderDrag({
     if (gapClosed) drag.element.classList.remove('list-gap-closed');
     if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
+    // Each time the other items make room, a light tick.
+    pulse('slot');
     const i = items().indexOf(drag.element);
     if (i !== drag.index) {
       drag.index = i;
@@ -350,6 +353,7 @@ function attachReorderDrag({
     else board.insertBefore(drag.element, list[to].nextElementSibling);
     if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
+    pulse('slot');
     drag.element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const rect = dragRect(drag.element);
     positionGhost(rect.left, rect.top - liftOffset);

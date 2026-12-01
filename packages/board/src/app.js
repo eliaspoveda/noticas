@@ -180,7 +180,7 @@ async function refreshAndroidWorkspace() {
   announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
 }
 // kind: 'confirm' for a finished action, 'pickup' when a held item lifts, 'step' when a drag or swipe
-// crosses into another list or group, 'reject' when an action is refused, and 'tick' for anything lighter.
+// crosses into another list or group, 'slot' each time dragging makes the other items move aside, 'reject' when an action is refused, and 'tick' for anything lighter.
 function pulse(kind = 'tick') {
   if (android && state.haptics && document.visibilityState === 'visible') {
     try { android.androidHaptic(kind); } catch { /* Haptics are never required for an interaction. */ }

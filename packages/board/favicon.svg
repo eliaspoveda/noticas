@@ -1,15 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.5 1.5 21 21">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <view id="brand" viewBox="0 0 24 24"/>
-  <style>
-    .box { stroke: #4c4f69; }
-    .tick { stroke: #1e66f5; }
-    @media (prefers-color-scheme: dark) {
-      .box { stroke: #c0caf5; }
-      .tick { stroke: #7aa2f7; }
-    }
-  </style>
-  <g fill="none" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
-    <rect class="box" x="3" y="3" width="18" height="18"/>
-    <path class="tick" d="M7.5 12.5l3 3 6-6.5"/>
-  </g>
+  <rect width="24" height="24" rx="5.5" fill="#7aa2f7"/>
+  <path d="M6.4 12.4l3.7 3.7 7.5-8.2" fill="none" stroke="#1a1b26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

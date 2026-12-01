@@ -296,12 +296,15 @@ function attachReorderDrag({
       const current = dragRect(previous.element);
       previous.ghost.style.translate = `${current.left - destination.left}px ${current.top - destination.top}px`;
     };
-    const settle = () => {
+    const placed = !cancelled && !rejected;
+    const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       if (lists) board.removeEventListener('scroll', alignWithBoard);
       removeDragGhost(previous.ghost);
       previous.element.classList.remove(placeholder, 'drop-settling');
+      // The haptic and the drop sound play as the item lands, not when the finger lifts.
+      if (landed && placed) pulse('confirm', 'drop');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
@@ -309,12 +312,9 @@ function attachReorderDrag({
     if (lists) board.addEventListener('scroll', alignWithBoard, { passive: true });
     // Give the title time to paint at full size before revealing the live list.
     const hold = lists ? 32 : 0;
-    settleDragGhost(previous.ghost, destination, reducedMotion, settle, undefined, hold);
+    settleDragGhost(previous.ghost, destination, reducedMotion, () => settle(true), undefined, hold);
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
-    else if (!rejected) {
-      if (!inPlace) onDrop(previous.element.dataset[idKey], index);
-      pulse('confirm', 'drop');
-    }
+    else if (!inPlace && !rejected) onDrop(previous.element.dataset[idKey], index);
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
   }

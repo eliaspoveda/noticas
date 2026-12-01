@@ -812,7 +812,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   scrollbar-width:none
 }
 .board::-webkit-scrollbar { display:none }
-.board:not(.drag-active,.list-switching,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
+.board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
 .board-navigation {
@@ -1240,13 +1240,15 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .task-check input:checked+span path { opacity:1; stroke:var(--accent) }
 /* A reopened task's tick keeps its done size and colour while it undraws, instead of snapping smaller first. */
 .task-reopening .task-check path { stroke:var(--accent) }
-.task.task-completing { animation:completion-glow 540ms ease-out }
+/* The box presses in, then springs back at --check-release, when the tick, ripple and sparks all start
+   and the completion sound rings. Keep in step with CHECK_RELEASE in sounds.js and the 9% press in check-pop. */
+.task.task-completing { --check-release:34ms; animation:completion-glow 540ms ease-out }
 .task-completing .task-check>span {
   position:relative; animation:check-pop 380ms var(--ease)
 }
 .task-completing .task-check>span::after {
   content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:0;
-  animation:check-ripple 400ms 45ms var(--ease) both
+  animation:check-ripple 400ms var(--check-release) var(--ease) both
 }
 .task-completing .task-check>span::before {
   content:""; position:absolute; top:50%; left:50%; width:32px; height:32px;
@@ -1257,10 +1259,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     linear-gradient(var(--muted),var(--muted)) 21.5px 3.3px / 2.4px 2.4px,
     linear-gradient(var(--muted),var(--muted)) 27.4px 21px / 1.6px 1.6px;
   background-repeat:no-repeat;
-  animation:check-sparks 360ms 90ms var(--ease) both
+  animation:check-sparks 360ms var(--check-release) var(--ease) both
 }
 .task-completing .task-check path {
-  stroke-dasharray:1; animation:check-draw var(--duration-medium) 25ms ease-out both
+  stroke-dasharray:1; animation:check-draw var(--duration-medium) var(--check-release) ease-out both
 }
 .task-reopening .task-check>span { animation:check-return 340ms var(--ease) both }
 .task-reopening .task-check path {
@@ -1277,7 +1279,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 @keyframes check-pop {
   0% { transform:scale(1); --task-ring-color:currentColor }
-  /* A quick press from the rest size, instead of starting already shrunk. */
+  /* A quick press from the rest size, instead of starting already shrunk; 9% of 380ms is --check-release. */
   9% { transform:scale(.86); --task-ring-color:currentColor }
   34% { transform:scale(1.13); --task-ring-color:color-mix(in srgb,var(--ink) 40%,transparent) }
   64% { transform:scale(.98); --task-ring-color:color-mix(in srgb,var(--ink) 15%,transparent) }
@@ -2259,7 +2261,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Line the column edges and their content up with the topbar. */
     --list-inset:var(--space-3)
   }
-  .board { --board-side-padding:var(--board-gutter) }
+  /* list-navigation.js moves the board for horizontal touch swipes. */
+  .board { --board-side-padding:var(--board-gutter); touch-action:pan-y pinch-zoom }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }

@@ -173,7 +173,8 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
   return { cancel, dispose, reveal, sync, handleClick, handleKey };
 }
 
-export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect) {
+// onStep runs when swiping the board, or carrying a task across it, brings another list into view.
+export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}) {
   const tabs = [...strip.querySelectorAll('.list-tab')];
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
   const tabShifts = new WeakMap();
@@ -255,6 +256,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const between = before && after && start < scroll && scroll < end;
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
+    if (previous && nearest && nearest !== previous) onStep();
     if (preview) markDragTab(nearest);
     else markCurrent(nearest);
 

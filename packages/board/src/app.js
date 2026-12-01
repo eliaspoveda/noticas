@@ -118,7 +118,7 @@ const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)'
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
-const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (sound = 'drop') => { pulse(); playSound(sound); } };
+const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (kind, sound) => { pulse(kind); if (sound) playSound(sound); } };
 const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
@@ -171,9 +171,11 @@ async function refreshAndroidWorkspace() {
   await sync.refresh();
   announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
 }
-function pulse() {
+// kind: 'confirm' for a finished action, 'pickup' when a held item lifts, 'step' when a drag or swipe
+// crosses into another list or group, 'reject' when an action is refused, and 'tick' for anything lighter.
+function pulse(kind = 'tick') {
   if (android && state.haptics && document.visibilityState === 'visible') {
-    try { android.androidHaptic(); } catch { /* Haptics are never required for an interaction. */ }
+    try { android.androidHaptic(kind); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
 function writeWorkspace(workspace, preferenceOnly) {
@@ -1063,7 +1065,7 @@ function undoListMove(banner) {
     dismissBanner: banner,
     afterRender: showRestoredList,
   })) {
-    pulse();
+    pulse('confirm');
     playSound('undo');
   }
 
@@ -1160,6 +1162,7 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
 function moveTask(taskId, listId, toListId, index, done, parentId) {
   if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
     announce('Choose My order to move tasks.');
+    pulse('reject');
     return false;
   }
   const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
@@ -1212,6 +1215,7 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   if (!task || !destination || source === target) return null;
   if (destination.sortOrder === 'name') {
     announce('Choose My order to move tasks.');
+    pulse('reject');
     return null;
   }
   const childIds = new Set(taskChildren(sourceList.tasks, task.id).map(child => child.id));
@@ -1587,7 +1591,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-      id => rememberList(cat.id, id)) : null;
+      id => rememberList(cat.id, id), () => pulse('step')) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
   if (listTabs) {
@@ -1802,7 +1806,7 @@ function openListReorder(trigger) {
     },
   });
   refreshStatus();
-  pulse();
+  pulse('pickup');
   return true;
 }
 function cancelDialogMotion() {
@@ -2437,6 +2441,7 @@ function removeEntity(kind, id, returnTo) {
     };
     const index = state.categories.indexOf(cat);
     if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;
+    pulse();
     playSound('delete');
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
@@ -2500,7 +2505,7 @@ function settings(returnAction) {
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
-    if (event.target.checked) pulse();
+    if (event.target.checked) pulse('confirm');
   };
 }
 function showAccountMenu(returnAction) {
@@ -2719,7 +2724,7 @@ function toggleTask(task, completed) {
     task.querySelector('input').checked = !completed;
     return;
   }
-  if (completed) pulse();
+  if (completed) pulse('confirm');
   playSound(completed ? 'complete' : 'reopen');
   if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop);
 }
@@ -2953,10 +2958,11 @@ function deleteTask(card) {
   const banner = { message: p.deleted(task.title), undoAction: 'undo', deletedId: taskId };
   const remove = () => dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '.toast-undo' });
   if (reduce.matches || !card.isConnected || !card.getClientRects().length) {
-    if (remove() !== false) playSound('delete');
+    if (remove() !== false) { pulse(); playSound('delete'); }
     return;
   }
   if (card.classList.contains('task-deleting')) return;
+  pulse();
   playSound('delete');
   // The task, and any child tasks going with it, fade out and leave their space empty for a moment; then the tasks
   // below slide up into it. A task deleted from its menu keeps the menu's highlight, so it fades out as one row.
@@ -3003,7 +3009,7 @@ function undo(banner) {
   const deleted = state.trash.find(entry => entry.entity.id === banner.deletedId);
   if (!deleted) return;
   if (!dispatch({ type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner })) return;
-  pulse();
+  pulse('confirm');
   playSound('undo');
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');
@@ -3178,12 +3184,6 @@ document.addEventListener('click', event => {
     case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
     case 'dialog.discard': closeDialog(true); break;
     case 'workspace.reload': location.reload(); break;
-    case 'workspace.refresh':
-      if (android && sync) {
-        closeDialog(true);
-        android.refreshFromMenu();
-      }
-      break;
     case 'retry': persist(); announce(storageError || t.saved); break;
   }
 });

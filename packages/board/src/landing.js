@@ -72,7 +72,8 @@ const rowTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: /** 
 const shownRow = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
 const hiddenRow = height => ({ marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' });
 const moveRow = (row, frames, timing = rowTiming) => row.animate(frames, timing).finished.catch(() => {});
-// A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
+// A deleted task is swiped toward the end of the line as it fades, its space stays empty for a moment, and then the
+// tasks below slide up into it.
 const deleteFade = { duration: 220, easing: 'ease-out', fill: /** @type {const} */ ('forwards') };
 const deleteGap = 160;
 const deleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: /** @type {const} */ ('both') };
@@ -121,7 +122,8 @@ export function startLandingDemo(root) {
     const list = lists()[listIndex];
     list.tasks = list.tasks.filter(task => task.id !== Number(row.dataset.demoTask));
     list.done++;
-    row.classList.add('done');
+    // The board's completion: the box presses and pops, then the tick draws as the ripple and sparks start.
+    row.classList.add('done', 'completing');
     await sleep(600);
     if (!row.isConnected) return;
     await moveRow(row, [shownRow, hiddenRow(row.offsetHeight)]);
@@ -131,14 +133,15 @@ export function startLandingDemo(root) {
     counter.querySelector('span').textContent = p.completed(list.done);
   }
 
-  // The demo deletes a task the way the board does: it fades out with its highlight, leaves its space empty for a
-  // moment, and then the tasks below slide up.
+  // The demo deletes a task the way the board does: it is swiped away with its highlight as it fades, leaves its space
+  // empty for a moment, and then the tasks below slide up.
   async function deleteTask(listIndex, position) {
     const row = listElement(listIndex)?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)')[position];
     if (!row) return;
     row.classList.add('pressing');
     await sleep(500);
-    await row.animate({ opacity: [1, 0] }, deleteFade).finished.catch(() => {});
+    const swipe = getComputedStyle(row).direction === 'rtl' ? '-28px 0' : '28px 0';
+    await row.animate({ opacity: [1, 0], translate: ['0 0', swipe] }, deleteFade).finished.catch(() => {});
     await sleep(deleteGap);
     const list = lists()[listIndex];
     list.tasks = list.tasks.filter(task => task.id !== Number(row.dataset.demoTask));
@@ -215,7 +218,10 @@ export function startLandingDemo(root) {
     if (!row.isConnected) return;
     const task = { id: ++lastId, title };
     lists()[listIndex].tasks.unshift(task);
-    row.replaceWith(fromHTML(taskHTML(task)));
+    // It lands as a new task does on the board: its box springs and its highlight settles.
+    const added = fromHTML(taskHTML(task));
+    added.classList.add('added');
+    row.replaceWith(added);
   }
 
   async function play() {

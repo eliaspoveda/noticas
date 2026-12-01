@@ -729,6 +729,20 @@ function showInlineReminderRow(card, task) {
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
 }
+// A saved draft's empty reminder row folds away with its details, as when an edit closes, instead of vanishing at once.
+function foldSavedReminderRow(card, task, height) {
+  showInlineReminderRow(card, task);
+  const prompt = card.querySelector(':scope>.task-reminder-prompt');
+  prompt.inert = true;
+  const open = { height: `${height}px`, opacity: 1, visibility: 'visible', gridTemplateRows: 'minmax(0,1fr)' };
+  const fold = prompt.animate([open, { ...open, height: '0px', opacity: 0 }], inlineEditCloseTiming);
+  const done = () => {
+    // Editing the task again before the fold ends keeps the row for that edit.
+    if (card.classList.contains('task-editing')) prompt.inert = false;
+    else prompt.remove();
+  };
+  fold.finished.then(done, done);
+}
 // A set reminder shows a remove button right after it.
 function renderReminderButton(button, reminder, clear) {
   const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
@@ -1261,7 +1275,8 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     categoryStrip: tabs, onCategoryOpen: carryTaskToCategory, onCategoryDrop: dropTaskFromCategory,
     // Hover can stay on the same row through a drop, so its opacity may never transition.
     onSettle: () => listPadding?.refreshScrollbarHighlights(),
-    onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish, getChildIds(listId, taskId) {
+    onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish,
+    isListCleared, onListCleared: celebrateClearedList, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
     } });
@@ -1447,7 +1462,8 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
   const timing = {
     duration, endDelay: hold, easing: 'ease-out', fill: 'forwards',
   };
-  const fade = target.animate(keyframes, timing);
+  // The list shrinks a little as it fades, falling away in step with the listDelete sound.
+  const fade = target.animate({ ...keyframes, scale: [1, .96] }, timing);
   const tabFade = tabToFade?.animate(keyframes, timing);
   if (coveredBoard) coveredBoard.inert = true;
   const settle = () => {
@@ -2065,6 +2081,20 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   } else finish();
   return true;
 }
+// A new task lands with the add sound's pop: its box springs in and the row glows for a moment.
+function markAddedTasks(ids) {
+  if (reduce.matches) return;
+  for (const id of ids) {
+    const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    if (!card) continue;
+    card.classList.add('task-added');
+    card.addEventListener('animationend', function done(event) {
+      if (event.animationName !== 'task-added-settle') return;
+      card.classList.remove('task-added');
+      card.removeEventListener('animationend', done);
+    });
+  }
+}
 function revealTask(card, block = 'nearest') {
   const completed = card.closest('.completed-section');
   if (completed) completed.open = true;
@@ -2193,10 +2223,15 @@ function categoryNameDialog(id = null, returnTo) {
     if (!entity && positioning) {
       const button = app.querySelector('#board .empty-list-slot');
       button.hidden = true;
+      // The empty board's Add list appears once the keyboard has closed; its sound waits for it.
       positioning.afterKeyboardCloses(() => {
         button.hidden = false;
-        revealCreatedItem(button);
+        animateArrival(button, { delay: 120, inert: true });
+        playSound('categoryAdd', 120);
       });
+    } else if (!entity) {
+      animateCategoryArrival(state.selectedId);
+      playSound('categoryAdd');
     }
     closeDialog(true);
     if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
@@ -2204,12 +2239,22 @@ function categoryNameDialog(id = null, returnTo) {
   };
   input.oninput = () => input.setCustomValidity('');
 }
-function revealCreatedItem(item, delay = 120) {
-  if (reduce.matches || !item.isConnected) return;
-  item.inert = true;
-  const reveal = item.animate({ opacity: [0, 1] }, { delay, duration: 200, easing: 'ease-out', fill: 'backwards' });
-  const enable = () => { item.inert = false; };
-  reveal.finished.then(enable, enable);
+// A new list or category grows into place over 260ms, in step with the listAdd or categoryAdd sound.
+const ARRIVAL_MS = 260;
+function animateArrival(element, { delay = 0, inert = false, from = { transform: 'translateY(10px) scale(.96)' } } = {}) {
+  if (reduce.matches || !element?.isConnected) return;
+  if (inert) element.inert = true;
+  const rest = Object.fromEntries(Object.keys(from).map(property => [property, property === 'transform' ? 'none' : getComputedStyle(element)[property]]));
+  const arrival = element.animate([{ opacity: 0, ...from }, { opacity: 1, ...rest }],
+    { delay, duration: ARRIVAL_MS, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+  const enable = () => { element.inert = false; };
+  if (inert) arrival.finished.then(enable, enable);
+}
+// The new category's tab grows in as its empty board slides in from the side.
+function animateCategoryArrival(id) {
+  const tab = document.getElementById(`category-tab-${id}`);
+  if (tab?.checkVisibility()) animateArrival(tab, { from: { scale: '.9' } });
+  animateArrival(app.querySelector('#board'), { from: { translate: '14px 0' } });
 }
 
 function newListPage(categoryId, trigger) {
@@ -2244,7 +2289,9 @@ function newListPage(categoryId, trigger) {
     showList(listId);
     closeDialog(true);
     listTab(listId)?.focus({ preventScroll: true });
-    revealCreatedItem(document.getElementById(`board-list-${listId}`), 200);
+    // The list appears once the page has closed; its sound waits for it.
+    animateArrival(document.getElementById(`board-list-${listId}`), { delay: 200, inert: true });
+    playSound('listAdd', 200);
   });
 }
 
@@ -2254,6 +2301,7 @@ function addList(trigger) {
   if (compactCategories()) return newListPage(categoryId, trigger);
   const listId = uid();
   if (!dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
+  playSound('listAdd');
   editListTitle(listId, { added: true });
 }
 
@@ -2305,7 +2353,7 @@ function editListTitle(listId, { added = false } = {}) {
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
-    if (!reduce.matches) list.animate({ opacity: [0, 1], translate: ['0 6px', '0 0'] }, { duration: 200, easing: 'ease-out' });
+    animateArrival(list);
   } else list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
@@ -2360,15 +2408,19 @@ function addTask(listId) {
           height, details: inlineDetailsLayout(detailsInput.parentElement, detailsInput), sparePrompt,
           firstChildTop: firstChild?.getBoundingClientRect().top,
           spareTop: sparePrompt.getBoundingClientRect().top,
+          // A set reminder turns into the chip in about the same space, so only an empty row folds away.
+          reminderHeight: reminder ? 0 : reminderButton.closest('.task-reminder-row').getBoundingClientRect().height,
         };
       }
       draft.outerHTML = taskHTML(task, listId) + children.map(child => taskHTML(child, listId, task.id)).join('');
       if (before) {
         const card = activeTasks.querySelector(`[data-task="${id}"]`);
         const last = children.length ? activeTasks.querySelector(`[data-task="${children.at(-1).id}"]`) : card;
+        if (before.reminderHeight) foldSavedReminderRow(card, task, before.reminderHeight);
         animateSavedTaskDraft(card, last, before);
       }
       refreshSortedTaskCards(listId);
+      markAddedTasks([id, ...children.map(child => child.id)]);
       const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
       if (escape) focusQuietly(saved);
       else if (focus) saved?.focus({ preventScroll: true });
@@ -2431,6 +2483,28 @@ function addTask(listId) {
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   titleInput.focus({ preventScroll: true });
 }
+// Copies a category's tab before it is deleted. The returned function shows the copy where the tab was and fades it
+// out, so the tab doesn't vanish in one frame while the others slide over its place. The copy sits above the page,
+// as the redrawn strip narrows at once and would clip a deleted last tab.
+function captureOutgoingCategoryTab(id) {
+  const tab = document.getElementById(`category-tab-${id}`);
+  if (reduce.matches || !tab?.checkVisibility()) return null;
+  const { left, top, width, height } = tab.getBoundingClientRect();
+  const copy = /** @type {HTMLElement} */ (tab.cloneNode(true));
+  for (const name of ['id', 'data-action', 'data-id', 'data-category']) copy.removeAttribute(name);
+  copy.setAttribute('aria-hidden', 'true');
+  copy.inert = true;
+  Object.assign(copy.style, {
+    position: 'fixed', left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
+    margin: '0', pointerEvents: 'none',
+  });
+  return () => {
+    document.body.append(copy);
+    const fade = copy.animate({ opacity: [1, 0], scale: [1, .9] }, { duration: 160, easing: 'ease-out', fill: 'forwards' });
+    const remove = () => copy.remove();
+    fade.finished.then(remove, remove);
+  };
+}
 function removeEntity(kind, id, returnTo) {
   const cat = kind === 'category' ? state.categories.find(c => c.id === id) : current();
   const list = kind === 'list' ? cat?.lists.find(c => c.id === id) : null;
@@ -2447,9 +2521,14 @@ function removeEntity(kind, id, returnTo) {
       inCategoryManager: kind === 'category' && categoryManager.open,
     };
     const index = state.categories.indexOf(cat);
+    const fadeTab = kind === 'category' ? captureOutgoingCategoryTab(cat.id) : null;
     if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;
     pulse();
-    playSound('delete');
+    playSound(kind === 'list' ? 'listDelete' : 'categoryDelete');
+    // The deleted tab fades and shrinks as the other tabs close the gap and the next category's board fades in,
+    // all in step with the falling sound.
+    fadeTab?.();
+    if (kind === 'category' && !reduce.matches) app.querySelector('#board')?.animate({ opacity: [.4, 1] }, { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -2734,8 +2813,28 @@ function toggleTask(task, completed) {
     return;
   }
   if (completed) pulse('confirm');
-  playSound(completed ? 'complete' : 'reopen');
+  // Completing the last open task in a list celebrates the cleared list in place of the usual ring.
+  const cleared = completed && isListCleared(listId);
+  playSound(cleared ? 'cleared' : completed ? 'complete' : 'reopen');
+  if (cleared && animate) celebrateClearedList(listId);
   if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop);
+}
+
+function isListCleared(listId) {
+  const list = current()?.lists.find(item => item.id === listId);
+  return Boolean(list?.tasks.length) && !list.tasks.some(item => !item.done);
+}
+function celebrateClearedList(listId) {
+  const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
+  if (!list) return;
+  list.classList.remove('list-cleared');
+  void list.offsetWidth; // Restart the animation when another list was cleared just before.
+  list.classList.add('list-cleared');
+  list.addEventListener('animationend', function done(event) {
+    if (event.target !== list || event.animationName !== 'list-cleared-glow') return;
+    list.classList.remove('list-cleared');
+    list.removeEventListener('animationend', done);
+  });
 }
 
 function trackOverlayHistory() {
@@ -2825,7 +2924,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         // Show each new task on the board behind the sheet.
         renderApp();
         const added = app.querySelector(`[data-task="${id}"]`);
-        if (added) revealTask(added);
+        if (added) {
+          revealTask(added);
+          markAddedTasks([id]);
+        }
       }
       return true;
     }),
@@ -3050,10 +3152,12 @@ function deleteTask(card) {
   const cards = [card, ...taskChildren(list.tasks, taskId)
     .map(child => listElement.querySelector(`[data-task="${CSS.escape(child.id)}"]`))
     .filter(element => element?.getClientRects().length)];
+  // Each row is swiped toward the end of the line as it fades, in step with the delete sound's whoosh.
+  const swipe = getComputedStyle(card).direction === 'rtl' ? '-28px 0' : '28px 0';
   const fades = cards.map(element => {
     element.classList.add('task-deleting');
     element.inert = true;
-    return element.animate({ opacity: [1, 0] }, { ...taskDeleteFade, fill: 'forwards' });
+    return element.animate({ opacity: [1, 0], translate: ['0 0', swipe] }, { ...taskDeleteFade, fill: 'forwards' });
   });
   const [fade] = fades;
   const restore = () => {

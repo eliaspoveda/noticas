@@ -344,12 +344,6 @@ public final class MainActivity extends Activity {
                 case "refreshFinished":
                     refreshLayout.setRefreshing(false);
                     break;
-                case "refreshFromMenu":
-                    if (refreshLayout.isEnabled() && !refreshLayout.isRefreshing()) {
-                        refreshLayout.setRefreshing(true);
-                        refreshWorkspace();
-                    }
-                    break;
                 case "shareFinished":
                     if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
                         shares.remove(0);
@@ -374,7 +368,7 @@ public final class MainActivity extends Activity {
                     requestNotifications();
                     break;
                 case "haptic":
-                    web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    web.performHapticFeedback(hapticFeedback(message.optString("kind")));
                     break;
                 case "appearance":
                     String background = message.optString("background");
@@ -386,6 +380,23 @@ public final class MainActivity extends Activity {
             }
         } catch (JSONException invalid) {
             // Only messages from the app's bundled board are part of this protocol.
+        }
+    }
+
+    // The board names the moment; Android picks the matching system feedback, which follows the
+    // system's touch feedback setting.
+    private static int hapticFeedback(String kind) {
+        switch (kind) {
+            case "confirm":
+                return HapticFeedbackConstants.CONFIRM;
+            case "reject":
+                return HapticFeedbackConstants.REJECT;
+            case "pickup":
+                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.DRAG_START : HapticFeedbackConstants.LONG_PRESS;
+            case "step":
+                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
+            default:
+                return HapticFeedbackConstants.CLOCK_TICK;
         }
     }
 

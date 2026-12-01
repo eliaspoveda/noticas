@@ -1,29 +1,32 @@
 import {
-  transition, completedTasks, groupTasks, sortedTaskGroups, parentForNewSubtasks, taskChildren, previewTaskGroupMove, taskCount, normalizeSearchQuery, searchTasks, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, importGoogleTasks,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, workspaceHTML, listHTML,
-  categoryPanelHTML, firstTaskHint, searchResultsHTML, recentSearchesHTML, resizeTaskInput, showTaskTitleRequired,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
+  categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
+import { animateAccountPanelNavigation, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { createTaskSearch } from './task-search.js';
+import {
+  createInlineEditing, foldSavedReminderRow, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
+} from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
-import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
+import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
+import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import { playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
-  animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
-  captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
-  growInSubtaskRow, listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
-  reminderPill, holdReminderRow, glideFrom,
+  animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
+  listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
@@ -41,8 +44,7 @@ import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
-import { icon } from './icons.js';
-import { formatReminder, isOverdue, refreshReminderChips, reminderChipHTML } from './reminder-format.js';
+import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
@@ -52,12 +54,8 @@ const android = isAndroid ? await import('./android-platform.js') : null;
 let storage;
 try { storage = window.localStorage; } catch { storage = { getItem() { throw new Error(); } }; }
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
-const searchHistoryKey = account.id ? `noticas.account.${account.id}.recent-searches` : 'noticas.recent-searches';
-const searchHistoryLimit = 10;
-let recentSearches = [];
-let searchHistoryUnsaved = false;
 const activeLists = new Map();
-const canApplySync = () => !activeInlineEdit && !menu && !activeSearch() && !finishSearchClose && !searchScreen.open
+const canApplySync = () => !activeInlineEdit && !menu && !taskSearch.active() && !taskSearch.closing() && !searchScreen.open
   && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging() && !reminderPickerOpen();
 // Whether the board shows the reminder to create a recovery code. It is checked once per app start.
 let showingRecoveryReminder = false;
@@ -114,14 +112,12 @@ let categoryManagerDrag;
 let listReorderDrag;
 let activeInlineEdit = null;
 let activeTaskScreen = null;
-let finishSearchClose;
 let historyBackPending = false;
 let overlayHistoryTimer;
 const expandedCompleted = new Set();
 const narrow = matchMedia('(max-width: 720px)');
 // Phones turned sideways are wider than the mobile layout but still add tasks in the sheet.
 const phoneLandscape = matchMedia('(pointer: coarse) and (max-height: 540px)');
-const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
@@ -159,11 +155,15 @@ const toasts = createToasts({
 const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories);
 const taskScreen = document.querySelector('#task-screen');
 const searchScreen = document.querySelector('#task-search-screen');
+const taskSearch = createTaskSearch({
+  storage, historyKey: account.id ? `noticas.account.${account.id}.recent-searches` : 'noticas.recent-searches',
+  state: () => state, closeEdit: () => activeInlineEdit?.(), closeMenu, fullScreen: () => isAndroid || narrow.matches,
+  searchScreen, positionFullScreenDialog, trackOverlayHistory, releaseOverlayHistory, wakeSync: () => sync?.wake(),
+});
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
-const activeSearch = () => document.querySelector('#task-search:not([inert])');
 let announceTimer;
 function announce(text) {
   const live = document.querySelector('#category-manager[open] [role="status"], #editor[open] .list-reorder [role="status"]')
@@ -638,388 +638,10 @@ function moveVisibleCategory(id, index) {
   moveCategory(id, destination, { render: false });
   categoryOverflow.reorder(state.categories);
 }
-function updateTaskLabels(card, task) {
-  card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
-  const menuButton = card.querySelector('[data-action="task.menu"]');
-  menuButton.setAttribute('aria-label', p.menu(task.title));
-  for (const trigger of card.querySelectorAll('[data-action="task.inline"]')) {
-    trigger.setAttribute('aria-label', p.editField(trigger.dataset.field, task.title));
-  }
-  card.querySelector('[data-action="task.open"]')?.setAttribute('aria-label', p.openTask(task.title));
-  card.setAttribute('aria-label', p.dragTask(task.title));
-}
-function watchInlineEdit(inputs, finish, onEnter) {
-  const events = new AbortController();
-  const { signal } = events;
-  const fields = new Set();
-  let outsidePointer = null, controlPointer = null;
-  const capture = { capture: true, signal };
-  const finishIfBlurred = () => { if (!fields.has(document.activeElement)) return finish(); };
-  // A press on one of the edit's own controls, or on an icon inside one. Safari and Firefox on
-  // macOS don't focus a clicked button, so focus alone can't tell.
-  const owns = node => [...fields].some(field => field === node || field.contains?.(node));
-  // Keep the fields in place until an outside click has reached its target.
-  document.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) return;
-    if (owns(event.target)) controlPointer = event.pointerId;
-    else outsidePointer = event.pointerId;
-  }, capture);
-  const releasePointer = event => {
-    if (event.pointerId === controlPointer) setTimeout(() => { controlPointer = null; }, 0);
-    if (event.pointerId !== outsidePointer) return;
-    setTimeout(() => {
-      outsidePointer = null;
-      finishIfBlurred();
-    }, 0);
-  };
-  document.addEventListener('pointerup', releasePointer, capture);
-  document.addEventListener('pointercancel', releasePointer, capture);
-  document.addEventListener('click', event => {
-    if (owns(event.target)) return;
-    if (finishIfBlurred() === false) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, capture);
-  function addInput(input, onEnter) {
-    fields.add(input);
-    input.addEventListener('blur', event => {
-      if (outsidePointer === null && controlPointer === null && !fields.has(event.relatedTarget)) finish();
-    }, { signal });
-    input.addEventListener('keydown', event => {
-      if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      // Escape saves like clicking away, then keeps focus on what was edited.
-      if (event.key === 'Escape') finish({ escape: true });
-      else if (!onEnter?.()) finish({ submit: true });
-    }, { signal });
-  }
-  for (const input of inputs) addInput(input, onEnter);
-  // A control that belongs to the edit, so moving focus to it keeps the edit open.
-  const addControl = control => fields.add(control);
-  return { signal, addInput, addControl, abort: () => events.abort() };
-}
-function watchSubtaskInputs(group, events) {
-  const inputs = [];
-  function addInput(animate = false) {
-    group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
-    const row = group.lastElementChild;
-    const input = row.querySelector('textarea');
-    const index = inputs.length;
-    inputs.push(input);
-    input.removeAttribute('aria-describedby');
-    input.setAttribute('aria-description', t.subtaskInputHelp);
-    events.addInput(input, () => {
-      const next = inputs[index + 1];
-      if (!next && !input.value.trim()) return false;
-      focusSubtaskInput(next ?? addInput(true));
-      return true;
-    });
-    input.addEventListener('input', () => {
-      resizeTaskInput(input);
-      if (input === inputs.at(-1) && input.value.trim()) addInput(true);
-    }, { signal: events.signal });
-    resizeTaskInput(input);
-    if (animate) growInSubtaskRow(row);
-    return input;
-  }
-  group.replaceChildren();
-  addInput();
-  return () => inputs.map(input => input.value.trim()).filter(Boolean).map(title => ({ title }));
-}
-function taskEditInput(task, field) {
-  const input = document.createElement('textarea');
-  input.className = 'task-inline-input';
-  input.rows = 1;
-  input.maxLength = field === 'title' ? 300 : 10000;
-  input.required = field === 'title';
-  input.value = task[field];
-  input.placeholder = field === 'details' ? t.details : t.titlePlaceholder;
-  input.setAttribute('aria-label', p.editField(field, task.title));
-  input.setAttribute('aria-describedby', 'inline-edit-help');
-  input.setAttribute('aria-keyshortcuts', 'Enter Escape');
-  return input;
-}
-
-// While a card is edited, a reminder row sits under its details, like in the task sheet.
-function showInlineReminderRow(card, task) {
-  let row = card.querySelector(':scope>.task-reminder-prompt');
-  if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-reminder-row">
-      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
-        ${icon('bell')}<span></span></button>
-      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div></div>`);
-    row = card.lastElementChild;
-  }
-  renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
-}
-// A saved draft's empty reminder row folds away with its details, as when an edit closes, instead of vanishing at once.
-function foldSavedReminderRow(card, task, height) {
-  showInlineReminderRow(card, task);
-  const prompt = card.querySelector(':scope>.task-reminder-prompt');
-  prompt.inert = true;
-  const open = { height: `${height}px`, opacity: 1, visibility: 'visible', gridTemplateRows: 'minmax(0,1fr)' };
-  const fold = prompt.animate([open, { ...open, height: '0px', opacity: 0 }], inlineEditCloseTiming);
-  const done = () => {
-    // Editing the task again before the fold ends keeps the row for that edit.
-    if (card.classList.contains('task-editing')) prompt.inert = false;
-    else prompt.remove();
-  };
-  fold.finished.then(done, done);
-}
-// A set reminder shows a remove button right after it.
-function renderReminderButton(button, reminder, clear) {
-  const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
-  button.querySelector('span').textContent = label;
-  button.classList.toggle('has-value', Boolean(reminder));
-  button.classList.toggle('is-overdue', isOverdue({ reminder }));
-  button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
-  if (clear) clear.hidden = !reminder;
-}
-
-// The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
-function watchInlineReminder(card, events, finish, { title, reminder, save }) {
-  const button = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder');
-  const clear = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder-clear');
-  const { signal } = events;
-  const saved = next => {
-    renderReminderButton(button, next, clear);
-    card.querySelector('.reminder-chip-row')?.remove();
-    const task = findTask(card.dataset.listId, card.dataset.task);
-    if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
-  };
-  button.addEventListener('click', event => {
-    // The board's own reminder action would end the edit first.
-    event.stopPropagation();
-    showReminderPicker({
-      trigger: button, title: title(), reminder: reminder(), hint: reminderHint(),
-      save(next) {
-        if (!save(next)) return false;
-        saved(next);
-        reminderSaved(next);
-        return true;
-      },
-    });
-  }, { signal });
-  clear.addEventListener('click', event => {
-    event.stopPropagation();
-    if (!save(null)) return;
-    saved(null);
-    button.focus({ preventScroll: true });
-  }, { signal });
-  for (const control of [button, clear]) {
-    events.addControl(control);
-    control.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      finish({ escape: true });
-    }, { signal });
-    // Tabbing away from the reminder row finishes the edit like leaving its fields.
-    control.addEventListener('blur', () => setTimeout(() => {
-      const focused = document.activeElement;
-      if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
-    }, 0), { signal });
-  }
-}
-
-// The rows that read as one panel with the inline subtask editor: the parent task and its
-// subtasks down to the editor. A row shown apart from its group keeps its own highlight.
-function inlineEditPanelRows(card, parentId, anchor) {
-  const parent = card.dataset.task === parentId ? card : card.parentElement.querySelector(`:scope>[data-task="${parentId}"]`);
-  const rows = [];
-  for (let row = parent; row; row = row.nextElementSibling) {
-    rows.push(row);
-    if (row === anchor) return rows.includes(card) ? rows : [card];
-    if (row !== parent && row.dataset.parentTask !== parentId) break;
-  }
-  return [card];
-}
-
-function editTaskField(trigger) {
-  activeInlineEdit?.();
-  if (activeInlineEdit) return;
-  const card = trigger.closest('[data-task]');
-  const listId = card.dataset.listId, taskId = card.dataset.task, categoryId = state.selectedId;
-  const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
-  const findTask = () => findList()?.tasks.find(task => task.id === taskId);
-  const task = findTask(), field = trigger.dataset.field;
-  if (!task) return;
-  const subtaskParentId = parentForNewSubtasks(task, findList().tasks)?.id;
-  closeMenu(false);
-  // Where the reminder chip's bell was, for the reminder row to glide from.
-  const chipBefore = !reduce.matches && card.querySelector('.reminder-chip>svg')?.getBoundingClientRect();
-  showInlineReminderRow(card, task);
-  holdReminderRow(card, Boolean(chipBefore));
-  const titleField = card.querySelector('.task-title>.task-field');
-  const prompt = card.querySelector('.task-details-prompt');
-  const detailsField = prompt || card.querySelector('.task-text>p.task-field');
-  const titleInput = taskEditInput(task, 'title');
-  const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
-  const input = field === 'title' ? titleInput : detailsInput;
-  const detailsBefore = !prompt && !reduce.matches && inlineDetailsLayout(detailsField);
-  if (prompt) {
-    detailsInput.value = '';
-    syncPromptValue(detailsInput);
-  }
-  if (!reduce.matches) {
-    detailsField.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
-  }
-  let subtaskAnchor = card;
-  let subtaskEditor, readSubtasks;
-  if (!narrow.matches && subtaskParentId) {
-    // A completed subtask can be shown apart from the rest of its group.
-    if (subtaskParentId !== taskId && card.dataset.parentTask !== subtaskParentId) {
-      const parentCard = card.closest('.list').querySelector(`[data-task="${subtaskParentId}"]:not([hidden])`);
-      if (parentCard && !parentCard.closest('.completed-section:not([open])')) subtaskAnchor = parentCard;
-    }
-    while (subtaskAnchor.nextElementSibling?.dataset.parentTask === subtaskParentId) {
-      subtaskAnchor = subtaskAnchor.nextElementSibling;
-    }
-    if (!subtaskAnchor.nextElementSibling?.matches('.task-inline-subtasks[inert]')) {
-      subtaskAnchor.insertAdjacentHTML('afterend', inlineSubtasksHTML);
-    }
-    subtaskEditor = subtaskAnchor.nextElementSibling;
-  }
-  const panelRows = subtaskEditor ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
-  const clearError = () => {
-    card.querySelector('.inline-edit-error')?.remove();
-    titleInput.removeAttribute('aria-invalid');
-    titleInput.setAttribute('aria-describedby', 'inline-edit-help');
-  };
-  const showError = message => {
-    clearError();
-    const error = document.createElement('small');
-    error.className = 'inline-edit-error';
-    error.id = `inline-error-${taskId}`;
-    error.textContent = message;
-    titleField.after(error);
-    titleInput.setAttribute('aria-invalid', 'true');
-    titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
-    announce(message);
-  };
-  function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
-    if (activeInlineEdit !== finish) return;
-    // Choosing a reminder moves focus into its picker; the edit stays open until it closes.
-    if (reminderPickerOpen()) return;
-    const latest = findTask();
-    if (!latest) return;
-    const value = titleInput.value.trim();
-    const invalid = !cancel && !value;
-    const details = detailsInput.value.trim();
-    const subtasks = cancel ? [] : readSubtasks?.() ?? [];
-    // Escape with the title cleared keeps the previous title, so it can always close the edit.
-    if (invalid && !escape && (focus || submit || details !== latest.details || subtasks.length)) {
-      showTaskTitleRequired(titleInput, announce);
-      return false;
-    }
-    clearError();
-    const title = value || latest.title;
-    const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
-    if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
-      const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
-      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks, subtaskParentId },
-        { render: false, message })) return;
-    }
-    activeInlineEdit = null;
-    events.abort();
-    const animate = !reduce.matches;
-    // A set reminder glides from the reminder row back to its chip.
-    const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
-    holdReminderRow(card, Boolean(pillBefore));
-    card.classList.remove('task-editing');
-    for (const row of panelRows) row.classList.remove('task-edit-panel');
-    if (invalid) showError(t.inlineTitleKept);
-    const updated = findTask();
-    const detailsLeaving = animate && inlineDetailsLayout(prompt?.querySelector('p') ?? detailsField, detailsInput);
-    if (detailsLeaving && prompt) {
-      const height = prompt.getBoundingClientRect().height - parseFloat(detailsLeaving.marginBlockStart);
-      detailsLeaving.height = `${Math.max(0, height)}px`;
-    }
-    titleField.outerHTML = taskFieldHTML(updated, 'title');
-    if (!prompt || updated.details) {
-      detailsField.outerHTML = taskFieldHTML(updated, 'details');
-      if (detailsLeaving) animateClosedInlineDetails(card, detailsLeaving);
-    } else {
-      collapseInlinePanel(prompt, () => {
-        detailsInput.value = '';
-        syncPromptValue(detailsInput);
-        resizeTaskInput(detailsInput);
-      });
-    }
-    updateTaskLabels(card, updated);
-    const childCards = newSubtasks.length ? insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor) : [];
-    const [childCard] = childCards;
-    if (subtaskEditor) {
-      if (animate && childCard) animateTaskRows(childCards, true, 0, inlineEditTiming);
-      collapseInlinePanel(subtaskEditor, () => subtaskEditor.remove());
-    }
-    refreshSortedTaskCards(listId);
-    const chip = pillBefore && card.querySelector('.reminder-chip');
-    if (chip) glideFrom(chip, pillBefore, chip.querySelector('svg'));
-    if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
-    else if (escape) focusQuietly(card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'));
-    else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
-    if (cancel) announce(t.inlineCancelled);
-  }
-  clearError();
-  activeInlineEdit = finish;
-  titleField.classList.add('is-editing');
-  card.classList.add('task-editing');
-  for (const row of panelRows) row.classList.add('task-edit-panel');
-  titleField.replaceChildren(titleInput);
-  if (!prompt) {
-    detailsField.classList.add('is-editing');
-    detailsField.replaceChildren(detailsInput);
-  }
-  resizeTaskInput(titleInput);
-  resizeTaskInput(detailsInput);
-  const events = watchInlineEdit([titleInput, detailsInput], finish, () => {
-    if (!subtaskEditor || card.dataset.parentTask !== subtaskParentId || subtaskAnchor !== card || !titleInput.value.trim()) return false;
-    focusSubtaskInput(subtaskEditor.querySelector('textarea'));
-    return true;
-  });
-  titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
-  watchInlineReminder(card, events, finish, {
-    title: () => titleInput.value.trim() || findTask()?.title || '',
-    reminder: () => findTask()?.reminder ?? null,
-    save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
-      { render: false, message: reminder ? 'Reminder set.' : 'Reminder removed.' }),
-  });
-  const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
-  detailsInput.addEventListener('input', () => {
-    stopDetailsMotion();
-    resizeTaskInput(detailsInput);
-  }, { signal: events.signal });
-  if (subtaskEditor) {
-    readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
-    subtaskEditor.inert = false;
-    if (!reduce.matches) {
-      subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
-    }
-    if (subtaskAnchor !== card) {
-      // Existing subtasks have their own controls between these two editor fields.
-      const firstSubtaskInput = subtaskEditor.querySelector('textarea');
-      for (const [from, to, backward] of [[detailsInput, firstSubtaskInput, false], [firstSubtaskInput, detailsInput, true]]) {
-        from.addEventListener('keydown', event => {
-          if (event.key !== 'Tab' || event.shiftKey !== backward) return;
-          event.preventDefault();
-          to.focus();
-        }, { signal: events.signal });
-      }
-    }
-  }
-  let editScope = card;
-  if (subtaskEditor) editScope = card.parentElement === subtaskAnchor.parentElement ? card.parentElement : card.closest('.list');
-  watchUntitledDraftUnload(editScope, titleInput,
-    () => detailsInput.value.trim() !== task.details || readSubtasks?.().length, events.signal);
-  if (prompt) prompt.inert = false;
-  const pill = chipBefore && reminderPill(card);
-  if (pill) glideFrom(pill, chipBefore, pill.querySelector('svg'));
-  input.focus({ preventScroll: true });
-  input.setSelectionRange(input.value.length, input.value.length);
-}
+const { editTaskField } = createInlineEditing({
+  state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
+  dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, refreshSortedTaskCards,
+});
 function refreshSortedTaskCards(listId) {
   const list = current()?.lists.find(item => item.id === listId);
   if (list?.sortOrder !== 'name') return;
@@ -1033,21 +655,6 @@ function refreshSortedTaskCards(listId) {
       if (card) container.append(card);
     }
   }
-}
-function insertSubtaskCards(list, subtasks, listElement, editor) {
-  const { active, parents } = groupTasks(list.tasks);
-  const subtaskId = subtasks[0].id;
-  const index = active.findIndex(task => task.id === subtaskId);
-  if (index < 0) return [];
-  const group = listElement.querySelector('.task-list');
-  const end = index + subtasks.length;
-  const next = active[end];
-  const nextCard = next ? group.querySelector(`[data-task="${next.id}"]`) : null;
-  const insertionPoint = editor?.parentElement === group && editor.nextElementSibling === nextCard ? editor : nextCard;
-  const rows = active.slice(index, end).map(task => taskHTML(task, list.id, parents.get(task.id))).join('');
-  if (insertionPoint) insertionPoint.insertAdjacentHTML('beforebegin', rows);
-  else group.insertAdjacentHTML('beforeend', rows);
-  return subtasks.map(({ id }) => group.querySelector(`[data-task="${id}"]`));
 }
 function moveList(listId, index, { render = false } = {}) {
   const lists = current()?.lists ?? [];
@@ -1336,134 +943,6 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   };
 }
 
-// Reading layout after a style change makes the browser lay out the whole board again, so
-// updates for many lists measure them all first and then apply the styles.
-function measureListScroll(body) {
-  const { parentElement: list, scrollTop } = body;
-  const control = hasListScrollbar ? body.querySelector('.list-scrollbar') : null;
-  const limit = !list.hasAttribute('data-overflowing') ? null
-    : control ? Number(control.max) : body.scrollHeight - body.clientHeight;
-  return { list, control, scrollTop, limit };
-}
-
-function applyListScroll({ list, control, scrollTop, limit }) {
-  const fadeDistance = 16;
-  list.style.setProperty('--list-divider-opacity', Math.max(0, Math.min(1, scrollTop / fadeDistance)));
-  if (control) control.value = Math.round(scrollTop);
-  if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
-}
-
-function updateListScroll(body) {
-  applyListScroll(measureListScroll(body));
-}
-
-function updateListScrolls(bodies) {
-  for (const measurement of bodies.map(measureListScroll)) applyListScroll(measurement);
-}
-
-function restoreListScroll(board, offsets) {
-  const bodies = [...board.querySelectorAll('.list-body')];
-  for (const body of bodies) body.scrollTop = offsets.get(body.parentElement.dataset.list) || 0;
-  updateListScrolls(bodies);
-}
-
-// A partial render keeps the board, so it passes the previous result to reuse its highlight
-// tracker, which listens on the board itself.
-function observeListPadding(board, onResize, previous) {
-  const warning = document.querySelector('#storage-warning');
-  if (!warning) return;
-  const contents = [...board.querySelectorAll('.list-content')];
-  const refreshScrollbarHighlights = previous?.board === board ? previous.refreshScrollbarHighlights
-    : trackScrollbarHighlights(board);
-  const events = new AbortController();
-  const { signal } = events;
-  const scrollbars = hasListScrollbar ? contents.map(content => {
-    const body = content.parentElement;
-    const control = body.querySelector('.list-scrollbar');
-    control.addEventListener('input', () => { body.scrollTop = control.valueAsNumber; }, { signal });
-    control.addEventListener('keydown', event => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const page = Math.max(1, body.clientHeight - 40);
-      const distance = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page }[event.key];
-      if (distance === undefined) return;
-      event.preventDefault();
-      body.scrollTop += distance;
-    }, { signal });
-    return { body, content, control };
-  }) : [];
-  function updatePadding() {
-    const warningBounds = warning.getBoundingClientRect();
-    const mobile = narrow.matches;
-    const floatingWarning = warningBounds.height > 0;
-    notification.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
-    const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
-    const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
-    const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
-    const listMeasurements = contents.map(content => {
-      const body = content.parentElement;
-      const clearance = extra && body.getBoundingClientRect().top + content.offsetHeight > clearAt
-        ? `${extra}px` : '';
-      const style = mobile && !hasListScrollbar && getComputedStyle(body);
-      // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
-      const overflowing = style && Math.round(content.offsetHeight + parseFloat(style.paddingBottom)) - body.clientHeight
-        > (parseFloat(style.getPropertyValue('--list-end-gap')) || 0);
-      const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
-      return { body, clearance, overflowing, menuGutter };
-    });
-    for (const { body, clearance, overflowing, menuGutter } of listMeasurements) {
-      const { style } = body;
-      if (!hasListScrollbar) body.parentElement.toggleAttribute('data-overflowing', overflowing);
-      if (style.getPropertyValue('--list-menu-gutter') !== menuGutter) {
-        style.setProperty('--list-menu-gutter', menuGutter);
-      }
-      if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
-        style.setProperty('--list-bottom-clearance', clearance);
-      }
-    }
-    const scrollbarMeasurements = scrollbars.map(({ body, content, control }) => {
-      const { clientHeight, scrollTop } = body;
-      const contentHeight = content.offsetHeight;
-      const style = getComputedStyle(body);
-      const scrollHeight = Math.round(contentHeight + parseFloat(style.paddingBottom));
-      const endGap = parseFloat(style.getPropertyValue('--list-end-gap')) || 0;
-      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap };
-    });
-    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap } of scrollbarMeasurements) {
-      const limit = scrollHeight - clientHeight;
-      body.parentElement.toggleAttribute('data-overflowing', mobile && limit > endGap);
-      control.hidden = !clientHeight || limit <= 0;
-      if (control.hidden) continue;
-      control.max = limit;
-      control.value = Math.round(scrollTop);
-      // Keep the scrollbar inside the content's scrollable extent.
-      const trackHeight = Math.min(clientHeight, contentHeight);
-      control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
-      control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
-    }
-    updateListScrolls(listMeasurements.map(({ body }) => body).filter(body => body.parentElement.hasAttribute('data-overflowing')));
-    refreshScrollbarHighlights();
-    onResize?.();
-  }
-  const observer = new ResizeObserver(updatePadding);
-  for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {
-    observer.observe(element);
-  }
-  observer.observe(warning);
-  updatePadding();
-  return {
-    board, refreshScrollbarHighlights,
-    dispose() {
-      observer.disconnect();
-      events.abort();
-    },
-  };
-}
-
-function captureListScroll(board) {
-  return new Map(Array.from(board?.querySelectorAll('.list-body') ?? [],
-    body => [body.parentElement.dataset.list, body.scrollTop]));
-}
-
 function placeOutgoingSurface(outgoing, { left, top, width, height }, className, anchor = app) {
   outgoing.setAttribute('aria-hidden', 'true');
   outgoing.inert = true;
@@ -1559,7 +1038,7 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
-  if (finishSearchClose || searchScreen.open || switchingCategory) closeTaskSearch(false, { animate: false });
+  if (taskSearch.closing() || searchScreen.open || switchingCategory) taskSearch.close(false, { animate: false });
   hideTooltip();
   const addingFrom = addingList ? document.querySelector('#board')?.scrollLeft : null;
   settleBoardExit?.();
@@ -1627,7 +1106,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     boardNavigation = !isAndroid && boardControls
       ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
   }
-  listPadding = observeListPadding(board, boardNavigation?.sync, listPadding);
+  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, previous: listPadding, narrow, notification });
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -1860,58 +1339,8 @@ function cancelDialogMotion() {
   dialogMotion = [];
   dialog.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
-function snapshotAccountPanel(from) {
-  const content = dialog.firstElementChild;
-  const bounds = content.getBoundingClientRect();
-  const body = content.querySelector('.compact-dialog-body');
-  const layer = document.createElement('div');
-  layer.className = 'compact-dialog account-panel-outgoing';
-  layer.inert = true;
-  layer.setAttribute('aria-hidden', 'true');
-  layer.append(...content.cloneNode(true).childNodes);
-  // Keep styling attributes on the copy and reserve control identifiers for the live panel.
-  for (const node of layer.querySelectorAll('*')) {
-    for (const name of node.getAttributeNames()) {
-      if (['id', 'name', 'role', 'for'].includes(name)
-          || (name.startsWith('data-') && name !== 'data-dialog-control')) {
-        node.removeAttribute(name);
-      }
-    }
-  }
-  Object.assign(layer.style, {
-    left: `${bounds.left - from.left - dialog.clientLeft}px`,
-    top: `${bounds.top - from.top - dialog.clientTop}px`,
-    width: `${bounds.width}px`, height: `${bounds.height}px`,
-  });
-  return { layer, opacity: Number(getComputedStyle(content).opacity), scrollTop: body.scrollTop, scrollLeft: body.scrollLeft };
-}
-function animateAccountPanelNavigation(from, direction, outgoing) {
-  const to = dialog.getBoundingClientRect();
-  const content = dialog.firstElementChild;
-  const width = `${content.getBoundingClientRect().width}px`;
-  const slide = direction === 'back' ? -24 : 24;
-  const timing = { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' };
-  // Resize the panel while the new content keeps its final line wrapping and text size.
-  dialogMotion = [content.animate({
-    width: [width, width], opacity: [outgoing ? 1 - outgoing.opacity : .55, 1], translate: [`${slide}px 0`, 'none'],
-  }, timing)];
-  if (outgoing) {
-    const { layer, opacity, scrollTop, scrollLeft } = outgoing;
-    dialog.append(layer);
-    layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
-    const fade = layer.animate({ opacity: [opacity, 0], translate: ['none', `${-slide}px 0`] }, { ...timing, fill: 'forwards' });
-    fade.onfinish = () => layer.remove();
-    dialogMotion.push(fade);
-  }
-  if (from.width === to.width && from.height === to.height && from.right === to.right && from.top === to.top) return;
-  dialogMotion.push(dialog.animate({
-    width: [`${from.width}px`, `${to.width}px`],
-    height: [`${from.height}px`, `${to.height}px`],
-    translate: [`${from.right - to.right}px ${from.top - to.top}px`, 'none'],
-  }, timing));
-}
 function openDialog(content, returnTo, direction, { accountPanel = false } = {}) {
-  closeTaskSearch(true, { animate: false });
+  taskSearch.close(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
   if (categoryManager.open && categoryManager.contains(dialogReturn)) categoryManager.close();
@@ -1919,7 +1348,7 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   const navigating = Boolean(accountPanel && direction && dialog.open);
   // Start from the visible bounds if the user reverses direction mid-transition.
   const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
-  const outgoing = from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(from) : null;
+  const outgoing = from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(dialog, from) : null;
   cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
@@ -1930,7 +1359,7 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
-  if (from) animateAccountPanelNavigation(from, direction, outgoing);
+  if (from) dialogMotion = animateAccountPanelNavigation(dialog, from, direction, outgoing);
   trackOverlayHistory();
 }
 function closeDialog(force = false) {
@@ -1959,152 +1388,10 @@ function closeDialog(force = false) {
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
-function positionFullScreenDialog(surface) {
-  const viewport = window.visualViewport;
-  if (!surface.open || !viewport) return;
-  surface.style.setProperty('--dialog-viewport-top', `${viewport.offsetTop}px`);
-  surface.style.setProperty('--dialog-viewport-left', `${viewport.offsetLeft}px`);
-  surface.style.setProperty('--dialog-viewport-width', `${viewport.width}px`);
-  surface.style.setProperty('--dialog-viewport-height', `${viewport.height}px`);
-  // A phone in landscape with the keyboard up leaves room for little more than one line.
-  // A keyboard laid over the page, rather than resizing it, takes its room from the sheet too.
-  const keyboardLift = parseFloat(surface.style.getPropertyValue('--keyboard-lift')) || 0;
-  surface.toggleAttribute('data-short-viewport', viewport.height - keyboardLift < 320);
-}
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
   if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
   if (activeTaskScreen) positionFullScreenDialog(taskScreen);
-}
-function readRecentSearches() {
-  if (searchHistoryUnsaved) return recentSearches;
-  try {
-    const saved = JSON.parse(storage.getItem(searchHistoryKey));
-    return Array.isArray(saved) ? saved.filter(query => typeof query === 'string').slice(0, searchHistoryLimit) : [];
-  } catch { return recentSearches; }
-}
-function saveRecentSearches(queries) {
-  recentSearches = queries;
-  try {
-    if (queries.length) storage.setItem(searchHistoryKey, JSON.stringify(queries));
-    else storage.removeItem(searchHistoryKey);
-    searchHistoryUnsaved = false;
-  } catch { searchHistoryUnsaved = true; }
-}
-function rememberSearch(query) {
-  if (!query) return;
-  const key = query.toLowerCase();
-  const others = readRecentSearches().filter(saved => saved.toLowerCase() !== key);
-  saveRecentSearches([query, ...others].slice(0, searchHistoryLimit));
-}
-function renderTaskSearch(form) {
-  const value = form.querySelector('input').value;
-  const query = normalizeSearchQuery(value);
-  const matches = query ? searchTasks(state, query) : [];
-  const showHistory = !value.trim() && recentSearches.length > 0;
-  const results = form.querySelector('.search-results');
-  form.querySelector('.search-panel').hidden = !query && !showHistory;
-  form.querySelector('.search-history-footer').hidden = !showHistory;
-  form.querySelector('.search-status').hidden = !query || matches.length > 0;
-  results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
-  results.hidden = !showHistory && !matches.length;
-  results.scrollTop = 0;
-  return matches.length ? query : '';
-}
-function useRecentSearch(target) {
-  const form = target.form;
-  const input = form.querySelector('input');
-  input.value = target.dataset.query;
-  rememberSearch(renderTaskSearch(form));
-  input.focus({ preventScroll: true });
-}
-function deleteRecentSearch(target) {
-  const form = target.form;
-  const removeButtons = [...form.querySelectorAll('[data-action="search.remove-recent"]')];
-  const index = removeButtons.indexOf(target);
-  const query = target.dataset.query;
-  const queries = index < 0 ? [] : readRecentSearches().filter(saved => saved !== query);
-  saveRecentSearches(queries);
-  renderTaskSearch(form);
-  const remaining = form.querySelectorAll('[data-action="search.remove-recent"]');
-  const next = remaining[index] ?? remaining[remaining.length - 1];
-  (next ?? form.querySelector('input')).focus({ preventScroll: true });
-  next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-function showTaskSearch(trigger) {
-  if (finishSearchClose) return;
-  activeInlineEdit?.();
-  closeMenu(false);
-  const form = document.querySelector('#task-search');
-  const input = form.querySelector('input');
-  const results = form.querySelector('.search-results');
-  input.oninput = () => renderTaskSearch(form);
-  form.onsubmit = event => {
-    event.preventDefault();
-    results.querySelector('[data-action="search.open"]')?.click();
-  };
-  form.onkeydown = event => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-    const matches = [...results.querySelectorAll('.search-result')];
-    if (!matches.length) return;
-    event.preventDefault();
-    const index = matches.indexOf(document.activeElement);
-    const direction = event.key === 'ArrowDown' ? 1 : -1;
-    const next = matches[index + direction] ?? (direction > 0 || index < 0 ? matches.at(-1) : input);
-    next.focus({ preventScroll: true });
-    if (next !== input) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  };
-  form.reset();
-  recentSearches = readRecentSearches();
-  renderTaskSearch(form);
-  form.inert = false;
-  trigger.setAttribute('aria-expanded', 'true');
-  if (isAndroid || narrow.matches) {
-    searchScreen.append(form);
-    searchScreen.showModal();
-    positionFullScreenDialog(searchScreen);
-  }
-  input.focus({ preventScroll: true });
-  trackOverlayHistory();
-}
-function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) {
-  if (finishSearchClose) {
-    if (!animate) finishSearchClose();
-    return true;
-  }
-  const form = activeSearch();
-  if (!form) return false;
-  const surface = searchScreen.open ? searchScreen : form;
-  const animateClose = animate && !reduce.matches;
-  if (animateClose) surface.classList.add('search-closing');
-  const query = form.querySelector('input').value;
-  if (searchTasks(state, query).length) rememberSearch(normalizeSearchQuery(query));
-  if (searchScreen.open && form.contains(document.activeElement)) document.activeElement.blur();
-  form.inert = true;
-  const finish = () => {
-    finishSearchClose = null;
-    form.querySelector('.search-panel').hidden = true;
-    form.querySelector('.search-results').replaceChildren();
-    const trigger = document.querySelector('[data-action="search"]');
-    if (searchScreen.open) {
-      searchScreen.close();
-      trigger.after(form);
-    }
-    surface.classList.remove('search-closing');
-    trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) trigger.focus({ preventScroll: true });
-    releaseOverlayHistory();
-    if (onClose) queueMicrotask(onClose);
-    sync?.wake();
-  };
-  const [fade] = animateClose ? surface.getAnimations() : [];
-  if (fade) {
-    finishSearchClose = finish;
-    const settle = () => { if (finishSearchClose === finish) finish(); };
-    fade.finished.then(settle, settle);
-  } else finish();
-  return true;
 }
 // A new task lands with the add sound's pop: its box springs in and the row glows for a moment.
 // `saved` holds the glow longer, for a task whose sheet just closed: the eye is still coming back to the board.
@@ -2158,7 +1445,7 @@ function openSearchResult({ categoryId, id }) {
     const remove = () => cue.remove();
     fade.finished.then(remove, remove);
   };
-  closeTaskSearch(false, { onClose: () => {
+  taskSearch.close(false, { onClose: () => {
     app.querySelector('.search-target-cue')?.remove();
     selectCategory(categoryId, revealResult);
   } });
@@ -2191,35 +1478,6 @@ function goBackInDialog() {
   if (!back) return false;
   back.click();
   return true;
-}
-function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
-  let backdropPointer = null;
-  let releasedOutside = false;
-  function isOutside(event) {
-    const { left, right, top, bottom } = surface.getBoundingClientRect();
-    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
-  }
-  // Touch browsers can retarget a tap near the edge to a control inside the dialog.
-  surface.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) return;
-    releasedOutside = false;
-    const onBackdrop = event.button === 0 && canDismiss() && isOutside(event);
-    backdropPointer = onBackdrop ? event.pointerId : null;
-    if (onBackdrop) event.stopPropagation();
-  }, true);
-  surface.addEventListener('pointerup', event => {
-    if (event.pointerId === backdropPointer) releasedOutside = isOutside(event);
-  }, true);
-  surface.addEventListener('pointercancel', event => {
-    if (event.pointerId === backdropPointer) backdropPointer = null;
-  }, true);
-  surface.addEventListener('click', event => {
-    if (backdropPointer === null || event.detail === 0) return;
-    backdropPointer = null;
-    event.preventDefault();
-    event.stopPropagation();
-    if (releasedOutside) dismiss();
-  }, true);
 }
 function categoryNameDialog(id = null, returnTo) {
   const trigger = menu?.trigger || returnTo;
@@ -2876,7 +2134,7 @@ function trackOverlayHistory() {
 }
 
 function hasBoardOverlay() {
-  return dialog.open || categoryManager.open || menu || activeSearch();
+  return dialog.open || categoryManager.open || menu || taskSearch.active();
 }
 
 function backFromScreen() {
@@ -3086,7 +2344,7 @@ function restoreScreenFromHistory() {
   }
   if (!closedInApp && !window.history.state?.noticasOverlay && hasBoardOverlay()) {
     closeMenu(false);
-    closeTaskSearch();
+    taskSearch.close();
     if (dialog.open) {
       if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) closeDialog();
     } else if (categoryManager.open) categoryManager.close();
@@ -3245,7 +2503,7 @@ document.addEventListener('contextmenu', event => {
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (dialog.open) trackOverlayHistory();
-  if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) closeTaskSearch(false);
+  if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
     if (!event.target.closest('a, button, input, label, textarea')) {
@@ -3265,13 +2523,13 @@ document.addEventListener('click', event => {
   const task = target.closest('[data-task]');
   switch (action) {
     case 'search':
-      if (!closeTaskSearch()) showTaskSearch(target);
+      if (!taskSearch.close()) taskSearch.show(target);
       break;
-    case 'search.close': closeTaskSearch(); break;
+    case 'search.close': taskSearch.close(); break;
     case 'search.open': openSearchResult(target.dataset); break;
-    case 'search.use-recent': useRecentSearch(target); break;
+    case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':
-    case 'search.clear-recent': deleteRecentSearch(target); break;
+    case 'search.clear-recent': taskSearch.deleteRecent(target); break;
     case 'category.picker': showMenu('category-picker', null, target); break;
     case 'category.select': selectCategory(id, undefined, {
       promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
@@ -3413,12 +2671,12 @@ document.addEventListener('keydown', event => {
     const trigger = app.querySelector('[data-action="search"]');
     if (!trigger || trigger.inert) return;
     event.preventDefault();
-    const search = activeSearch();
+    const search = taskSearch.active();
     if (search) search.querySelector('input').focus({ preventScroll: true });
-    else showTaskSearch(trigger);
+    else taskSearch.show(trigger);
     return;
   }
-  if (event.key === 'Escape' && !event.isComposing && closeTaskSearch()) {
+  if (event.key === 'Escape' && !event.isComposing && taskSearch.close()) {
     event.preventDefault();
     return;
   }
@@ -3451,7 +2709,7 @@ dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :i
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 searchScreen.addEventListener('cancel', event => {
   event.preventDefault();
-  closeTaskSearch();
+  taskSearch.close();
 });
 dialog.addEventListener('cancel', event => {
   event.preventDefault();
@@ -3644,7 +2902,7 @@ if (android) window.noticasBack = () => {
   else if (menu) closeMenu();
   else if (activeTaskScreen) activeTaskScreen.back();
   else if (activeInlineEdit) activeInlineEdit({ focus: true });
-  else return closeTaskSearch();
+  else return taskSearch.close();
   return true;
 };
 

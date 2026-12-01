@@ -154,6 +154,9 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WorkspaceClient());
         web.setWebChromeClient(new WorkspaceChrome());
+        // The WebView vibrates on its own when it sees a long press, on top of the board's pickup
+        // haptic. The board asks for every haptic itself, through the layout around the WebView.
+        web.setHapticFeedbackEnabled(false);
         refreshLayout = new WorkspaceRefreshLayout(this, web);
         refreshLayout.setOnRefreshListener(this::refreshWorkspace);
         frame.addView(refreshLayout, new FrameLayout.LayoutParams(-1, -1));
@@ -477,7 +480,7 @@ public final class MainActivity extends Activity {
                     if (insets != null) insets.setOverlay(message.optBoolean("enabled"));
                     break;
                 case "haptic":
-                    web.performHapticFeedback(hapticFeedback(message.optString("kind")));
+                    refreshLayout.performHapticFeedback(hapticFeedback(message.optString("kind")));
                     break;
                 case "appearance":
                     String background = message.optString("background");

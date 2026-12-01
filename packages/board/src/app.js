@@ -18,7 +18,7 @@ import { attachTooltips } from './tooltips.js';
 import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
-import { playSound, setSoundsEnabled } from './sounds.js';
+import { playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
   animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
   captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
@@ -120,6 +120,7 @@ const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
 const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (kind, sound) => { pulse(kind); if (sound) playSound(sound); } };
+primeSounds();
 const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
@@ -2657,7 +2658,8 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
     anchors.set(id, card);
   }
 
-  const delay = completed ? 600 : 1200;
+  // A completed or reopened task stays in place as long either way, so its tick can finish before it moves.
+  const delay = 600;
   const outgoing = rows.map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   if (firstCompletion || lastReopening) {

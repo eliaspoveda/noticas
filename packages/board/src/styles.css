@@ -740,12 +740,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 #desktop-category-picker { flex:none; min-width:44px; border-radius:0 }
 .category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color var(--duration-medium) ease }
 /* Keep "More" readable: it is the only sign that some categories are hidden. */
-#desktop-category-picker:where(:has(.category-overflow-label:not([hidden]))) { color:var(--muted) }
+#desktop-category-picker:where(.has-overflow-label) { color:var(--muted) }
 #desktop-category-picker[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker { color:var(--ink) }
 #desktop-category-picker > svg { width:20px; height:20px }
-#desktop-category-picker:has(.category-overflow-label:not([hidden])) { padding-inline:var(--space-2-5) }
-#desktop-category-picker:has(.category-overflow-label:not([hidden])) > svg { display:none }
+#desktop-category-picker.has-overflow-label { padding-inline:var(--space-2-5) }
+#desktop-category-picker.has-overflow-label > svg { display:none }
 .category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:var(--space-1) }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
@@ -896,6 +896,9 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   --list-scrollbar-width:10px;
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
+  /* A stable gutter keeps Chrome from laying out every task again whenever one row changes,
+     as it does while a scrollbar could still appear or disappear. That kept dragging choppy. */
+  scrollbar-gutter:stable;
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
   padding-bottom:calc(max(calc(var(--space-3) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
@@ -1015,7 +1018,7 @@ input.list-title-input[type="text"] {
 .category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
-#desktop-category-picker:has(.category-overflow-label:not([hidden]))::after,.list-tabs>.list-tab::after { width:auto }
+#desktop-category-picker.has-overflow-label::after,.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
 .category-tab[aria-expanded="true"],

@@ -1,6 +1,6 @@
 {
-  // Type-checks the workspace model, storage, sync, merge and encryption: the code where a
-  // mistake can lose data. UI and test files can join one at a time as they gain annotations.
+  // Type-checks the workspace model, storage, sync, merge and encryption, where a mistake can lose data, and the UI
+  // modules that have JSDoc types. Other UI files can join one at a time as they gain annotations.
   "compilerOptions": {
     "checkJs": true,
     "allowJs": true,
@@ -14,5 +14,13 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["packages/core/src/**/*.js", "packages/board/src/board-motion.js"]
+  "include": [
+    "packages/core/src/**/*.js",
+    "packages/board/src/account-keys.js",
+    "packages/board/src/board-motion.js",
+    "packages/board/src/dialogs.js",
+    "packages/board/src/list-scroll.js",
+    "packages/board/src/reminder-push.js",
+    "packages/board/src/task-search.js"
+  ]
 }

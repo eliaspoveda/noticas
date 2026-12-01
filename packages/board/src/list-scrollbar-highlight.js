@@ -8,6 +8,7 @@ export function trackScrollbarHighlights(board) {
   const highlights = new Set();
   let painted = new Set();
   let paintedHighlights = new Set();
+  /** @type {number | null} */
   let frame = null;
   let syncHover = false;
 

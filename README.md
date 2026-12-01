@@ -15,7 +15,7 @@ Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK
 
 ## Checks
 
-From the repository root: `npm ci`, then `npm run check` (ESLint, TypeScript and all tests). GitHub Actions runs it on every push to `main` and every pull request. TypeScript checks `packages/core` and `packages/board/src/board-motion.js`; add files to `jsconfig.json` once they have JSDoc types.
+From the repository root: `npm ci`, then `npm run check` (ESLint, TypeScript and all tests). GitHub Actions runs it on every push to `main` and every pull request. TypeScript checks `packages/core` and the UI files listed in `jsconfig.json`; add a file there once it has JSDoc types.
 
 ## Web development
 

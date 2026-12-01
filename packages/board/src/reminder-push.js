@@ -25,7 +25,16 @@ function scheduleSignature(workspace) {
  * schedule and false when the revision was no longer current; it rejects when it couldn't tell.
  */
 export function createSchedulePublisher({ publish, delay = 1500 }) {
-  let published = null, owed = null, current = null, reconciled = false, timer, running = false, stopped = false;
+  /** @typedef {{ revision: any, workspace: any }} Job */
+  /** @type {{ revision: any, signature: string } | null} */
+  let published = null;
+  /** @type {Job | null} */
+  let owed = null;
+  /** @type {Job | null} */
+  let current = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  let reconciled = false, running = false, stopped = false;
 
   async function run() {
     if (running || !owed || stopped) return;
@@ -99,7 +108,9 @@ function cachedKey() {
 
 /** `receive` is whether this device can get web push; Android shows reminders itself. */
 export function createReminderPush({ client, owner, receive }) {
-  let available = false, receiving = false, stopped = false, subscribing = null;
+  let available = false, receiving = false, stopped = false;
+  /** @type {Promise<void> | null} */
+  let subscribing = null;
   const registration = () => navigator.serviceWorker.getRegistration().catch(() => null);
 
   const publisher = createSchedulePublisher({
@@ -137,7 +148,8 @@ export function createReminderPush({ client, owner, receive }) {
       subscription = null;
     }
     subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(key) });
-    const { keys } = subscription.toJSON();
+    // A push subscription always has both keys.
+    const keys = /** @type {{ p256dh: string, auth: string }} */ (subscription.toJSON().keys);
     const { error } = await client.rpc('noticas_save_push_subscription', {
       p_endpoint: subscription.endpoint, p_p256dh: unpadded(keys.p256dh), p_auth: unpadded(keys.auth),
     });

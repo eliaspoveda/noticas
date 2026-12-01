@@ -10,6 +10,7 @@ let pushDelivers = () => false;
 let timer;
 let checkedAt = Date.now();
 let latest = [];
+/** @type {((reminders: { id: string, title: string, details: string, date: string, time: string }[]) => void) | null} */
 let nativeSchedule = null;
 let onDue = () => {};
 
@@ -73,6 +74,7 @@ function check() {
 /**
  * `schedule` hands the list to the native app instead of using browser notifications.
  * `pushDelivers` says whether web push shows reminders on this browser.
+ * @param {{ schedule?: typeof nativeSchedule, due?: () => void, pushDelivers?: () => boolean }} [options]
  */
 export function startReminderAlerts({ schedule, due, pushDelivers: delivers } = {}) {
   if (delivers) pushDelivers = delivers;

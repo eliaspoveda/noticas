@@ -9,6 +9,7 @@ import {
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { showTaskScreen } from './task-screen.js';
+import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
@@ -1913,7 +1914,9 @@ function positionFullScreenDialog(surface) {
   surface.style.setProperty('--dialog-viewport-width', `${viewport.width}px`);
   surface.style.setProperty('--dialog-viewport-height', `${viewport.height}px`);
   // A phone in landscape with the keyboard up leaves room for little more than one line.
-  surface.toggleAttribute('data-short-viewport', viewport.height < 320);
+  // A keyboard laid over the page, rather than resizing it, takes its room from the sheet too.
+  const keyboardLift = parseFloat(surface.style.getPropertyValue('--keyboard-lift')) || 0;
+  surface.toggleAttribute('data-short-viewport', viewport.height - keyboardLift < 320);
 }
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
@@ -2759,6 +2762,9 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
   const categoryId = category.id;
   let activeListId = listId;
   let addedId = null;
+  // On Android a new task's sheet slides up on top of the keyboard instead of the page resizing under it.
+  const keyboardRide = android && addButton ? new AbortController() : null;
+  if (keyboardRide) android.overlayKeyboard(true);
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
     reminderHint: reminderHint(), onReminderSet: reminderSaved,
@@ -2793,6 +2799,10 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     },
     onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
+      if (keyboardRide) {
+        keyboardRide.abort();
+        android.overlayKeyboard(false);
+      }
       const parentId = action === 'parent' ? task.parentId : null;
       if (restored && activeListId !== listId) revealTask(restored);
       if (action === 'delete') deleteTask(restored);
@@ -2818,6 +2828,11 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
     },
   });
   activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: historyBackPending && !fromHistory };
+  if (keyboardRide) {
+    rideKeyboard(taskScreen, taskScreen.querySelector('.task-screen-surface'), {
+      signal: keyboardRide.signal, onLift: () => positionFullScreenDialog(taskScreen),
+    });
+  }
   positionFullScreenDialog(taskScreen);
   if (!android && !fromHistory && !historyBackPending) trackTaskHistory(taskId);
   refreshStatus();

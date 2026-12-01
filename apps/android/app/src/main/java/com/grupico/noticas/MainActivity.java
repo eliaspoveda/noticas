@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
     private WebMessagePort port;
     private boolean keyboardVisible;
     private int bottomSafeInset;
+    private WorkspaceInsets insets;
     private boolean boardReady;
     private boolean exportPending;
     private ValueCallback<Uri[]> fileChooser;
@@ -132,7 +134,7 @@ public final class MainActivity extends Activity {
         }
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(getColor(R.color.workspace_background));
-        WorkspaceInsets insets = new WorkspaceInsets(frame);
+        insets = new WorkspaceInsets(frame);
         frame.setOnApplyWindowInsetsListener(insets);
         frame.setWindowInsetsAnimationCallback(insets);
 
@@ -156,16 +158,55 @@ public final class MainActivity extends Activity {
         web.loadUrl(ENTRY);
     }
 
+    // Normally the WebView ends at the keyboard's top. While the page asks for the keyboard to overlay it,
+    // as the new-task sheet does, the WebView keeps its size and the page is told how far and how fast the
+    // keyboard will slide, so it can move the sheet in one compositor animation instead of re-laying out
+    // the whole page on every frame.
     private final class WorkspaceInsets extends WindowInsetsAnimation.Callback
             implements View.OnApplyWindowInsetsListener {
+        private static final int EASING_SAMPLES = 24;
         private final View frame;
         private WindowInsets target;
         private WindowInsetsAnimation keyboard;
         private int keyboardBottom;
+        private boolean overlay;
+        private boolean overlayReleased;
+        private boolean streaming;
+        private float sentLift = -1;
+        private final Runnable endOverlay = () -> {
+            if (!overlayReleased || keyboard != null) return;
+            overlay = false;
+            overlayReleased = false;
+            if (target != null) apply(target);
+        };
 
         WorkspaceInsets(View frame) {
             super(DISPATCH_MODE_STOP);
             this.frame = frame;
+        }
+
+        void setOverlay(boolean enabled) {
+            frame.removeCallbacks(endOverlay);
+            if (enabled) {
+                overlayReleased = false;
+                if (overlay) return;
+                overlay = true;
+                sentLift = -1;
+                if (target != null) apply(target);
+                return;
+            }
+            if (!overlay) return;
+            // Wait for the keyboard to slide away so the page isn't resized twice on the way out.
+            overlayReleased = true;
+            if (!keyboardVisible) endOverlay.run();
+            else frame.postDelayed(endOverlay, 600);
+        }
+
+        void reset() {
+            frame.removeCallbacks(endOverlay);
+            overlay = false;
+            overlayReleased = false;
+            if (target != null) apply(target);
         }
 
         @Override
@@ -183,10 +224,27 @@ public final class MainActivity extends Activity {
         }
 
         @Override
+        public WindowInsetsAnimation.Bounds onStart(WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+            if (animation != keyboard || !overlay || target == null) return bounds;
+            int bars = navigationBottom(target);
+            float from = lift(keyboardBottom, bars);
+            float to = lift(target.getInsets(WindowInsets.Type.ime()).bottom, bars);
+            long duration = animation.getDurationMillis();
+            // A keyboard following the finger has no set duration, so the page follows it frame by frame.
+            streaming = duration <= 0;
+            if (!streaming) sendKeyboardMove(from, to, duration, easing(animation.getInterpolator()));
+            return bounds;
+        }
+
+        @Override
         public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
             if (keyboard != null && running.contains(keyboard)) {
                 keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
                 apply(insets);
+                if (overlay && streaming) {
+                    float now = lift(keyboardBottom, navigationBottom(insets));
+                    sendKeyboardMove(now, now, 0, "linear");
+                }
             }
             return insets;
         }
@@ -195,19 +253,53 @@ public final class MainActivity extends Activity {
         public void onEnd(WindowInsetsAnimation animation) {
             if (keyboard != animation) return;
             keyboard = null;
+            streaming = false;
             if (target != null) onApplyWindowInsets(frame, target);
+            if (overlayReleased && !keyboardVisible) endOverlay.run();
         }
 
         private void apply(WindowInsets insets) {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             setKeyboardVisible(keyboard != null || keyboardBottom > bars.bottom || insets.isVisible(WindowInsets.Type.ime()));
-            frame.setPadding(bars.left, bars.top, bars.right, keyboardBottom);
+            frame.setPadding(bars.left, bars.top, bars.right, overlay ? 0 : keyboardBottom);
             // Let the WebView draw behind the navigation bar, and pass on the part the keyboard doesn't cover.
-            int safeInset = Math.max(0, bars.bottom - keyboardBottom);
+            // An overlaid keyboard leaves that inset to the page, which lifts its sheet above the keyboard.
+            int safeInset = overlay ? bars.bottom : Math.max(0, bars.bottom - keyboardBottom);
             if (bottomSafeInset != safeInset) {
                 bottomSafeInset = safeInset;
                 sendBottomSafeInset();
             }
+            if (overlay && keyboard == null) {
+                float now = lift(keyboardBottom, bars.bottom);
+                if (now != sentLift) sendKeyboardMove(now, now, 0, "linear");
+            }
+        }
+
+        private int navigationBottom(WindowInsets insets) {
+            return insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
+        }
+
+        // How far above the navigation bar the keyboard reaches, in CSS pixels.
+        private float lift(int keyboard, int bars) {
+            return Math.max(0, keyboard - bars) / getResources().getDisplayMetrics().density;
+        }
+
+        // Android's keyboard curve as a CSS easing, so the page's animation matches the keyboard's frame for frame.
+        private String easing(android.view.animation.Interpolator interpolator) {
+            if (interpolator == null) return "linear";
+            StringBuilder css = new StringBuilder("linear(");
+            for (int i = 0; i <= EASING_SAMPLES; i++) {
+                if (i > 0) css.append(',');
+                css.append(String.format(Locale.ROOT, "%.4f", interpolator.getInterpolation(i / (float) EASING_SAMPLES)));
+            }
+            return css.append(')').toString();
+        }
+
+        private void sendKeyboardMove(float from, float to, long duration, String easing) {
+            sentLift = to;
+            if (port == null) return;
+            port.postMessage(new WebMessage("{\"type\":\"keyboardMove\",\"from\":" + from + ",\"to\":" + to
+                    + ",\"duration\":" + duration + ",\"easing\":\"" + easing + "\"}"));
         }
     }
 
@@ -270,6 +362,7 @@ public final class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             closePort();
+            if (insets != null) insets.reset();
         }
 
         @Override
@@ -372,6 +465,9 @@ public final class MainActivity extends Activity {
                     break;
                 case "requestNotifications":
                     requestNotifications();
+                    break;
+                case "keyboardOverlay":
+                    if (insets != null) insets.setOverlay(message.optBoolean("enabled"));
                     break;
                 case "haptic":
                     web.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);

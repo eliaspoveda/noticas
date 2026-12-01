@@ -497,6 +497,20 @@ function refreshLoading() {
   const text = app.querySelector('.board-loading');
   if (text && text.textContent !== status) text.textContent = status;
 }
+// A just-verified account is offered a recovery code once its lists have loaded: sync waits while a
+// dialog is open, so asking any sooner would hold up the board.
+function offerRecoveryCode() {
+  if (!account.offerRecoveryCode || showingLoading || loadingStatus() || dialog.open) return;
+  account.offerRecoveryCode = false;
+  void showRecoveryCodeSettings({
+    dialog, client: account.client, owner: account.id, welcome: true,
+    open: content => {
+      openSettingsSurface(content, 'forward');
+      dialog.querySelector('[data-action="dialog.back"]').onclick = () => closeDialog();
+    },
+    close: () => closeDialog(),
+  });
+}
 function refreshStatus() {
   refreshLoading();
   const conflict = (storageError || sync?.error || '') === STORAGE_CONFLICT;
@@ -1603,6 +1617,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     app.innerHTML = workspaceHTML(state, cat, expandedCompleted, loading);
     showingLoading = Boolean(loading);
     if (keepFocus) app.querySelector('#main').focus({ preventScroll: true });
+    if (!loading && account.offerRecoveryCode) setTimeout(offerRecoveryCode);
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
@@ -3620,7 +3635,8 @@ if (sync) {
     window.addEventListener(type, () => { lastInteraction = performance.now(); }, { capture: true, passive: true });
   }
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
-  void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
+  if (account.offerRecoveryCode) offerRecoveryCode();
+  else void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
     refreshRecoveryReminder();
     refreshNotificationPrompt();

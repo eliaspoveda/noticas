@@ -173,9 +173,11 @@ function credentialUpdateError(error, { expired, failed }) {
   return failed;
 }
 
-async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfinished = false }, client, { verifyInBackground = false } = {}) {
+async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfinished = false, newAccount = false }, client, { verifyInBackground = false } = {}) {
   Object.assign(account, {
     id, email, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
+    // A just-verified account is offered a recovery code right away, while the person is still setting up.
+    offerRecoveryCode: newAccount,
   });
   let verified = false;
   let verification;
@@ -403,7 +405,7 @@ const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hin
 // Saves a session just confirmed by a password or an email code, then opens its board in place of the
 // sign-in page. The wrapping key comes from the password and opens the account's notes. A saved session
 // belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
-async function openConfirmedSession(session, wrappingKey, canContinue) {
+async function openConfirmedSession(session, wrappingKey, canContinue, { newAccount = false } = {}) {
   const { user } = session;
   const id = user?.id;
   if (!userIdPattern.test(id) || user.is_anonymous) return { saved: false, error: t.signInUnavailable };
@@ -429,7 +431,7 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   // The session was just confirmed, so the board replaces this page without a reload or a second check.
   if (!isAndroid) setAuthView('landing');
   const email = restored.email?.trim() || '';
-  await openWorkspace({ id, email, initial: [...email][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored) }, createClient(id, true));
+  await openWorkspace({ id, email, initial: [...email][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored), newAccount }, createClient(id, true));
   // Focus was in the sign-in form, which the board replaced.
   if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
   return { saved: true };

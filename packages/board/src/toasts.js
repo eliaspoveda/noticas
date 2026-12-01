@@ -5,7 +5,7 @@ import { button, iconButton } from './view.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
-  return `<span id="${messageId}"${toast.error || toast.listMove || toast.taskMove ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
+  return `<span id="${messageId}"${toast.error || toast.listMove ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }

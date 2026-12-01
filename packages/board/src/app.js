@@ -31,7 +31,7 @@ import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
 import { showChangeEmail, showChangePassword } from './credential-settings.js';
-import { showSharedTaskDialog } from './share-dialog.js';
+import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
 import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, attachWeekStartPicker, updateSettingsTheme } from './settings.js';
@@ -188,7 +188,9 @@ function writeWorkspace(workspace, preferenceOnly) {
 function persist(preferenceOnly = false) {
   if (!(sync?.readOnly ?? loaded?.readOnly)) storageError = writeWorkspace(state, preferenceOnly).error || '';
   refreshStatus();
-  if (!preferenceOnly) updateReminderAlerts(state);
+  if (preferenceOnly) return;
+  updateReminderAlerts(state);
+  updateShareTargets(state);
 }
 function workspaceLimitAlert() {
   return document.querySelector('dialog[open] dialog[open] [data-workspace-limit]')
@@ -373,6 +375,7 @@ function applyWorkspace(workspace) {
   toasts.clear(entry => Boolean(entry.deletedId) && state.trash.some(item => item.entity.id === entry.deletedId));
   renderApp();
   updateReminderAlerts(state);
+  updateShareTargets(state);
   showSyncChanges(previous, layout);
 }
 // Another device's changes appear where they happened instead of the board redrawing at once.
@@ -2585,6 +2588,7 @@ function restoreWorkspace(workspace) {
   storageError = '';
   state = workspace;
   updateReminderAlerts(state);
+  updateShareTargets(state);
   toasts.clear();
   closeDialog(true);
   renderApp();
@@ -2744,25 +2748,40 @@ function trackTaskHistory(taskId) {
   window.history[method]({ ...entry, noticasTask: taskId }, '');
 }
 
-function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
-  if ((!card && !addButton) || taskScreen.open) return;
+// A new task opens from an Add task button, or prefilled from text shared to Noticas.
+function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
+  if ((!card && !addButton && !prefill) || taskScreen.open) return false;
   activeInlineEdit?.();
   closeMenu(false);
-  const listId = addButton?.dataset.id ?? card.dataset.listId;
   const category = current();
-  const list = category?.lists.find(list => list.id === listId);
-  if (!list) return;
-  const task = addButton ? { id: uid(), title: '', details: '' }
+  // Shared text goes to the list it was shared to, or else the list on screen.
+  const requestedListId = addButton?.dataset.id ?? card?.dataset.listId ?? prefill?.listId ?? activeLists.get(category?.id);
+  const isNew = Boolean(addButton || prefill);
+  let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
+  // With no list yet, a shared task offers a default one that is only created when the task is saved.
+  let pendingList = null;
+  if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
+  if (!list) return false;
+  const listId = list.id;
+  const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
     : list.tasks.find(item => item.id === card.dataset.task);
-  if (!task) return;
+  if (!task) return false;
   const taskId = task.id;
-  const categoryId = category.id;
+  const categoryId = category?.id ?? uid();
   let activeListId = listId;
   let addedId = null;
+  const createPendingList = () => {
+    if (!pendingList) return true;
+    if (!category && !dispatch({ type: 'category.add', id: categoryId, name: t.defaultCategory }, { render: false })) return false;
+    if (!dispatch({ type: 'list.add', categoryId, id: pendingList.id, name: pendingList.name }, { render: false })) return false;
+    pendingList = null;
+    return true;
+  };
   const screen = showTaskScreen({
-    dialog: taskScreen, list, task, lists: category.lists, dismissOnBackdrop,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved,
-    create: addButton && ((destination, fields, { keepOpen = false } = {}) => {
+    dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill),
+    create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
+      if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
         { render: false, message: 'Task added.' })) return false;
@@ -2788,7 +2807,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
       closeMenu(false, { animate: false });
       if (edited) renderApp();
       const restored = app.querySelector(`[data-task="${addedId ?? taskId}"]`);
-      if (restored && addButton) revealTask(restored);
+      if (restored && isNew) revealTask(restored);
       return restored;
     },
     onClose({ restored, action, fromHistory }) {
@@ -2798,7 +2817,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
       if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
-      else if (addButton) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
+      else if (isNew) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
         ?.focus({ preventScroll: true });
       else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
@@ -2815,12 +2834,15 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
         }
       }
       sync?.wake();
+      const addedTo = addedId && state.categories.flatMap(category => category.lists).find(list => list.id === activeListId);
+      onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name } : null);
     },
   });
   activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: historyBackPending && !fromHistory };
   positionFullScreenDialog(taskScreen);
   if (!android && !fromHistory && !historyBackPending) trackTaskHistory(taskId);
   refreshStatus();
+  return true;
 }
 
 function restoreTaskScreen() {
@@ -3304,7 +3326,7 @@ if (sync) {
     return state === sync.workspace;
   };
   // Reminders belong to the account, so a signed-out device stops showing them.
-  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); android?.scheduleReminders([]); void reminderPush?.stop(); };
+  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); android?.scheduleReminders([]); android?.setShareTargets([]); void reminderPush?.stop(); };
   account.beforeSignOut = () => reminderPush?.stop();
   sync.start();
   android?.readyForRefresh((x, y) => {
@@ -3351,6 +3373,7 @@ if (android) window.noticasBack = () => {
 
 startReminderAlerts({ schedule: android?.scheduleReminders, due: () => { refreshReminderChips(app); markOverdueReminders(); }, pushDelivers: () => Boolean(reminderPush?.receiving) });
 updateReminderAlerts(state);
+updateShareTargets(state);
 
 android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
@@ -3363,30 +3386,46 @@ if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   receiveShare();
 }
 
-function showSharedTask(text, finishShare) {
+// Android passes the list a share was sent to when it is picked from the share sheet's list shortcuts.
+function showSharedTask(text, finishShare, { listId } = {}) {
   const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
   if (activeDialog) {
-    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare), { once: true });
+    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare, { listId }), { once: true });
     return;
   }
   activeInlineEdit?.();
-  showSharedTaskDialog({
-    text, finishShare, state, category: current(), dialog, openDialog,
-    trackChanges: isDirty => { dialogDirty = isDirty; },
-    saveTask(next, id) {
-      const result = writeWorkspace(next);
-      if (!result.ok) return result;
-      state = next;
-      storageError = '';
-      updateReminderAlerts(state);
-      closeDialog(true);
-      renderApp();
-      const card = document.querySelector(`[data-task="${id}"]`);
-      if (card) showList(card.dataset.listId);
-      card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      card?.focus({ preventScroll: true });
-      announce('Task added.');
-      return result;
+  // Shared text goes to the list it was shared to, the list on screen, or the first category with a list.
+  const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
+    ?? (current()?.lists.length ? current() : state.categories.find(category => category.lists.length));
+  if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
+  const prefill = { ...sharedTask(text), listId };
+  if (!openTaskScreen(null, {
+    prefill,
+    onClosed(added) {
+      if (added) rememberShareList(added.listId);
+      finishShare(added);
     },
-  });
+  })) finishShare(null);
+}
+
+// Android's share sheet offers the lists shared to most recently, then the first lists of each category.
+function recentShareLists() {
+  try { return JSON.parse(storage.getItem('noticas.share-lists')) ?? []; } catch { return []; }
+}
+function rememberShareList(listId) {
+  const recent = [listId, ...recentShareLists().filter(id => id !== listId)].slice(0, 8);
+  try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
+  updateShareTargets(state);
+}
+function updateShareTargets(workspace) {
+  if (!android) return;
+  const lists = workspace.categories.flatMap(category => category.lists.map(list => ({ id: list.id, name: list.name, category: category.name })));
+  const byId = new Map(lists.map(list => [list.id, list]));
+  const firstLists = workspace.categories.map(category => category.lists[0]?.id).filter(Boolean);
+  const ids = [...new Set([...recentShareLists().filter(id => byId.has(id)), ...firstLists, ...lists.map(list => list.id)])].slice(0, 4);
+  const duplicate = name => lists.filter(list => list.name === name).length > 1;
+  android.setShareTargets(ids.map(id => {
+    const { name, category } = byId.get(id);
+    return { id, label: duplicate(name) ? `${category} › ${name}` : name, longLabel: `${name} · ${category}` };
+  }));
 }

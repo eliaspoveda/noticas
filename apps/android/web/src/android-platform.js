@@ -5,13 +5,15 @@ let shareHandler;
 let lastShareId;
 let refreshHandler;
 let reminders;
+let shareTargets;
+let sentShareTargets;
 let backupSaved;
 
 if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text, visible, value } = JSON.parse(data);
+    const { type, id, text, listId, visible, value } = JSON.parse(data);
     if (type === 'bottomSafeInset') {
       document.documentElement.style.setProperty('--android-bottom-inset', `${value}px`);
       return;
@@ -32,10 +34,13 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     }
     if (type !== 'share' || !shareHandler || id === lastShareId) return;
     lastShareId = id;
-    shareHandler(text, () => send({ type: 'shareFinished', id }));
+    // Android shows where the task went, as it returns to the app the text was shared from.
+    shareHandler(text, added => send({ type: 'shareFinished', id, ...(added ? { listName: added.listName } : {}) }),
+      { listId: listId || undefined });
   };
   updateAppearance();
   if (reminders !== undefined) send({ type: 'reminders', reminders });
+  sendShareTargets();
   if (shareHandler) send({ type: 'ready' });
   if (refreshHandler) send({ type: 'refreshReady' });
 });
@@ -93,4 +98,16 @@ export function scheduleReminders(list) {
 
 export function requestNotifications() {
   return send({ type: 'requestNotifications' });
+}
+
+// Android's share sheet offers these lists, so text can be shared straight into one.
+// The latest lists are kept until the app connects.
+export function setShareTargets(targets) {
+  shareTargets = JSON.stringify(targets);
+  sendShareTargets();
+}
+
+function sendShareTargets() {
+  if (shareTargets === undefined || shareTargets === sentShareTargets) return;
+  if (send({ type: 'shareTargets', targets: JSON.parse(shareTargets) })) sentShareTargets = shareTargets;
 }

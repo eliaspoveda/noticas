@@ -40,6 +40,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -56,6 +57,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE_BACKUP = 2;
     private static final int NOTIFICATIONS = 3;
     private static final int MAX_SHARES = 4;
+    private static final int MAX_SHARE_CHARS = 10301;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.of(
@@ -73,6 +75,7 @@ public final class MainActivity extends Activity {
     private boolean keyboardVisible;
     private int bottomSafeInset;
     private boolean boardReady;
+    private boolean resumed;
     private boolean exportPending;
     private ValueCallback<Uri[]> fileChooser;
     private File pendingBackup;
@@ -352,9 +355,19 @@ public final class MainActivity extends Activity {
                     break;
                 case "shareFinished":
                     if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
-                        shares.remove(0);
-                        deliverShare();
+                        Bundle finished = shares.remove(0);
+                        if (!shares.isEmpty()) deliverShare();
+                        else if (finished.getBoolean("returnAfter")) {
+                            // Shared from another app: go back to it once the task is saved or discarded.
+                            String listName = message.optString("listName");
+                            if (!listName.isEmpty()) notice("Added to " + listName + ".");
+                            moveTaskToBack(true);
+                        }
                     }
+                    break;
+                case "shareTargets":
+                    JSONArray targets = message.optJSONArray("targets");
+                    if (targets != null) ShareTargets.replace(this, targets);
                     break;
                 case "exportBackup":
                     String backup = message.optString("backup");
@@ -487,18 +500,104 @@ public final class MainActivity extends Activity {
     }
 
     private void acceptShare(Intent intent) {
-        if (!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
-        CharSequence input = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        if (input == null || input.toString().trim().isEmpty()) return;
+        String action = intent.getAction();
+        if (ShareTargets.ADD_TASK.equals(action)) {
+            // A list shortcut opened from the launcher starts an empty task in that list.
+            String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
+            intent.removeExtra(ShareTargets.EXTRA_LIST);
+            if (listId != null) queueShare("", listId, false);
+            return;
+        }
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        String type = intent.getType();
+        if (type == null || !type.startsWith("text/")) return;
+        String listId = ShareTargets.listId(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID));
+        if (listId != null) ShareTargets.reportUsed(this, listId);
+        boolean returnAfter = !resumed;
+        String text = sharedText(intent);
+        ArrayList<Uri> files = sharedFiles(intent);
+        for (String extra : new String[] {Intent.EXTRA_TEXT, Intent.EXTRA_SUBJECT, Intent.EXTRA_STREAM, Intent.EXTRA_SHORTCUT_ID}) {
+            intent.removeExtra(extra);
+        }
+        if (!text.isEmpty()) {
+            queueShare(text, listId, returnAfter);
+        } else if (!files.isEmpty()) {
+            // Text files are read away from the main thread, as they may come from a slow provider.
+            new Thread(() -> {
+                String contents = readFiles(files);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (contents.isEmpty()) notice("This file couldn’t be added to Noticas.");
+                    else {
+                        queueShare(contents, listId, returnAfter);
+                        deliverShare();
+                    }
+                });
+            }).start();
+        }
+    }
+
+    private static String sharedText(Intent intent) {
+        StringBuilder text = new StringBuilder();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<CharSequence> items = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
+            if (items != null) for (CharSequence item : items) {
+                if (item != null && !item.toString().trim().isEmpty()) text.append(text.length() > 0 ? "\n" : "").append(item.toString().trim());
+            }
+            return text.toString();
+        }
+        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (body == null || body.toString().trim().isEmpty()) return "";
+        // Browsers share a page's link as the text and its title as the subject.
+        CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        String title = subject == null ? "" : subject.toString().trim();
+        return title.isEmpty() || body.toString().contains(title) ? body.toString().trim() : title + "\n" + body.toString().trim();
+    }
+
+    @SuppressWarnings("deprecation") // The typed getters need Android 13.
+    private static ArrayList<Uri> sharedFiles(Intent intent) {
+        ArrayList<Uri> files = new ArrayList<>();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (streams != null) for (Uri stream : streams) if (stream != null) files.add(stream);
+        } else {
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) files.add(stream);
+        }
+        return files;
+    }
+
+    private String readFiles(List<Uri> files) {
+        StringBuilder text = new StringBuilder();
+        for (Uri file : files) {
+            if (text.length() >= MAX_SHARE_CHARS) break;
+            if (!"content".equals(file.getScheme())) continue;
+            try (InputStream input = getContentResolver().openInputStream(file)) {
+                if (input == null) continue;
+                // Four bytes per character covers the longest UTF-8 text a task can hold.
+                byte[] bytes = new byte[MAX_SHARE_CHARS * 4];
+                int length = 0;
+                for (int read; length < bytes.length && (read = input.read(bytes, length, bytes.length - length)) > 0; ) length += read;
+                String contents = new String(bytes, 0, length, StandardCharsets.UTF_8).replace("\0", "").trim();
+                if (!contents.isEmpty()) text.append(text.length() > 0 ? "\n\n" : "").append(contents);
+            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
+                // Skip a file the sharing app no longer lets Noticas read.
+            }
+        }
+        return text.toString();
+    }
+
+    private void queueShare(String text, String listId, boolean returnAfter) {
         if (shares.size() == MAX_SHARES) {
             notice("Finish the open tasks before sharing more to Noticas.");
             return;
         }
         Bundle share = new Bundle();
         share.putString("id", UUID.randomUUID().toString());
-        share.putString("text", input.subSequence(0, Math.min(input.length(), 10301)).toString());
+        share.putString("text", text.substring(0, Math.min(text.length(), MAX_SHARE_CHARS)));
+        if (listId != null) share.putString("listId", listId);
+        share.putBoolean("returnAfter", returnAfter);
         shares.add(share);
-        intent.removeExtra(Intent.EXTRA_TEXT);
     }
 
     private void deliverShare() {
@@ -509,6 +608,7 @@ public final class MainActivity extends Activity {
                     .put("type", "share")
                     .put("id", share.getString("id"))
                     .put("text", share.getString("text"));
+            if (share.getString("listId") != null) payload.put("listId", share.getString("listId"));
             port.postMessage(new WebMessage(payload.toString()));
         } catch (JSONException invalid) {
             throw new IllegalStateException(invalid);
@@ -550,6 +650,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        resumed = false;
         if (web != null) web.onPause();
         super.onPause();
     }
@@ -557,6 +658,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (web != null) web.onResume();
     }
 

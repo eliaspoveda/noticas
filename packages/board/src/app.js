@@ -739,7 +739,7 @@ function watchInlineReminder(card, events, finish, { title, reminder, save }) {
   const { signal } = events;
   const saved = next => {
     renderReminderButton(button, next, clear);
-    card.querySelector('.reminder-chip')?.remove();
+    card.querySelector('.reminder-chip-row')?.remove();
     const task = findTask(card.dataset.listId, card.dataset.task);
     if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
   };
@@ -2934,6 +2934,16 @@ function openReminderPicker(card, trigger) {
   });
 }
 
+function clearReminder(card) {
+  if (!card) return;
+  activeInlineEdit?.();
+  const { task: taskId, listId } = card.dataset;
+  if (!findTask(listId, taskId)?.reminder) return;
+  dispatch({ type: 'task.reminder', listId, taskId, reminder: null }, {
+    message: 'Reminder removed.', focus: `[data-task="${taskId}"] [data-action="task.menu"]`,
+  });
+}
+
 function deleteTask(card) {
   if (!card) return;
   const { task: taskId, listId } = card.dataset;
@@ -3088,6 +3098,7 @@ document.addEventListener('click', event => {
       break;
     case 'task.open': openTaskScreen(task); break;
     case 'task.reminder': openReminderPicker(task, target); break;
+    case 'task.reminder-clear': clearReminder(task); break;
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;

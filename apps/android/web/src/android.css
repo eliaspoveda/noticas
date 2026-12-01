@@ -18,3 +18,6 @@ dialog:has(>.compact-dialog) { --compact-dialog-height:calc(100dvh - 24px - var(
 }
 .signin-card h1 { margin:0 0 24px; font-size:26px; font-weight:400 }
 .signin-error:not(:empty) { margin-top:14px; line-height:1.5 }
+/* The new-task sheet rides above the keyboard by the keyboard's height less the navigation bar, so it keeps
+   the navigation bar's room at its foot, out of sight behind the keyboard. */
+#task-screen.task-sheet:not(.task-sheet-full) > .task-screen-surface { padding-bottom:var(--safe-area-bottom) }

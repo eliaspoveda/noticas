@@ -53,6 +53,8 @@ export const copy = {
   themes: 'Themes',
   weekStart: 'Week starts on', weekStarts: { monday: 'Mon', sunday: 'Sun' },
   weekStartSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  listWidth: 'List width', listWidths: { normal: 'Normal', wide: 'Wide', wider: 'Wider' },
+  listWidthSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',

@@ -5,6 +5,7 @@ import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './
 import { icon } from './icons.js';
 import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
+import { listWidthChoice, listWidthChoices, selectListWidth } from './list-width.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
@@ -69,6 +70,18 @@ export function settingsHTML({ haptics }) {
         </div>
       </div>
       <p class="week-start-status theme-status danger-text" role="status"></p>
+    </section>
+    <section class="settings-actions list-width-setting">
+      <div class="settings-theme">
+        <span id="list-width-label">${t.listWidth}</span>
+        <div id="list-width-picker" class="theme-picker" role="radiogroup" aria-labelledby="list-width-label">
+          ${listWidthChoices.map(choice => `<label class="theme-option week-start-option">
+            <input type="radio" name="list-width" value="${choice}" class="sr-only"${choice === listWidthChoice() ? ' checked' : ''}>
+            <span>${t.listWidths[choice]}</span>
+          </label>`).join('')}
+        </div>
+      </div>
+      <p class="list-width-status theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
       <label class="settings-toggle">
@@ -171,6 +184,13 @@ export function attachWeekStartPicker(dialog) {
   if (!picker) return;
   const status = dialog.querySelector('.week-start-status');
   picker.onchange = ({ target }) => { status.textContent = selectWeekStart(target.value) ? '' : t.weekStartSaveFailed; };
+}
+
+export function attachListWidthPicker(dialog) {
+  const picker = dialog.querySelector('#list-width-picker');
+  if (!picker) return;
+  const status = dialog.querySelector('.list-width-status');
+  picker.onchange = ({ target }) => { status.textContent = selectListWidth(target.value) ? '' : t.listWidthSaveFailed; };
 }
 
 export function updateSettingsTheme(dialog) {

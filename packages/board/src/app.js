@@ -36,7 +36,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, attachWeekStartPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, attachWeekStartPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -2503,6 +2503,7 @@ function settings(returnAction) {
   focusSettingsRow(returnAction);
   attachThemePicker(dialog);
   attachWeekStartPicker(dialog);
+  attachListWidthPicker(dialog);
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;

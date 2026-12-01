@@ -306,19 +306,22 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     const after = element => element.getBoundingClientRect().top + 65;
     const completedOrder = () => destination.completed.children.map(element => element.dataset.task);
 
+    // A pointer over a closed Completed section leaves it closed: its header lights up and the card goes in at the top.
     f.pointer('a1');
     move(360, 185);
-    assert.equal(destination.section.open, true);
+    assert.equal(destination.section.open, false);
+    assert.equal(destination.section.classList.contains('completed-drop-target'), true);
     assert.deepEqual(completedOrder(), ['a1', 'b1', 'a3']);
     assert.equal(gap.classList.contains('task-drop-placeholder'), true);
-    move(360, after(first));
-    assert.deepEqual(completedOrder(), ['b1', 'a1', 'a3']);
     f.key('Escape');
     assert.equal(destination.section.open, false);
+    assert.equal(destination.section.classList.contains('completed-drop-target'), false);
     assert.deepEqual(completedOrder(), ['b1', 'a3']);
     assert.deepEqual(f.order()[0], ['a1', 'a2']);
     assert.equal(f.commits.length, 0);
 
+    // In an open section the card follows the exact slot.
+    destination.section.open = true;
     f.pointer('a1');
     move(360, 185);
     const completedY = after(first);

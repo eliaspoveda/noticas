@@ -197,7 +197,7 @@ export function assertWorkspaceLimits(workspace) {
 }
 
 export function emptyState() {
-  return { version: 1, categories: [], selectedId: null, haptics: false, trash: [] };
+  return { version: 1, categories: [], selectedId: null, haptics: true, trash: [] };
 }
 
 export function initialState() {

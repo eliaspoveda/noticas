@@ -63,10 +63,6 @@ export function readyForRefresh(canPull, refresh) {
   send({ type: 'refreshReady' });
 }
 
-export function refreshFromMenu() {
-  if (!send({ type: 'refreshFromMenu' })) void refreshWorkspace();
-}
-
 async function refreshWorkspace() {
   try { await refreshHandler?.(); }
   catch (error) { console.error(error); }
@@ -80,8 +76,9 @@ export function exportToFiles(backup, filename, onSaved) {
   return sent;
 }
 
-export function androidHaptic() {
-  return send({ type: 'haptic' });
+// kind is 'confirm', 'reject', 'pickup', 'step' or 'tick'.
+export function androidHaptic(kind = 'tick') {
+  return send({ type: 'haptic', kind });
 }
 
 // The app schedules system notifications for these reminders, so they arrive while it is closed.

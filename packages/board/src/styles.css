@@ -1543,10 +1543,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 :root:not([data-platform="android"]) .task-screen-surface {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
-.task-screen-panel {
+.task-screen-surface {
   --task-screen-check-column:22px;
   --task-screen-title-gap:var(--space-4);
-  --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap));
+  --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap))
+}
+.task-screen-panel {
   flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:var(--space-14); scrollbar-width:thin;
   padding:0 var(--space-5) var(--space-5); border-radius:0; background:var(--surface)
 }
@@ -1820,6 +1822,19 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
 #task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:var(--space-1) var(--space-3) }
+/* A new task: its reminder on the left and a compact Save on the right, sharing the bottom row. */
+#task-screen.task-sheet .task-screen-footer {
+  display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-2) var(--space-5)
+}
+.task-screen-footer .task-screen-reminder { flex:1; min-width:0; margin:0 }
+.task-screen-footer .task-screen-reminder-button { min-width:0 }
+.task-screen-footer .task-screen-reminder-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.task-screen-footer .fullscreen-primary-action {
+  position:relative; flex:none; min-height:36px; margin:0; padding-block:0; padding-inline:var(--space-5); box-shadow:none
+}
+/* The pill stays small to the eye but keeps a full 48px tap target. */
+.task-screen-footer .fullscreen-primary-action::after { content:''; position:absolute; inset:-6px -4px }
+#task-screen.task-sheet[data-short-viewport] .task-screen-footer { padding:var(--space-1) var(--space-3) var(--space-1) 0 }
 @media(prefers-reduced-motion:no-preference) {
   /* The sheet slides up from the bottom edge and back down, speeding up as it leaves. */
   #task-screen.task-sheet > .task-screen-surface {

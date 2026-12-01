@@ -79,6 +79,12 @@ const reminderPush = sync ? createReminderPush({ client: account.client, owner: 
 const loaded = sync ? null : load(storage);
 let state = sync?.workspace || loaded.state;
 let storageError = sync?.error || loaded?.error || '';
+// When another tab saves, this tab takes up that save in place. These track a save it couldn't read,
+// a board drawn from an older copy while an edit was open, and the pending check.
+let otherTabUnreadable = false;
+let boardBehind = false;
+let catchUpTimer = null;
+const otherTabRetry = 400;
 let menu = null;
 let menuExit = null;
 const listArrivals = new Map();
@@ -216,6 +222,9 @@ function showActionError(message) {
 }
 function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender } = {}) {
   if (render && activeInlineEdit?.() === false) return false;
+  // An edit finished while another tab's save was waiting builds on that save, so neither is lost.
+  let caughtUp = behindOtherTab() && takeOtherTabWorkspace();
+  if (behindOtherTab()) return false;
   const undone = action.type === 'undo' ? state.trash.find(entry => entry.entity.id === action.deletedId) : null;
   const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
@@ -254,7 +263,18 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const boardScroll = showExit && outgoing.scrollLeft;
   const listScroll = showExit && captureListScroll(outgoing);
   const boardPadding = showExit && getComputedStyle(outgoing).paddingBlockEnd;
-  try { state = transition(state, action); persist(action.type === 'category.select'); }
+  try {
+    const previous = state;
+    state = transition(state, action);
+    persist(action.type === 'category.select');
+    // Another tab can save between its storage event and this one.
+    if (behindOtherTab() && takeOtherTabWorkspace()) {
+      caughtUp = true;
+      state = transition(state, action);
+      persist(action.type === 'category.select');
+    }
+    if (behindOtherTab()) { state = previous; return false; }
+  }
   catch (error) {
     if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
     else if (action.type === 'undo') showActionError(error.message);
@@ -264,10 +284,12 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
   if (!render) markOverdueReminders();
+  // The rest of the board still shows this tab's older copy until nothing is open.
+  if (caughtUp && !render) { boardBehind = true; scheduleCatchUp(); }
   toasts.stage(banner, dismissBanner);
   if (render) {
     renderApp(banner ? null : focus, {
-      addingList, switchingCategory: action.type === 'category.select', nextListId, listIds: changedLists(action),
+      addingList, switchingCategory: action.type === 'category.select', nextListId, listIds: caughtUp ? undefined : changedLists(action),
     });
   }
   else toasts.render();
@@ -477,7 +499,10 @@ function refreshLoading() {
 }
 function refreshStatus() {
   refreshLoading();
-  const message = storageError || sync?.error || '';
+  const conflict = (storageError || sync?.error || '') === STORAGE_CONFLICT;
+  if (conflict && !otherTabUnreadable) scheduleCatchUp();
+  // While this tab is catching up with another, there is nothing to show.
+  const message = conflict && !otherTabUnreadable ? '' : storageError || sync?.error || '';
   const canReload = message === STORAGE_CONFLICT;
   const detail = canReload ? t.unsavedTabChanges : message;
   const canRetry = Boolean(message) && !(sync?.readOnly ?? loaded?.readOnly);
@@ -2677,6 +2702,7 @@ function confirmDeleteAccount() {
   };
 }
 function restoreWorkspace(workspace) {
+  if (behindOtherTab()) takeOtherTabWorkspace();
   const result = writeWorkspace(workspace);
   if (!result.ok) {
     if (result.readOnly) {
@@ -3474,8 +3500,64 @@ document.addEventListener('scroll', event => {
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));
-function tabIsStale() {
+// Another tab saved the workspace after this one last read it.
+function behindOtherTab() {
   return (storageError || sync?.error) === STORAGE_CONFLICT;
+}
+// Edits are refused only when this tab can't take up the other tab's save and must be reloaded.
+function tabIsStale() {
+  return behindOtherTab() && otherTabUnreadable;
+}
+// Replaces this tab's copy with the one another tab saved, keeping the category this tab shows.
+// Returns false, and leaves the reload notice, when that copy can't be read.
+function takeOtherTabWorkspace() {
+  let workspace;
+  if (sync) workspace = sync.adopt() ? sync.workspace : null;
+  else {
+    const fresh = load(storage);
+    if (!fresh.error && !fresh.fresh) {
+      loaded.raw = fresh.raw;
+      loaded.readOnly = false;
+      workspace = fresh.state;
+    }
+  }
+  if (!workspace) {
+    otherTabUnreadable = true;
+    refreshStatus();
+    announce(STORAGE_CONFLICT);
+    return false;
+  }
+  if (storageError === STORAGE_CONFLICT) storageError = '';
+  if (workspace.selectedId !== state.selectedId && workspace.categories.some(category => category.id === state.selectedId)) {
+    workspace = { ...workspace, selectedId: state.selectedId };
+  }
+  state = workspace;
+  return true;
+}
+// The other tab's save is shown once nothing here is open or being moved, like changes from another device.
+function catchUpWithOtherTab() {
+  catchUpTimer = null;
+  if (!behindOtherTab() && !boardBehind) return;
+  if (behindOtherTab() && otherTabUnreadable) return;
+  if (!canApplySync() || !interactionSettled()) {
+    scheduleCatchUp(otherTabRetry);
+    return;
+  }
+  if (boardBehind && !behindOtherTab()) {
+    boardBehind = false;
+    renderApp();
+    return;
+  }
+  const previous = state;
+  if (!takeOtherTabWorkspace()) return;
+  boardBehind = false;
+  const workspace = state;
+  state = previous;
+  applyWorkspace(workspace);
+  refreshStatus();
+}
+function scheduleCatchUp(delay = 0) {
+  if (catchUpTimer === null) catchUpTimer = setTimeout(catchUpWithOtherTab, delay);
 }
 // A blocked edit points at the reload banner instead of failing silently.
 let lastStaleNotice = 0;
@@ -3494,11 +3576,12 @@ attachStaleTabGuard({ isStale: tabIsStale, onBlocked: nudgeStaleWarning });
 window.addEventListener('storage', event => {
   if (event.storageArea !== storage) return;
   if (event.key !== null && event.key !== (sync?.storageKey ?? STORAGE_KEY)) return;
+  // Nothing is written here until this tab has taken up the other tab's save.
+  otherTabUnreadable = false;
   if (sync) sync.stale();
   else loaded.readOnly = true;
   storageError = STORAGE_CONFLICT;
   refreshStatus();
-  announce(storageError);
 });
 renderApp();
 if (loaded?.fresh) persist();

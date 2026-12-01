@@ -1,4 +1,4 @@
-import { taskCount, serializeBackup } from './core.js';
+import { taskCount, serializeBackup, STORAGE_CONFLICT } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 
@@ -137,18 +137,23 @@ export function showSyncDialog(options) {
           const result = sync.resolveMerge(choices, conflict);
           if (result === 'review') showSyncDialog(options);
           else if (result) close();
-          else showError(sync.error || 'The workspace changed. Close this dialog and review the changes again.');
+          else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
     } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
           if (sync.resolve(choice, conflict)) close();
-          else showError(sync.error || 'The workspace changed. Close this dialog and review the changes again.');
+          else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
     }
   }
+}
+
+// Another tab's save is taken up once this dialog closes, so only its own changes need reviewing again.
+function resolveError(sync) {
+  return sync.error && sync.error !== STORAGE_CONFLICT ? sync.error : 'The workspace changed. Close this dialog and review the changes again.';
 }
 
 export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download }) {

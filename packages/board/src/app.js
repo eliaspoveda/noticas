@@ -2310,6 +2310,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   if (keyboardRide) {
     rideKeyboard(taskScreen, taskScreen.querySelector('.task-screen-surface'), {
       signal: keyboardRide.signal, onLift: () => positionFullScreenDialog(taskScreen),
+      onDismiss: () => activeTaskScreen?.back(),
     });
   }
   positionFullScreenDialog(taskScreen);

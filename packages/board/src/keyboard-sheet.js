@@ -1,9 +1,10 @@
 // On Android the new-task sheet rides on top of the keyboard. The app lays the keyboard over the page
 // instead of resizing it, and reports each slide's distance, duration and curve, so the sheet moves in a
 // single compositor animation that matches the keyboard frame for frame.
-export function rideKeyboard(dialog, surface, { signal, onLift }) {
+export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let slide = null;
+  let lift = 0;
   let waiting = true;
   dialog.classList.add('task-sheet-awaiting-keyboard');
   // The sheet waits below the screen for the keyboard, then slides in with the keyboard's own timing.
@@ -32,6 +33,13 @@ export function rideKeyboard(dialog, surface, { signal, onLift }) {
       slide = surface.animate({ translate: [`0 ${-from}px`, `0 ${-to}px`] }, { duration, easing });
     }
     if (to > from) release(animated ? { duration, easing } : null);
+    // Android's Back hides the keyboard without telling the page. When the keyboard goes away while a field
+    // here still has focus, rather than because a button took it, the person went back, so the sheet goes too.
+    const wasOpen = lift > 0;
+    lift = to;
+    if (wasOpen && to === 0 && document.activeElement?.matches('textarea') && surface.contains(document.activeElement)) {
+      onDismiss?.();
+    }
   }, { signal });
 
   signal.addEventListener('abort', () => {

@@ -1019,6 +1019,12 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   .mouse-hover .list:hover>.list-body,
   :root:not(.pointer-focus) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
+/* The Android app's WebView draws the styled scrollbar all the time, so show it only while a list scrolls,
+   and let it linger briefly before fading, like the system's own overlay scrollbars. */
+:root[data-platform="android"] .list-body {
+  --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease .5s
+}
+:root[data-platform="android"] .list-body.scrolling { --list-scrollbar-opacity:1; transition-delay:0s }
 @supports selector(::-webkit-scrollbar-thumb) {
   .list-body { scrollbar-width:auto; scrollbar-color:auto }
   .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }

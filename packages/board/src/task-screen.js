@@ -11,7 +11,7 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet,
+  reminderHint = '', onReminderSet, closeOnEnter = false,
 }) {
   const isDraft = Boolean(create);
   // Subtasks stay in their parent's list and can't have subtasks of their own.
@@ -386,7 +386,9 @@ export function showTaskScreen({
   title.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      if (isDraft) addAndContinue();
+      // A shared task is the only one being added, so Enter saves it and closes the sheet.
+      if (isDraft && closeOnEnter) close('save');
+      else if (isDraft) addAndContinue();
       else if (!title.value.trim()) showTitleError();
       else title.blur();
     }

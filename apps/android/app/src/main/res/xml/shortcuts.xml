@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lists offered in Android's share sheet; ShareTargets publishes them as the workspace changes. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.grupico.noticas.MainActivity">
+        <data android:mimeType="text/plain"/>
+        <category android:name="com.grupico.noticas.category.LIST"/>
+    </share-target>
+</shortcuts>

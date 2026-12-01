@@ -1516,23 +1516,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 var(--space-4) var(--space-2) }
-.share-error:empty { position:absolute }
-#share-destination {
-  width:100%; font:inherit; font-size:var(--text-lg); color:var(--ink); border:1px solid var(--field-line)
-}
-@supports (appearance:base-select) and selector(::picker(select)) {
-  #share-destination,#share-destination::picker(select) { appearance:base-select }
-  #share-destination::picker(select) {
-    margin-block:var(--space-1-5); padding:var(--space-2) var(--space-2-5); color:var(--ink); background:var(--panel);
-    border:0; border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
-  }
-  #share-destination option {
-    min-height:44px; padding:var(--space-2) var(--space-1-5); border-radius:0; overflow-wrap:anywhere;
-    transition:background-color var(--hover-highlight-transition)
-  }
-  #share-destination option:focus-visible { background:var(--paper) }
-  .mouse-hover #share-destination option:hover { background:var(--hover-highlight) }
-}
 /* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
    scroll the dialog toward it and make the slide jump. */
 #task-screen { background:transparent; overflow:clip }

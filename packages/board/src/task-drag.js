@@ -70,8 +70,10 @@ export function attachTaskDrag({
     // offsetTop ignores the temporary FLIP transform of a moving neighbor.
     return list.getBoundingClientRect().top + list.clientTop + element.offsetTop - scrollerFor(list).scrollTop;
   }
-  function positions() {
-    return new Map(lists().flatMap(list => {
+  // Only the lists a move touches are measured: reading and animating every row on the
+  // board made each step of a drag slow on long lists.
+  function positions(...candidates) {
+    return new Map(Array.from(new Set(candidates.filter(Boolean))).flatMap(list => {
       const completed = taskGroupFor(list, true);
       const section = completed.parentElement;
       return [...tasks(taskGroupFor(list, false)), section.querySelector('summary'), ...(section.open ? tasks(completed) : [])];
@@ -189,7 +191,7 @@ export function attachTaskDrag({
     drag.targetParentId = parentId;
     drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
     if (previous.taskGroup === taskGroup && previous.index === index) return;
-    const before = reducedMotion() ? null : positions();
+    const before = reducedMotion() ? null : positions(previous.list, list, drag.list);
     const heights = before && previous.taskGroup !== taskGroup &&
       (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
     if (previous.taskGroup !== taskGroup) {
@@ -260,6 +262,7 @@ export function attachTaskDrag({
     const rect = board.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time ?? time));
     drag.time = time;
+    let scrolled = false;
     const speed = (value, start, end, margin) => value < start + margin ? -Math.min(1, (start + margin - value) / margin) : value > end - margin ? Math.min(1, (value - end + margin) / margin) : 0;
     if (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom) {
       const oldX = board.scrollLeft;
@@ -272,7 +275,13 @@ export function attachTaskDrag({
         const bottom = Math.min(bounds.bottom, list.getBoundingClientRect().bottom);
         scroller.scrollTop += speed(drag.y, bounds.top, bottom, 60) * delta * .75;
       }
-      if (oldX !== board.scrollLeft || oldY !== scroller?.scrollTop) preview();
+      scrolled = oldX !== board.scrollLeft || oldY !== scroller?.scrollTop;
+    }
+    // Pointer moves only update the floating card. The drop slot follows once per frame,
+    // since a touch screen can report several moves per frame.
+    if (scrolled || drag.moved) {
+      drag.moved = false;
+      preview();
     }
     drag.raf = requestAnimationFrame(frame);
   }
@@ -385,7 +394,7 @@ export function attachTaskDrag({
   }
   function move() {
     follow();
-    preview();
+    drag.moved = true;
   }
   function finish(cancelled = false) {
     if (!drag) return;
@@ -400,7 +409,7 @@ export function attachTaskDrag({
     const ghostShape = ghostStyle && Object.fromEntries(
       ['width', 'height', 'paddingInlineStart', 'paddingInlineEnd', 'paddingBlockStart', 'borderRadius'].map(property => [property, ghostStyle[property]])
     );
-    const before = reducedMotion() ? null : positions();
+    const before = reducedMotion() ? null : positions(previous.list, destination.list);
     const heights = before && listHeights(previous.list, destination.list);
     const statusCards = !cancelled && previous.completed !== destination.completed ? [previous.element, ...previous.children
       .map(({ element }) => element)
@@ -589,7 +598,7 @@ export function attachTaskDrag({
       destination.index, destination.completed, previous.targetParentId) : null;
     if (!landed) {
       const heights = reducedMotion() || !destination ? null : listHeights(destination.list);
-      const before = heights && positions();
+      const before = heights && positions(destination.list);
       restoreOrigin(previous);
       if (heights) resizeLists(heights);
       if (before) flip(before, null);
@@ -652,8 +661,8 @@ export function attachTaskDrag({
   }
   function up(event) {
     if (drag.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-      && (drag.valid === undefined || drag.x !== event.clientX || drag.y !== event.clientY)) {
-      drag.x = event.clientX; drag.y = event.clientY; preview();
+      && (drag.valid === undefined || drag.moved || drag.x !== event.clientX || drag.y !== event.clientY)) {
+      drag.x = event.clientX; drag.y = event.clientY; drag.moved = false; preview();
     }
     finish(Boolean(drag.active && !drag.valid));
   }

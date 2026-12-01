@@ -37,7 +37,15 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   };
   const body = { classList: classes(), append(element) { floating.push(element); } };
   const doc = { ...target(), body, activeElement: body, createElement: () => copyNode() }, win = target();
-  const ticks = new Map(); let tickId = 0;
+  const ticks = new Map(); let tickId = 0; let frameTime = 0;
+  const tick = (time = frameTime) => { frameTime = time; const callbacks = [...ticks.values()]; ticks.clear(); callbacks.forEach(fn => fn(time)); };
+  // As in a browser, a frame follows pointer input. Repeating the last frame time keeps auto-scroll still.
+  const emitOnDocument = doc.emit;
+  doc.emit = function(type, extra) {
+    const event = emitOnDocument.call(this, type, extra);
+    if (type === 'pointermove') tick();
+    return event;
+  };
   globalThis.document = doc; globalThis.window = win;
   globalThis.getComputedStyle = element => element.style ?? {};
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
@@ -151,7 +159,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     lift(id) { board.emit('keydown', { target: elements.get(id), key: ' ' }); },
     key(key) { doc.emit('keydown', { key }); },
     pointer(id, extra = {}) { const element = elements.get(id); const rect = element.getBoundingClientRect(); board.emit('pointerdown', { target: element, button: 0, pointerId: 1, clientX: rect.left + 20, clientY: rect.top + 20, ...extra }); },
-    tick(time) { const callbacks = [...ticks.values()]; ticks.clear(); callbacks.forEach(fn => fn(time)); },
+    tick,
     animations: () => animations, pulses: () => pulses,
     cleanup() { controller.cancel(); for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } },
   };

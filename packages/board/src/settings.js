@@ -4,6 +4,7 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { weekdayName } from './reminder-format.js';
+import { soundsEnabled } from './sounds.js';
 import { regionWeekStart, selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
@@ -70,12 +71,21 @@ export function settingsHTML({ haptics }) {
       <p class="week-start-status theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
+      <label class="settings-toggle">
+        <span><span id="sounds-label">${t.sounds}</span><small id="sounds-description">${t.soundsDetail}</small></span>
+        <input type="checkbox" role="switch" id="sounds-toggle" class="sr-only" aria-labelledby="sounds-label"
+          aria-describedby="sounds-description" ${soundsEnabled() ? 'checked' : ''}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>
+      <p class="sounds-status theme-status danger-text" role="status"></p>
+    </section>
+    <section class="settings-actions">
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
     ${isAndroid ? `<section class="settings-actions">
       <h3>${t.deviceSettings}</h3>
       ${account.client ? button('workspace.refresh', t.refreshLists) : ''}
-      <label class="settings-haptics">
+      <label class="settings-toggle">
         <span><span id="haptics-label">${t.haptics}</span><small id="haptics-description">${t.hapticsDetail}</small></span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label"
           aria-describedby="haptics-description" ${haptics ? 'checked' : ''}>

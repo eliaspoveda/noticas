@@ -79,18 +79,15 @@ export function settingsHTML({ haptics }) {
         <span class="settings-switch" aria-hidden="true"></span>
       </label>
       <p class="sounds-status theme-status danger-text" role="status"></p>
+      ${isAndroid ? `<label class="settings-toggle">
+        <span id="haptics-label">${t.haptics}</span>
+        <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label" ${haptics ? 'checked' : ''}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>` : ''}
     </section>
     <section class="settings-actions">
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
-    ${isAndroid ? `<section class="settings-actions">
-      <h3>${t.deviceSettings}</h3>
-      <label class="settings-toggle">
-        <span id="haptics-label">${t.haptics}</span>
-        <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label" ${haptics ? 'checked' : ''}>
-        <span class="settings-switch" aria-hidden="true"></span>
-      </label>
-    </section>` : ''}
     <footer class="settings-actions">
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>

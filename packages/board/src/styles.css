@@ -1152,7 +1152,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 :where(.mouse-hover)
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
-.task:is(.task-editing,.task-menu-open,.task-delete-held) {
+.task:is(.task-editing,.task-menu-open,.task-delete-held),
+.completed-drop-target>.completed-toggle {
   --hover-highlight-opacity:1
 }
 /* Rows passing under a still pointer while a list scrolls, or while its tasks settle after a deletion, don't light up;

@@ -57,6 +57,8 @@ export function attachTaskDrag({
   const scrollerFor = list => list.querySelector('.list-body');
   // A carried parent leaves its subtasks behind on the other board, so it counts its children.
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
+  // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
+  const closedSectionOf = element => element.closest('.completed-section:not([open])');
   const listAt = x => lists().find(list => {
     const box = list.getBoundingClientRect();
     return x >= box.left - 9 && x <= box.right + 9;
@@ -135,6 +137,12 @@ export function attachTaskDrag({
   }
   function ghostRect(task) {
     const { element, highlight } = task;
+    const closed = closedSectionOf(element);
+    if (closed) {
+      const { left, width } = scrollerFor(listFor(element)).getBoundingClientRect();
+      const { top, height } = closed.querySelector('summary').getBoundingClientRect();
+      return { left, width, top, height, gutterStart: 0, gutterEnd: 0, closed: true };
+    }
     const isGroup = grouped(task);
     const rect = highlight.getBoundingClientRect();
     const { left, right, width } = scrollerFor(listFor(element)).getBoundingClientRect();
@@ -153,6 +161,8 @@ export function attachTaskDrag({
   }
   function sizeGhostToHighlight(task, rect = ghostRect(task)) {
     const { element, ghost } = task;
+    // Over a closed section the card keeps its own size; the section's header lights up instead.
+    if (rect.closed) return rect;
     ghost.style.width = `${rect.width}px`;
     ghost.style.setProperty('--task-drag-gutter-start', `${rect.gutterStart}px`);
     ghost.style.setProperty('--task-drag-gutter-end', `${rect.gutterEnd}px`);
@@ -170,6 +180,17 @@ export function attachTaskDrag({
       else delete preview.dataset.parentTask;
       anchor.parentElement.insertBefore(preview, anchor);
     }
+  }
+  function showClosedTarget(task, section) {
+    if ((task.closedTarget ?? null) === section) return;
+    task.closedTarget?.classList.remove('completed-drop-target');
+    task.closedTarget = section;
+    section?.classList.add('completed-drop-target');
+  }
+  // The card shrinks into the header it lands on, as it goes into the closed section.
+  function fadeIntoHeader(ghost) {
+    if (reducedMotion()) return;
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
   }
   function showTargetList(drag, list) {
     if (drag.targetList === list) return;
@@ -200,13 +221,22 @@ export function attachTaskDrag({
     const before = reducedMotion() ? null : positions(previous.list, list, drag.list);
     const heights = before && previous.taskGroup !== taskGroup &&
       (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
+    const closedTop = previous.taskGroup !== taskGroup && completed && !taskGroup.parentElement.open
+      ? taskGroup.parentElement.getBoundingClientRect().top : null;
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
-      drag.revealed = completed && !section.open ? section : null;
+      // Only a keyboard move opens a closed Completed section, so the focused card stays in view.
+      // A pointer drop leaves it closed: its header lights up and the card goes in at the top.
+      drag.revealed = completed && !section.open && drag.keyboard ? section : null;
       if (drag.revealed) drag.revealed.open = true;
+      showClosedTarget(drag, completed && !section.open ? section : null);
     }
     taskGroup.insertBefore(drag.element, others[index] ?? null);
+    // The card leaving the open tasks above lifts the closed header; preview() keeps that gap in its drop area.
+    if (closedTop !== null && drag.closedTarget) {
+      drag.closedShift = Math.max(0, closedTop - drag.closedTarget.getBoundingClientRect().top);
+    }
     if (drag.children.length && !previewChildren(drag.element.dataset.task, drag.listId, list.dataset.list,
       index, completed, drag.childPreviews)) {
       drag.source.insertBefore(drag.element, drag.next);
@@ -229,6 +259,7 @@ export function attachTaskDrag({
     drag.valid = Boolean(target);
     if (!target) {
       showTargetList(drag, null);
+      showClosedTarget(drag, null);
       drag.belowCompleted = null;
       drag.arrow.classList.remove('is-visible');
       return;
@@ -239,7 +270,10 @@ export function attachTaskDrag({
     const summary = section.querySelector('summary');
     const summaryBottom = box.top + summary.offsetHeight;
     // Keep the drop area stable while the newly opened section expands.
-    const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight) : box.bottom;
+    // A closed section holding the card also keeps the gap the card left above it, or the header would slide
+    // out from under the pointer and the target would flicker.
+    const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight)
+      : box.bottom + (drag.closedTarget === section ? drag.closedShift : 0);
     const hasCompleted = tasks(completedGroup).length > 0 || section === drag.completedSource;
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
@@ -251,7 +285,8 @@ export function attachTaskDrag({
     const taskGroup = taskGroupFor(target, completed);
     if (hasCompleted && completedBottom > box.top && drag.y >= completedBottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
     const others = peers(taskGroup);
-    const onSummary = completed && drag.y < summaryBottom;
+    // A card going into a closed section goes in at the top, wherever over it the pointer is.
+    const onSummary = completed && (drag.y < summaryBottom || !section.open);
     const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutTop(element) + element.offsetHeight / 2);
     const dx = drag.x - drag.startX;
@@ -440,6 +475,7 @@ export function attachTaskDrag({
       else delete previous.element.dataset.parentTask;
       previous.source.insertBefore(previous.element, previous.next);
       if (previous.revealed) previous.revealed.open = false;
+      showClosedTarget(previous, null);
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
     const parentId = previous.element.dataset.parentTask;
@@ -467,6 +503,7 @@ export function attachTaskDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       showTargetList(previous, null);
+      showClosedTarget(previous, null);
       removeDragGhost(previous.ghost);
       previous.element.classList.remove('task-drop-placeholder');
       for (const { ghost } of childLandings) removeDragGhost(ghost);
@@ -501,6 +538,7 @@ export function attachTaskDrag({
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
+    if (rect.closed) fadeIntoHeader(previous.ghost);
   }
   function categoryTabAt(x, y) {
     if (!categoryStrip || !onCategoryOpen || drag.keyboard || drag.touch) return null;
@@ -538,6 +576,7 @@ export function attachTaskDrag({
       previous.completedSource?.classList.remove('completed-drag-source');
     }
     if (previous.revealed) previous.revealed.open = false;
+    showClosedTarget(previous, null);
     showTargetList(previous, null);
     updateCompletedCounts();
   }
@@ -634,11 +673,14 @@ export function attachTaskDrag({
       removeDragGhost(previous.ghost);
       for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
-      if (landed) pulse('confirm', 'drop');
+      // Dropping into or out of Completed changes the task's status, so it sounds like checking it off or reopening it.
+      const status = destination.completed !== Boolean(previous.carried.completed);
+      if (landed) pulse('confirm', !status ? 'drop' : destination.completed ? 'complete' : 'reopen');
       if (element.contains(document.activeElement)) document.activeElement.blur();
     };
     settlePrevious = settle;
     settleDragGhost(previous.ghost, rect, reducedMotion, () => settle(true), TASK_LANDING_EASING);
+    if (rect.closed) fadeIntoHeader(previous.ghost);
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';

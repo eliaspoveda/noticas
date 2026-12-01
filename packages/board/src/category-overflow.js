@@ -49,6 +49,9 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
     const changed = hiddenIds.size !== nextHidden.size || [...nextHidden].some(id => !hiddenIds.has(id));
     visible = next;
     hiddenIds = nextHidden;
+    // A class instead of `:has(.category-overflow-label:not([hidden]))`, which makes Chrome
+    // restyle the whole page whenever any element is inserted, such as a task moved while dragging.
+    picker.classList.toggle('has-overflow-label', !label.hidden);
     picker.setAttribute('aria-label', label.hidden ? optionsLabel : label.dataset.menuLabel);
     if (label.hidden) picker.dataset.tooltip = optionsLabel;
     else delete picker.dataset.tooltip;

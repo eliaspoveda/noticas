@@ -36,11 +36,6 @@ content_path = "./supabase/templates/recovery.html"
 subject = "Confirm your new Noticas email"
 content_path = "./supabase/templates/email-change.html"
 
-# Caps new accounts per network address (supabase/migrations/20261201000000_sign_up_limits.sql).
-[auth.hook.before_user_created]
-enabled = true
-uri = "pg-functions://postgres/public/noticas_before_user_created"
-
 [local_smtp]
 port = 56424
 sender_name = "Noticas"
@@ -63,10 +58,6 @@ verify_jwt = true
 
 # Called by pg_cron with a shared secret, and by browsers for the public VAPID key.
 [functions.send-reminders]
-verify_jwt = false
-
-# Called by the sign-up form with only the publishable key.
-[functions.existing-account-email]
 verify_jwt = false
 
 [analytics]

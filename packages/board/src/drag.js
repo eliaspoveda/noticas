@@ -277,7 +277,7 @@ function attachReorderDrag({
         onFinish();
         previous.element.classList.remove(placeholder);
       }
-      pulse(12);
+      pulse('move');
       return;
     }
     const inPlace = lists || listTabs;
@@ -312,7 +312,7 @@ function attachReorderDrag({
     if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!rejected) {
       if (!inPlace) onDrop(previous.element.dataset[idKey], index);
-      pulse(12);
+      pulse();
     }
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });

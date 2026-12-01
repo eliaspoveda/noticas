@@ -17,6 +17,7 @@ import { attachTooltips } from './tooltips.js';
 import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
+import { playSound, setSoundsEnabled } from './sounds.js';
 import {
   animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
   captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
@@ -117,7 +118,7 @@ const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)'
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
 const taskOpenSelector = () => narrow.matches ? '[data-action="task.open"]' : '[data-field="title"]';
-const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse };
+const dragFeedback = { reducedMotion: () => reduce.matches, announce, pulse: (sound = 'drop') => { pulse(); playSound(sound); } };
 const app = document.querySelector('#app');
 const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
@@ -1061,7 +1062,10 @@ function undoListMove(banner) {
   if (dispatch({ type: 'list.move', ...move, selectDestination: true }, {
     dismissBanner: banner,
     afterRender: showRestoredList,
-  })) pulse();
+  })) {
+    pulse();
+    playSound('undo');
+  }
 
   function showRestoredList() {
     const board = app.querySelector('#board');
@@ -2330,6 +2334,7 @@ function addTask(listId) {
     const saveDraft = !cancel && Boolean(title);
     if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}) },
       { render: false, message: 'Task added.' })) return;
+    if (saveDraft) playSound('add');
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
@@ -2432,6 +2437,7 @@ function removeEntity(kind, id, returnTo) {
     };
     const index = state.categories.indexOf(cat);
     if (!dispatch({ type: `${kind}.delete`, categoryId: cat.id, listId: list?.id }, { message: banner.message, banner })) return;
+    playSound('delete');
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -2459,10 +2465,10 @@ function deleteCompletedTasks(listId) {
   dialog.querySelector('#confirm-delete').onclick = () => {
     closeDialog(true);
     const banner = { message: p.deletedCompleted(count) };
-    dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
+    if (dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
       message: banner.message, banner,
       focus: `[data-list="${listId}"] [data-action="list.menu"]`,
-    });
+    })) playSound('delete');
   };
 }
 function settingsTrigger() {
@@ -2485,6 +2491,12 @@ function settings(returnAction) {
   focusSettingsRow(returnAction);
   attachThemePicker(dialog);
   attachWeekStartPicker(dialog);
+  dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
+    const saved = setSoundsEnabled(target.checked);
+    dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
+    announce(target.checked ? t.soundsOn : t.soundsOff);
+    if (target.checked) playSound('complete');
+  };
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
@@ -2708,6 +2720,7 @@ function toggleTask(task, completed) {
     return;
   }
   if (completed) pulse();
+  playSound(completed ? 'complete' : 'reopen');
   if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop);
 }
 
@@ -2766,6 +2779,7 @@ function openTaskScreen(card, { addButton, fromHistory = false } = {}) {
       const id = addedId ? uid() : taskId;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
         { render: false, message: 'Task added.' })) return false;
+      playSound('add');
       addedId = id;
       activeListId = destination.id;
       if (keepOpen) {
@@ -2928,8 +2942,12 @@ function deleteTask(card) {
   if (!task) return;
   const banner = { message: p.deleted(task.title), undoAction: 'undo', deletedId: taskId };
   const remove = () => dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '.toast-undo' });
-  if (reduce.matches || !card.isConnected || !card.getClientRects().length) return remove();
+  if (reduce.matches || !card.isConnected || !card.getClientRects().length) {
+    if (remove() !== false) playSound('delete');
+    return;
+  }
   if (card.classList.contains('task-deleting')) return;
+  playSound('delete');
   // The task, and any child tasks going with it, fade out and leave their space empty for a moment; then the tasks
   // below slide up into it. A task deleted from its menu keeps the menu's highlight, so it fades out as one row.
   // The class goes on before the menu closes, so the highlight never drops for a frame in between.
@@ -2976,6 +2994,7 @@ function undo(banner) {
   if (!deleted) return;
   if (!dispatch({ type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner })) return;
   pulse();
+  playSound('undo');
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');
     else categoryManager.querySelector('[data-action="category.manage-close"]').focus();

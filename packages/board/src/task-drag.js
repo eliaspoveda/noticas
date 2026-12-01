@@ -476,7 +476,7 @@ export function attachTaskDrag({
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    if (placed) pulse(12);
+    if (placed) pulse();
   }
   function categoryTabAt(x, y) {
     if (!categoryStrip || !onCategoryOpen || drag.keyboard || drag.touch) return null;
@@ -614,7 +614,7 @@ export function attachTaskDrag({
     };
     settlePrevious = settle;
     settleDragGhost(previous.ghost, rect, reducedMotion, settle, TASK_LANDING_EASING);
-    pulse(12);
+    pulse();
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';

@@ -219,7 +219,7 @@ button {
   touch-action:manipulation;
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
 }
-:where(button,.theme-option,.theme-card,.settings-haptics) {
+:where(button,.theme-option,.theme-card,.settings-toggle) {
   position:relative; isolation:isolate; --hover-highlight-opacity:0
 }
 button:disabled { cursor:default; opacity:.4 }
@@ -1006,7 +1006,7 @@ input.list-title-input[type="text"] {
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-highlight,
-:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.theme-card,.settings-haptics)::after {
+:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
@@ -1042,7 +1042,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
-  .search-history-row,.theme-option,.theme-card,.settings-haptics:has(input:enabled)
+  .search-history-row,.theme-option,.theme-card,.settings-toggle:has(input:enabled)
 ):hover { --hover-highlight-opacity:1 }
 .task-highlight {
   /* Extend over the row's transparent border so adjacent highlights touch with no gap. */
@@ -2028,19 +2028,19 @@ dialog.account-panel-dialog[open].dialog-closing {
   content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:calc(var(--settings-chevron-space) - 6px);
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
-.settings-haptics {
+.settings-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px; padding-block:var(--space-1)
 }
-.settings-haptics:has(input:enabled) { cursor:pointer }
-.settings-haptics small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
+.settings-toggle:has(input:enabled) { cursor:pointer }
+.settings-toggle small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
 .settings-switch {
   display:flex; align-items:center; flex:none; width:40px; height:22px; padding:3px;
   border:1px solid var(--line); border-radius:0; background:var(--hover)
 }
 .settings-switch::before { content:""; width:14px; height:14px; border-radius:0; background:var(--muted) }
-.settings-haptics input:checked+.settings-switch { justify-content:flex-end }
-.settings-haptics input:checked+.settings-switch::before { background:var(--accent-text) }
-:where(:root:not(.pointer-focus)) .settings-haptics input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
+.settings-toggle input:checked+.settings-switch { justify-content:flex-end }
+.settings-toggle input:checked+.settings-switch::before { background:var(--accent-text) }
+:where(:root:not(.pointer-focus)) .settings-toggle input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
 .discard-prompt { background:var(--discard); padding:var(--space-4); border:1px solid var(--discard-line); border-radius:0; margin-top:var(--space-4) }
 .discard-prompt strong { font-size:var(--text-md) }
 .discard-prompt p { font-size:var(--text-sm); color:var(--muted) }
@@ -2423,8 +2423,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .list-head>.task-add-button { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
-  .settings-haptics input:checked+.settings-switch { border-color:Highlight }
-  .settings-haptics input:checked+.settings-switch::before { background:Highlight }
+  .settings-toggle input:checked+.settings-switch { border-color:Highlight }
+  .settings-toggle input:checked+.settings-switch::before { background:Highlight }
   .task-check>span { color:ButtonText; forced-color-adjust:none }
   .completed-toggle::before { border-left-color:ButtonText }
   .category-tab-indicator { background:transparent; outline:1px solid Highlight }

@@ -550,16 +550,8 @@ a { color:inherit; text-underline-offset:3px }
 .password-length.is-met { color:var(--success) }
 .password-length.is-met::before { content:"✓ " / "" }
 .password-field { position:relative }
-/* The text stops short of the eye, even inside forms that set their own padding, and fades out before it, so a long
-   password never runs into the button. The fade takes the colour behind the field, as autofill does. */
+/* The text stops short of the eye, even inside forms that set their own padding. */
 .password-field>input:is([type="password"],[type="text"]) { padding-inline-end:var(--space-12) }
-.password-field::after {
-  content:''; position:absolute; inset-block:2px; inset-inline-end:var(--space-12); width:var(--space-6); pointer-events:none;
-  background:linear-gradient(to right,transparent,var(--signin-autofill-background,var(--paper)))
-}
-dialog .password-field { --signin-autofill-background:var(--panel) }
-.password-field:dir(rtl)::after { background:linear-gradient(to left,transparent,var(--signin-autofill-background,var(--paper))) }
-@media(forced-colors:active) { .password-field::after { display:none } }
 .password-field>input::-ms-reveal { display:none }
 .password-field>.password-toggle {
   position:absolute; inset-inline-end:2px; inset-block-start:50%; translate:0 -50%;

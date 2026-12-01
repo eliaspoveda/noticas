@@ -2484,7 +2484,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
-  .add-task-fab svg { width:28px; height:28px; stroke-width:2.2 }
+  .add-task-fab svg { width:24px; height:24px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
   .add-task-fab:active { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
   /* Out of the way while something is dragged or typed, so it never covers a drop spot or a field. */

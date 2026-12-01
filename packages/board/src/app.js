@@ -2107,15 +2107,18 @@ function closeTaskSearch(restoreFocus = true, { animate = true, onClose } = {}) 
   return true;
 }
 // A new task lands with the add sound's pop: its box springs in and the row glows for a moment.
-function markAddedTasks(ids) {
+// `saved` holds the glow longer, for a task whose sheet just closed: the eye is still coming back to the board.
+function markAddedTasks(ids, { saved = false } = {}) {
   if (reduce.matches) return;
+  const settle = saved ? 'task-saved-settle' : 'task-added-settle';
   for (const id of ids) {
     const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
     if (!card) continue;
     card.classList.add('task-added');
+    card.classList.toggle('task-saved', saved);
     card.addEventListener('animationend', function done(event) {
-      if (event.animationName !== 'task-added-settle') return;
-      card.classList.remove('task-added');
+      if (event.animationName !== settle) return;
+      card.classList.remove('task-added', 'task-saved');
       card.removeEventListener('animationend', done);
     });
   }
@@ -3004,9 +3007,12 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       } else if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
-      else if (isNew) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
-        ?.focus({ preventScroll: true });
-      else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
+      else if (isNew) {
+        // Point out the task the sheet just saved, now that the board is back in view.
+        if (action === 'save' && restored && addedId) markAddedTasks([addedId], { saved: true });
+        app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
+          ?.focus({ preventScroll: true });
+      } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
         // History may change again while the dialog is animating out.
         if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();

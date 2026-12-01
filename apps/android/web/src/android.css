@@ -8,16 +8,7 @@ dialog { inset-block-end:var(--safe-area-bottom); max-height:calc(100dvh - 24px 
 dialog:has(>.compact-dialog) { --compact-dialog-height:calc(100dvh - 24px - var(--safe-area-bottom)) }
 :is(#task-search-screen,#editor:has(>.new-list-page),.task-screen-surface) { padding-bottom:var(--safe-area-bottom) }
 
-.signin-page:not(.signin-landing) {
-  min-height:100dvh; display:grid; place-items:center; padding:24px; padding-bottom:calc(24px + var(--safe-area-bottom)); overflow:auto
-}
-.signin-page:not(.signin-landing):has(>.signin-footer) { grid-template-rows:1fr auto }
-.signin-card {
-  --signin-autofill-background:var(--surface);
-  width:min(100%,380px); padding:24px; border:1px solid var(--line); border-radius:0; background:var(--signin-autofill-background)
-}
-.signin-card h1 { margin:0 0 24px; font-size:26px; font-weight:400 }
-.signin-error:not(:empty) { margin-top:14px; line-height:1.5 }
+.signin-auth { padding-block-end:calc(var(--space-4) + var(--safe-area-bottom)) }
 /* The new-task sheet rides above the keyboard by the keyboard's height less the navigation bar, so it keeps
    the navigation bar's room at its foot, out of sight behind the keyboard. */
 #task-screen.task-sheet:not(.task-sheet-full) > .task-screen-surface { padding-bottom:var(--safe-area-bottom) }

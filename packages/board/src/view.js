@@ -104,6 +104,7 @@ function listNavigationHTML(lists) {
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}</div>
     ${iconButton('list.add', t.addList, 'plus')}
+    ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
   </nav>`;
 }
 
@@ -313,6 +314,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
+      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}</button>` : ''}
       ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}

@@ -468,6 +468,8 @@ export function attachTaskDrag({
       for (const { ghost } of childLandings) removeDragGhost(ghost);
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
+      // The haptic and the drop sound play as the card lands, not when the finger lifts.
+      if (landed && placed) pulse('confirm', 'drop');
       if (nested && previous.element.isConnected) confirmNesting(previous.arrow);
       else previous.arrow.remove();
       if (!previous.element.isConnected) return;
@@ -488,7 +490,6 @@ export function attachTaskDrag({
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
     settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    if (placed) pulse('confirm', 'drop');
   }
   function categoryTabAt(x, y) {
     if (!categoryStrip || !onCategoryOpen || drag.keyboard || drag.touch) return null;
@@ -616,17 +617,17 @@ export function attachTaskDrag({
     for (const card of children) card.classList.add('task-drop-child');
     const rect = sizeGhostToHighlight({ element, highlight: element.querySelector('.task-highlight'), children,
       ghost: previous.ghost });
-    const settle = () => {
+    const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       removeDragGhost(previous.ghost);
       for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
+      if (landed) pulse('confirm', 'drop');
       if (element.contains(document.activeElement)) document.activeElement.blur();
     };
     settlePrevious = settle;
-    settleDragGhost(previous.ghost, rect, reducedMotion, settle, TASK_LANDING_EASING);
-    pulse('confirm', 'drop');
+    settleDragGhost(previous.ghost, rect, reducedMotion, () => settle(true), TASK_LANDING_EASING);
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';

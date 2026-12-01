@@ -14,8 +14,8 @@ export function showTaskScreen({
   reminderHint = '', onReminderSet, closeOnEnter = false,
 }) {
   const isDraft = Boolean(create);
-  // A new task can go to a list in any category, so its picker groups every list under its category.
-  const groups = isDraft && listGroups?.length ? listGroups : null;
+  // A task can go to a list in any category, so its picker groups every list under its category.
+  const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);

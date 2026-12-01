@@ -4,7 +4,11 @@ import { copy as t } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
-export async function showRecoveryCodeSettings({ dialog, open, client, owner }) {
+// `welcome` opens it right after a new account is verified, with a way to skip it for now.
+export async function showRecoveryCodeSettings({ dialog, open, client, owner, welcome = false, close }) {
+  const introText = welcome
+    ? 'Your account is ready. Your password is the only key to your notes, so if you forget it, a recovery code is how you get back in. Create one now and keep it in your password manager.'
+    : 'A recovery code can unlock your notes if you forget your password and lose access to your devices.';
   const content = `
     <div role="status">
       <div id="recovery-code-saved" class="recovery-saved" hidden>
@@ -15,7 +19,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
         </div>
       </div>
     </div>
-    <p id="recovery-code-intro" class="dialog-description">A recovery code can unlock your notes if you forget your password and lose access to your devices.</p>
+    <p id="recovery-code-intro" class="dialog-description">${introText}</p>
     <p id="recovery-code-error" class="danger-text" role="alert" hidden></p>
     <button type="button" id="generate-recovery-code" class="secondary-button" disabled>Create recovery code</button>
     <div id="recovery-code-fields" hidden>
@@ -27,13 +31,16 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
       </div>
       <label class="preference" id="saved-recovery-code"><span>I saved my recovery code</span><input name="savedCode" type="checkbox" required></label>
     </div>`;
-  open(compactDialogHTML(t.recoveryCode, content,
-    '<button type="submit" class="primary-button" hidden disabled>Save recovery code</button>',
+  const skip = welcome ? '<button type="button" id="recovery-not-now" class="text-button">Not now</button>' : '';
+  open(compactDialogHTML(welcome ? t.recoveryCodeWelcome : t.recoveryCode, content,
+    `${skip}<button type="submit" class="primary-button" hidden disabled>Save recovery code</button>`,
     { form: true, wide: true, headerBack: true }));
   const form = dialog.querySelector('form');
   form.method = 'post';
   form.querySelector('#dialog-title').focus();
   const generate = form.querySelector('#generate-recovery-code');
+  const notNow = form.querySelector('#recovery-not-now');
+  if (notNow) notNow.onclick = () => close?.();
   const fields = form.querySelector('#recovery-code-fields');
   const input = form.querySelector('#new-recovery-code');
   const copy = form.querySelector('#copy-recovery-code');
@@ -134,6 +141,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
       generate.hidden = generate.disabled = false;
       generate.textContent = 'Replace recovery code';
       showSaved('Recovery code saved', 'Keep it in your password manager. You’ll need it to unlock your notes if you forget your password.', true);
+      if (notNow) notNow.textContent = 'Done';
       generate.focus();
     } catch {
       if (isOpen()) showError('Couldn’t save your recovery code. Check your connection and try again.');

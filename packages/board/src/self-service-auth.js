@@ -149,20 +149,32 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         if (mismatch) return mismatch;
         const { credentials, wrappingKey } = await newAccountCredentials(address, password);
         if (!isCurrent()) return;
-        const error = await request(async auth => {
+        const { error, exists } = await request(async auth => {
           const result = await auth.signUp({
             email: address, password: credentials.password, options: { data: credentials.data },
           });
           if (result.data.session) {
             await auth.signOut({ scope: 'local' });
-            return new Error('Email confirmation is required');
+            return { error: new Error('Email confirmation is required') };
           }
-          return result.error;
+          // Supabase answers a confirmed address with a user that has no identities, and sends no code.
+          if (['user_already_exists', 'email_exists'].includes(result.error?.code)) return { exists: true };
+          return { error: result.error, exists: !result.error && result.data.user?.identities?.length === 0 };
         });
-        if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
+        if (error) return /new accounts/i.test(error.message) ? t.signUpLimit : errorMessage(error);
+        if (exists) await emailExistingAccount(address);
         if (isCurrent()) verifyEmail(address, wrappingKey);
       },
     });
+  }
+
+  // Tells the address it already has an account. The screen that follows is the same either way,
+  // so the form never reveals whether an account exists.
+  async function emailExistingAccount(email) {
+    const client = createClient();
+    try { await client.functions.invoke('existing-account-email', { body: { email } }); }
+    catch { /* The person can still sign in or reset their password. */ }
+    finally { await client.auth.dispose(); }
   }
 
   function sendResetCode(email) {
@@ -224,7 +236,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           }
           // The code is used up, so if the account can't open here, signing in still works.
           if (wrappingKey) {
-            try { saved = (await openSession(data.session, wrappingKey, isCurrent)).saved; }
+            try { saved = (await openSession(data.session, wrappingKey, isCurrent, { newAccount: type === 'signup' })).saved; }
             catch { /* Fall back to signing in. */ }
           }
           if (!saved && isCurrent()) showSignIn({ email, notice: t.emailVerified });

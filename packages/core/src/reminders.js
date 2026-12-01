@@ -7,7 +7,7 @@
  * @typedef {{ date: string, time?: string, repeat?: ReminderRepeat, next?: string }} Reminder
  */
 
-export const REPEAT_UNITS = ['day', 'week', 'month', 'year'];
+const REPEAT_UNITS = ['day', 'week', 'month', 'year'];
 export const MAX_REPEAT_EVERY = 999;
 export const MAX_REPEAT_COUNT = 999;
 // Reminders without a time arrive at the start of the working day.
@@ -27,7 +27,7 @@ export function isReminderDate(value) {
 }
 
 /** @param {unknown} value */
-export const isReminderTime = value => typeof value === 'string' && timePattern.test(value);
+const isReminderTime = value => typeof value === 'string' && timePattern.test(value);
 
 /** @param {string} date */
 const dayNumber = date => {

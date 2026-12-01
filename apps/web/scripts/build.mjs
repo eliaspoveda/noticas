@@ -21,13 +21,9 @@ if (hosted) {
   const html = authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL);
   const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
-  await copyAuthAssets(output, {
-    supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY,
-    signupEnabled: true,
-    passwordResetEnabled: true,
-  });
+  await copyAuthAssets(output, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY });
   const worker = await readFile('scripts/sw.js', 'utf8');
-  const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2|webp)$/.test(file)).sort();
+  const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets];
   const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
   const hash = createHash('sha256').update(worker).update(html);

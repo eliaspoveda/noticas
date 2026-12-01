@@ -41,12 +41,10 @@ export function authenticatedIndex(html, supabaseUrl) {
       '<script defer src="./src/supabase.js"></script>\n  <script type="module" src="./src/startup.js" data-authenticated></script>');
 }
 
-export function authConfig({ supabaseUrl, publishableKey, signupEnabled = false, passwordResetEnabled = false }) {
+export function authConfig({ supabaseUrl, publishableKey }) {
   return [
     `export const supabaseUrl = ${JSON.stringify(supabaseUrl)};`,
     `export const publishableKey = ${JSON.stringify(publishableKey)};`,
-    `export const signupEnabled = ${signupEnabled === true};`,
-    `export const passwordResetEnabled = ${passwordResetEnabled === true};`,
   ].join('\n') + '\n';
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import { createBackups, exportedWhen } from '../src/backups.js';
 import { createSync, emptyState, parseBackup, workspaceStorageKey } from '../src/core.js';
 import { copy } from '../src/text.js';

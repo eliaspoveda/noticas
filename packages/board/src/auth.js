@@ -1,6 +1,6 @@
 import { aboutHTML } from './about.js';
 import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
-import { supabaseUrl, publishableKey, signupEnabled, passwordResetEnabled } from './auth-config.js';
+import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
   deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
 } from './core.js';
@@ -279,25 +279,23 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
 
   // A forgotten password is reset with an email code on the sign-in page, where this device's saved
   // key keeps the notes unlocked. The code is sent first, so a failure leaves the person signed in.
-  if (passwordResetEnabled) {
-    account.canRecoverNotes = () => trustedDeviceKey(id).then(Boolean, () => false);
-    account.resetPassword = async () => {
-      if (!navigator.onLine) return t.changePasswordOffline;
-      const email = normalizeAccountEmail(account.email || '');
-      if (!email) return passwordErrors.expired;
-      const login = createClient();
-      try {
-        const { error } = await login.auth.resetPasswordForEmail(email);
-        if (error) return error.status === 429 ? t.codeRateLimit : passwordErrors.failed;
-      } catch { return passwordErrors.failed; }
-      finally { await login.auth.dispose(); }
-      // Signing out reloads the app, which reopens the code screen.
-      rememberPendingCode(email, 'recovery');
-      const error = await account.signOut();
-      if (error) forgetPendingCode();
-      return error;
-    };
-  }
+  account.canRecoverNotes = () => trustedDeviceKey(id).then(Boolean, () => false);
+  account.resetPassword = async () => {
+    if (!navigator.onLine) return t.changePasswordOffline;
+    const email = normalizeAccountEmail(account.email || '');
+    if (!email) return passwordErrors.expired;
+    const login = createClient();
+    try {
+      const { error } = await login.auth.resetPasswordForEmail(email);
+      if (error) return error.status === 429 ? t.codeRateLimit : passwordErrors.failed;
+    } catch { return passwordErrors.failed; }
+    finally { await login.auth.dispose(); }
+    // Signing out reloads the app, which reopens the code screen.
+    rememberPendingCode(email, 'recovery');
+    const error = await account.signOut();
+    if (error) forgetPendingCode();
+    return error;
+  };
 
   // The sign-in credential and the password envelope are derived from the email, so the new
   // address gets its own, prepared before the change and saved as soon as both codes are confirmed.
@@ -391,14 +389,13 @@ const signInFields = `
   <div class="signin-fields">
     <label class="field-label" for="email">${t.email}</label>
     <input type="email" id="email" name="email" autocomplete="username" required>
-    ${passwordField({ id: 'password', action: passwordResetEnabled
-      ? `<button type="button" class="text-button credential-forgot" data-self-service="reset">${t.forgotPassword}</button>` : '' })}
+    ${passwordField({ id: 'password',
+      action: `<button type="button" class="text-button credential-forgot" data-self-service="reset">${t.forgotPassword}</button>` })}
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
-const signInSwitch = signupEnabled ? `<p class="signin-switch">${t.newToNoticas}
-  <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>` : '';
-const selfService = signupEnabled || passwordResetEnabled;
+const signInSwitch = `<p class="signin-switch">${t.newToNoticas}
+  <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>`;
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
 // Saves a session just confirmed by a password or an email code, then opens its board in place of the
@@ -441,17 +438,17 @@ function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCr
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
   if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
 
-  const flows = selfService ? selfServiceForms({
+  const flows = selfServiceForms({
     panel: form.closest('[data-auth-panel]'), createClient, showSignIn, deleteVerifiedAccount, openSession: openConfirmedSession,
-  }) : null;
-  if (signupEnabled) form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
-  if (passwordResetEnabled) form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
-  bindSignIn(form, { message, verifyEmail: signupEnabled ? flows.verifyEmail : undefined });
-  if (resume && flows) flows.resumeCode(resume);
+  });
+  form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
+  form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
+  bindSignIn(form, { message, verifyEmail: flows.verifyEmail });
+  if (resume) flows.resumeCode(resume);
   return flows;
 }
 
-function bindSignIn(form, { message = '', verifyEmail } = {}) {
+function bindSignIn(form, { message = '', verifyEmail }) {
   prepareAccountForm(form);
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
@@ -476,7 +473,7 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
       if (!canContinue()) return;
       const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
-      if (verifyEmail && error?.code === 'email_not_confirmed') {
+      if (error?.code === 'email_not_confirmed') {
         verifyEmail(submittedEmail, wrappingKey);
         return;
       }
@@ -507,7 +504,7 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
 const authViewKey = 'noticasAuth';
 function authView() {
   const view = history.state?.[authViewKey];
-  return view === 'sign-in' || (view === 'create' && signupEnabled) ? view : 'landing';
+  return view === 'sign-in' || view === 'create' ? view : 'landing';
 }
 function setAuthView(view, { push = false } = {}) {
   const entry = { ...history.state };
@@ -543,13 +540,11 @@ function goTo(view, details) {
   showSignIn('', details, view);
 }
 
-const landingHTML = () => isAndroid ? androidLandingHTML(signupEnabled) : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
+const landingHTML = () => isAndroid ? androidLandingHTML() : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
       ${landingIntroHTML()}
       <div class="landing-actions">
-        ${signupEnabled
-          ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
-            <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>`
-          : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}${icon('chevron-right')}</button>`}
+        <button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
+        <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>
       </div>
     </div>${landingDemoHTML()}</div>`;
 
@@ -570,7 +565,6 @@ const authPageHTML = notice => `<div class="signin-column">
 
 // A sign-in message or notice skips the landing page and shows Sign in.
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
-  if (view === 'create' && !signupEnabled) view = 'sign-in';
   if (!isAndroid && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';
@@ -650,8 +644,7 @@ if (selectedId) {
     if (result === 'local-data-remains') notice = t.accountDeletedLocalError;
     sessionStorage.removeItem(deletionNoticeKey);
   } catch { /* The sign-in page is still available. */ }
-  // A code screen open before the app reloaded comes back, unless that kind of code is no longer offered.
-  const pending = notice ? null : pendingEmailCode();
-  const resume = pending && (pending.type === 'signup' ? signupEnabled : passwordResetEnabled) ? pending : null;
+  // A code screen open before the app reloaded comes back.
+  const resume = notice ? null : pendingEmailCode();
   showSignIn('', notice ? { notice } : resume ? { resume } : undefined);
 }

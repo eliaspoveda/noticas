@@ -1,4 +1,4 @@
-import { deviceKey, reminderSchedule } from './core.js';
+import { base64url, deviceKey, fromBase64url, reminderSchedule } from './core.js';
 import { pendingReminders } from './reminder-alerts.js';
 
 // Web push reminders reach a browser while Noticas is closed.
@@ -13,12 +13,10 @@ const KEY_CACHE_MS = 24 * 60 * 60 * 1000;
 
 export const webPushSupported = () => 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
 
-const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
 const unpadded = value => value.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
 /** What a schedule depends on, to skip publishing one the server already has. */
-export function scheduleSignature(workspace) {
+function scheduleSignature(workspace) {
   return JSON.stringify(pendingReminders(workspace).map(({ id, title, details, date, time, at }) => [id, title, details, date, time, at]));
 }
 
@@ -134,11 +132,11 @@ export function createReminderPush({ client, owner, receive }) {
     let subscription = await worker.pushManager.getSubscription();
     // A new server key needs a new subscription.
     const current = subscription?.options.applicationServerKey;
-    if (subscription && (!current || encode(current) !== key)) {
+    if (subscription && (!current || base64url(new Uint8Array(current)) !== key)) {
       await subscription.unsubscribe().catch(() => {});
       subscription = null;
     }
-    subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(key) });
+    subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(key) });
     const { keys } = subscription.toJSON();
     const { error } = await client.rpc('noticas_save_push_subscription', {
       p_endpoint: subscription.endpoint, p_p256dh: unpadded(keys.p256dh), p_auth: unpadded(keys.auth),

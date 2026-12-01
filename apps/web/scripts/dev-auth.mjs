@@ -93,5 +93,5 @@ export async function localAuth() {
 
   console.log(`Local test accounts: ${accounts.map(({ email }) => email).join(', ')}`);
   console.log(`Local verification and password reset emails: ${mailpitUrl}`);
-  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY, signupEnabled: true, passwordResetEnabled: true };
+  return { supabaseUrl, publishableKey: PUBLISHABLE_KEY };
 }

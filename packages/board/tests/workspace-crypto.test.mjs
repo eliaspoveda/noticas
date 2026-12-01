@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import {
   initialState, newWorkspaceKey, encryptWorkspace, decryptWorkspace,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,

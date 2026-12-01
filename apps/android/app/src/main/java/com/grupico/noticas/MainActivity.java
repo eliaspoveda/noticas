@@ -342,7 +342,6 @@ public final class MainActivity extends Activity {
                             : path.endsWith(".css") ? "text/css"
                             : path.endsWith(".woff2") ? "font/woff2"
                             : path.endsWith(".svg") ? "image/svg+xml"
-                            : path.endsWith(".webp") ? "image/webp"
                             : path.endsWith(".html") ? "text/html" : "text/plain";
                     return new WebResourceResponse(mime, "UTF-8", 200, "OK",
                             Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff",

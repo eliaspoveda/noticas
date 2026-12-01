@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { createSync } from '../../core/src/sync.js';
 import { encodeWorkspaceData, serializeBackup } from '../../core/src/workspace-backup.js';

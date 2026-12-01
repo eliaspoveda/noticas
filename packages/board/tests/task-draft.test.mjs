@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 import { STORAGE_KEY } from '../src/core.js';
 

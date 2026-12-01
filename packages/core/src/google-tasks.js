@@ -8,8 +8,8 @@ import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './wor
 import { isReminderDate, localDate } from './reminders.js';
 
 // A Takeout download is larger than a Noticas backup: Google adds links and IDs to every task.
-export const MAX_GOOGLE_TASKS_FILE_BYTES = 32 * 1024 * 1024;
-export const GOOGLE_TASKS_CATEGORY = 'Google Tasks';
+const MAX_GOOGLE_TASKS_FILE_BYTES = 32 * 1024 * 1024;
+const GOOGLE_TASKS_CATEGORY = 'Google Tasks';
 const LISTS_PER_CATEGORY = 30;
 const MAX_CATEGORIES = 25;
 const TASKS_PER_LIST = 500;

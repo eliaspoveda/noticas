@@ -1,5 +1,5 @@
 // Generates reproducible random edit histories for the merge stress test.
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 
 export const lists = workspace => workspace.categories.flatMap(category => category.lists.map(list => ({ category, list })));

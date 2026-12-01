@@ -2,7 +2,7 @@
 // nothing made here would be saved, so the board shouldn't invite changes it will throw away.
 
 // Actions that change the workspace or open a surface whose only purpose is changing it.
-export const staleEditActions = new Set([
+const staleEditActions = new Set([
   'category.add', 'category.rename', 'category.delete', 'category.manage',
   'list.add', 'list.rename', 'list.reorder', 'list.menu', 'list.set-sort', 'list.move-picker',
   'list.move-to-category', 'list.delete', 'list.delete-completed', 'list.undo-move',

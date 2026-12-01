@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 /** @typedef {import('../../core/src/reminders.js').ReminderRepeat} ReminderRepeat */
 
 /** @param {string} date */
-const asDate = date => {
+export const asDate = date => {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(year, month - 1, day);
 };
@@ -25,7 +25,7 @@ export const weekdayName = (day, width = 'long') => new Date(2023, 0, 1 + day).t
  * Short date for chips: Today, Tomorrow, Fri, 27 Nov, or 27 Nov 2027. The long form always names the date.
  * @param {string} date @param {Date} [now] @param {boolean} [long]
  */
-export function formatReminderDate(date, now = new Date(), long = false) {
+function formatReminderDate(date, now = new Date(), long = false) {
   const today = localDate(now);
   const offset = daysBetween(today, date);
   if (offset === 0) return 'Today';

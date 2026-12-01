@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { exampleWorkspace } from '../../core/tests/fixtures.mjs';
+import { exampleWorkspace } from './fixtures.mjs';
 import {
   GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, initialState, parseGoogleTasks,
   readGoogleTasksFile, validateState,

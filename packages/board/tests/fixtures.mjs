@@ -1,4 +1,4 @@
-import { emptyState } from '../src/model.js';
+import { emptyState } from '../../core/src/model.js';
 
 export function exampleWorkspace() {
   return {

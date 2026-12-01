@@ -17,8 +17,7 @@ export const landingIntroHTML = () => {
 
 // The Android app's first screen. People get here after choosing the app in the store, so it doesn't pitch the
 // product: the brand sits in the middle and the two ways in sit at the bottom, within reach of a thumb.
-/** @param {boolean} signupEnabled */
-export const androidLandingHTML = signupEnabled => {
+export const androidLandingHTML = () => {
   const [before, highlight, after] = t.landingHeadline;
   return `<div class="android-landing">
   <div class="android-landing-brand">
@@ -26,10 +25,9 @@ export const androidLandingHTML = signupEnabled => {
     <h1>Noticas</h1>
     <p>${before}<em>${highlight}</em>${after}</p>
   </div>
-  <div class="android-landing-actions">${signupEnabled
-    ? `<button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>
-    <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>`
-    : `<button type="button" class="primary-button" data-landing="sign-in">${t.signIn}</button>`}
+  <div class="android-landing-actions">
+    <button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>
+    <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>
   </div>
 </div>`;
 };

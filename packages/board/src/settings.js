@@ -72,9 +72,8 @@ export function settingsHTML({ haptics }) {
     </section>
     <section class="settings-actions">
       <label class="settings-toggle">
-        <span><span id="sounds-label">${t.sounds}</span><small id="sounds-description">${t.soundsDetail}</small></span>
-        <input type="checkbox" role="switch" id="sounds-toggle" class="sr-only" aria-labelledby="sounds-label"
-          aria-describedby="sounds-description" ${soundsEnabled() ? 'checked' : ''}>
+        <span id="sounds-label">${t.sounds}</span>
+        <input type="checkbox" role="switch" id="sounds-toggle" class="sr-only" aria-labelledby="sounds-label" ${soundsEnabled() ? 'checked' : ''}>
         <span class="settings-switch" aria-hidden="true"></span>
       </label>
       <p class="sounds-status theme-status danger-text" role="status"></p>

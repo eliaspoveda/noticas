@@ -60,7 +60,6 @@ export const copy = {
   },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',
-  soundsDetail: `Play soft sounds when you add, complete, move or delete a task. Applies to this ${isAndroid ? 'device' : 'browser'}.`,
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',
   soundsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   haptics: 'Haptic feedback',

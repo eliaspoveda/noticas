@@ -1058,7 +1058,7 @@ input.list-title-input[type="text"] {
   grid-area:1 / 2; z-index:1; border-radius:0;
   margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
-.list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+.list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip>span {
@@ -1560,7 +1560,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
-  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-4); min-height:44px; border-radius:0;
+  /* Extra room on the right keeps the longest row, which sets the menu's width, off the edge. */
+  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-4); min-height:44px; border-radius:0;
   font-size:var(--text-md); gap:var(--space-3); text-align:start; overflow-wrap:anywhere
 }
 /* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps. The tint alone is too faint
@@ -2460,6 +2461,46 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .dialog-actions { margin-top:var(--space-5) }
   .board-empty { padding:0 var(--space-5) }
 }
+/* Phones add tasks from one floating button at the bottom right, where the thumb rests, for the list on screen.
+   Wider screens keep Add task in each list's header, where it's clear which list it adds to. */
+.add-task-fab { display:none }
+.list-navigation>[data-action="list.menu"] { display:none }
+@media(max-width:720px) {
+  body {
+    --fab-height:56px;
+    --fab-bottom:calc(16px + var(--safe-area-bottom));
+    --fab-clearance:calc(var(--fab-bottom) + var(--fab-height) + var(--space-3))
+  }
+  body.has-storage-warning { --fab-bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px) }
+  /* With Add task floating and List options beside the tabs, each list's header row is left empty,
+     so it only shows while the list is being renamed. */
+  main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
+  main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
+  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] { display:inline-flex }
+  .add-task-fab {
+    position:fixed; z-index:3; display:grid; place-items:center;
+    inset-inline-end:max(16px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
+    width:var(--fab-height); height:var(--fab-height); padding:0;
+    border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
+    transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
+  }
+  .add-task-fab svg { width:28px; height:28px; stroke-width:2.2 }
+  .add-task-fab:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+  .add-task-fab:active { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+  /* Out of the way while something is dragged or typed, so it never covers a drop spot or a field. */
+  :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost)) .add-task-fab,
+  main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .add-task-fab {
+    opacity:0; translate:0 8px; pointer-events:none
+  }
+  /* Once a list scrolls, its last task and the Completed toggle can scroll up past the button. */
+  main:has(.add-task-fab) .list[data-overflowing] .list-body {
+    padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+    scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
+  }
+  /* Messages show above the button instead of under it. */
+  body:has(.add-task-fab) > .toast-stack { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+}
+@media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important }
   .board-outgoing,.list-tabs-outgoing { display:none }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { attachTaskDrag } from '../src/task-drag.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
-function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acceptDrop } = {}) {
+function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acceptDrop, ...options } = {}) {
   const saved = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].map(key => [key, globalThis[key]]));
   const target = () => ({
     handlers: new Map(),
@@ -125,6 +125,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
         getAnimations() { return []; },
         animate() { animations++; return { finished: Promise.resolve() }; },
         scrollIntoView() {},
+        remove() { this.parentElement?.children.splice(this.parentElement.children.indexOf(this), 1); this.parentElement = null; },
         insertAdjacentHTML() {
           const child = {
             classList: classes(),
@@ -144,7 +145,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     commits.push(args);
     commitDrop?.(...args);
     return acceptDrop;
-  }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; } });
+  }, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() { pulses++; }, ...options });
   return { board, doc, win, controller, commits, floating, elements, announcements,
     order: () => board.lists.map(list => list.active.querySelectorAll().map(element => element.dataset.task)),
     lift(id) { board.emit('keydown', { target: elements.get(id), key: ' ' }); },
@@ -629,5 +630,89 @@ test('a dropped group keeps its slot highlighted and reveals all rows together a
     assert.equal(parent.classList.contains('task-drop-placeholder'), false);
     assert.equal(child.classList.contains('task-drop-placeholder'), false);
     assert.equal(child.classList.contains('task-drop-child'), false);
+  } finally { f.cleanup(); }
+});
+
+function categoryTab(id) {
+  const classList = { values: new Set(), add(name) { this.values.add(name); }, remove(name) { this.values.delete(name); }, contains(name) { return this.values.has(name); } };
+  return { dataset: { category: id }, classList, closest() { return this; } };
+}
+
+test('holding a task over another category tab hands the floating card to that category', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tab = categoryTab('home');
+  const opened = [];
+  let accept = false;
+  const f = fixture({
+    categoryStrip: { contains: element => element === tab },
+    onCategoryOpen(id, carried) { opened.push({ id, carried }); return accept; },
+  });
+  f.doc.elementFromPoint = (x, y) => y < 80 ? tab : null;
+  try {
+    f.pointer('a2');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 40 });
+    assert.equal(tab.classList.contains('list-drop-target'), true);
+    t.mock.timers.tick(499);
+    assert.equal(opened.length, 0);
+    // Leaving the tab restarts the wait.
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 300 });
+    assert.equal(tab.classList.contains('list-drop-target'), false);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 40 });
+    t.mock.timers.tick(499);
+    assert.equal(opened.length, 0);
+    t.mock.timers.tick(1);
+    assert.equal(opened.length, 1);
+    const [{ id, carried }] = opened;
+    assert.equal(id, 'home');
+    assert.deepEqual([carried.taskId, carried.listId, carried.completed, carried.childCount], ['a2', 'a', false, 0]);
+    assert.ok(carried.ghost);
+    assert.equal(tab.classList.contains('list-drop-target'), false);
+    // The source board is back in order, and the old controller no longer owns the pointer.
+    assert.deepEqual(f.order(), [['a1', 'a2', 'a3'], ['b1'], []]);
+    assert.equal(f.controller.isTracking(), false);
+    assert.equal(f.doc.handlers.get('pointermove').size, 0);
+    // A category that could not open drops the floating card without a write.
+    assert.equal(f.floating.length, 0);
+    assert.equal(f.commits.length, 0);
+
+    accept = true;
+    f.pointer('a1');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 40 });
+    t.mock.timers.tick(500);
+    assert.equal(opened.length, 2);
+    assert.equal(f.floating.length, 1);
+    assert.equal(opened[1].carried.ghost, f.floating[0]);
+  } finally { f.cleanup(); }
+});
+
+test('a resumed drag places its carried card in a list and commits through onCategoryDrop', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const drops = [];
+  let landed = null;
+  const f = fixture({ onCategoryDrop(...args) { drops.push(args); return landed; } });
+  try {
+    // A card from another category: it is not on this board.
+    const card = f.elements.get('b1');
+    f.board.lists[1].active.children.splice(0, 1);
+    card.parentElement = null;
+    const ghost = { dataset: {}, classList: { add() {}, remove() {} }, style: { setProperty() {} }, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+    const carried = { categoryId: 'work', taskId: 'b1', listId: 'b', completed: false, childCount: 0, card, ghost,
+      offsetX: 20, offsetY: 20, x: 360, y: 40, pointerId: 1, mouse: true };
+    assert.equal(f.controller.resume(carried), true);
+    assert.equal(f.controller.isDragging(), true);
+    assert.equal(card.parentElement, null);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: 185 });
+    assert.deepEqual(f.order(), [['a1', 'a2', 'a3'], ['b1'], []]);
+    assert.equal(card.classList.contains('task-drop-placeholder'), true);
+
+    landed = { element: card, children: [] };
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: 185 });
+    assert.equal(drops.length, 1);
+    assert.equal(drops[0][0], carried);
+    assert.deepEqual(drops[0].slice(1), ['b', 0, false, null]);
+    assert.equal(f.commits.length, 0);
+    assert.equal(card.classList.contains('task-drop-placeholder'), false);
+    assert.equal(f.controller.isTracking(), false);
+    assert.equal(f.pulses(), 1);
   } finally { f.cleanup(); }
 });

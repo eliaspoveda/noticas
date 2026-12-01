@@ -35,6 +35,7 @@ export const copy = {
   undoLatestListMove: 'Undo the most recent move for this list first.',
   undoListMoveMissingCategory: 'Restore the original category before undoing this move.',
   undoListMoveMissingList: 'The list must be in the category it was moved to before you can undo this move.',
+  undoTaskMoveMissing: 'The task must be in the list it was moved to before you can undo this move.',
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License',
   noticasLicense: 'GNU AGPL-3.0', sourceCode: 'Source code', sourceCodeLink: 'github.com/eliaspoveda/noticas',
   deviceSettings: 'Device',
@@ -199,6 +200,7 @@ export const phrases = {
   dragTask: title => `Move task: ${title}`,
   taskGroupPickedUp: count => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
   taskMoved: list => `Task moved to ${list}.`,
+  taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`,
 };

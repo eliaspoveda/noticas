@@ -377,8 +377,10 @@ export function transition(current, action) {
     }
     case 'task.delete': if (item) remove('task', list.tasks, item, { categoryId: category.id, listId: list.id }); break;
     case 'task.move': {
-      const destination = category?.lists.find(c => c.id === action.toListId);
+      const destinationCategory = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
+      const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
+      if (action.selectDestination) state.selectedId = destinationCategory.id;
       const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);

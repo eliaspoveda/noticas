@@ -563,6 +563,33 @@ test('moving a task from its editor carries its open and completed subtasks to t
   assert.ok(validateState(workspace));
 });
 
+test('task moves can carry a task and its subtasks into a list in another category', () => {
+  const original = exampleWorkspace();
+  const add = { type: 'task.subtask.add', listId: 'today', taskId: 'draft' };
+  let workspace = act(original, { ...add, id: 'child', title: 'Open subtask' });
+  workspace = act(workspace, { ...add, id: 'done', title: 'Completed subtask' });
+  workspace = act(workspace, { type: 'task.toggle', listId: 'today', taskId: 'done' });
+  const move = { type: 'task.move', categoryId: 'work', listId: 'today', taskId: 'draft', toCategoryId: 'personal',
+    toListId: 'home', index: 0, withSubtasks: true };
+  assert.deepEqual(act(workspace, { ...move, toCategoryId: 'missing' }), workspace);
+  assert.deepEqual(act(workspace, { ...move, toListId: 'ideas' }), workspace);
+  const moved = act(workspace, move);
+  assert.equal(moved.selectedId, 'work');
+  assert.deepEqual(moved.categories[0].lists[0].tasks.map(task => task.id), ['review']);
+  const home = moved.categories[1].lists[0];
+  assert.deepEqual(home.tasks.map(task => task.id), ['draft', 'child', 'done']);
+  assert.equal(groupTasks(home.tasks).parents.get('child'), 'draft');
+  assert.deepEqual(completedTasks(home.tasks).map(task => task.id), ['done']);
+  assert.ok(validateState(moved));
+
+  const single = act(original, { ...move, taskId: 'review', withSubtasks: false, selectDestination: true });
+  assert.equal(single.selectedId, 'personal');
+  assert.deepEqual(single.categories[1].lists[0].tasks, [original.categories[0].lists[0].tasks[1]]);
+  const back = act(single, { ...move, categoryId: 'personal', listId: 'home', taskId: 'review', toCategoryId: 'work',
+    toListId: 'today', index: 1, withSubtasks: false, selectDestination: true });
+  assert.deepEqual(back, original);
+});
+
 test('reordering a parent moves its active children as a block and keeps completed children linked', () => {
   const workspace = exampleWorkspace();
   const list = workspace.categories[0].lists[0];

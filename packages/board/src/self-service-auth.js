@@ -72,7 +72,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
-  function render({ title, description = '', fields, submit, action, email, resend, back, leave }) {
+  // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
+  function render({ title, description = '', fields, submit, action, email, resend, back, leave, switchTo }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -82,13 +83,16 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       </div>`;
     const submitHTML = `<button type="submit" class="primary-button">${submit}</button>`;
     const resendHTML = resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : '';
-    panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
-      <h2 id="auth-title" tabindex="-1">${title}</h2>
-      ${body}${submitHTML}
-      <div class="signin-auth-actions">
+    const leaveHTML = switchTo
+      ? `<p class="signin-switch">${switchTo.prompt}
+        <button type="button" class="text-button" data-auth-back data-auth-switch>${switchTo.label}</button></p>`
+      : `<div class="signin-auth-actions">
         <button type="button" class="text-button" data-auth-back>${leave?.label ?? t.backToSignIn}</button>
         ${resendHTML}
-      </div>
+      </div>`;
+    panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
+      <h1 id="auth-title" tabindex="-1">${title}</h1>
+      ${body}${submitHTML}${leaveHTML}
     </form>`;
     const form = panel.querySelector('form');
     prepareAccountForm(form);
@@ -134,14 +138,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         status.textContent = t.codeResent;
       });
     }
-    form.querySelector('h2').focus();
+    form.querySelector('h1').focus();
     return form;
   }
 
-  function createAccount(email, { leave } = {}) {
+  function createAccount(email, { leave, switchTo } = {}) {
     render({ title: t.createAccount, description: t.createAccountIntro,
       fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
-      submit: t.createAccount, email, leave,
+      submit: t.createAccount, email, leave, switchTo,
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;

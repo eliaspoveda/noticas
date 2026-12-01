@@ -360,23 +360,44 @@ a { color:inherit; text-underline-offset:3px }
   .android-landing-brand h1 { font-size:var(--text-3xl) }
   .android-landing-actions button { min-height:48px }
 }
-/* Sign in and Create account open over the landing page: a floating panel, or the whole screen on phones. */
-dialog.signin-panel {
-  width:min(420px,calc(100vw - 32px)); padding:var(--space-7); border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
-  --signin-autofill-background:var(--panel)
-}
-dialog.signin-panel h2 { margin:0 0 var(--space-4); padding-inline-end:var(--space-10); font-size:var(--text-2xl); font-weight:500 }
-dialog.signin-panel h2:focus { outline:none }
-.signin-panel-close { position:absolute; inset:16px 16px auto auto; width:44px; min-width:44px; height:44px; border-radius:0 }
-.signin-panel-logo { display:block; width:32px; height:32px; margin-block-end:var(--space-4) }
-/* The landing page blurs away behind the panel, so the form is all that reads. */
-dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blur(6px) }
+/* Sign in, Create account and their code screens: a page of their own with one narrow column, the same on every screen
+   size. The column sits in the middle of tall screens, and near the top of phones so the keyboard leaves it in view. */
+.signin-auth { --signin-autofill-background:var(--surface); padding-block:var(--space-6) var(--space-2); background:var(--surface) }
+.signin-column { display:grid; gap:var(--space-10); width:min(100%,360px); margin:auto; padding-block:var(--space-4) }
 @media (width <= 600px) {
-  dialog.signin-panel {
-    width:100%; max-width:none; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; box-shadow:none;
-    padding:calc(var(--space-6) + env(safe-area-inset-top)) calc(var(--space-5) + env(safe-area-inset-right)) calc(var(--space-6) + env(safe-area-inset-bottom)) calc(var(--space-5) + env(safe-area-inset-left))
-  }
-  .signin-panel-close { inset-block-start:calc(12px + env(safe-area-inset-top)); inset-inline-end:calc(8px + env(safe-area-inset-right)) }
+  .signin-auth { padding-block-start:calc(var(--space-4) + env(safe-area-inset-top)) }
+  .signin-column { gap:var(--space-8); margin-block:0 auto; padding-block:0 }
+}
+.signin-home {
+  width:fit-content;
+  min-height:44px; margin-inline-start:calc(-1 * var(--space-2)); padding-inline:var(--space-2); color:var(--ink);
+  font-family:inherit; font-size:var(--text-xl); font-weight:600
+}
+.signin-home img { width:24px; height:24px }
+.signin-home:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.signin-auth h1 { margin:0 0 var(--space-6); font-size:var(--text-3xl); line-height:1.15; letter-spacing:0; font-weight:700 }
+.signin-auth h1:focus { outline:none }
+.signin-auth h1:has(+.signin-hint) { margin-block-end:var(--space-2) }
+.signin-auth h1+.signin-hint { margin:0 0 var(--space-6) }
+/* Each label sits close to its field, and the fields sit apart, so each pair reads as one. */
+.signin-auth .field-label { display:block; margin:0 0 var(--space-2); font-weight:600 }
+.signin-auth .field-label-row { margin:0 0 var(--space-2) }
+.signin-auth .signin-fields :is(input,.password-field,.signin-hint,.preference)+:is(.field-label,.field-label-row,.preference) { margin-top:var(--space-5) }
+.signin-auth .signin-fields .password-field+.signin-hint { margin:var(--space-2) 0 0; font-size:var(--text-sm) }
+.signin-auth .signin-fields>.signin-hint[role="status"]:not(:empty) { margin-top:var(--space-3) }
+/* Like the landing page's Create account, the form's one action is filled, so it reads before the links around it. */
+.signin-auth .signin-form .primary-button {
+  min-height:48px; margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
+  font-size:var(--text-lg); font-weight:600
+}
+.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+.signin-auth .signin-form .primary-button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+@media(forced-colors:active) {
+  .signin-auth .signin-form .primary-button { border-color:ButtonText }
+}
+.signin-switch { margin:var(--space-6) 0 0; color:var(--muted); text-align:center }
+.signin-switch .text-button {
+  min-height:44px; padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
 }
 /* The sample board. Wide windows show it beside the text, and medium ones below it. Phones show its corner at a legible
    size, the first list with the next one peeking in, filling the space under the text so the page stays one screen
@@ -537,7 +558,6 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 }
 .signin-form .primary-button { width:100%; min-height:44px; margin-top:var(--space-5) }
 .signin-error:not(:empty) { margin-top:var(--space-3); line-height:1.5 }
-.self-service-form h2 { margin:0 0 var(--space-3); font-size:var(--text-2xl) }
 .signin-hint { margin:var(--space-2) 0; color:var(--muted); line-height:1.5; overflow-wrap:anywhere }
 .signin-hint:empty { margin:0 }
 .signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-1) var(--space-3); margin-top:var(--space-2) }

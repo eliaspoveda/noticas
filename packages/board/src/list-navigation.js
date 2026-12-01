@@ -173,7 +173,7 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
   return { cancel, dispose, reveal, sync, handleClick, handleKey };
 }
 
-// onStep runs when swiping the board, or carrying a task across it, brings another list into view.
+// onStep runs when a swipe lands on another list, or carrying a task across the board brings another list into view.
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}) {
   const tabs = [...strip.querySelectorAll('.list-tab')];
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
@@ -256,7 +256,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const between = before && after && start < scroll && scroll < end;
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
-    if (previous && nearest && nearest !== previous) onStep();
+    if (preview && previous && nearest && nearest !== previous) onStep();
     if (preview) markDragTab(nearest);
     else markCurrent(nearest);
 
@@ -356,6 +356,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       markCurrent(tab, remember);
       return;
     }
+    swipeFrom = null;
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
     if (animateSelection && previous === tab && motion) return;
@@ -397,8 +398,128 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     move(started);
   }
 
+  // On phones a touch swipe moves the board itself instead of native scroll snapping, which settles
+  // slowly. The board follows the finger, then glides to the next list, and onStep runs as it lands.
+  const phone = matchMedia('(max-width:720px)');
+  const flickSpeed = .3;
+  let swipe;
+  let swipeFrom = null;
+  let suppressClick = false;
+  const listPositions = () => {
+    const limit = scrollLimit();
+    return tabs.map(tab => Math.min(offset(tab), limit));
+  };
+  const nearestIndex = (positions, scroll) => positions.reduce((best, position, index) =>
+    Math.abs(position - scroll) < Math.abs(positions[best] - scroll) ? index : best, 0);
+
+  function startSwipe(event) {
+    swipe = null;
+    if (!phone.matches || event.pointerType === 'mouse' || !event.isPrimary || tabs.length < 2
+        || strip.inert || board.classList.contains('drag-active')) return;
+    const positions = listPositions();
+    // A swipe that catches a gliding board still counts from the list it left.
+    const caught = swipeFrom !== null;
+    const from = swipeFrom ?? nearestIndex(positions, board.scrollLeft);
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, from, positions, caught, active: false, samples: [] };
+    // Keep scroll snapping from pulling a caught board to a list while the finger rests on it.
+    if (caught) board.classList.add('list-swiping');
+  }
+
+  function moveSwipe(event) {
+    if (!swipe || event.pointerId !== swipe.id) return;
+    if (!swipe.active) {
+      const dx = event.clientX - swipe.x;
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(event.clientY - swipe.y)
+          || board.classList.contains('drag-active')) return;
+      swipe.active = true;
+      swipe.x = event.clientX;
+      swipe.scroll = board.scrollLeft;
+      board.classList.add('list-swiping');
+    }
+    const { positions, from } = swipe;
+    // One swipe moves at most one list, as scroll-snap-stop did.
+    const min = positions[Math.max(0, from - 1)];
+    const max = positions[Math.min(positions.length - 1, from + 1)];
+    board.scrollLeft = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
+    swipe.samples.push({ time: event.timeStamp, x: event.clientX });
+    while (swipe.samples.length > 2 && event.timeStamp - swipe.samples[0].time > 100) swipe.samples.shift();
+  }
+
+  function endSwipe(event) {
+    if (!swipe || event.pointerId !== swipe.id) return;
+    const ended = swipe;
+    swipe = null;
+    if (!ended.active) {
+      // A board caught mid-glide and let go without a swipe settles on the nearest list.
+      if (ended.caught) glide(ended.from, nearestIndex(ended.positions, board.scrollLeft), 0);
+      return;
+    }
+    if (event.type === 'pointerup') {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
+    const { positions, from, samples } = ended;
+    const first = samples[0];
+    const last = samples.at(-1);
+    const elapsed = last && last.time - first.time;
+    // Positive when the board moves toward later lists.
+    const velocity = elapsed > 0 && event.timeStamp - last.time < 100 ? (first.x - last.x) / elapsed : 0;
+    const moved = board.scrollLeft - positions[from];
+    let target = from;
+    if (Math.abs(velocity) > flickSpeed) {
+      if (Math.sign(velocity) === Math.sign(moved)) target = from + Math.sign(velocity);
+    } else if (Math.abs(moved) > board.clientWidth * .3) {
+      target = from + Math.sign(moved);
+    }
+    target = Math.max(0, Math.min(positions.length - 1, target));
+    glide(from, target, velocity);
+  }
+
+  function land(from, target) {
+    swipeFrom = null;
+    cancel();
+    board.classList.remove('list-swiping');
+    sync();
+    if (tabs[target] !== tabs[from]) onStep();
+  }
+
+  function glide(from, target, velocity) {
+    const end = listPositions()[target];
+    const start = board.scrollLeft;
+    const distance = end - start;
+    if (!distance || reducedMotion()) {
+      board.scrollLeft = end;
+      return land(from, target);
+    }
+    // Carry on at the release speed when it heads the same way: an ease-out cubic starts at 3 × distance / duration.
+    const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
+    const duration = Math.max(90, Math.min(180, speed ? 3 * Math.abs(distance) / speed : 180));
+    const started = performance.now();
+    swipeFrom = from;
+    board.classList.add('list-switching');
+    board.classList.remove('list-swiping');
+    motion = {};
+    function step(now) {
+      const time = Math.min(1, Math.max(0, (now - started) / duration));
+      board.scrollLeft = mix(start, end, 1 - (1 - time) ** 3);
+      if (time === 1) return land(from, target);
+      syncPosition(board.scrollLeft, scrollLimit());
+      motion.frame = requestAnimationFrame(step);
+    }
+    motion.frame = requestAnimationFrame(step);
+  }
+
   board.addEventListener('scroll', sync, { passive: true });
   board.addEventListener('pointerdown', interrupt, { capture: true, passive: true });
+  board.addEventListener('pointerdown', startSwipe, { passive: true });
+  board.addEventListener('pointermove', moveSwipe, { passive: true });
+  board.addEventListener('pointerup', endSwipe, { passive: true });
+  board.addEventListener('pointercancel', endSwipe, { passive: true });
+  board.addEventListener('click', event => {
+    if (!suppressClick) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   strip.addEventListener('touchmove', interrupt, { passive: true });
   for (const element of [board, strip]) element.addEventListener('wheel', interrupt, { passive: true });
 

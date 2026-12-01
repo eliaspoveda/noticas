@@ -812,7 +812,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   scrollbar-width:none
 }
 .board::-webkit-scrollbar { display:none }
-.board:not(.drag-active,.list-switching,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
+.board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 .list-tabs-outgoing { margin:0 }
 .board-navigation {
@@ -2255,7 +2255,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Line the column edges and their content up with the topbar. */
     --list-inset:var(--space-3)
   }
-  .board { --board-side-padding:var(--board-gutter) }
+  /* list-navigation.js moves the board for horizontal touch swipes. */
+  .board { --board-side-padding:var(--board-gutter); touch-action:pan-y pinch-zoom }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }

@@ -29,6 +29,15 @@ export function showTaskScreen({
   dialog.classList.add('task-sheet');
   dialog.classList.toggle('task-sheet-full', !isDraft);
   dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
+  // A new task's sheet keeps its reminder and Save on one row along the bottom, by the keyboard,
+  // so the button doesn't take a row of its own from the fields being typed into.
+  const reminderHTML = `
+        <div class="task-screen-reminder">
+          <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
+            ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
+          </button>
+          ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
+        </div>`;
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
@@ -47,12 +56,7 @@ export function showTaskScreen({
           ${icon('notes')}
           <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
         </label>
-        <div class="task-screen-reminder">
-          <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
-            ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
-          </button>
-          ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
-        </div>
+        ${isDraft ? '' : reminderHTML}
         <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
@@ -67,7 +71,10 @@ export function showTaskScreen({
         ${workspaceLimitHTML}
       </div>
       ${storageWarningHTML('task-screen-warning')}
-      ${isDraft ? button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')
+      ${isDraft ? `<div class="task-screen-footer">
+        ${reminderHTML}
+        ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
+      </div>`
     : button('task.toggle-screen', task.done ? t.markUncompleted : t.markCompleted, null, 'primary-button fullscreen-primary-action')}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">

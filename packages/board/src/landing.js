@@ -34,8 +34,8 @@ export const androidLandingHTML = signupEnabled => {
 </div>`;
 };
 
-// A small board drawn from the theme's colours, so it matches whichever theme is on. It plays itself, adding and
-// completing tasks and switching categories. It is a picture of the board, not one to use: it can do far less than the
+// A small board drawn from the theme's colours, so it matches whichever theme is on. It plays itself, adding,
+// completing and deleting tasks, switching categories, and carrying a task onto another category's tab. It is a picture of the board, not one to use: it can do far less than the
 // real board, so visitors only watch it.
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
@@ -71,7 +71,14 @@ const rowTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: /** 
 // again as a margin, carrying the rows past their place.
 const shownRow = { marginBlockEnd: '0px', clipPath: 'inset(0)' };
 const hiddenRow = height => ({ marginBlockEnd: `-${height}px`, clipPath: 'inset(0 0 100%)' });
-const moveRow = (row, frames) => row.animate(frames, rowTiming).finished.catch(() => {});
+const moveRow = (row, frames, timing = rowTiming) => row.animate(frames, timing).finished.catch(() => {});
+// A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
+const deleteFade = { duration: 220, easing: 'ease-out', fill: /** @type {const} */ ('forwards') };
+const deleteGap = 160;
+const deleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: /** @type {const} */ ('both') };
+// A tab opens when a dragged task is held over it for about half a second.
+const tabHold = 550;
+const lift = 'scale(1.04)';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
@@ -124,6 +131,72 @@ export function startLandingDemo(root) {
     counter.querySelector('span').textContent = p.completed(list.done);
   }
 
+  // The demo deletes a task the way the board does: it fades out with its highlight, leaves its space empty for a
+  // moment, and then the tasks below slide up.
+  async function deleteTask(listIndex, position) {
+    const row = listElement(listIndex)?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)')[position];
+    if (!row) return;
+    row.classList.add('pressing');
+    await sleep(500);
+    await row.animate({ opacity: [1, 0] }, deleteFade).finished.catch(() => {});
+    await sleep(deleteGap);
+    const list = lists()[listIndex];
+    list.tasks = list.tasks.filter(task => task.id !== Number(row.dataset.demoTask));
+    if (!row.isConnected) return;
+    await moveRow(row, [shownRow, hiddenRow(row.offsetHeight)], deleteSlide);
+    row.remove();
+  }
+
+  // The demo picks a task up, carries it onto another category's tab, waits there until the category opens, and drops
+  // the task at the top of one of its lists. The floating card sits on the frame, so it stays while the board changes.
+  async function carryToCategory(listIndex, position, categoryIndex, targetIndex) {
+    const row = listElement(listIndex)?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)')[position];
+    const tab = tabs[categoryIndex];
+    if (!row || !tab) return;
+    row.classList.add('pressing');
+    await sleep(350);
+    const shot = /** @type {HTMLElement} */ (root.querySelector('.landing-shot'));
+    const ghost = /** @type {HTMLElement} */ (row.cloneNode(true));
+    ghost.classList.replace('pressing', 'landing-demo-ghost');
+    ghost.style.width = `${row.offsetWidth}px`;
+    shot.append(ghost);
+    // Positions are measured on screen, then turned into the card's own pixels, which zoom can make larger.
+    const scale = ghost.getBoundingClientRect().width / ghost.offsetWidth || 1;
+    const spot = (element, x = 0, y = 0) => {
+      const frame = shot.getBoundingClientRect(), box = element.getBoundingClientRect();
+      return `translate(${(box.left - frame.left) / scale + x}px, ${(box.top - frame.top) / scale + y}px)`;
+    };
+    const glide = async (from, to, duration, easing = 'cubic-bezier(.4,0,.2,1)') => {
+      await ghost.animate({ transform: [from, to] }, { duration, easing, fill: 'forwards' }).finished.catch(() => {});
+      ghost.style.transform = to;
+    };
+    const start = spot(row);
+    row.classList.remove('pressing');
+    row.classList.add('landing-demo-slot');
+    await glide(start, `${start} ${lift}`, 120);
+    // The card hangs just under the tab, held by its top corner, so the tab stays in sight as it lights up.
+    const overTab = `${spot(tab, tab.offsetWidth / 2 - 20, tab.offsetHeight - 10)} ${lift}`;
+    await glide(`${start} ${lift}`, overTab, 700);
+    tab.classList.add('landing-demo-drop-target');
+    await sleep(tabHold);
+    await whilePaused();
+    const list = lists()[listIndex];
+    const task = list.tasks.find(item => item.id === Number(row.dataset.demoTask));
+    list.tasks = list.tasks.filter(item => item !== task);
+    tab.classList.remove('landing-demo-drop-target');
+    showCategory(categoryIndex, true);
+    const slot = fromHTML(taskHTML(task));
+    slot.classList.add('landing-demo-slot');
+    listElement(targetIndex).querySelector('ul').prepend(slot);
+    await sleep(250);
+    void moveRow(slot, [hiddenRow(slot.offsetHeight), shownRow]);
+    await glide(overTab, `${spot(slot)} ${lift}`, 520);
+    await glide(`${spot(slot)} ${lift}`, spot(slot), 160);
+    ghost.remove();
+    slot.classList.remove('landing-demo-slot');
+    categories[categoryIndex][targetIndex].tasks.unshift(task);
+  }
+
   // A new task typed into the top of a list, behind a block cursor.
   async function typeTask(listIndex, title) {
     const row = fromHTML(`<li class="landing-demo-task landing-demo-draft">
@@ -149,13 +222,14 @@ export function startLandingDemo(root) {
     const [first, second] = t.landingDemo.typed;
     const steps = [
       [1200, () => typeTask(0, first)],
-      [600, () => tick(0, 2)],
+      [600, () => tick(0, 3)],
       [500, () => tick(1, 0)],
+      [900, () => carryToCategory(0, 2, 2, 0)],
+      [1100, () => typeTask(0, second)],
+      [500, () => tick(1, 1)],
       [1500, () => showCategory(1, true)],
-      [1000, () => tick(0, 1)],
-      [1500, () => showCategory(2, true)],
-      [800, () => typeTask(0, second)],
-      [500, () => tick(1, 0)],
+      [900, () => deleteTask(0, 1)],
+      [700, () => tick(0, 0)],
       [2400, () => { categories = sampleBoard(); showCategory(0, true); }],
     ];
     for (;;) {

@@ -14,13 +14,13 @@ import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
+import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { attachTaskDrag } from './task-drag.js';
 import {
   animateClosedInlineDetails, animateInlineDetails, animateSavedTaskDraft, animateTaskRows,
   captureListTabs, collapseInlinePanel, inlineDetailsLayout, inlineEditCloseTiming, inlineEditTiming, listFadeDuration,
-  growInSubtaskRow, listSlideTiming, reduce, slideListTabs, taskMoveTiming,
+  growInSubtaskRow, listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
   reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
 import { workspaceChanges } from './sync-changes.js';
@@ -216,11 +216,14 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const compact = compactCategories();
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
+    // The tasks below a deleted one, and the Completed section, slide up into its place.
+    : action.type === 'task.delete' ? `[data-list="${CSS.escape(action.listId)}"] :is([data-task],.completed-section)`
     : undoKind === 'task' ? '[data-task]'
     : deletingList && !compact ? '.list, .board-add-list'
     : transferringList || deletingList || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab:not([hidden])' : null;
-  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action;
+  const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action
+    || (el.matches('.completed-section') ? `completed-${el.closest('[data-list]').dataset.list}` : undefined);
   const animateLayout = render && layoutSelector && !reduce.matches;
   const restoringList = undoKind === 'list' && compact;
   const animateListSlide = deletingList || (restoringList && undone.categoryId === state.selectedId);
@@ -307,6 +310,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
           : sortingTasks
             ? { duration: Math.min(720, 520 + Math.abs(old.top - rect.top) * .35),
               delay: Math.min(72, index * 9), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }
+            : action.type === 'task.delete' ? taskDeleteSlide
             : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
@@ -653,7 +657,8 @@ function watchInlineEdit(inputs, finish, onEnter) {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === 'Escape') finish({ cancel: true, focus: true });
+      // Escape saves like clicking away, then keeps focus on what was edited.
+      if (event.key === 'Escape') finish({ escape: true });
       else if (!onEnter?.()) finish({ submit: true });
     }, { signal });
   }
@@ -762,7 +767,7 @@ function watchInlineReminder(card, events, finish, { title, reminder, save }) {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      finish({ cancel: true, focus: true });
+      finish({ escape: true });
     }, { signal });
     // Tabbing away from the reminder row finishes the edit like leaving its fields.
     control.addEventListener('blur', () => setTimeout(() => {
@@ -847,7 +852,7 @@ function editTaskField(trigger) {
     titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
     announce(message);
   };
-  function finish({ cancel = false, focus = false, submit = false } = {}) {
+  function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder moves focus into its picker; the edit stays open until it closes.
     if (reminderPickerOpen()) return;
@@ -857,7 +862,8 @@ function editTaskField(trigger) {
     const invalid = !cancel && !value;
     const details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks?.() ?? [];
-    if (invalid && (focus || submit || details !== latest.details || subtasks.length)) {
+    // Escape with the title cleared keeps the previous title, so it can always close the edit.
+    if (invalid && !escape && (focus || submit || details !== latest.details || subtasks.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
@@ -906,6 +912,7 @@ function editTaskField(trigger) {
     const chip = pillBefore && card.querySelector('.reminder-chip');
     if (chip) glideFrom(chip, pillBefore, chip.querySelector('svg'));
     if (submit && childCard) childCard.querySelector('[data-field="title"]')?.focus();
+    else if (escape) focusQuietly(card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'));
     else if (focus) (card.querySelector(`[data-field="${field}"]`) || card.querySelector('[data-field="title"]'))?.focus({ preventScroll: true });
     if (cancel) announce(t.inlineCancelled);
   }
@@ -2256,7 +2263,7 @@ function editListTitle(listId, { added = false } = {}) {
   input.setAttribute('aria-label', t.listName);
   input.setAttribute('aria-describedby', 'inline-edit-help');
 
-  function finish({ cancel = false, submit = false } = {}) {
+  function finish({ cancel = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
     if (!cancel && name && name !== original) {
@@ -2270,9 +2277,10 @@ function editListTitle(listId, { added = false } = {}) {
     activeInlineEdit = null;
     events.abort();
     input.replaceWith(title);
-    if (cancel || (submit && compactCategories())) {
+    if (cancel || escape || (submit && compactCategories())) {
       const focus = compactCategories() ? menuButton : title;
-      focus.focus({ preventScroll: true });
+      if (escape) focusQuietly(focus);
+      else focus.focus({ preventScroll: true });
     }
   }
 
@@ -2308,13 +2316,14 @@ function addTask(listId) {
   const reminderClear = draft.querySelector('.task-inline-reminder-clear');
   let reminder = null;
   renderReminderButton(reminderButton, reminder, reminderClear);
-  function finish({ cancel = false, focus = false, submit = false } = {}) {
+  function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder moves focus into its picker; the draft stays open until it closes.
     if (reminderPickerOpen()) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
-    if (!cancel && !title && (submit || details || subtasks.length)) {
+    // Escape on an untitled draft closes it, as there is nothing to save without a title.
+    if (!cancel && !escape && !title && (submit || details || subtasks.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
@@ -2344,11 +2353,15 @@ function addTask(listId) {
         animateSavedTaskDraft(card, last, before);
       }
       refreshSortedTaskCards(listId);
-      if (focus) activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`)?.focus({ preventScroll: true });
+      const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
+      if (escape) focusQuietly(saved);
+      else if (focus) saved?.focus({ preventScroll: true });
     } else {
       draftCard.classList.remove('task-editing', 'task-edit-panel');
       collapseInlinePanel(draft, () => draft.remove());
-      if (focus || submit) document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`)?.focus({ preventScroll: true });
+      const addButton = document.querySelector(`[data-list="${listId}"] [data-action="task.add"]`);
+      if (escape) focusQuietly(addButton);
+      else if (focus || submit) addButton?.focus({ preventScroll: true });
       if (cancel) announce(t.inlineCancelled);
     }
   }
@@ -2388,7 +2401,7 @@ function addTask(listId) {
     control.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
-      finish({ cancel: true, focus: true });
+      finish({ escape: true });
     }, { signal: events.signal });
     // Tabbing away from the reminder row finishes the draft like leaving its fields.
     control.addEventListener('blur', () => setTimeout(() => {
@@ -2910,10 +2923,51 @@ function openReminderPicker(card, trigger) {
 function deleteTask(card) {
   if (!card) return;
   const { task: taskId, listId } = card.dataset;
-  const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const list = current()?.lists.find(item => item.id === listId);
+  const task = list?.tasks.find(item => item.id === taskId);
   if (!task) return;
   const banner = { message: p.deleted(task.title), undoAction: 'undo', deletedId: taskId };
-  dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '.toast-undo' });
+  const remove = () => dispatch({ type: 'task.delete', listId, taskId }, { message: banner.message, banner, focus: '.toast-undo' });
+  if (reduce.matches || !card.isConnected || !card.getClientRects().length) return remove();
+  if (card.classList.contains('task-deleting')) return;
+  // The task, and any child tasks going with it, fade out and leave their space empty for a moment; then the tasks
+  // below slide up into it. A task deleted from its menu keeps the menu's highlight, so it fades out as one row.
+  // The class goes on before the menu closes, so the highlight never drops for a frame in between.
+  if (card.classList.contains('task-menu-open')) card.classList.add('task-delete-held');
+  closeMenu(false);
+  const listElement = card.closest('.list');
+  // The row that comes under a still pointer lights up only once the tasks have settled.
+  listElement.classList.add('layout-settling');
+  const cards = [card, ...taskChildren(list.tasks, taskId)
+    .map(child => listElement.querySelector(`[data-task="${CSS.escape(child.id)}"]`))
+    .filter(element => element?.getClientRects().length)];
+  const fades = cards.map(element => {
+    element.classList.add('task-deleting');
+    element.inert = true;
+    return element.animate({ opacity: [1, 0] }, { ...taskDeleteFade, fill: 'forwards' });
+  });
+  const [fade] = fades;
+  const restore = () => {
+    listElement.classList.remove('layout-settling');
+    for (const [index, element] of cards.entries()) {
+      fades[index].cancel();
+      element.inert = false;
+      element.classList.remove('task-deleting', 'task-delete-held');
+    }
+  };
+  fade.finished.then(() => setTimeout(() => {
+    if (remove() === false) {
+      if (card.isConnected) restore();
+      return;
+    }
+    // The list was drawn again; keep hover off in the new one until its tasks finish sliding.
+    const settled = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
+    if (!settled) return;
+    settled.classList.add('layout-settling');
+    const slides = [...settled.querySelectorAll('[data-task],.completed-section')].flatMap(element => element.getAnimations());
+    Promise.allSettled(slides.map(animation => animation.finished))
+      .then(() => settled.classList.remove('layout-settling'));
+  }, taskDeleteGap), restore);
 }
 
 function undo(banner) {

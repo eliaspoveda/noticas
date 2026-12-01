@@ -385,14 +385,16 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 }
 .landing-shot {
   --demo-list-width:288px;
-  display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
+  position:relative; display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
   background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
 }
 .landing-demo-tabs { display:flex; flex:none; align-items:center; gap:var(--space-1); margin-block-end:var(--space-3) }
 .landing-demo-tab {
   display:grid; place-items:center; min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
 }
-.landing-demo-tab[data-current] { border-color:var(--panel-line); background:var(--surface); color:var(--ink) }
+/* The current category, and a tab a task is held over, take the theme's selection colour, as on the real board. */
+.landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
+.landing-demo-tab:is([data-current],.landing-demo-drop-target) { background:var(--selected); color:var(--ink) }
 .landing-demo-more { display:grid; place-items:center; width:36px; color:var(--muted) }
 .landing-demo-more svg { width:18px; height:18px }
 .landing-demo-board { display:flex; align-items:flex-start; gap:var(--space-2); min-height:0 }
@@ -411,6 +413,13 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
+/* The space a carried task leaves, or will land in, stays empty. */
+.landing-demo-slot>* { visibility:hidden }
+/* The card being carried floats over the frame, lifted on a shadow like the board's drag preview. */
+.landing-demo-ghost {
+  position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:top left;
+  background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
+}
 .landing-demo-box {
   display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px;
   box-shadow:inset 0 0 0 1.8px var(--task-ink); transition:box-shadow var(--duration-fast)
@@ -680,7 +689,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
-  background:var(--surface); pointer-events:none
+  background:var(--selected); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
 .category-picker-label { color:var(--ink); font-weight:600 }
@@ -1041,7 +1050,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 .task:not(.task-edit-panel)>.task-highlight { inset-block:-1px }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
-:where(.mouse-hover) .task:not(.task-editing,.task-menu-open) .task-highlight { transition:none }
+:where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
 .task[data-parent-task] .task-highlight {
   inset-inline-start:calc(var(--list-inset) - 10px);
@@ -1058,11 +1067,12 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 }
 :where(.mouse-hover)
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
-.task:is(.task-editing,.task-menu-open) {
+.task:is(.task-editing,.task-menu-open,.task-delete-held) {
   --hover-highlight-opacity:1
 }
-/* Rows passing under a still pointer while a list scrolls don't light up; the row under it does once scrolling stops. */
-:where(.mouse-hover .scrolling) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover {
+/* Rows passing under a still pointer while a list scrolls, or while its tasks settle after a deletion, don't light up;
+   the row under it does once they stop. */
+:where(.mouse-hover :is(.scrolling,.layout-settling)) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover {
   --hover-highlight-opacity:0
 }
 /* Match the drag preview's highlight before revealing the hovered item. */
@@ -1303,7 +1313,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .task-title-text a { pointer-events:auto }
 @media (width > 720px) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:is(:hover,.task-editing,.task-menu-open) .task-title-text,
+    .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) .task-title-text,
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:focus-within .task-title-text,
   :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
@@ -1327,10 +1337,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:is(:hover,.task-editing) .task-title>.icon-button,
+    .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button,
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
-  :where(.mouse-hover .scrolling) .task:not(.task-editing):hover:not(:focus-within)
+  :where(.mouse-hover :is(.scrolling,.layout-settling)) .task:not(.task-editing):hover:not(:focus-within)
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
 }
 @media (hover:none), (any-pointer:coarse) {
@@ -2267,7 +2277,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Same pill as the selected tab on desktop. */
   .category-picker-label {
     min-height:40px; border-radius:0;
-    background:linear-gradient(color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent) 0 0),var(--surface)
+    background:linear-gradient(color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent) 0 0),var(--selected)
   }
   /* The pill carries its own pressed tint; the button is taller and would leak it above and below. */
   #active-category::after { display:none }

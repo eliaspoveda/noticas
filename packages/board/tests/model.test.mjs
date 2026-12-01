@@ -657,3 +657,45 @@ test('list sorting preserves manual order and keeps subtasks with their parents'
   assert.ok(validateState(changed));
   assert.equal(parseBackup(serializeBackup(changed)).categories[0].lists[0].sortOrder, 'name');
 });
+
+test('deleting a parent task deletes its child tasks, and Undo brings them all back in place', () => {
+  const workspace = exampleWorkspace();
+  const list = workspace.categories[0].lists[0];
+  const draftIndex = list.tasks.findIndex(task => task.id === 'draft');
+  list.tasks.splice(draftIndex + 1, 0,
+    { id: 'outline', title: 'Outline', details: '', done: false, parentId: 'draft' },
+    { id: 'polish', title: 'Polish', details: '', done: false, parentId: 'draft' });
+  list.tasks.push({ id: 'filed', title: 'Filed', details: '', done: true, completedOrder: 9, parentId: 'draft' });
+  assert.ok(validateState(workspace));
+  const ids = state => state.categories[0].lists[0].tasks.map(task => task.id);
+
+  const deleted = act(workspace, { type: 'task.delete', listId: list.id, taskId: 'draft' });
+  assert.deepEqual(ids(deleted).filter(id => ['draft', 'outline', 'polish', 'filed'].includes(id)), []);
+  const [entry] = deleted.trash;
+  assert.deepEqual(entry.children.map(task => task.id), ['outline', 'polish', 'filed']);
+  assert.ok(validateState(deleted));
+  assert.equal(validateState(parseBackup(serializeBackup(deleted))), true);
+
+  // Another deletion in the same list keeps its own place when the parent comes back first.
+  const both = act(deleted, { type: 'task.delete', listId: list.id, taskId: 'review' });
+  const restored = act(both, { type: 'undo', deletedId: 'draft' });
+  const { parents } = groupTasks(restored.categories[0].lists[0].tasks);
+  assert.equal(parents.get('outline'), 'draft');
+  assert.equal(parents.get('polish'), 'draft');
+  // Completed tasks show in their saved completion order, so only the shown order has to match.
+  const shown = state => {
+    const { active, completed } = groupTasks(state.categories[0].lists[0].tasks);
+    return [active, completed].map(group => group.map(task => [task.id, task.parentId]));
+  };
+  assert.deepEqual(shown(act(restored, { type: 'undo', deletedId: 'review' })), shown(workspace));
+  assert.deepEqual(shown(act(act(both, { type: 'undo' }), { type: 'undo' })), shown(workspace));
+});
+
+test('a deleted task entry is invalid when a stored child belongs to another parent', () => {
+  const workspace = exampleWorkspace();
+  const list = workspace.categories[0].lists[0];
+  list.tasks.push({ id: 'child', title: 'Child', details: '', done: false, parentId: 'draft' });
+  const deleted = act(workspace, { type: 'task.delete', listId: list.id, taskId: 'draft' });
+  deleted.trash[0].children[0].parentId = 'review';
+  assert.equal(validateState(deleted), false);
+});

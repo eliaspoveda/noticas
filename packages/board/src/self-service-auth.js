@@ -1,8 +1,8 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
-import { bindPasswordVisibility, newPasswordFields, passwordMismatch } from './password-field.js';
+import { fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
-  changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
+  changeAccountCredentials, hasPasswordKey, newAccountCredentials,
   openRecoveryCode,
 } from './account-keys.js';
 
@@ -91,8 +91,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       </div>
     </form>`;
     const form = panel.querySelector('form');
-    form.method = 'post';
-    bindPasswordVisibility(form);
+    prepareAccountForm(form);
     const alert = form.querySelector('[role="alert"]');
     const status = form.querySelector('[role="status"]');
     const buttons = form.querySelectorAll('button');
@@ -115,7 +114,11 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
     form.onsubmit = event => {
       event.preventDefault();
-      void run(submitButton, action);
+      if (submitButton.disabled) return;
+      const problem = fieldProblem(form);
+      status.textContent = '';
+      alert.textContent = problem;
+      if (!problem) void run(submitButton, action);
     };
     form.querySelector('[data-auth-back]').onclick = () => {
       const address = form.elements.email?.value.trim() || email;
@@ -142,7 +145,6 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       async action(fields, isCurrent) {
         const address = normalizeAccountEmail(fields.email.value);
         const password = fields.password.value;
-        if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
         const mismatch = passwordMismatch(fields);
         if (mismatch) return mismatch;
         const { credentials, wrappingKey } = await newAccountCredentials(address, password);
@@ -259,7 +261,6 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       back: finish,
       async action(fields, isCurrent) {
         const password = fields.password.value;
-        if ([...password].length < minimumPasswordLength) return t.passwordTooWeak;
         const mismatch = passwordMismatch(fields);
         if (mismatch) return mismatch;
         let key = trusted;

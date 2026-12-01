@@ -1,5 +1,5 @@
 import { account } from './account.js';
-import { bindPasswordVisibility, newPasswordFields, passwordField, passwordMismatch } from './password-field.js';
+import { fieldProblem, newPasswordFields, passwordField, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { compactDialogHTML } from './view.js';
 
@@ -16,8 +16,7 @@ function accountForm({ open, setPending, title, body, submit, action }) {
   const actions = `<button type="submit" class="primary-button">${submit}</button>`;
   const dialog = open(compactDialogHTML(title, `<div class="signin-fields">${content}</div>`, actions, { form: true, headerBack: true }));
   const form = dialog.querySelector('form');
-  form.method = 'post';
-  bindPasswordVisibility(form);
+  prepareAccountForm(form);
   const alert = form.querySelector('[role="alert"]');
   const button = form.querySelector('[type="submit"]');
   const back = dialog.querySelector('[data-action="dialog.back"]');
@@ -25,6 +24,8 @@ function accountForm({ open, setPending, title, body, submit, action }) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
+    alert.textContent = fieldProblem(form);
+    if (alert.textContent) return;
     const controls = [...form.querySelectorAll('input:not([data-locked]), button'), back];
     for (const control of controls) control.disabled = true;
     setPending(true);

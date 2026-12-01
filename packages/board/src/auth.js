@@ -8,8 +8,8 @@ import {
   changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
   passwordKeyEmail, unlockPasswordKey,
 } from './account-keys.js';
-import { copy as t, escapeHTML as e } from './text.js';
-import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { copy as t, escapeHTML as e, phrases as p } from './text.js';
+import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
@@ -266,7 +266,8 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
 
   account.changePassword = async ({ password, newPassword }) => {
     if (!navigator.onLine) return t.changePasswordOffline;
-    if ([...newPassword].length < minimumPasswordLength) return t.passwordTooWeak;
+    const length = [...newPassword].length;
+    if (length < minimumPasswordLength) return p.passwordTooShort(length, minimumPasswordLength);
     try {
       const { key, error } = await confirmPassword(password, passwordErrors);
       if (error) return error;
@@ -450,8 +451,7 @@ function bindAuthForm(form, { message, email, notice, resume, showSignIn }) {
 }
 
 function bindSignIn(form, { message = '', verifyEmail } = {}) {
-  form.method = 'post';
-  bindPasswordVisibility(form);
+  prepareAccountForm(form);
   const { email, password } = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const alert = form.querySelector('[role="alert"]');
@@ -460,6 +460,8 @@ function bindSignIn(form, { message = '', verifyEmail } = {}) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
+    alert.textContent = fieldProblem(form);
+    if (alert.textContent) return;
     const login = createClient();
     const submittedEmail = normalizeAccountEmail(email.value);
     let saved = false;

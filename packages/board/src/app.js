@@ -28,7 +28,7 @@ import {
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account } from './account.js';
-import { bindPasswordVisibility, passwordField } from './password-field.js';
+import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
@@ -2681,13 +2681,14 @@ function confirmDeleteAccount() {
   const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
-  form.method = 'post';
-  bindPasswordVisibility(form);
+  prepareAccountForm(form);
   cancel.onclick = back.onclick;
   password.focus();
   form.onsubmit = async event => {
     event.preventDefault();
     if (confirm.disabled) return;
+    alert.textContent = fieldProblem(form);
+    if (alert.textContent) return;
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';

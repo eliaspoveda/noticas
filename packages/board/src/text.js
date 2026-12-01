@@ -158,6 +158,9 @@ export const copy = {
   codeRejected: 'This code is incorrect or has expired. Check the code or request a new one.',
   codeResent: 'Check your inbox for a new code.',
   confirmPassword: 'Confirm password', passwordMismatch: 'The passwords don’t match.',
+  emailRequired: 'Enter your email address.', emailInvalid: 'Enter a valid email address, like name@example.com.',
+  passwordRequired: 'Enter your password.', confirmPasswordRequired: 'Enter the password again to confirm it.',
+  codeRequired: 'Enter the 6-digit code from the email.', codeInvalid: 'The code is 6 digits. Check the email and try again.',
   passwordTooWeak: 'Choose a stronger password.', samePassword: 'Choose a different password from your current one.',
   resetSessionExpired: 'This password reset has expired. Return to sign in and request a new code.',
   emailVerified: 'Email verified. Sign in to open your workspace.',
@@ -177,6 +180,9 @@ export const copy = {
   discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {
+  passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`
+    : count < minimum ? `${count} of ${minimum} characters` : 'Long enough',
+  passwordTooShort: (count, minimum) => `Use at least ${minimum} characters. This one has ${count}.`,
   resetPasswordSignOut: email => `We’ll email a reset code to ${email} and sign you out on this device. Enter the code to choose a new password.`,
   removeRecentSearch: query => `Remove “${query}” from recent searches`,
   verificationCodeSent: email => `Enter the verification code sent to ${email}.`,

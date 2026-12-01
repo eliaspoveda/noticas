@@ -525,6 +525,9 @@ dialog.signin-panel::backdrop { background:rgb(0 0 0 / 52%); backdrop-filter:blu
     -webkit-text-fill-color:var(--ink)
   }
 }
+.signin-fields input[aria-invalid="true"] { border-color:var(--danger); box-shadow:inset 0 0 0 1px var(--danger) }
+.password-length.is-met { color:var(--success) }
+.password-length.is-met::before { content:"✓ " / "" }
 .password-field { position:relative }
 .password-field>input { padding-inline-end:var(--space-12) }
 .password-field>input::-ms-reveal { display:none }

@@ -2327,6 +2327,19 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .reminder-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .reminder-chip.is-overdue { color:var(--task-title-error) }
 .task.completed .reminder-chip { color:var(--subtle) }
+/* The chip and its remove button share a row; the X takes the chip's colour. */
+.reminder-chip-row { display:flex; align-items:center; width:fit-content; max-width:100%; min-width:0; color:var(--task-ink) }
+.reminder-chip-row:has(>.reminder-chip.is-overdue) { color:var(--task-title-error) }
+.task.completed .reminder-chip-row { color:var(--subtle) }
+.reminder-chip-row>.reminder-chip { min-width:0 }
+.reminder-chip-clear.icon-button {
+  width:28px; min-width:28px; height:28px; margin-block:var(--space-0-5) calc(-1 * var(--space-1)); margin-inline-start:var(--space-0-5);
+  color:inherit; position:relative; z-index:2
+}
+.reminder-chip-clear svg { width:15px; height:15px }
+.mouse-hover .reminder-chip-clear.icon-button:hover { color:inherit }
+/* With a mouse the X shows only while the task is hovered or focused, keeping the board calm. */
+.mouse-hover .task:not(:hover,:focus-within) .reminder-chip-clear { opacity:0 }
 .task-screen-reminder {
   display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2-5) 0 var(--space-2)
 }
@@ -2492,7 +2505,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-inline-reminder::after { display:none }
 .task-inline-reminder { transition:color var(--hover-highlight-transition) }
 .mouse-hover .task-inline-reminder:hover,.task-inline-reminder[aria-expanded="true"] { color:var(--ink) }
-.task-editing .reminder-chip { display:none }
+.task-editing .reminder-chip-row { display:none }
 .task-draft p.task-field:has(>[name="details"])::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
   top:calc(var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2);

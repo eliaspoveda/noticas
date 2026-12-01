@@ -2807,8 +2807,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   };
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
-    // A new task can be added to a list in another category; its sheet lists the open category first.
-    listGroups: isNew && !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
+    // A task can be added or moved to a list in another category; its sheet lists the open category first.
+    listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat?.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill),
     create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
@@ -2832,8 +2832,13 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
       { render: false, message }),
     move(destination) {
-      if (!dispatch({ type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0, withSubtasks: true },
-        { render: false, message: p.taskMoved(destination.name) })) return false;
+      const target = state.categories.find(cat => cat.lists.some(item => item.id === destination.id));
+      const elsewhere = target && target.id !== categoryId;
+      if (!dispatch({
+        type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0, withSubtasks: true,
+        ...(elsewhere ? { toCategoryId: target.id } : {}),
+      }, { render: false, message: elsewhere ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name) })) return false;
+      if (elsewhere) categoryId = target.id;
       activeListId = destination.id;
       return true;
     },
@@ -2851,8 +2856,23 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         android.overlayKeyboard(false);
       }
       const parentId = action === 'parent' ? task.parentId : null;
+      // A task moved to another category has no card on this board, so its sheet's delete and complete act on the data.
+      const movedAway = !isNew && categoryId !== state.selectedId;
+      const movedList = !movedAway ? null : state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === activeListId);
+      const moved = movedList?.tasks.find(item => item.id === taskId);
       if (restored && activeListId !== listId) revealTask(restored);
-      if (action === 'delete') deleteTask(restored);
+      if (moved && action === 'delete') {
+        const banner = { message: p.deleted(moved.title), undoAction: 'undo', deletedId: taskId };
+        if (dispatch({ type: 'task.delete', categoryId, listId: activeListId, taskId }, { message: banner.message, banner, focus: '.toast-undo' }) !== false) {
+          pulse();
+          playSound('delete');
+        }
+      } else if (moved && action === 'toggle') {
+        if (dispatch({ type: 'task.toggle', categoryId, listId: activeListId, taskId }, { message: moved.done ? t.taskReopened : t.taskCompleted })) {
+          if (!moved.done) pulse('confirm');
+          playSound(moved.done ? 'reopen' : 'complete');
+        }
+      } else if (action === 'delete') deleteTask(restored);
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
       else if (isNew) app.querySelector(`[data-list="${restored?.dataset.listId ?? listId}"] [data-action="task.add"]`)
@@ -2878,6 +2898,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         const message = p.taskAddedToCategory(addedElsewhere, addedTo.name, addedCategory.name);
         toasts.show({ message, timed: true, wrap: true });
         announce(message);
+      } else if (moved && action !== 'delete') {
+        // The move itself was announced when it happened.
+        toasts.show({ message: p.taskMovedToCategory(movedList.name, state.categories.find(cat => cat.id === categoryId).name), timed: true, wrap: true });
       }
       onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name } : null);
     },

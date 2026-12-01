@@ -5,7 +5,7 @@ import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './
 import { icon } from './icons.js';
 import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
-import { regionWeekStart, selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
+import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
@@ -60,7 +60,7 @@ export function settingsHTML({ haptics }) {
         <span id="week-start-label">${t.weekStart}</span>
         <div id="week-start-picker" class="theme-picker" role="radiogroup" aria-labelledby="week-start-label">
           ${weekStartChoices.map(choice => {
-            const label = choice === 'auto' ? t.weekStartAuto(weekdayName(regionWeekStart())) : weekdayName(choice === 'monday' ? 1 : 0);
+            const label = weekdayName(choice === 'monday' ? 1 : 0);
             return `<label class="theme-option week-start-option" data-tooltip="${e(label)}">
             <input type="radio" name="week-start" value="${choice}" class="sr-only" aria-label="${e(label)}"${choice === weekStartChoice() ? ' checked' : ''}>
             <span aria-hidden="true">${t.weekStarts[choice]}</span>

@@ -2793,6 +2793,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let categoryId = category?.id ?? uid();
   let activeListId = listId;
   let addedId = null;
+  // New tasks saved to a list in another category, which the board behind the sheet doesn't show.
+  let addedElsewhere = 0;
   // On Android a new task's sheet slides up on top of the keyboard instead of the page resizing under it.
   const keyboardRide = android && addButton ? new AbortController() : null;
   if (keyboardRide) android.overlayKeyboard(true);
@@ -2817,6 +2819,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         { render: false, message: 'Task added.' })) return false;
       playSound('add');
       addedId = id;
+      addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
       if (keepOpen) {
         // Show each new task on the board behind the sheet.
@@ -2870,6 +2873,12 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       }
       sync?.wake();
       const addedTo = addedId && state.categories.flatMap(category => category.lists).find(list => list.id === activeListId);
+      const addedCategory = addedElsewhere && state.categories.find(cat => cat.id === categoryId);
+      if (addedTo && addedCategory && categoryId !== state.selectedId) {
+        const message = p.taskAddedToCategory(addedElsewhere, addedTo.name, addedCategory.name);
+        toasts.show({ message, timed: true, wrap: true });
+        announce(message);
+      }
       onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name } : null);
     },
   });

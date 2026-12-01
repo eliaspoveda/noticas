@@ -203,6 +203,7 @@ export const phrases = {
   taskGroupPickedUp: count => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
   taskMoved: list => `Task moved to ${list}.`,
   taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
+  taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`,
 };

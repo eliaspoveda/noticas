@@ -36,7 +36,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid } from './platform.js';
-import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, themesHTML, attachThemePicker, attachWeekStartPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -2501,7 +2501,6 @@ function settings(returnAction) {
     returnAction ? 'back' : undefined);
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
-  attachThemePicker(dialog);
   attachWeekStartPicker(dialog);
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
@@ -3201,8 +3200,8 @@ document.addEventListener('click', event => {
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
       break;
-    case 'settings.themes':
-      openSettingsPanel(action, themesHTML());
+    case 'settings.appearance':
+      openSettingsPanel(action, appearanceHTML());
       attachThemePicker(dialog);
       focusSettingsRow();
       break;

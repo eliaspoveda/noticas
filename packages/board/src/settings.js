@@ -32,7 +32,6 @@ export function accountMenuHTML() {
 }
 
 export function settingsHTML({ haptics }) {
-  const appearance = currentAppearance();
   const content = `<div class="settings-page">
     ${account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
@@ -42,22 +41,12 @@ export function settingsHTML({ haptics }) {
       </button>
     </section>` : ''}
     <section class="settings-actions">
-      <div class="settings-theme">
-        <span id="theme-label">${t.mode}</span>
-        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-labelledby="theme-label">
-          ${Object.keys(themeIcons).map(mode => `<label class="theme-option" data-tooltip="${t.modes[mode]}">
-            <input type="radio" name="theme" value="${mode}" class="sr-only" aria-label="${t.modes[mode]}"${mode === appearance.mode ? ' checked' : ''}>
-            ${icon(themeIcons[mode])}
-          </label>`).join('')}
-        </div>
-      </div>
-      <button type="button" data-action="settings.themes" aria-haspopup="dialog">
-        <span>${t.themes}</span><span class="settings-value">${themeSummary(appearance)}</span>
+      <button type="button" data-action="settings.appearance" aria-haspopup="dialog">
+        <span>${t.appearance}</span><span class="settings-value">${appearanceSummary(currentAppearance())}</span>
       </button>
-      <p class="theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions">
-      <div class="settings-theme">
+      <div class="settings-choice">
         <span id="week-start-label">${t.weekStart}</span>
         <div id="week-start-picker" class="theme-picker" role="radiogroup" aria-labelledby="week-start-label">
           ${weekStartChoices.map(choice => {
@@ -72,7 +61,7 @@ export function settingsHTML({ haptics }) {
       <p class="week-start-status theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions list-width-setting">
-      <div class="settings-theme">
+      <div class="settings-choice">
         <span id="list-width-label">${t.listWidth}</span>
         <div id="list-width-picker" class="theme-picker" role="radiogroup" aria-labelledby="list-width-label">
           ${listWidthChoices.map(choice => `<label class="theme-option week-start-option">
@@ -126,18 +115,32 @@ export function backupsHTML({ hasRecoveryCopies, lastExport }) {
   return compactDialogHTML(t.backups, content, null, { headerBack: true });
 }
 
-// The chosen light and dark themes as swatches in their own colours; their names stay for screen readers.
-function themeSummary(appearance) {
-  return ['light', 'dark'].map(mode => `<span class="theme-swatch"><span data-palette="${appearance[mode]}" aria-hidden="true"></span>`
+// Light and dark when the mode follows the device, otherwise only the one in use.
+const modesInUse = mode => mode === 'auto' ? ['light', 'dark'] : [mode];
+
+// The mode by name, then the themes it uses as swatches in their own colours; their names stay for screen readers.
+function appearanceSummary(appearance) {
+  return `<span>${t.modes[appearance.mode]}</span>` + modesInUse(appearance.mode).map(mode => `<span class="theme-swatch">`
+    + `<span data-palette="${appearance[mode]}" aria-hidden="true"></span>`
     + `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span></span>`).join('');
 }
 
-// Each theme shows as a small board in its own colours: a list with Add task and two tasks.
-export function themesHTML() {
+// The mode first, then each theme as a small board in its own colours: a list with Add task and two tasks.
+export function appearanceHTML() {
   const appearance = currentAppearance();
-  const content = `<div class="settings-page">
-    ${['light', 'dark'].map(mode => `<section>
-      <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.modes[mode]}</h3>
+  const inUse = modesInUse(appearance.mode);
+  const content = `<div class="settings-page appearance-page">
+    <section>
+      <h3 id="theme-label">${t.mode}</h3>
+      <div id="theme-picker" class="mode-picker" role="radiogroup" aria-labelledby="theme-label">
+        ${Object.keys(themeIcons).map(mode => `<label class="theme-option mode-option">
+          <input type="radio" name="theme" value="${mode}" class="sr-only"${mode === appearance.mode ? ' checked' : ''}>
+          ${icon(themeIcons[mode])}<span>${t.modes[mode]}</span>
+        </label>`).join('')}
+      </div>
+    </section>
+    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ''}>
+      <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
       <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
         ${colorThemes[mode].map(theme => `<label class="theme-card">
           <input type="radio" name="${mode}-theme" value="${theme}" class="sr-only"${theme === appearance[mode] ? ' checked' : ''}>
@@ -150,7 +153,7 @@ export function themesHTML() {
     </section>`).join('')}
     <p class="theme-status danger-text" role="status"></p>
   </div>`;
-  return compactDialogHTML(t.themes, content, null, { headerBack: true });
+  return compactDialogHTML(t.appearance, content, null, { headerBack: true });
 }
 
 export function positionAccountPanel(dialog, trigger) {
@@ -200,6 +203,10 @@ export function updateSettingsTheme(dialog) {
     const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }
-  const summary = dialog.querySelector('[data-action="settings.themes"] .settings-value');
-  if (summary) summary.innerHTML = themeSummary(appearance);
+  const summary = dialog.querySelector('[data-action="settings.appearance"] .settings-value');
+  if (summary) summary.innerHTML = appearanceSummary(appearance);
+  const inUse = modesInUse(appearance.mode);
+  for (const section of dialog.querySelectorAll('.theme-cards-section')) {
+    section.toggleAttribute('data-in-use', inUse.includes(section.querySelector('.theme-cards').dataset.mode));
+  }
 }

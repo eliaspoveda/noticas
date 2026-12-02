@@ -76,8 +76,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.picker"
-          aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false">${icon('chevron-down')}<span class="category-overflow-label"
-          data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
+          aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false">${icon('chevron-down')}</button>
       </div>
     </div>
     <div class="category-actions">

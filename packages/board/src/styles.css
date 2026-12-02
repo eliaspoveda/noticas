@@ -829,7 +829,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:relative; flex-shrink:0; min-width:44px; max-width:266px; min-height:48px;
   padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
 }
-.category-tab[hidden] { display:none }
 .category-tab-content,.category-picker-label {
   align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:var(--space-1-5) var(--space-3-5)
 }
@@ -880,14 +879,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
   background:var(--task-title-error); pointer-events:none
 }
-:is(.category-picker-label,#desktop-category-picker,.category-picker-menu [data-action="category.select"]) { position:relative }
+:is(.category-picker-label,.category-picker-menu [data-action="category.select"]) { position:relative }
 /* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
    beside the name it shows: 4px before it and a little above its letters. */
 .category-picker-menu .overdue-dot {
   inset-block-start:calc(50% - .5lh - .47em); inset-inline-start:calc(var(--space-4) - 6px - var(--space-1))
 }
-/* More and the list tabs draw their box as a highlight centered in the taller button. */
-:is(#desktop-category-picker,.list-tab)>.overdue-dot {
+/* List tabs draw their box as a highlight centered in the taller button. */
+.list-tab>.overdue-dot {
   inset-block-start:calc((100% - var(--toolbar-highlight-size)) / 2 + var(--space-1))
 }
 .category-tab[aria-selected="true"] .category-name { font-weight:700 }
@@ -911,14 +910,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-control:focus-visible { outline-offset:-2px }
 #desktop-category-picker { flex:none; min-width:44px; border-radius:0 }
 .category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color var(--duration-medium) ease }
-/* Keep "More" readable: it is the only sign that some categories are hidden. */
-#desktop-category-picker:where(.has-overflow-label) { color:var(--muted) }
 #desktop-category-picker[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker { color:var(--ink) }
 #desktop-category-picker > svg { width:20px; height:20px }
-#desktop-category-picker.has-overflow-label { padding-inline:var(--space-2-5) }
-#desktop-category-picker.has-overflow-label > svg { display:none }
-.category-overflow-label:not([hidden]) { display:flex; align-items:center; gap:var(--space-1) }
 #app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity var(--duration-medium) ease }
@@ -1227,7 +1221,7 @@ input.list-title-input[type="text"] {
 .category-bar-end::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
-#desktop-category-picker.has-overflow-label::after,.list-tabs>.list-tab::after { width:auto }
+.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
 .category-tab[aria-expanded="true"],
@@ -1765,14 +1759,11 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
 .list-sort-menu [role="menuitemradio"][aria-checked="false"]>svg { visibility:hidden }
-.category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
-.category-overflow-menu button { font-size:var(--text-lg) }
+.category-options-menu { max-width:min(240px,calc(100vw - 16px)) }
+.category-options-menu button { font-size:var(--text-lg) }
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
-.category-overflow-menu [data-action="category.select"]>span {
-  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
-}
 .menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
 .danger-text { color:var(--danger) }
 dialog {
@@ -1964,6 +1955,11 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
     height:auto; max-height:var(--compact-dialog-height); padding:0;
     border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
+  }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
+    --compact-dialog-height:calc(100dvh - var(--account-panel-bottom,12px) - 12px);
+    inset:auto auto var(--account-panel-bottom,12px) var(--account-panel-left,12px);
+    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,12px) - 12px))
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
     position:absolute; clip-path:inset(50%); padding:0
@@ -2605,8 +2601,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {
-  :root { --list-width:420px }
-  :root[data-list-width="small"] { --list-width:316px }
+  :root { --list-width:316px }
+  :root[data-list-width="normal"] { --list-width:420px }
   :root[data-list-width="wide"] { --list-width:540px }
 }
 @media(max-width:720px) {
@@ -2626,7 +2622,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Firefox reads touch-action only up to the nearest scroller, so a swipe starting on a list's tasks would
      ignore the board's and pan the board natively, cancelling the swipe partway. The list body repeats it. */
   .list-body { touch-action:pan-y pinch-zoom }
-  .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
+  /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
+  .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
   .list-navigation { display:flex }
@@ -2740,7 +2737,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --category-bar-slot:56px;
     position:relative; isolation:isolate; display:flex; flex:none; align-items:stretch;
     padding:0 max(var(--space-1),env(safe-area-inset-right)) var(--safe-area-bottom) max(var(--space-1),env(safe-area-inset-left));
-    border-top:1px solid var(--line); background:var(--paper)
+    background:var(--surface)
   }
   .category-bar>[hidden] { display:none }
   .category-bar-tab {
@@ -3180,10 +3177,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-navigation>[data-action="sidebar.toggle"],
-    .category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
-    justify-self:center
-  }
 
   :root:not([data-platform="android"]) .desktop-category-navigation {
     grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0;
@@ -3196,16 +3189,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-1) 0 0 }
   :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
   :root:not([data-platform="android"]) .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
+  /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
+     sidebar narrows. Collapsed tabs keep their names for screen readers. */
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab-content {
-    grid-template-columns:auto; justify-content:center; padding-inline:0
-  }
-  /* Collapsed tabs keep their names for screen readers. */
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name {
-    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
-  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab-actions { justify-content:center }
+  :root:not([data-platform="android"]) #desktop-category-picker { width:var(--sidebar-control-size); min-width:0 }
 
   /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it. Below the button
      sit the toggle and the account; the results open upward from there. */
@@ -3224,6 +3213,13 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 @media (width > 720px) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
+  /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
+  :root:not([data-platform="android"]) .category-tab .category-name {
+    transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name {
+    transition:opacity var(--duration-fast) var(--ease)
+  }
   :root:not([data-platform="android"]) .task-search .search-field { clip-path:inset(0 100% 0 0); translate:-8px 0 }
   :root:not([data-platform="android"]) .task-search:not([inert]) .search-field { clip-path:inset(0); translate:none }
 }

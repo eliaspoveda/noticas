@@ -1989,7 +1989,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:var(--space-1) var(--space-3) }
 /* A new task: its reminder on the left and a compact Save on the right, sharing the bottom row. */
 #task-screen.task-sheet .task-screen-footer {
-  display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-2) var(--space-5)
+  display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)
 }
 .task-screen-footer .task-screen-reminder { flex:1; min-width:0; margin:0 }
 .task-screen-footer .task-screen-reminder-button { min-width:0 }

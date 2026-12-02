@@ -538,8 +538,14 @@ function refreshStatus() {
   refreshSyncStatus();
   refreshRecoveryReminder();
   refreshNotificationPrompt();
-  // Tasks added or moved in place don't rerender other lists, so their hints go once the first task exists.
-  if (!firstTaskHint(state)) for (const hint of document.querySelectorAll('.list-empty-hint')) hint.remove();
+  // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
+  // become the plain empty-list line, which only phones show.
+  if (!firstTaskHint(state)) {
+    for (const hint of document.querySelectorAll('.list-empty-hint[data-first-task]')) {
+      hint.removeAttribute('data-first-task');
+      hint.textContent = p.emptyList(hint.closest('.list').getAttribute('aria-label'));
+    }
+  }
 }
 function refreshRecoveryReminder() {
   if (!sync) return;

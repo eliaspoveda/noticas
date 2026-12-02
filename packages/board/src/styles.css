@@ -2345,6 +2345,15 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 :is(#recovery-reminder,#notification-prompt)>span { flex:0 1 auto; padding-block:var(--space-2) }
 :is(#recovery-reminder,#notification-prompt)>.icon-button { flex-shrink:0 }
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
+/* After the workspace's first task, an empty list on a wider screen already shows its header with Add task. */
+.list-empty-hint:not([data-first-task]) { display:none }
+/* Phones hide that header, so an empty list says so, naming the list, in a card tall enough not to read as a stray line.
+   Add task floats nearby. */
+@media(max-width:720px) {
+  main:has(.add-task-fab) .list-empty-hint {
+    display:grid; place-items:center; min-height:120px; margin:0; padding:var(--space-4) var(--space-5); text-align:center
+  }
+}
 /* A new task draft replaces the hint. */
 .task-list:not(:empty)+.list-empty-hint { display:none }
 .drop-placeholder { visibility:hidden }
@@ -2610,7 +2619,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .mouse-hover .category-bar-tab:not([aria-current]):hover .category-bar-tab-content { background:var(--hover) }
   .category-bar-tab:focus-visible { outline:none }
   :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:2px solid var(--focus) }
-  .category-bar-end { position:relative; flex:none; width:56px; min-width:0; height:var(--category-bar-height) }
+  /* More takes an equal slot too, so every button in the bar sits the same distance from the next. */
+  .category-bar-end { position:relative; flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5) }
   .category-bar-end svg { width:22px; height:22px }
   .category-bar-end>.overdue-dot { inset-block-start:var(--space-3); inset-inline-start:var(--space-3) }
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */

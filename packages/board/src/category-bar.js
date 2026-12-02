@@ -4,7 +4,7 @@ const inlinePadding = element => {
 };
 const EASING = 'cubic-bezier(.2,.8,.2,1)';
 
-// Fits the phone category bar to its width, before More at its end. Each category gets an equal slot for its icon;
+// Fits the phone category bar to its width. Each category gets an equal slot for its icon, as does More at the end;
 // those that don't fit go behind More, while the open one always keeps a place, in the last slot if need be.
 // One highlight sits under the open tab's icon and slides to the next one when the selection changes.
 export function attachCategoryBar(bar, { onChange }) {
@@ -34,12 +34,14 @@ export function attachCategoryBar(bar, { onChange }) {
 
   function fit() {
     const slot = parseFloat(getComputedStyle(bar).getPropertyValue('--category-bar-slot')) || 56;
-    const available = bar.clientWidth - inlinePadding(bar) - more.offsetWidth;
+    const available = bar.clientWidth - inlinePadding(bar);
     if (available <= 0) return;
     const selected = selectedTab();
+    // More always takes one of the slots.
+    const slots = Math.floor(available / slot) - 1;
     let shown = tabs;
-    if (tabs.length * slot > available) {
-      const count = Math.max(1, Math.floor(available / slot));
+    if (tabs.length > slots) {
+      const count = Math.max(1, slots);
       shown = tabs.slice(0, count);
       if (selected && !shown.includes(selected)) shown = [...shown.slice(0, count - 1), selected];
     }

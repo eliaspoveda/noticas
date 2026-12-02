@@ -252,7 +252,7 @@ export const phrases = {
   taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
   taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
-  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`,
+  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks in “${name}” yet.`,
 };
 export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 export function linkify(value) {

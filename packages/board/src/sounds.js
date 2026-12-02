@@ -281,6 +281,11 @@ export function playDemoSound(name, delay = 0, detail = undefined) {
   play(name, delay, detail);
 }
 
+/** Wakes the audio inside a click, such as the homepage demo's Play, for sounds that follow it a moment later. */
+export function wakeDemoSounds() {
+  try { audio(); } catch { /* Sound is never required. */ }
+}
+
 function play(name, delay, detail = undefined) {
   if (document.visibilityState !== 'visible') return;
   try {

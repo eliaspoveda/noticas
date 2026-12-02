@@ -22,6 +22,8 @@ const paths = {
   notes: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   // The whole bell, clapper included, is centred in the box (ink y 2.7 to 21.1). Centring only its body
   // leaves the clapper hanging below the text's baseline, so the bell reads as lower than the text.
+  play: '<path d="M8 5v14l11-7z"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
   sound: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>',
   'sound-off': '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m16.5 9.5 5 5m0-5-5 5"/>',
   bell: '<path d="M18 14.5v-5a6 6 0 0 0-12 0v5l-1.5 2h15z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/>',

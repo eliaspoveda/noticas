@@ -13,7 +13,9 @@ import { fieldProblem, passwordField, prepareAccountForm } from './password-fiel
 import { showRecovery } from './recovery.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
-import { androidLandingHTML, landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo } from './landing.js';
+import {
+  androidLandingHTML, landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo, startLandingHeadline,
+} from './landing.js';
 import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
@@ -609,6 +611,7 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
   }
   if (landing) {
     startLandingDemo(app.querySelector('.landing-demo'));
+    startLandingHeadline(app.querySelector('.landing-headline'));
     for (const button of app.querySelectorAll('[data-landing]')) button.onclick = () => goTo(button.dataset.landing);
     return;
   }

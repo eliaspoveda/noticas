@@ -1,6 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { playDemoSound } from './sounds.js';
+import { playDemoSound, wakeDemoSounds } from './sounds.js';
 
 // Returning visitors look for Sign in in the top corner; the page itself invites newcomers to create an account.
 export const landingHeaderHTML = () => `<header class="landing-header">
@@ -8,13 +8,48 @@ export const landingHeaderHTML = () => `<header class="landing-header">
   <button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>
 </header>`;
 
+// The headline's highlighted word is typed out in turn as private, beautiful and fun, behind the block cursor the
+// sample board types with. Screen readers hear the whole sentence once instead of the letters changing.
 export const landingIntroHTML = () => {
   const [before, highlight, after] = t.landingHeadline;
   return `<div class="landing-intro">
-  <h1 class="landing-headline">${before}<em>${highlight}</em><br class="landing-headline-break">${after}</h1>
+  <h1 class="landing-headline"><span class="sr-only">${t.landingHeadlineText}</span><span aria-hidden="true">${before}<em>${highlight}</em><br class="landing-headline-break">${after}</span></h1>
   <ul class="landing-points">${t.landingPoints.map(point => `<li>${icon('check')}<strong>${point}</strong></li>`).join('')}</ul>
 </div>`;
 };
+
+// How long each word stays, and how fast it is erased and typed, a little unevenly, as a person would.
+const wordHold = 2600;
+
+/** @param {HTMLElement | null} headline */
+export function startLandingHeadline(headline) {
+  const word = headline?.querySelector('em');
+  // With reduced motion the headline stays on its first word.
+  if (!word || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // It holds still while the tab is hidden or a panel such as Sign in is open.
+  const whilePaused = async () => {
+    while (headline.isConnected && (document.hidden || document.querySelector('dialog[open]'))) await sleep(250);
+  };
+  headline.classList.add('landing-headline-typing');
+  void (async () => {
+    for (let index = 1; ; index++) {
+      await sleep(wordHold);
+      await whilePaused();
+      if (!headline.isConnected) return;
+      while (word.textContent) {
+        word.textContent = word.textContent.slice(0, -1);
+        await sleep(40 + Math.random() * 30);
+      }
+      await sleep(280);
+      for (const character of t.landingWords[index % t.landingWords.length]) {
+        if (!headline.isConnected) return;
+        word.textContent += character;
+        await sleep(70 + Math.random() * 60);
+      }
+    }
+  })();
+}
 
 // The Android app's first screen. People get here after choosing the app in the store, so it doesn't pitch the
 // product: the brand sits in the middle and the two ways in sit at the bottom, within reach of a thumb.
@@ -36,8 +71,10 @@ export const androidLandingHTML = () => {
 // A small board drawn from the theme's colours, so it matches whichever theme is on. It plays itself, adding,
 // completing and deleting tasks, switching categories, selecting two tasks and carrying them onto another category's
 // tab, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
-// real board, so visitors only watch it. Under it is a button for hearing the board's sounds, off at first: a page
-// that makes noise unasked is unwelcome. It sits outside the picture, where it reads as a control.
+// real board, so visitors only watch it. Under it are its two controls, outside the picture where they read as
+// controls: Play, as the board waits still until the visitor asks for it, since a page that moves or makes noise
+// unasked is unwelcome, and a button to turn the board's sounds off. Sound starts on: nothing plays before Play, and
+// that click is also what lets the browser start audio.
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
     <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name }, index) =>
@@ -46,7 +83,10 @@ export const landingDemoHTML = () => `<div class="landing-demo">
     </div>
     <div class="landing-demo-board"></div>
   </div>
-  <button type="button" class="secondary-button landing-demo-sound">${icon('sound-off')}<span>${t.landingDemo.soundOn}</span></button>
+  <div class="landing-demo-controls">
+    <button type="button" class="secondary-button landing-demo-play">${icon('play')}<span>${t.landingDemo.play}</span></button>
+    <button type="button" class="secondary-button landing-demo-sound" aria-label="${t.landingDemo.soundOffName}">${icon('sound')}<span>${t.landingDemo.soundOff}</span></button>
+  </div>
 </div>`;
 
 let lastId = 0;
@@ -96,7 +136,7 @@ const runHold = 1000;
 // plucks or a cleared list's celebration, and the plucks' spacing.
 const ringFade = 300;
 const pluckStep = 60;
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -108,15 +148,56 @@ export function startLandingDemo(root) {
   if (!root) return;
   const board = /** @type {HTMLElement} */ (root.querySelector('.landing-demo-board'));
   const tabs = [...root.querySelectorAll('[data-demo-category]')];
+  const shot = /** @type {HTMLElement} */ (root.querySelector('.landing-shot'));
+  const playSwitch = /** @type {HTMLButtonElement} */ (root.querySelector('.landing-demo-play'));
   const soundSwitch = /** @type {HTMLButtonElement} */ (root.querySelector('.landing-demo-sound'));
+
+  // The board's own clock, which stands still while it is paused: every wait in the script runs on it, and pausing
+  // also holds the motions on screen where they are, so Play carries on from the very moment Pause stopped it.
+  let playing = false;
+  const waits = new Set();
+  const arm = entry => {
+    entry.from = performance.now();
+    entry.timer = setTimeout(() => { waits.delete(entry); entry.resolve(); }, entry.left);
+  };
+  const sleep = ms => new Promise(resolve => {
+    const entry = { left: ms, resolve, from: 0, timer: 0 };
+    waits.add(entry);
+    if (playing) arm(entry);
+  });
+  const later = (callback, ms) => void sleep(ms).then(callback);
+  let held = [];
+  function setPlaying(next) {
+    playing = next;
+    playSwitch.querySelector('svg').outerHTML = icon(playing ? 'pause' : 'play');
+    playSwitch.querySelector('span').textContent = playing ? t.landingDemo.pause : t.landingDemo.play;
+    if (playing) {
+      for (const entry of waits) arm(entry);
+      held.forEach(animation => animation.play());
+      held = [];
+      return;
+    }
+    for (const entry of waits) {
+      clearTimeout(entry.timer);
+      entry.left -= performance.now() - entry.from;
+    }
+    held = shot.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running');
+    held.forEach(animation => animation.pause());
+  }
+  playSwitch.addEventListener('click', () => {
+    setPlaying(!playing);
+    // Browsers only let audio start inside a click, and the first sound comes a moment after Play.
+    if (playing && soundOn) wakeDemoSounds();
+  });
   let categories = sampleBoard();
   let current = 0;
-  let soundOn = false;
+  let soundOn = true;
   const sound = (name, delay = 0, detail = undefined) => { if (soundOn && root.isConnected) playDemoSound(name, delay, detail); };
   soundSwitch.addEventListener('click', () => {
     soundOn = !soundOn;
     soundSwitch.querySelector('svg').outerHTML = icon(soundOn ? 'sound' : 'sound-off');
     soundSwitch.querySelector('span').textContent = soundOn ? t.landingDemo.soundOff : t.landingDemo.soundOn;
+    soundSwitch.setAttribute('aria-label', soundOn ? t.landingDemo.soundOffName : t.landingDemo.soundOnName);
     // A click says the sound is on, and wakes the audio while the browser allows it.
     sound('drop');
   });
@@ -124,7 +205,7 @@ export function startLandingDemo(root) {
   // The board holds still while the tab is hidden or a panel such as Sign in is open over it, so the visitor comes
   // back to it where they left it.
   const whilePaused = async () => {
-    while (root.isConnected && (document.hidden || document.querySelector('dialog[open]'))) await sleep(250);
+    while (root.isConnected && (document.hidden || document.querySelector('dialog[open]'))) await wait(250);
   };
   const lists = () => categories[current];
   const listElement = index => /** @type {HTMLElement} */ (board.querySelector(`[data-demo-list="${index}"]`));
@@ -185,14 +266,14 @@ export function startLandingDemo(root) {
         const parentRow = rowFor(finishing.id);
         if (parentRow) {
           moving.push(parentRow);
-          setTimeout(() => parentRow.classList.add('done', 'completing', 'family-done'), parentAt);
+          later(() => parentRow.classList.add('done', 'completing', 'family-done'), parentAt);
         }
         lastTick = parentAt;
       }
       if (cleared) {
         const celebrateAt = afterRun ? lastTick + ringFade : 0;
         if (afterRun) sound('clearedRun', celebrateAt);
-        setTimeout(() => section.classList.add('cleared'), celebrateAt);
+        later(() => section.classList.add('cleared'), celebrateAt);
       }
     }
     await sleep(Math.max(600 + lastTick, moving.length > 1 ? runHold : 0));
@@ -250,7 +331,6 @@ export function startLandingDemo(root) {
     if (!row || !tab) return;
     row.classList.add('pressing');
     await sleep(350);
-    const shot = /** @type {HTMLElement} */ (root.querySelector('.landing-shot'));
     const copy = item => {
       const ghost = /** @type {HTMLElement} */ (item.cloneNode(true));
       ghost.classList.remove('pressing', 'selected');
@@ -313,7 +393,7 @@ export function startLandingDemo(root) {
     list.tasks = list.tasks.filter(item => !ids.has(item.id));
     // The tab blinks its highlight twice as the category opens, then shows as the open one.
     tab.classList.replace('landing-demo-drop-target', 'landing-demo-opened');
-    setTimeout(() => tab.classList.remove('landing-demo-opened'), tabBlink);
+    later(() => tab.classList.remove('landing-demo-opened'), tabBlink);
     showCategory(categoryIndex, true);
     const slots = moved.map(task => {
       const slot = fromHTML(taskHTML(task));
@@ -372,7 +452,7 @@ export function startLandingDemo(root) {
     [...out, ...back].forEach(animation => animation.cancel());
   }
 
-  async function play() {
+  async function loop() {
     const [first, second] = t.landingDemo.typed;
     // Each sound the board makes comes up once: adding, finishing a parent with its last subtasks, carrying tasks to
     // another category, deleting, and a quick run of completions climbing the scale until the list is cleared.
@@ -398,7 +478,7 @@ export function startLandingDemo(root) {
   }
 
   showCategory(0);
-  // With reduced motion the board stays still, and so has nothing to hear.
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) soundSwitch.hidden = true;
-  else void play();
+  // The script starts at once on the stopped clock, so the board holds its first frame until Play. Since it only moves
+  // when asked, it plays for visitors who prefer reduced motion too.
+  void loop();
 }

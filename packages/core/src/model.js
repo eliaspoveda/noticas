@@ -205,8 +205,11 @@ export function assertWorkspaceLimits(workspace) {
   encodeWorkspaceData(serializeBackup(workspace));
 }
 
+// The version of the workspace's shape. See NewerWorkspaceError for when it has to rise.
+export const WORKSPACE_VERSION = 1;
+
 export function emptyState() {
-  return { version: 1, categories: [], selectedId: null, haptics: true, trash: [] };
+  return { version: WORKSPACE_VERSION, categories: [], selectedId: null, haptics: true, trash: [] };
 }
 
 export function initialState() {
@@ -488,7 +491,7 @@ export function validateState(s) {
     && (t.reminder === undefined || isReminder(t.reminder));
   const listOk = c => c && id(c.id) && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
-  if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
+  if (!s || s.version !== WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0) return false;

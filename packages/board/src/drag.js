@@ -101,7 +101,7 @@ function attachReorderDrag({
   const dropSound = lists || listTabs || managedList ? 'listDrop' : 'drop';
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]'
-    : tabs ? '.category-tab:not([hidden])' : listTabs ? '.list-tab' : '.list';
+    : tabs ? '.category-tab' : listTabs ? '.list-tab' : '.list';
   const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
   const placeholder = category ? 'category-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';

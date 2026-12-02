@@ -20,7 +20,6 @@ import {
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
-import { attachCategoryOverflow } from './category-overflow.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
@@ -110,9 +109,7 @@ let categoryDrag;
 let boardNavigation;
 let listNavigation;
 let listPadding;
-let categoryOverflow;
 let categoryBar;
-let promotedCategoryId;
 let settleBoardExit;
 let settleListReturn;
 let settleTaskStatus;
@@ -257,7 +254,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     : undoKind === 'task' ? '[data-task]'
     : deletingList && !compact ? '.list, .board-add-list'
     : transferringList || deletingList || undoKind === 'list' ? '.list'
-    : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab:not([hidden])' : null;
+    : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
   const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action
     || (el.matches('.completed-section') ? `completed-${el.closest('[data-list]').dataset.list}` : undefined);
   const animateLayout = render && layoutSelector && !reduce.matches;
@@ -451,9 +448,6 @@ function markOverdueReminders() {
   if (menu?.element.matches('.category-picker-menu')) markOverdueMenuRows(menu.element, overdue);
   const picker = app.querySelector('#active-category');
   if (picker) markOverdue(picker, picker.querySelector('.category-picker-label'), overdue.size > 0, t.categoriesHaveOverdueReminders);
-  const more = app.querySelector('#desktop-category-picker');
-  const hidden = categoryOverflow?.hiddenIds ?? new Set();
-  if (more) markOverdue(more, more, [...hidden].some(id => overdue.has(id)), t.categoriesHaveOverdueReminders);
   for (const tab of app.querySelectorAll('.category-bar-tab')) {
     markOverdue(tab, tab.querySelector('.category-bar-tab-content'), overdue.has(tab.dataset.id), t.hasOverdueReminders);
   }
@@ -617,22 +611,17 @@ function categoryPickerTrigger() {
 }
 function focusCategory(id = state.selectedId) {
   const tab = categoryBar?.shown() ? categoryBar.tab(id)
-    : !compactCategories() && document.querySelector(`#category-tab-${id}:not([hidden])`);
+    : !compactCategories() && document.querySelector(`#category-tab-${id}`);
   (tab || categoryPickerTrigger())?.focus({ preventScroll: true });
 }
-function selectCategory(id, onSelected = () => focusCategory(id), { promote = false } = {}) {
+function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
   if (id === state.selectedId) return onSelected();
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
   toasts.clear(entry => entry.listMove || entry.taskMoves);
-  const previousPromotion = promotedCategoryId;
-  promotedCategoryId = promote ? id : null;
-  if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) {
-    promotedCategoryId = previousPromotion;
-    return;
-  }
+  if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
   onSelected();
 }
 function listTab(id, scope = app) {
@@ -663,19 +652,6 @@ function moveCategory(categoryId, index, { render = true } = {}) {
   if (from < 0 || from === index) return;
   const { name } = state.categories[from];
   dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
-}
-function moveVisibleCategory(id, index) {
-  const { visible } = categoryOverflow;
-  const from = visible.findIndex(tab => tab.dataset.id === id);
-  const target = visible[index];
-  if (from < 0 || from === index || !target) return;
-  const savedFrom = state.categories.findIndex(cat => cat.id === id);
-  const savedTarget = state.categories.findIndex(cat => cat.id === target.dataset.id);
-  // Move relative to the visible neighbor, which can be far away in the saved order.
-  const destination = savedTarget - Number(savedFrom < savedTarget) + Number(from < index);
-  if (promotedCategoryId === id) promotedCategoryId = null;
-  moveCategory(id, destination, { render: false });
-  categoryOverflow.reorder(state.categories);
 }
 const { editTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
@@ -877,7 +853,7 @@ function undoListMove(banner) {
     restored.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
     if (categoryManager.open) return;
     const handle = restored.querySelector('[data-drag]');
-    const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}:not([hidden])`);
+    const tab = !compactCategories() && app.querySelector(`#category-tab-${source.id}`);
     if (reduce.matches || !tab) return handle?.focus({ preventScroll: true });
     return new Promise(resolve => {
       settleListReturn = animateListReturn(restored, tab, () => {
@@ -1381,7 +1357,8 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
       listPadding?.refreshScrollbarHighlights();
     },
   };
-  if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
+  if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs,
+    onDrop: (id, index) => moveCategory(id, index, { render: false }) });
   const onFinish = () => listNavigation?.finishDrag();
   const taskDrag = attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren,
     getBatch: id => selectionBatch('task', id), onBatchDrop: dropTaskBatch,
@@ -1480,6 +1457,21 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
 
 // The sidebar's toggle says what it will do, and collapsed category tabs, showing only their icons, name themselves
 // in a tooltip.
+/** Puts the sidebar's categories back where they were scrolled, or on first load brings the selected one into view. */
+function revealCategoryTab(tabs, scrollTop) {
+  if (tabs.scrollHeight <= tabs.clientHeight) return;
+  if (scrollTop != null) {
+    tabs.scrollTop = scrollTop;
+    return;
+  }
+  const tab = tabs.querySelector('.category-tab[aria-selected="true"]');
+  if (!tab) return;
+  const strip = tabs.getBoundingClientRect();
+  const rect = tab.getBoundingClientRect();
+  if (rect.bottom > strip.bottom) tabs.scrollTop += rect.bottom - strip.bottom;
+  else if (rect.top < strip.top) tabs.scrollTop -= strip.top - rect.top;
+}
+
 function syncSidebar() {
   const collapsed = sidebarCollapsed();
   const toggle = document.querySelector('[data-action="sidebar.toggle"]');
@@ -1488,6 +1480,7 @@ function syncSidebar() {
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.setAttribute('aria-label', label);
     toggle.dataset.tooltip = label;
+    toggle.querySelector('span').textContent = label;
   }
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
@@ -1517,8 +1510,8 @@ function updateSelectedCategory(previous, cat) {
   pickerName.insertAdjacentHTML('beforebegin', categoryIconHTML(cat));
   const heading = document.querySelector('#category-heading');
   heading.textContent = cat.name;
-  categoryOverflow.fit();
   categoryBar?.select(cat.id, { animate: !reduce.matches });
+  revealCategoryTab(next.parentElement, null);
 }
 
 // The board elements and current data for the given lists, or null if any is not on the board.
@@ -1577,6 +1570,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listScroll = captureListScroll(outgoing);
   const previousCategoryTab = document.querySelector('.category-tab[aria-selected="true"]');
   const previousCategory = previousCategoryTab?.dataset.id;
+  // The desktop sidebar's categories scroll when there are more than fit; keep their place when the page is rebuilt.
+  const categoryScroll = document.querySelector('.category-tabs')?.scrollTop;
   const previousListTabs = document.querySelector('.list-tabs');
   const listTabsScroll = previousListTabs?.scrollLeft || 0;
   const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
@@ -1590,7 +1585,6 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted, '', firstTaskHint(state));
     updateSelectedCategory(previousCategoryTab, cat);
   } else {
-    categoryOverflow?.disconnect();
     categoryBar?.disconnect();
     const loading = loadingStatus();
     // Focus stays on the board when the lists replace the loading status.
@@ -1606,19 +1600,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   toasts.render();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
-  const picker = document.querySelector('#desktop-category-picker');
-  if (!keepNavigation && !partialLists) categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
-    promotedId: () => promotedCategoryId,
-    // The sidebar lists every category, scrolling when they outgrow it, so none goes behind More.
-    canFit: () => false,
-    onChange: () => {
-      markOverdueReminders();
-      if (menu?.trigger.hidden) {
-        closeMenu(false, { animate: false });
-        picker.focus({ preventScroll: true });
-      }
-    },
-  });
+  if (tabs && !keepNavigation && !partialLists) revealCategoryTab(tabs, categoryScroll);
   const bar = document.querySelector('.category-bar');
   if (!keepNavigation && !partialLists) categoryBar = bar && attachCategoryBar(bar, {
     onChange: () => {
@@ -1671,7 +1653,6 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
   trigger.setAttribute('aria-expanded', 'false');
   taskMenuCard(trigger)?.classList.remove('task-menu-open');
   element.inert = true;
-  if (trigger.id === 'desktop-category-picker') categoryOverflow?.fit();
   if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
   if (animate && !reduce.matches && element.isConnected) {
     // Start from the current pose if the menu is dismissed during its entrance.
@@ -1704,9 +1685,10 @@ function showMenu(kind, id, trigger, point) {
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
-    if (trigger.id === 'desktop-category-picker') el.classList.add('category-overflow-menu');
+    if (trigger.id === 'desktop-category-picker') el.classList.add('category-options-menu');
     const showSelection = !id && compactCategories() && !fromBar;
-    const hidden = fromBar ? categoryBar?.hiddenIds : categoryOverflow?.hiddenIds;
+    // The phone's bar hides the categories that don't fit behind its More; the sidebar shows every one.
+    const hidden = fromBar ? categoryBar?.hiddenIds : null;
     const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
       && (id || hidden?.has(cat.id))));
     el.innerHTML = destinations.map(cat => {
@@ -1741,7 +1723,7 @@ function showMenu(kind, id, trigger, point) {
     // the lists are reordered by holding a tab or from the category menu, so nothing here acts on the whole category.
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
     el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
-      + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
+      + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + (list ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
         `${attrs} data-kind="${isNotesList(list) ? 'tasks' : 'notes'}"`) : '')
@@ -1933,7 +1915,7 @@ function closeDialog(force = false) {
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;
-  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-panel-dialog');
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo)) {
@@ -3461,9 +3443,7 @@ document.addEventListener('click', event => {
     case 'search.remove-recent':
     case 'search.clear-recent': taskSearch.deleteRecent(target); break;
     case 'category.picker': showMenu('category-picker', null, target); break;
-    case 'category.select': selectCategory(id, undefined, {
-      promote: !compactCategories() && Boolean(target.closest('.category-picker-menu')),
-    }); break;
+    case 'category.select': selectCategory(id); break;
     case 'category.add':
       toasts.dismissUndo();
       categoryNameDialog(null, target);
@@ -3648,7 +3628,7 @@ document.addEventListener('keydown', event => {
       && (['Home', 'End'].includes(event.key)
         || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.matches(keyboardFocus)))) {
     event.preventDefault();
-    const tabs = categoryOverflow.visible;
+    const tabs = [...document.querySelectorAll('.category-tabs>.category-tab')];
     const index = tabs.indexOf(event.target);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length;
     selectCategory(tabs[next].dataset.id);
@@ -3701,7 +3681,6 @@ window.addEventListener('resize', () => {
   listReorderDrag?.cancel();
   const hadCategoryPicker = menu?.trigger.matches('#active-category, #desktop-category-picker, #category-bar-more');
   closeMenu(false, { animate: false });
-  categoryOverflow?.resize();
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });
   if (listNavigation) restoreActiveList(state.selectedId, app.querySelector('.list-tab[aria-current]')?.dataset.id);

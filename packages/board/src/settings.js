@@ -156,8 +156,17 @@ export function appearanceHTML() {
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
     const { bottom, right } = trigger.getBoundingClientRect();
-    dialog.style.setProperty('--account-panel-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-    dialog.style.setProperty('--account-panel-right', `${Math.max(12, innerWidth - right)}px`);
+    // In the desktop sidebar the account sits at the bottom left, so the panel opens beside the sidebar and rises from it.
+    const sidebar = getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
+      ? trigger.closest('.topbar') : null;
+    dialog.classList.toggle('beside', Boolean(sidebar));
+    if (sidebar) {
+      dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right + 6}px`);
+      dialog.style.setProperty('--account-panel-bottom', `${Math.max(12, innerHeight - bottom)}px`);
+    } else {
+      dialog.style.setProperty('--account-panel-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
+      dialog.style.setProperty('--account-panel-right', `${Math.max(12, innerWidth - right)}px`);
+    }
   }
   const viewport = window.visualViewport;
   if (viewport?.scale === 1) {

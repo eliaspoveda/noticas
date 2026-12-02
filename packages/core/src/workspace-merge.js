@@ -1,9 +1,17 @@
-import { assertWorkspaceLimits, TRASH_LIMIT, validateState } from './model.js';
+import { assertWorkspaceLimits, itemName, TRASH_LIMIT, validateState } from './model.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-const name = item => item.title ?? item.name;
-const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon' };
+// A note may have no title; then the first line of its text names it.
+const name = item => item.name ?? itemName(item);
+// The times a note keeps. When both devices changed one, the later time stands and nobody is asked about a clock.
+const stamps = new Set(['created', 'edited']);
+function mergeStamp(previous, current, latest) {
+  if (current === latest || latest === previous) return current;
+  if (current === previous) return latest;
+  return Math.max(current ?? 0, latest ?? 0) || undefined;
+}
+const fieldNames = { name: 'Name', kind: 'Kind', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon' };
 const describeReminder = reminder => !reminder ? 'No reminder'
   : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
 
@@ -266,10 +274,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
       const parent = value(`parent:${id}`, title, fieldNames.parent, before?.parent, fromDevice.parent, fromCloud.parent,
         parentId => name(local.records.get(parentId)?.item ?? remote.records.get(parentId)?.item ?? { name: 'Workspace' }));
       const keys = new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]);
-      const fields = Object.fromEntries([...keys].map(field => [field, value(`field:${id}:${field}`, title,
-        Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
-        before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
-        field === 'reminder' ? describeReminder : undefined)]).filter(([, merged]) => merged !== undefined));
+      const fields = Object.fromEntries([...keys].map(field => [field, stamps.has(field)
+        ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : value(`field:${id}:${field}`, title,
+          Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
+          before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
+          field === 'reminder' ? describeReminder : undefined)]).filter(([, merged]) => merged !== undefined));
       item = { ...fromDevice, parent, fields };
     } else if (!before) item = fromDevice || fromCloud;
     if (item) records.set(id, item);

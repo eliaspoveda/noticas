@@ -16,6 +16,8 @@ function checkStarterWorkspace(workspace) {
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
   for (const category of workspace.categories) for (const list of category.lists) assert.deepEqual(list.tasks, []);
+  // Ideas holds lists for notes; the others hold lists for tasks.
+  assert.deepEqual(workspace.categories.map(c => c.lists.map(l => l.kind)), [[undefined, undefined], [undefined, undefined], ['notes', 'notes']]);
   assert.ok(validateState(workspace));
 }
 

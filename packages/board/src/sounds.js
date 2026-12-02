@@ -267,9 +267,11 @@ export function playSound(name, delay = 0, detail = undefined) {
  * For the homepage's sample board, which has its own sound switch, off until the visitor turns it on, so the
  * board's Sound effects setting doesn't apply.
  * @param {keyof typeof sounds} name
+ * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
+ * @param {any} [detail] What the sound needs to know, such as how many notes to play.
  */
-export function playDemoSound(name) {
-  play(name, 0);
+export function playDemoSound(name, delay = 0, detail = undefined) {
+  play(name, delay, detail);
 }
 
 function play(name, delay, detail = undefined) {

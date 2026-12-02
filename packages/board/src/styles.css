@@ -514,6 +514,18 @@ a { color:inherit; text-underline-offset:3px }
 }
 /* Adding: the row being typed is highlighted like the board's draft; the saved task's box springs and the highlight
    warms toward the accent, then fades. */
+/* A subtask sits under its parent with its box below the parent's title, as on the board. */
+.landing-demo-subtask { padding-inline-start:calc(var(--space-2) + 30px) }
+/* A finished family (.task-cheer and .task-family-done on the board): the other subtasks pop their ticks in turn on
+   their plucks, then the parent ticks on the chord as its row glows in the accent. */
+.landing-demo-task.completing.cheer .landing-demo-box { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
+.landing-demo-task.completing.cheer .landing-demo-box path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
+.landing-demo-task.completing.family-done { animation:landing-demo-family 1000ms ease-out }
+@keyframes landing-demo-family {
+  0% { background-color:transparent }
+  18% { background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
+  100% { background-color:transparent }
+}
 .landing-demo-draft { background:var(--hover-highlight) }
 .landing-demo-task.added { animation:landing-demo-added 420ms ease-out }
 .landing-demo-task.added .landing-demo-box { animation:task-added-pop 200ms var(--ease) }

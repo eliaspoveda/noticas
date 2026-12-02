@@ -2104,7 +2104,8 @@ function addGoogleTasks(lists) {
   announce(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
 }
 
-function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade = []) {
+const RUN_HOLD = 1000;
+function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade = [], run = false) {
   const cascadeDelays = new Map(cascade.map(({ id, delay }) => [id, delay]));
   const list = app.querySelector(`[data-list="${listId}"]`);
   const section = list.querySelector('.completed-section');
@@ -2124,20 +2125,27 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade =
   for (const destination of destinations) destination.hidden = !firstCompletion;
   if (!completed) section.open = true;
   if (!firstCompletion) label.textContent = p.completed(previousCount);
+  const now = performance.now();
   for (const { card, id, nextId } of rows.toReversed()) {
     card.removeAttribute('data-task');
+    card.dataset.heldTask = id;
     card.inert = true;
     card.classList.remove('task-completing', 'task-reopening');
     card.classList.add(completed ? 'task-completing' : 'task-reopening');
-    card.style.setProperty('--cascade', `${cascadeDelays.get(id) ?? 0}ms`);
+    // A held row put back after the board redraws carries on its tick from where it was, instead of replaying it.
+    card.dataset.tickAt ??= String(now + (cascadeDelays.get(id) ?? 0));
+    card.style.setProperty('--cascade', `${Number(card.dataset.tickAt) - now}ms`);
     card.querySelector('[data-action="task.toggle"]').checked = completed;
     source.insertBefore(card, anchors.get(nextId) ?? null);
     anchors.set(id, card);
   }
 
   // A completed or reopened task stays in place as long either way, so its tick can finish before it moves;
-  // a parent waits for its last subtask's tick too.
-  const delay = 600 + (cascade.at(-1)?.delay ?? 0);
+  // a parent waits for its last subtask's tick too. Once a quick run of completions shows, the rows wait
+  // until the run has paused for RUN_HOLD.
+  const tickDelay = 600 + (cascade.at(-1)?.delay ?? 0);
+  const delay = run ? Math.max(tickDelay, RUN_HOLD) : tickDelay;
+  const moveAt = now + delay;
   const outgoing = rows.map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   if (firstCompletion || lastReopening) {
@@ -2163,6 +2171,15 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade =
     placeDestinations();
     for (const animation of animations) animation.cancel();
   };
+  // Another completion in this list before the rows start moving joins them, from a fresh redraw: the held rows
+  // are left out of place, their move called off, and put back in place by the next call.
+  settle.holds = (id, parent) => completed && id === listId && parent === source && source.isConnected
+    && performance.now() < moveAt;
+  settle.keep = () => {
+    if (settleTaskStatus !== settle) return;
+    settleTaskStatus = null;
+    for (const animation of animations) animation.cancel();
+  };
   settleTaskStatus = settle;
   Promise.allSettled(animations.map(animation => animation.finished)).then(async () => {
     if (settleTaskStatus !== settle) return;
@@ -2183,16 +2200,20 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade =
 }
 
 function toggleTask(task, completed) {
-  settleTaskStatus?.();
   const { task: taskId, listId } = task.dataset;
+  // Tasks completed in a quick run stay where they are, ticked, so the next box is still under the pointer;
+  // they all move to Completed together once the run ends.
+  const holding = completed && settleTaskStatus?.holds?.(listId, task.parentElement) ? settleTaskStatus : null;
+  if (!holding) settleTaskStatus?.();
   const list = current()?.lists.find(list => list.id === listId);
   if (!list?.tasks.some(item => item.id === taskId)) return;
 
   const childIds = new Set(taskChildren(list.tasks, taskId).map(child => child.id));
-  const peers = [...task.parentElement.querySelectorAll(':scope > [data-task]')];
-  const moving = card => card === task || childIds.has(card.dataset.task);
+  const rowId = card => card.dataset.task ?? card.dataset.heldTask;
+  const peers = [...task.parentElement.querySelectorAll(':scope > :is([data-task],[data-held-task])')];
+  const moving = card => card === task || childIds.has(card.dataset.task) || Boolean(holding && card.dataset.heldTask);
   const rows = peers.flatMap((card, index) => moving(card) ? [{
-    card, id: card.dataset.task, nextId: peers[index + 1]?.dataset.task,
+    card, id: rowId(card), nextId: peers[index + 1] && rowId(peers[index + 1]),
   }] : []);
   const animate = !reduce.matches && (completed || task.closest('.completed-section[open]'));
   const scrollTop = task.closest('.list-body').scrollTop;
@@ -2211,8 +2232,10 @@ function toggleTask(task, completed) {
 
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: completed ? t.taskCompleted : t.taskReopened })) {
     task.querySelector('input').checked = !completed;
+    holding?.();
     return;
   }
+  holding?.keep();
   if (completed) pulse('confirm');
   // Completing the last open task in a list celebrates the cleared list in place of the usual ring.
   const cleared = completed && isListCleared(listId);
@@ -2231,7 +2254,7 @@ function toggleTask(task, completed) {
     if (cascadeEnd) setTimeout(() => celebrateClearedList(listId), cascadeEnd);
     else celebrateClearedList(listId);
   }
-  if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade);
+  if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade, Boolean(holding));
 }
 
 // A completed parent's open subtasks, each with how long after the parent it ticks: CASCADE_STEP apart,

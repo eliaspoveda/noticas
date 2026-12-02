@@ -2487,6 +2487,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   /* list-navigation.js moves the board for horizontal touch swipes. */
   .board { --board-side-padding:var(--board-gutter); touch-action:pan-y pinch-zoom }
+  /* Firefox reads touch-action only up to the nearest scroller, so a swipe starting on a list's tasks would
+     ignore the board's and pan the board natively, cancelling the swipe partway. The list body repeats it. */
+  .list-body { touch-action:pan-y pinch-zoom }
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3) }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
@@ -2543,6 +2546,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
     display:inline-flex; width:44px; min-width:44px; margin-inline-start:var(--space-2)
   }
+  /* New list moves into List options here, leaving the tabs the room its button took. */
+  main:has(.add-task-fab) .list-navigation>[data-action="list.add"] { display:none }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
     inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);

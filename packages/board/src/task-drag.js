@@ -65,6 +65,8 @@ export function attachTaskDrag({
   const taskGroupFor = (list, completed) => list.querySelector(completed ? '.completed-task-list' : '.task-list');
   const listFor = element => element.closest('.list');
   const scrollerFor = list => list.querySelector('.list-body');
+  // The cards fill the list's content, beside the scrollbar's gutter rather than under it.
+  const cardBounds = list => (list.querySelector('.list-content') ?? scrollerFor(list)).getBoundingClientRect();
   // A carried parent leaves its subtasks behind on the other board, so it counts its children.
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
   // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
@@ -188,14 +190,14 @@ export function attachTaskDrag({
     const { element, highlight } = task;
     const closed = closedSectionOf(element);
     if (closed) {
-      const { left, width } = scrollerFor(listFor(element)).getBoundingClientRect();
+      const { left, width } = cardBounds(listFor(element));
       const { top, height } = closed.querySelector('summary').getBoundingClientRect();
       return { left, width, top, height, gutterStart: 0, gutterEnd: 0, closed: true };
     }
     const isGroup = grouped(task);
     const rect = highlight.getBoundingClientRect();
-    const { left, right, width } = scrollerFor(listFor(element)).getBoundingClientRect();
-    // The hover band includes the scrollbar gutter, outside the row's content.
+    const { left, right, width } = cardBounds(listFor(element));
+    // The row's highlight may stop short of its card's edges.
     const leftGutter = Math.max(0, rect.left - left);
     const rightGutter = Math.max(0, right - rect.right);
     const rtl = getComputedStyle(highlight).direction === 'rtl';

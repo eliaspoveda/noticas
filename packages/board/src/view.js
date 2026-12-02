@@ -44,8 +44,10 @@ export function accountAvatarHTML() {
 // Signed-in workspaces show the account avatar as the entry point to settings.
 function settingsButtonHTML(dialogAttrs) {
   if (!account.id) return iconButton('settings', t.settings, 'gear', dialogAttrs, null);
+  // The expanded desktop sidebar shows the email beside the avatar, so the button's name includes it.
+  const label = account.email ? `${t.settings}, ${account.email}` : t.settings;
   return `<button type="button" class="icon-button" data-action="settings" ${dialogAttrs}
-    aria-label="${t.settings}" data-tooltip="${e(account.email || t.settings)}">${accountAvatarHTML()}</button>`;
+    aria-label="${e(label)}" data-tooltip="${e(account.email || t.settings)}">${accountAvatarHTML()}<span>${e(account.email || t.settings)}</span></button>`;
 }
 
 // While a signed-in device waits for its first lists, only the account button can be used.
@@ -80,7 +82,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       </div>
     </div>
     <div class="category-actions">
-      ${iconButton('search', t.searchTasks, 'search', `aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`, null)}
+      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -96,7 +98,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
         </div>
       </form>
     </div>
-    ${iconButton('sidebar.toggle', t.collapseSidebar, 'sidebar', 'aria-expanded="true" aria-controls="category-tabs"')}
+    ${button('sidebar.toggle', t.collapse, 'sidebar', 'icon-button', `aria-label="${t.collapseSidebar}" data-tooltip="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"`)}
     ${settingsButtonHTML(dialogAttrs)}
   </div>`;
 }

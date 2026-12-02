@@ -12,9 +12,11 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, closeOnEnter = false,
+  reminderHint = '', onReminderSet, closeOnEnter = false, note = false,
 }) {
   const isDraft = Boolean(create);
+  // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
+  const noteDraft = isDraft && note;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
@@ -22,18 +24,19 @@ export function showTaskScreen({
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
   // A new task keeps an empty subtask line below the last one, like the inline draft on desktop.
-  const spareSubtask = isDraft && Boolean(subtaskParentId);
+  const spareSubtask = isDraft && !noteDraft && Boolean(subtaskParentId);
   const blankSubtask = () => ({ id: uid(), title: '', details: '', done: false });
   dialog.inert = false;
   // Tasks open as a bottom sheet over the board: a short one above the keyboard for a new task,
   // and a full-height one for a saved task.
   dialog.classList.add('task-sheet');
   dialog.classList.toggle('task-sheet-full', !isDraft);
-  dialog.setAttribute('aria-label', isDraft ? t.newTask : task.title);
+  dialog.classList.toggle('task-sheet-note', noteDraft);
+  dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
   // A new task's sheet keeps its reminder and Save on one row along the bottom, by the keyboard,
   // so the button doesn't take a row of its own from the fields being typed into.
   const reminderHTML = `
-        <div class="task-screen-reminder">
+        <div class="task-screen-reminder"${noteDraft ? ' hidden' : ''}>
           <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
             ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
           </button>
@@ -50,15 +53,15 @@ export function showTaskScreen({
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
     : button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
         <div class="task-screen-title">
-          ${taskCheckHTML(isDraft ? null : task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="done" required${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
+          ${noteDraft ? '' : taskCheckHTML(isDraft ? null : task)}
+          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          ${icon('notes')}
-          <textarea name="details" aria-label="${t.details}" placeholder="${t.addDetails}" rows="1" maxlength="10000"></textarea>
+          ${noteDraft ? '' : icon('notes')}
+          <textarea name="details" aria-label="${noteDraft ? t.noteText : t.details}" placeholder="${noteDraft ? t.noteText : t.addDetails}" rows="1" maxlength="10000"></textarea>
         </label>
         ${isDraft ? '' : reminderHTML}
-        <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
+        <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
@@ -78,12 +81,12 @@ export function showTaskScreen({
       </div>` : ''}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
-      <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
+      <h2 id="task-list-picker-title">${noteDraft ? t.addNoteTo : isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
       ${workspaceLimitHTML}
       <div class="task-list-choices"></div>
     </dialog>
     ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">
-      ${compactDialogHTML(t.discardTaskTitle,
+      ${compactDialogHTML(noteDraft ? t.discardNoteTitle : t.discardTaskTitle,
         `<p id="task-discard-description" class="dialog-description">${t.discardTaskBody}</p>`, `
           <button type="button" data-keep-task autofocus>${t.cancel}</button>
           <button type="button" class="danger-text" data-discard-task>${t.discardTask}</button>`,
@@ -316,8 +319,9 @@ export function showTaskScreen({
     if (closing) return true;
     closeReminderPicker();
     if (isDraft) {
-      if (action === 'save' && !title.value.trim()) {
-        showTitleError();
+      if (action === 'save' && !canSave()) {
+        if (noteDraft) details.focus({ preventScroll: true });
+        else showTitleError();
         return false;
       }
       if (picker.open && fromHistory) {
@@ -370,13 +374,16 @@ export function showTaskScreen({
     else close();
   };
 
-  // A new task can't be saved without a title, so its Save stays disabled until one is typed.
-  function updateSaveButton() { if (isDraft) saveButton.disabled = !title.value.trim(); }
+  // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
+  // disabled until one is typed.
+  function canSave() { return Boolean(title.value.trim() || (noteDraft && details.value.trim())); }
+  function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {
     if (title.value.trim()) clearTitleError();
     updateSaveButton();
   }, { signal });
+  if (noteDraft) details.addEventListener('input', updateSaveButton, { signal });
   saveButton?.addEventListener('click', () => close('save'), { signal });
   dialog.querySelector('[data-action="task.screen-back"]')?.addEventListener('click', back, { signal });
   // Tapping the dimmed board above the sheet: drafts work like Back, saved tasks keep their edits.
@@ -400,8 +407,10 @@ export function showTaskScreen({
   title.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
+      // A note's title moves on to its description.
+      if (noteDraft) details.focus({ preventScroll: true });
       // A shared task is the only one being added, so Enter saves it and closes the sheet.
-      if (isDraft && closeOnEnter) close('save');
+      else if (isDraft && closeOnEnter) close('save');
       else if (isDraft) addAndContinue();
       else if (!title.value.trim()) showTitleError();
       else title.blur();

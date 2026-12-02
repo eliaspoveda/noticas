@@ -658,7 +658,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:var(--space-2) var(--search-results-gutter);
-  border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
+  border-radius:var(--board-surface-radius); background:var(--panel);
+  /* A quiet edge, not the accent ring other floating panels take: typing stays in the field above, and the ring
+     beside it read as if focus had moved into the panel. */
+  box-shadow:0 0 0 1px var(--panel-line)
 }
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
 :is(#task-search-screen,#editor:has(>.new-list-page),#task-screen) {
@@ -2800,7 +2803,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
-  button,.list,dialog,.toast { border:1px solid ButtonText }
+  button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
   .list-head>.task-add-button { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }

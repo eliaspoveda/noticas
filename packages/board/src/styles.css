@@ -140,8 +140,6 @@
   --search-match-fill:var(--theme-yellow);
   /* Notices take a tint of their colour behind the main text. */
   --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
-  --discard:color-mix(in srgb,var(--theme-red) 16%,var(--theme-background));
-  --discard-line:var(--theme-red);
   --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
   --warning-ink:var(--theme-foreground)
 }
@@ -1924,8 +1922,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .recovery-code-row>input { flex:1; min-width:0 }
 .recovery-code-row>button { flex:none; min-height:44px; padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
 .compact-dialog-body>.danger-text { margin:0 }
-.compact-dialog .discard-prompt { margin:0 }
-.compact-dialog .discard-prompt>div { flex-wrap:wrap }
 #editor[open]:has(>.new-list-page) { animation:none }
 .new-list-page { display:flex; flex-direction:column; height:100% }
 .new-list-page>header {
@@ -2017,15 +2013,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:var(--space-6) var(--space-5) }
 #new-list-name { font-size:var(--text-lg); min-height:48px; border-radius:0; background:var(--panel) }
-.new-list-page .danger-text,.new-list-page .discard-prompt { margin:0 }
-.new-list-page .discard-prompt>div { flex-wrap:wrap }
-#task-discard-confirmation {
+.new-list-page .danger-text { margin:0 }
+:is(#task-discard-confirmation,.discard-confirmation) {
   width:min(350px,calc(100vw - 48px)); border-radius:0
 }
-#task-discard-confirmation h2 { padding:var(--space-6) var(--space-6) var(--space-4); font-size:var(--text-xl) }
-#task-discard-confirmation .compact-dialog-body { padding:0 var(--space-6) var(--space-4) }
-#task-discard-confirmation .dialog-actions { border-top:0; padding:var(--space-2) var(--space-5) var(--space-3-5) }
-#task-discard-confirmation button { min-height:44px; padding:0 var(--space-3-5); border-radius:0 }
+:is(#task-discard-confirmation,.discard-confirmation) h2 { padding:var(--space-6) var(--space-6) var(--space-4); font-size:var(--text-xl) }
+:is(#task-discard-confirmation,.discard-confirmation) .compact-dialog-body { padding:0 var(--space-6) var(--space-4) }
+:is(#task-discard-confirmation,.discard-confirmation) .dialog-actions { border-top:0; padding:var(--space-2) var(--space-5) var(--space-3-5) }
+:is(#task-discard-confirmation,.discard-confirmation) button { min-height:44px; padding:0 var(--space-3-5); border-radius:0 }
 .completed-section.holds-search-target::details-content { transition:none }
 .task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
@@ -2085,9 +2080,14 @@ dialog.account-panel-dialog[open].dialog-closing {
   min-height:52px; padding:var(--space-1-5) 0; border-top:1px solid var(--line)
 }
 .managed-categories li:first-child { border-top:0 }
+/* The category itself is the button that edits it. */
+.managed-category-edit {
+  display:flex; flex:1; align-items:center; gap:var(--space-2); min-width:0; min-height:44px;
+  padding:0 var(--space-2) 0 var(--space-1); border-radius:0; color:var(--ink); text-align:start
+}
+.mouse-hover .managed-category-edit:hover,.managed-category-edit:active { background:var(--hover) }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
-:is(.managed-categories li,.category-drag-ghost)>.category-icon { color:var(--muted) }
-.managed-category-actions { display:flex; flex-shrink:0; gap:var(--space-2) }
+:is(.managed-categories li,.category-drag-ghost) .category-icon { flex:none; color:var(--muted) }
 .managed-categories button:focus-visible { outline-offset:-2px }
 .category-drag-handle { cursor:grab; touch-action:none; user-select:none }
 .category-drag-handle:disabled { background:none }
@@ -2100,7 +2100,12 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .managed-categories .drop-settling { background:transparent; transition:background-color var(--duration-fast) ease }
 #category-manager>.category-drag-ghost { background:var(--panel); border-top-color:transparent }
-:is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { color:var(--danger) }
+/* Quiet at rest; red only once the finger or pointer is on it. */
+:is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { flex:none; color:var(--muted) }
+.mouse-hover .managed-categories [data-action="category.delete"]:hover,
+.managed-categories [data-action="category.delete"]:active { color:var(--danger) }
+#category-manager .dialog-actions>.category-manager-add { display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto }
+#category-manager .category-manager-add svg { width:18px; height:18px }
 #category-manager-warning { border-radius:0; margin:var(--space-3) 0 }
 .danger-button { min-height:40px; padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
 .preference { display:flex; align-items:flex-start; gap:var(--space-5); border-top:1px solid var(--line); padding-top:var(--space-3) }
@@ -2239,10 +2244,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   .settings-identity small { font-size:var(--text-sm) }
   .theme-status { font-size:var(--text-sm) }
 }
-.discard-prompt { background:var(--discard); padding:var(--space-4); border:1px solid var(--discard-line); border-radius:0; margin-top:var(--space-4) }
-.discard-prompt strong { font-size:var(--text-md) }
-.discard-prompt p { font-size:var(--text-sm); color:var(--muted) }
-.discard-prompt>div { display:flex; justify-content:flex-end; gap:var(--space-2) }
 .toast-stack {
   position:fixed; bottom:calc(24px + var(--safe-area-bottom)); left:50%; transform:translateX(-50%); z-index:var(--layer-toast);
   display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:var(--space-2); width:max-content;
@@ -2256,10 +2257,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 @keyframes toast-in { from { opacity:0; translate:0 6px } }
 .toast.toast-outgoing { position:fixed; z-index:calc(var(--layer-toast) - 1); max-width:none; animation:none; pointer-events:none }
-#category-manager .toast-stack {
-  position:static; transform:none; align-self:center; flex:none;
-  margin:0 var(--space-4) var(--space-3); max-width:calc(100% - 32px)
-}
+/* Inside the manager the stack lives in the dialog, so its Undo stays reachable over the modal, but it keeps floating
+   where every notice appears instead of taking room in the dialog and pushing the categories around. */
 #category-manager .toast-stack:empty { display:none }
 .toast>span { font-size:var(--text-sm); line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .toast>.toast-wrap-message { white-space:normal; overflow-wrap:anywhere }
@@ -2564,7 +2563,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
   }
   /* Messages show above the button instead of under it. */
-  body:has(.add-task-fab) > .toast-stack { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+  body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
 }
 @media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
 .category-icon-picker { display:grid; gap:var(--space-1-5) }
@@ -2613,10 +2612,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
   }
   .category-bar-tab[aria-current] { color:var(--ink) }
-  /* One highlight slides from tab to tab, placed by category-bar.js under the open tab's icon. */
+  /* One highlight, placed by category-bar.js under the open tab's icon; it pulses in from its middle on a change. */
   .category-bar-indicator {
     position:absolute; z-index:-1; inset-block-start:var(--space-2); inset-inline-start:0;
-    height:calc(var(--category-bar-height) - 2 * var(--space-2)); background:var(--selected); pointer-events:none
+    height:calc(var(--category-bar-height) - 2 * var(--space-2)); background:var(--selected); pointer-events:none;
+    transform-origin:center
   }
   .category-bar-indicator[hidden] { display:none }
   .category-bar-tab:not([aria-current]):active .category-bar-tab-content,
@@ -2630,7 +2630,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
   .workspace-loading .category-bar>* { visibility:hidden }
-  body:has(.category-bar):not(.has-storage-warning,:has(.add-task-fab)) > .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
+  body:has(.category-bar):not(.has-storage-warning,:has(.add-task-fab)) > .toast-stack,
+  body:has(.category-bar):not(:has(.add-task-fab)) #category-manager .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
 }
 @media(forced-colors:active) {
   .category-bar-indicator { background:Highlight }

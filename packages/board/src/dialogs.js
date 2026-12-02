@@ -19,6 +19,8 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   let backdropPointer = null;
   let releasedOutside = false;
   function isOutside(event) {
+    // Notices float over the screen from inside the dialog, so their Undo works over the modal; they aren't backdrop.
+    if (event.target.closest?.('.toast-stack')) return false;
     const { left, right, top, bottom } = surface.getBoundingClientRect();
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
   }

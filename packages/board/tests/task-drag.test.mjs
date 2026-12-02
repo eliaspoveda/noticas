@@ -111,7 +111,7 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
         this.resizeAnimations.push(animation);
         return animation;
       },
-      querySelector(selector) { if (selector === '.list-body') return scroller; return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
+      querySelector(selector) { if (selector === '.list-body' || selector === '.list-content') return scroller; return selector === 'h2' ? { textContent: id.toUpperCase() } : selector === '.completed-task-list' ? completed : active; },
       getBoundingClientRect() { const left = board.lists.indexOf(this) * 320 - board.scrollLeft; return { left, right: left + 300, top: 100, bottom: 600 }; },
     };
     active.list = completed.list = list;

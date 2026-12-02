@@ -427,7 +427,7 @@ function showSyncChanges(previous, layout) {
   // A device's first lists replace the loading status, so there is nothing to compare them with.
   if (!previous?.categories.length) return;
   const changes = workspaceChanges(previous, state);
-  if (layout) animateSyncChanges(app, layout, changes, { onCue: cue => listPadding?.refreshScrollbarHighlights(cue) });
+  if (layout) animateSyncChanges(app, layout, changes);
   if (changes.count) announce(t.syncChangesArrived);
 }
 // A category or list holding a task whose reminder has passed shows a red dot, in the red of that reminder, on its
@@ -1107,7 +1107,6 @@ function paintSelection() {
     else selection.ids.delete(id);
   }
   if (!selection.ids.size) selection.kind = null;
-  listPadding?.refreshScrollbarHighlights();
 }
 function toggleSelection(kind, id) {
   if (selection.kind !== kind) selection.ids.clear();
@@ -1354,7 +1353,6 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
       settleListReturn?.();
       settleTaskStatus?.();
       closeMenu(false);
-      listPadding?.refreshScrollbarHighlights();
     },
   };
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs,
@@ -1365,7 +1363,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     categoryStrip: tabs, onCategoryOpen: carryTaskToCategory, onCategoryDrop: dropTaskFromCategory,
     categoryBar: document.querySelector('.category-bar'), listStrip: listTabs, onListOpen: id => showList(id, { animate: true }),
     // Hover can stay on the same row through a drop, so its opacity may never transition.
-    onSettle: () => { finishConversion(); listPadding?.refreshScrollbarHighlights(); },
+    onSettle: finishConversion,
     onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish,
     isListCleared, onListCleared: celebrateClearedList, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
@@ -1480,7 +1478,8 @@ function syncSidebar() {
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.setAttribute('aria-label', label);
     toggle.dataset.tooltip = label;
-    toggle.querySelector('span').textContent = label;
+    // The expanded sidebar shows the short name beside the icon.
+    toggle.querySelector('span').textContent = collapsed ? t.expand : t.collapse;
   }
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
@@ -1614,7 +1613,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     boardNavigation = !isAndroid && boardControls
       ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
   }
-  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, previous: listPadding, narrow });
+  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, narrow });
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -1981,7 +1980,6 @@ function openSearchResult({ categoryId, id }) {
     const fade = cue.animate({ opacity: [1, 0] }, {
       delay: 1000, duration: reduce.matches ? 0 : 300, fill: 'backwards', easing: 'ease-out',
     });
-    listPadding?.refreshScrollbarHighlights(cue);
     const remove = () => cue.remove();
     fade.finished.then(remove, remove);
   };

@@ -27,7 +27,7 @@ import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { playSound, primeSounds, setSoundsEnabled } from './sounds.js';
+import { completionRunGoing, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -2650,21 +2650,22 @@ function toggleTask(task, completed) {
   }
   holding?.keep();
   if (completed) pulse('confirm');
-  // Completing the last open task in a list celebrates the cleared list in place of the usual ring.
+  // Completing the last open task in a list celebrates the cleared list in place of the usual ring. When it ends
+  // a run of rings, from quick ticks or a parent's subtasks, the last task rings too and the celebration follows
+  // after CLEARED_PAUSE, so it doesn't crowd that ring.
   const cleared = completed && isListCleared(listId);
+  const afterRun = cleared && (cascade.length > 0 || completionRunGoing());
   if (!completed) playSound('reopen');
   else {
     // A completed parent's open subtasks tick in turn from the top, each a step up the scale, as if clicked
-    // in a quick run. The last one clears the list if the parent's tick didn't already.
-    playSound(cleared && !cascade.length ? 'cleared' : 'complete');
-    cascade.forEach((row, index) => {
-      const last = index === cascade.length - 1;
-      playSound(cleared && last ? 'clearedRun' : 'chime', row.delay);
-    });
+    // in a quick run.
+    playSound(cleared && !afterRun ? 'cleared' : 'complete');
+    for (const row of cascade) playSound('chime', row.delay);
   }
-  const cascadeEnd = cascade.at(-1)?.delay ?? 0;
+  const celebrateAt = afterRun ? (cascade.at(-1)?.delay ?? 0) + CLEARED_PAUSE : 0;
+  if (afterRun) playSound('clearedRun', celebrateAt);
   if (cleared && animate) {
-    if (cascadeEnd) setTimeout(() => celebrateClearedList(listId), cascadeEnd);
+    if (celebrateAt) setTimeout(() => celebrateClearedList(listId), celebrateAt);
     else celebrateClearedList(listId);
   }
   if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade, Boolean(holding));
@@ -2673,6 +2674,8 @@ function toggleTask(task, completed) {
 // A completed parent's open subtasks, each with how long after the parent it ticks: CASCADE_STEP apart,
 // closer together for a long list so the whole run stays within CASCADE_MAX.
 const CASCADE_STEP = 70;
+// About as long as a ring takes to fade.
+const CLEARED_PAUSE = 300;
 const CASCADE_MAX = 400;
 function subtaskCascade(rows, taskId) {
   const opening = rows.filter(({ card, id }) => id !== taskId && !card.querySelector('[data-action="task.toggle"]').checked);

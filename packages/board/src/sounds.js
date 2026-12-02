@@ -39,6 +39,11 @@ function streakNote() {
   return STREAK_NOTES[streakStep];
 }
 
+/** Whether a task was completed recently enough that the next completion carries the run of rings on. */
+export function completionRunGoing() {
+  return streakStep >= 0 && performance.now() - streakAt < STREAK_MS;
+}
+
 function endStreak() {
   streakStep = -1;
   streakAt = -Infinity;
@@ -169,8 +174,8 @@ const sounds = {
     tap(ac);
     sounds.clearedRun(ac);
   },
-  // The run alone, for a list cleared by the last subtask ticked in turn. It ends any run of rings: its notes
-  // share their key, so after a climb it lands as the resolution.
+  // The run alone, a moment after the ring of a task that clears its list at the end of a run of rings.
+  // It ends that run: its notes share their key, so after the climb it lands as the resolution.
   clearedRun(ac) {
     endStreak();
     CLEARED_NOTES.forEach((hz, index) => {

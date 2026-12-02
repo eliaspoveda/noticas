@@ -1056,7 +1056,7 @@ function renderableLists(listIds) {
 // tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
 // the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
 // On phones the category's name is the title above, and it fades with the lists, so the header and content change as
-// one and the bar's sliding highlight is the only movement.
+// one and the pulse on the bar's new tab is the only movement.
 function animateCategorySwitch(previousId, nextId, board, listTabs) {
   if (reduce.matches || !board || !previousId || previousId === nextId) return;
   const ids = state.categories.map(category => category.id);

@@ -15,6 +15,8 @@ const CLEARED_STEP = 0.07;
 // past the top note it holds there. Reopening, undoing or clearing a list ends the run.
 const STREAK_NOTES = [1568, 1760, 2093, 2349, 2637, 3136];
 const STREAK_MS = 1200;
+// The plucks for a parent's finished subtasks: C, D, E, G, A and C, in the same key as the rings.
+const FAMILY_NOTES = [1046, 1175, 1318, 1568, 1760, 2093];
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
@@ -185,6 +187,21 @@ const sounds = {
     });
     tone(ac, { at: CHECK_RELEASE + (CLEARED_NOTES.length - 1) * CLEARED_STEP, from: 4186, length: 0.3, gain: 0.06, attack: 0.003 });
   },
+  // A parent's last open subtask is done, completing the parent: a quick ripple of bell plucks rising up the scale,
+  // one for each of its other subtasks in turn, then a bright chord as the parent's box springs back and its tick draws.
+  // Keep in step with cheerFamily in app.js and the .task-cheer animations in styles.css.
+  family(ac, { others = 0, step = 0.06 } = {}) {
+    for (let index = 0; index < others; index++) {
+      const hz = FAMILY_NOTES[Math.min(index, FAMILY_NOTES.length - 1)];
+      tone(ac, { at: index * step, from: hz, length: 0.16, gain: 0.32, attack: 0.002 });
+      tone(ac, { at: index * step, from: hz * 3, length: 0.05, gain: 0.04, attack: 0.002 });
+    }
+    const at = others * step + CHECK_RELEASE;
+    tone(ac, { at, type: 'triangle', from: 1568, length: 0.7, gain: 0.3, attack: 0.003 });
+    tone(ac, { at, type: 'triangle', from: 2093, length: 0.6, gain: 0.22, attack: 0.003 });
+    tone(ac, { at, from: 2637, length: 0.45, gain: 0.1, attack: 0.003 });
+    tone(ac, { at, from: 4186, length: 0.3, gain: 0.04, attack: 0.003 });
+  },
   // A falling glide that lasts as long as the tick takes to undraw, ending as the box settles.
   reopen(ac) {
     endStreak();
@@ -240,9 +257,10 @@ const sounds = {
 /**
  * @param {keyof typeof sounds} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
+ * @param {any} [detail] What the sound needs to know, such as how many notes to play.
  */
-export function playSound(name, delay = 0) {
-  if (soundsEnabled()) play(name, delay);
+export function playSound(name, delay = 0, detail = undefined) {
+  if (soundsEnabled()) play(name, delay, detail);
 }
 
 /**
@@ -254,13 +272,13 @@ export function playDemoSound(name) {
   play(name, 0);
 }
 
-function play(name, delay) {
+function play(name, delay, detail = undefined) {
   if (document.visibilityState !== 'visible') return;
   try {
     const ac = audio();
     if (!ac) return;
     soundDelay = delay / 1000;
-    sounds[name](ac);
+    sounds[name](ac, detail);
   } catch { /* Sound is never required for an interaction. */ }
   finally { soundDelay = 0; }
 }

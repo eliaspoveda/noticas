@@ -302,8 +302,8 @@ export function listHTML(list, expanded, emptyHint = '') {
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
       ${button('task.add', notes ? t.addNote : t.addTask, 'plus', 'task-add-button', attrs)}
+      ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
     <div class="list-body">
       <div class="list-scrollbar-track">

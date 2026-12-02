@@ -13,7 +13,8 @@ export function trackScrollbarHighlights(board) {
   let syncHover = false;
 
   function addHovered() {
-    for (const highlight of board.querySelectorAll('.task:hover .task-highlight,.completed-toggle:hover')) {
+    // Ctrl-click selected rows keep their highlight without the pointer.
+    for (const highlight of board.querySelectorAll('.task:is(:hover,.task-selected) .task-highlight,.completed-toggle:hover')) {
       highlights.add(highlight);
     }
   }
@@ -91,7 +92,9 @@ export function trackScrollbarHighlights(board) {
           band = `${image} ${x}px ${y}px / ${width}px ${height}px no-repeat border-box`;
         }
       } else {
-        const fill = isSearchCue ? 'var(--search-target-cue-fill)' : isCue ? 'var(--sync-change-cue-fill)' : 'var(--hover-highlight)';
+        // A selected row tints its highlight, so the band takes the row's own colour.
+        const fill = isSearchCue ? 'var(--search-target-cue-fill)' : isCue ? 'var(--sync-change-cue-fill)'
+          : style.getPropertyValue('--hover-highlight').trim() || 'var(--hover-highlight)';
         const color = `color-mix(in srgb,${fill} ${opacity * 100}%,transparent)`;
         band = `linear-gradient(${color},${color}) 0 ${y}px / 100% ${height}px no-repeat border-box`;
       }

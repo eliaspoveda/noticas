@@ -748,7 +748,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab-content {
   min-height:40px; padding:var(--space-2) var(--list-inset);
-  --category-drop-background:var(--selected);
+  /* A tab an item is dragged over takes the hover tint, so it never reads as the open category. */
+  --category-drop-background:var(--hover-highlight);
   position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2);
   border-radius:0;
   background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
@@ -759,7 +760,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
   background:var(--selected); pointer-events:none
 }
-.category-tab:is(.list-drop-target,.list-drop-arrival,.drag-ghost) .category-tab-indicator { visibility:hidden }
+.category-tab:is(.list-drop-target,.list-drop-arrival,.category-opened,.drag-ghost) .category-tab-indicator { visibility:hidden }
 /* The active category stands as the screen's title wherever the picker replaces the tabs: on phones and on
    Android tablets alike. Alone, a selected fill would read as a lone button, so it only tints while pressed or open. */
 .category-picker-label {
@@ -778,6 +779,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content::after { opacity:1 }
 .category-tab.list-drop-arrival .category-tab-content::after { transition:none }
+/* It carries on from the held drop highlight: off, on, off, on, crisply, and then the tab shows as the open one. */
+@keyframes category-bar-opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
+/* A category opened by holding a dragged item over its tab blinks the drop highlight twice. */
+@keyframes category-opened-blink { 0%,50% { opacity:0 } 25%,75%,100% { opacity:1 } }
+.category-tab.category-opened .category-tab-content { color:var(--ink) }
+.category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 480ms steps(1,end) forwards; transition:none }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:0 }
 .category-name { overflow:hidden; text-overflow:ellipsis }
 /* Overdue reminders: a dot in the top left corner of the category's or list's box. It overlays the box,
@@ -866,6 +873,8 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 .mouse-hover .list-tab:hover { color:var(--ink) }
+/* A task held over a list's tab goes to the top of that list. */
+.list-tab.task-drop-target { color:var(--ink); background:var(--hover-highlight) }
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto 12px 0; height:3px;
   border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
@@ -2630,6 +2639,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-bar-indicator[hidden] { display:none }
   .category-bar-tab:not([aria-current]):active .category-bar-tab-content,
   .mouse-hover .category-bar-tab:not([aria-current]):hover .category-bar-tab-content { background:var(--hover) }
+  /* A task held over a category's icon lights it up before the category opens. */
+  .category-bar-tab.list-drop-target { color:var(--ink) }
+  .category-bar-tab.list-drop-target .category-bar-tab-content { background:var(--hover-highlight) }
+  .category-bar-tab.category-opened .category-bar-tab-content { animation:category-bar-opened-blink 480ms steps(1,end) forwards; transition:none }
+  /* The open category's highlight waits until the blink is over. */
+  .category-bar:has(.category-opened) .category-bar-indicator { visibility:hidden }
   .category-bar-tab:focus-visible { outline:none }
   :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:2px solid var(--focus) }
   /* More takes an equal slot too, so every button in the bar sits the same distance from the next. */
@@ -2914,3 +2929,23 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     font-size:max(16px,1em) !important
   }
 }
+/* Ctrl-click (⌘-click) selection: the picked tasks keep an accent highlight, the picked lists an accent frame. */
+.task.task-selected {
+  --hover-highlight:color-mix(in srgb,var(--accent) 24%,var(--surface)); --hover-highlight-opacity:1
+}
+.board > .list.list-selected { box-shadow:inset 0 0 0 2px var(--focus) }
+/* The other selected lists wait faded while one of them is dragged. */
+/* Selected lists leave the board while they travel with a dragged one, so the others close up. */
+.board > .list.list-batch-lifted { display:none }
+/* The lists stacked behind a dragged one keep an edge, so each reads as its own card. */
+.drag-follower { box-shadow:inset 0 0 0 1px var(--line),0 8px 20px var(--drag-shadow-color,#0004) }
+/* How many items the floating card carries. */
+.task-drag-count,.list-drag-count {
+  position:absolute; inset-block-start:var(--space-1); inset-inline-end:var(--space-1); z-index:2;
+  min-inline-size:1.5em; padding:0 var(--space-1); line-height:1.5em; text-align:center;
+  font-size:var(--text-sm,.75rem); font-weight:700; font-variant-numeric:tabular-nums;
+  background:var(--primary-fill); color:var(--primary-ink); pointer-events:none
+}
+/* The count takes the place of the floating task's menu button. */
+.task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
+.task-drag-ghost:has(>.task-drag-count) .task-title>[data-action="task.menu"] { visibility:hidden }

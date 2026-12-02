@@ -1,4 +1,8 @@
-import { attachDragInput, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import {
+  categoryIdOf, categoryTargetAt, copyForStack, openCategoryTabAt, createCategoryHover, fadeStack, flyStackInto, followStack, landStack,
+  liftStack, removeStack, returnStack,
+} from './category-carry.js';
 import { isAndroid } from './platform.js';
 
 export function attachListDrag(options) {
@@ -71,6 +75,16 @@ export function animateListReturn(list, tab, onSettle) {
 function attachReorderDrag({
   board, onDrop, categoryStrip, onCategoryDrop, announce, reducedMotion, pulse,
   canStart = () => true, onStart = () => {}, onPreview = () => {}, onFinish = () => {}, ghostHost = document.body,
+  // Lists only: other selected lists travel with the dragged one. getBatch(id) names them, onCategoryDrop
+  // receives them, and onBatchDrop(id) puts them beside it after a drop on the board.
+  getBatch = () => [], onBatchDrop = () => {},
+  // Lists and list tabs: categoryStrip holds the category tabs (or, on phones, the category icons). Releasing
+  // over one calls onCategoryDrop; holding over one calls onCategoryOpen(categoryId, carried), which opens it and
+  // hands the drag to that board's resume(carried). There onCarriedDrop(carried, index) moves the lists in and
+  // returns their new elements, { element, batch, tab, batchTabs }, for the floating cards to land on.
+  onCategoryOpen = null, onCarriedDrop = () => null,
+  // List tabs on a touch screen: a long press that never moves calls onTabHold(tab) instead of dragging.
+  onTabHold = () => {},
 }, type) {
   let drag = null;
   let settlePrevious = null;
@@ -94,18 +108,20 @@ function attachReorderDrag({
   const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs || listTabs ? itemSelector : '[data-drag]';
+  // Lists move between categories: a board's lists below the category tabs, or a phone's list tabs above
+  // the category icons.
+  const carries = (lists || listTabs) && Boolean(categoryStrip);
   const input = attachDragInput(board, {
-    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || managedList,
+    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList,
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const positions = (excluded = drag?.element) => new Map(
     items().filter(el => el !== excluded).map(el => [el, el.getBoundingClientRect()]),
   );
+  const lifted = el => drag?.followers?.some(follower => follower.item === el);
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
-  function categoryTargetAt(x, y) {
-    const tab = document.elementFromPoint(x, y)?.closest('.category-tab[aria-selected="false"]');
-    return tab && categoryStrip.contains(tab) ? tab : null;
-  }
+  // Off the board toward the categories: above a board's lists, or above or below a phone's list tabs.
+  const offBoard = (y, rect = board.getBoundingClientRect()) => y < rect.top || (listTabs && y > rect.bottom);
   function flip(before) {
     if (reducedMotion()) return;
     for (const [el, old] of before) {
@@ -120,16 +136,17 @@ function attachReorderDrag({
   function preview() {
     if (!drag?.active) return;
     const rect = board.getBoundingClientRect();
-    const gapClosed = categoryStrip && drag.element.classList.contains('list-gap-closed');
-    if (categoryStrip) {
-      const aboveBoard = drag.y < rect.top;
-      const target = aboveBoard ? categoryTargetAt(drag.x, drag.y) : null;
-      if (target !== drag.categoryTarget) {
-        drag.categoryTarget?.classList.remove('list-drop-target');
-        target?.classList.add('list-drop-target');
-        drag.categoryTarget = target;
+    const gapClosed = carries && drag.element.classList.contains('list-gap-closed');
+    if (carries) {
+      const away = offBoard(drag.y, rect);
+      const target = away ? categoryTargetAt(drag.x, drag.y, [categoryStrip]) : null;
+      drag.hover.set(target, Boolean(onCategoryOpen) && !drag.keyboard);
+      // Lists carried in from another category and held over this category's own tab go in first.
+      if (away && !target && drag.carried && openCategoryTabAt(drag.x, drag.y, [categoryStrip])) {
+        moveToFront();
+        return;
       }
-      if (aboveBoard) {
+      if (away && (lists || target)) {
         if (target && !gapClosed) {
           const before = positions();
           drag.element.classList.add('list-gap-closed');
@@ -139,7 +156,7 @@ function attachReorderDrag({
         return;
       }
     }
-    const others = items().filter(el => el !== drag.element);
+    const others = items().filter(el => el !== drag.element && !lifted(el));
     const center = listTabs ? drag.x : (vertical ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
     const origin = vertical ? rect.top - board.scrollTop
       : rect.left - (tabs || listTabs ? 0 : board.offsetLeft) - board.scrollLeft;
@@ -163,11 +180,21 @@ function attachReorderDrag({
       announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`);
     }
   }
+  function moveToFront() {
+    const shown = items().filter(el => !lifted(el));
+    const gapClosed = drag.element.classList.contains('list-gap-closed');
+    if (shown[0] === drag.element && !gapClosed) return;
+    const before = positions();
+    if (shown[0] !== drag.element) board.insertBefore(drag.element, items()[0]);
+    drag.element.classList.remove('list-gap-closed');
+    flip(before);
+    pulse('slot');
+  }
   function frame(time) {
     if (!drag?.active) return;
     if (drag.keyboard) return;
     const boardRect = board.getBoundingClientRect();
-    const scroller = categoryStrip && drag.y < boardRect.top ? categoryStrip : board;
+    const scroller = lists && categoryStrip && drag.y < boardRect.top ? categoryStrip : board;
     const rect = scroller === board ? boardRect : scroller.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time || time));
     drag.time = time;
@@ -196,7 +223,16 @@ function attachReorderDrag({
     drag.size = vertical ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
+    drag.hover = createCategoryHover(openCategory);
     drag.ghost = createDragGhost(drag.element, ghostHost, rect, ghostClass, true, ghostMarker);
+    drag.batch = lists ? getBatch(drag.element.dataset[idKey]) ?? [] : [];
+    if (drag.batch.length) {
+      const count = document.createElement('span');
+      count.className = 'list-drag-count';
+      count.setAttribute('aria-hidden', 'true');
+      count.textContent = String(drag.batch.length + 1);
+      drag.ghost.append(count);
+    }
     if (drag.touch) pulse('pickup');
     if (type === 'list') {
       drag.listBody = drag.element.querySelector('.list-body');
@@ -204,11 +240,13 @@ function attachReorderDrag({
       drag.ghost.querySelector('.list-body').scrollTop = drag.scrollTop;
     }
     positionGhost(rect.left, rect.top - liftOffset);
+    liftBatch(drag);
     drag.element.classList.add(placeholder);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     onPreview(drag.element.dataset[idKey], drag.index);
-    announce(`${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
+    announce(drag.batch.length ? `${drag.batch.length + 1} lists picked up. Move horizontally; Escape cancels.`
+      : `${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function positionGhost(left, top) {
@@ -216,8 +254,10 @@ function attachReorderDrag({
     ghost.style.transform = lists
       ? liftedDragTransform(left, top, offsetX, offsetY)
       : `translate3d(${left}px, ${top}px, 0)`;
+    followStack(drag.followers, ghost);
   }
   function move() {
+    if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 8) drag.travelled = true;
     preview();
     const { x, y, offsetX, offsetY, ghost } = drag;
     const left = x - offsetX;
@@ -228,24 +268,12 @@ function attachReorderDrag({
       ghost.style.transform = `translate3d(${drag.startX - offsetX}px, ${alignedTop}px, 0)`;
       return;
     }
-    const strip = categoryStrip?.getBoundingClientRect();
+    const strip = lists && categoryStrip?.getBoundingClientRect();
     if (strip) {
-      const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
-      const progress = 'var(--list-preview-progress)';
-      const compactScale = .72;
-      const maxLeft = document.documentElement.clientWidth - drag.size * compactScale - 8;
-      const compactLeft = Math.max(8, Math.min(x - offsetX * compactScale, maxLeft));
-      const lift = 'var(--drag-lift-scale)';
-      const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
-      const previewLeft = `calc(${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
-      // Leave a small gap below the visible tab pill while hovering a drop target.
-      const minTop = drag.categoryTarget
-        ? drag.categoryTarget.firstElementChild.getBoundingClientRect().bottom + 4
-        : strip.bottom;
-      const previewTop = `max(${minTop}px, ${top}px + ${offsetY}px * (1 - ${lift}))`;
-      const scale = `calc(${lift} * (1 - ${progress}) + ${compactScale} * ${progress})`;
-      ghost.style.setProperty('--list-preview-progress', overStrip ? '1' : '0');
-      ghost.style.transform = `translate3d(${previewLeft}, ${previewTop}, 0) scale(${scale})`;
+      const preview = categoryPreviewTransform({ x, y, offsetX, offsetY, width: drag.size, strip, target: drag.hover.tab });
+      ghost.style.setProperty('--list-preview-progress', preview.progress);
+      ghost.style.transform = preview.transform;
+      followStack(drag.followers, ghost);
     } else positionGhost(left, top);
   }
   function flyIntoCategory(ghost, target) {
@@ -256,6 +284,38 @@ function attachReorderDrag({
     const animation = animateListFlight(ghost, from, transformAtCategory(ghost, target), [1, 1]);
     return animation.finished.then(remove, remove);
   }
+  // The other selected lists leave their slots, so the rest of the board closes up, and fly from where they
+  // were to a stack behind the dragged list, which they follow until the drop.
+  function liftBatch(task) {
+    task.followers = [];
+    if (!task.batch.length) return;
+    const lifted = items().filter(item => task.batch.includes(item.dataset[idKey]));
+    const starts = lifted.map(item => item.getBoundingClientRect());
+    const before = positions();
+    for (const item of lifted) item.classList.add('list-batch-lifted');
+    flip(before);
+    const stack = liftStack(lifted, starts, { copy: (item, rect) => copyForStack(item, rect, ghostClass, ghostMarker), reducedMotion });
+    task.followers = stack.stack;
+    followStack(task.followers, task.ghost);
+    stack.flyIn();
+  }
+  // A cancelled drag puts the lists back: the board opens their slots and the stack flies home.
+  function returnFollowers(task) {
+    if (!task.followers.length) return;
+    const before = positions(null);
+    for (const { item } of task.followers) item?.classList.remove('list-batch-lifted');
+    flip(before);
+    returnStack(task.followers, ({ item }) => item?.isConnected ? item : null, reducedMotion);
+    task.followers = [];
+  }
+  function dropFollowers(task) {
+    removeStack(task.followers);
+    for (const { item } of task.followers) item?.classList.remove('list-batch-lifted');
+    task.followers = [];
+  }
+  function fadeGhosts({ ghost, followers = [] }) {
+    fadeStack([{ ghost }, ...followers], reducedMotion);
+  }
   function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {
     // Preview only moves the dragged item. Leave the other lists mounted.
     board.insertBefore(element, original[original.indexOf(element) + 1] ?? afterLast);
@@ -265,16 +325,34 @@ function attachReorderDrag({
   function finish(cancelled = false, categoryTarget = null) {
     if (!drag) return;
     const previous = drag;
+    previous.hover?.clear();
     drag = null;
     input.release();
     if (!previous.active) return;
+    if (previous.carried && !categoryTarget) return finishCarried(previous, cancelled);
+    // A long press on a phone's list tab that never moved opens the reorder dialog instead.
+    const held = listTabs && previous.touch && !previous.travelled && !cancelled && !categoryTarget;
+    if (held) cancelled = true;
     const index = items().indexOf(previous.element);
-    previous.categoryTarget?.classList.remove('list-drop-target');
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
     if (categoryTarget) {
-      const arrival = flyIntoCategory(previous.ghost, categoryTarget);
-      onCategoryDrop(previous.element.dataset[idKey], categoryTarget.dataset.category, arrival);
+      const flights = [flyIntoCategory(previous.ghost, categoryTarget),
+        ...flyStackInto(previous.followers, ghost => ({ transform: transformAtCategory(ghost, categoryTarget) }), reducedMotion)];
+      const arrival = flights[0] && Promise.all(flights);
+      if (previous.carried) {
+        // The list belongs to another category: its card here was only a preview.
+        previous.element.remove();
+        document.body.classList.remove('is-dragging');
+        onFinish();
+        onCategoryDrop(previous.carried.listId, categoryIdOf(categoryTarget), arrival, previous.batch, previous.carried.categoryId);
+        pulse('confirm', 'move');
+        return;
+      }
+      onCategoryDrop(previous.element.dataset[idKey], categoryIdOf(categoryTarget), arrival, previous.batch);
+      // Lists that could not move come back to their slots.
+      for (const { item } of previous.followers) item.classList.remove('list-batch-lifted');
+      previous.followers = [];
       if (previous.element.isConnected) {
         restoreOrder(previous);
         onPreview(previous.element.dataset[idKey], previous.original.indexOf(previous.element));
@@ -290,6 +368,7 @@ function attachReorderDrag({
       const before = positions(previous.element);
       restoreOrder(previous);
       flip(before);
+      returnFollowers(previous);
       if (listTabs) board.scrollLeft = previous.stripScroll;
       onPreview(previous.element.dataset[idKey], previous.original.indexOf(previous.element));
     }
@@ -306,6 +385,9 @@ function attachReorderDrag({
       if (lists) board.removeEventListener('scroll', alignWithBoard);
       removeDragGhost(previous.ghost);
       previous.element.classList.remove(placeholder, 'drop-settling');
+      // The app draws the lists again beside the dropped one, so the lifted ones never flash back in their old slots.
+      if (placed && previous.batch?.length) onBatchDrop(previous.element.dataset[idKey]);
+      dropFollowers(previous);
       // The haptic and the drop sound play as the item lands, not when the finger lifts.
       if (landed && placed) pulse('confirm', 'drop');
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
@@ -315,20 +397,118 @@ function attachReorderDrag({
     if (lists) board.addEventListener('scroll', alignWithBoard, { passive: true });
     // Give the title time to paint at full size before revealing the live list.
     const hold = lists ? 32 : 0;
+    if (placed && previous.followers?.length) landStack(previous.followers, destination, reducedMotion);
     settleDragGhost(previous.ghost, destination, reducedMotion, () => settle(true), undefined, hold);
-    if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
+    if (held) onTabHold(previous.element);
+    else if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!inPlace && !rejected) onDrop(previous.element.dataset[idKey], index);
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
   }
+  // Holding over a tab opens that category. The floating cards stay up and the new board takes over the drag.
+  function openCategory(tab) {
+    const previous = drag;
+    if (!previous) return;
+    previous.hover.clear();
+    drag = null;
+    input.release();
+    const id = previous.carried?.listId ?? previous.element.dataset[idKey];
+    if (previous.carried) previous.element.remove();
+    else {
+      restoreOrder(previous);
+      previous.element.classList.remove(placeholder);
+    }
+    board.classList.remove('drag-active');
+    onFinish();
+    const card = previous.carried?.card ?? previous.element.cloneNode(true);
+    card.removeAttribute?.('id');
+    card.querySelectorAll?.('[id]').forEach(child => child.removeAttribute('id'));
+    card.classList.remove(placeholder, 'list-gap-closed', 'list-selected');
+    const carried = { ...previous.carried, type, listId: id, card, ghost: previous.ghost, batch: previous.batch,
+      followers: previous.followers.map(({ ghost, step, item, id: followerId }) => ({ ghost, step, id: followerId ?? item?.dataset[idKey] })),
+      offsetX: previous.offsetX, offsetY: previous.offsetY, size: previous.size, x: previous.x, y: previous.y, pointerId: previous.pointerId };
+    for (const { item } of previous.followers) item?.classList.remove('list-batch-lifted');
+    if (onCategoryOpen(categoryIdOf(tab), carried)) return;
+    document.body.classList.remove('is-dragging');
+    fadeGhosts(carried);
+    announce(`${kind} move cancelled. Order unchanged.`);
+  }
+  // Continue a list drag from another category's board. The pointer is still held.
+  function resume(carried) {
+    if (drag || !carried || carried.type !== type || !carries) return false;
+    const original = items();
+    // Back in its own category, the list itself takes up the drag again.
+    const own = original.find(el => el.dataset[idKey] === carried.listId);
+    const element = own ?? carried.card;
+    drag = { handle: element.querySelector('[data-drag]') ?? element, element, pointerId: carried.pointerId,
+      startX: carried.x, startY: carried.y, x: carried.x, y: carried.y, offsetX: carried.offsetX, offsetY: carried.offsetY,
+      size: carried.size, ghost: carried.ghost, batch: carried.batch ?? [], original, index: original.indexOf(element),
+      active: true, travelled: true, carried: own ? null : carried, listBody: element.querySelector('.list-body'),
+      hover: createCategoryHover(openCategory) };
+    // After the last list, or before whatever an empty board shows.
+    drag.afterLast = original.length ? original.at(-1).nextElementSibling : listTabs ? null : board.firstElementChild;
+    if (!own) board.insertBefore(element, drag.afterLast);
+    element.classList.add(placeholder);
+    // Lists of this board that travel with the drag leave it again, so the rest close up.
+    const before = positions();
+    drag.followers = (carried.followers ?? []).map(follower => {
+      const item = original.find(el => el.dataset[idKey] === follower.id) ?? null;
+      item?.classList.add('list-batch-lifted');
+      return { ...follower, item };
+    });
+    flip(before);
+    input.track(drag);
+    document.body.classList.add('is-dragging');
+    board.classList.add('drag-active');
+    move();
+    drag.raf = requestAnimationFrame(frame);
+    return true;
+  }
+  // A list carried in from another category lands where its card was, and the stack lands beside it.
+  function finishCarried(previous, cancelled) {
+    const index = items().indexOf(previous.element);
+    previous.element.remove();
+    document.body.classList.remove('is-dragging');
+    board.classList.remove('drag-active');
+    onFinish();
+    const landed = !cancelled && onCarriedDrop(previous.carried, index);
+    if (!landed) {
+      dropFollowers({ followers: previous.followers.filter(follower => follower.item) });
+      fadeGhosts(previous);
+      announce(`${kind} move cancelled. Order unchanged.`);
+      return;
+    }
+    const { element, batch = [] } = listTabs ? { element: landed.tab, batch: landed.batchTabs } : landed;
+    if (!element) return fadeGhosts(previous);
+    const cards = [element, ...batch.filter(Boolean)];
+    for (const card of cards) card.classList.add(placeholder);
+    let remaining = cards.length;
+    const settle = () => {
+      if (--remaining > 0) return;
+      for (const card of cards) card.classList.remove(placeholder);
+      pulse('confirm', 'drop');
+    };
+    settleDragGhost(previous.ghost, element.getBoundingClientRect(), reducedMotion, () => { removeDragGhost(previous.ghost); settle(); });
+    previous.followers.forEach(({ ghost }, i) => {
+      const card = batch[i];
+      const done = () => { removeDragGhost(ghost); if (card) settle(); };
+      if (!card) return done();
+      settleDragGhost(ghost, card.getBoundingClientRect(), reducedMotion, done);
+    });
+  }
   function up(event) {
-    if (categoryStrip && drag.active) {
+    if (carries && drag.active) {
       const { clientX: x, clientY: y } = event;
-      if (y < board.getBoundingClientRect().top) {
-        const target = categoryTargetAt(x, y);
-        return finish(!target, target);
-      }
-      if (Number.isFinite(x) && Number.isFinite(y)) {
+      if (offBoard(y)) {
+        const target = categoryTargetAt(x, y, [categoryStrip]);
+        if (!target && drag.carried && openCategoryTabAt(x, y, [categoryStrip])) {
+          drag.x = x;
+          drag.y = y;
+          preview();
+          return finish();
+        }
+        if (target || lists) return finish(!target, target);
+      } else if (lists && Number.isFinite(x) && Number.isFinite(y)) {
         drag.x = x;
         drag.y = y;
         preview();
@@ -345,7 +525,7 @@ function attachReorderDrag({
     finish();
   }
   function moveKeyboard(key) {
-    const list = items(); const from = list.indexOf(drag.element);
+    const list = items().filter(el => !lifted(el)); const from = list.indexOf(drag.element);
     const to = Math.max(0, Math.min(list.length - 1, from + (key === nextKey ? 1 : -1)));
     if (to === from) return;
     const before = positions();
@@ -376,7 +556,7 @@ function attachReorderDrag({
   });
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
-    if (listTabs && event.pointerType !== 'mouse') return;
+    if (listTabs && event.pointerType === 'pen') return;
     if (type === 'list' && event.target.closest('[data-action]')) return;
     const directHandle = event.target.closest(handleSelector);
     const handle = directHandle
@@ -387,13 +567,14 @@ function attachReorderDrag({
     if (listTabs && original.length < 2) return;
     const element = handle.closest(itemSelector);
     handle.focus({ preventScroll: true });
-    const touch = event.pointerType === 'touch' && (tabs || (managedList && !directHandle)
+    const touch = event.pointerType === 'touch' && (tabs || listTabs || (managedList && !directHandle)
       || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);
   });
   return {
     cancel: () => finish(true),
+    resume,
     isDragging: () => Boolean(drag?.active),
     isTracking: () => drag !== null,
   };

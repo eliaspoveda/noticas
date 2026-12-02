@@ -130,6 +130,26 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   return ghost;
 }
 
+// Over the category tabs a dragged card shrinks so the tabs stay readable, and it never rises over the tab row:
+// it waits just below the tabs, or just below the pill of the tab it would drop on. The ghost's
+// --list-preview-progress (set to the returned progress) eases between the lifted and the compact size.
+export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, target }) {
+  const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
+  const progress = 'var(--list-preview-progress)';
+  const compactScale = .72;
+  const maxLeft = document.documentElement.clientWidth - width * compactScale - 8;
+  const compactLeft = Math.max(8, Math.min(x - offsetX * compactScale, maxLeft));
+  const lift = 'var(--drag-lift-scale)';
+  const left = x - offsetX;
+  const top = y - offsetY;
+  const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
+  const previewLeft = `calc(${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
+  const minTop = target ? target.firstElementChild.getBoundingClientRect().bottom + 4 : strip.bottom;
+  const previewTop = `max(${minTop}px, ${top}px + ${offsetY}px * (1 - ${lift}))`;
+  const scale = `calc(${lift} * (1 - ${progress}) + ${compactScale} * ${progress})`;
+  return { progress: overStrip ? '1' : '0', transform: `translate3d(${previewLeft}, ${previewTop}, 0) scale(${scale})` };
+}
+
 export function liftedDragTransform(left, top, offsetX, offsetY) {
   const scale = 'var(--drag-lift-scale)';
   return `translate3d(${left}px, ${top}px, 0) translate(calc(${offsetX}px * (1 - ${scale})), calc(${offsetY}px * (1 - ${scale}))) scale(${scale})`;

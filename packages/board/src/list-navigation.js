@@ -181,8 +181,6 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   let motion;
   let transformedIndicator;
   let dragTab;
-  let press;
-  let reorderedTab;
   let stripWidth = strip.clientWidth;
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
@@ -288,14 +286,17 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function previewTask(listId, distance) {
-    if (strip.inert || !strip.clientWidth) return;
+    const tab = tabsById.get(listId);
+    if (strip.inert || !strip.clientWidth || !tab) return;
     // The pointer and edge scrolling both contribute to the trip between lists.
     // Use each list's actual offset, even if the board cannot scroll that far.
-    syncPosition(offset(tabsById.get(listId)) + distance, Infinity, true);
+    syncPosition(offset(tab) + distance, Infinity, true);
   }
 
   function previewOrder(listId, index) {
     const tab = tabsById.get(listId);
+    // A list carried in from another category has no tab here yet.
+    if (!tab) return;
     const order = [...strip.children];
     const changed = order.indexOf(tab) !== index;
     const visible = !strip.inert && strip.clientWidth;
@@ -333,7 +334,6 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function cancel() {
-    cancelPress();
     transformIndicator();
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
@@ -523,38 +523,11 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   strip.addEventListener('touchmove', interrupt, { passive: true });
   for (const element of [board, strip]) element.addEventListener('wheel', interrupt, { passive: true });
 
-  function cancelPress(event) {
-    if (!press || (event?.pointerId !== undefined && event.pointerId !== press.id)) return;
-    clearTimeout(press.timer);
-    press = null;
-  }
-
-  strip.addEventListener('pointerdown', event => {
-    cancelPress();
-    reorderedTab = null;
-    const tab = event.target.closest('.list-tab');
-    if (!tab || event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0) return;
-    const { pointerId: id, clientX: x, clientY: y } = event;
-    press = { id, x, y, timer: setTimeout(() => {
-      press = null;
-      if (tab.isConnected && !document.hidden && onReorder(tab)) reorderedTab = tab;
-    }, 400) };
-  });
-  strip.addEventListener('pointermove', event => {
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) cancelPress(event);
-  });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'scroll']) {
-    strip.addEventListener(type, cancelPress);
-  }
+  // A long press on a touch screen picks a tab up to drag it, and one released without moving opens the
+  // reorder dialog (see the list tab drag). Keep the press from opening the browser's menu.
   strip.addEventListener('contextmenu', event => {
-    if (press || reorderedTab || event.pointerType === 'touch') event.preventDefault();
+    if (event.pointerType === 'touch') event.preventDefault();
   });
-  strip.addEventListener('click', event => {
-    if (!reorderedTab || !event.detail || reorderedTab !== event.target.closest('.list-tab')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    reorderedTab = null;
-  }, true);
   strip.addEventListener('keydown', event => {
     const tab = event.target.closest('.list-tab');
     if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();

@@ -22,8 +22,9 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
     const classList = classes();
     classList.add(...classNames);
     return {
-      classList, dataset: { ...dataset }, children: [], animations: [], style: { setProperty(name, value) { this[name] = value; } },
+      classList, dataset: { ...dataset }, children: [], animations: [], style: { setProperty(name, value) { this[name] = value; }, getPropertyValue(name) { return this[name] ?? ''; } },
       setAttribute() {}, removeAttribute(name) { if (name === 'data-task') delete this.dataset.task; }, querySelectorAll() { return []; },
+      querySelector(selector) { return this.children.find(child => selector === `.${child.className}`) ?? null; },
       append(element) { this.children.push(element); },
       cloneNode() { return copyNode(this.dataset, this.classList.values); },
       animate(frames, options) { animations++; this.animations.push({ frames, options }); return { finished: Promise.resolve() }; },
@@ -51,7 +52,9 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
   globalThis.requestAnimationFrame = fn => { ticks.set(++tickId, fn); return tickId; };
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, scrollTop: 0, lists: [],
-    querySelectorAll() { return this.lists; },
+    querySelectorAll(selector) {
+      return selector === '[data-task]' ? this.lists.flatMap(list => [...list.active.children, ...list.completed.children]) : this.lists;
+    },
     getBoundingClientRect() { return { left: 0, right: 640, top: 80, bottom: 600 }; },
   };
   const elements = new Map();
@@ -726,5 +729,81 @@ test('a resumed drag places its carried card in a list and commits through onCat
     assert.equal(card.classList.contains('task-drop-placeholder'), false);
     assert.equal(f.controller.isTracking(), false);
     assert.equal(f.pulses(), 1);
+  } finally { f.cleanup(); }
+});
+
+test('selected tasks travel with the dragged one, wait hidden, and count in the drop index', async () => {
+  const batches = [];
+  const f = fixture({ getBatch: id => id === 'a3' ? ['a1'] : [], onBatchDrop: (...args) => batches.push(args) });
+  try {
+    f.lift('a3');
+    assert.equal(f.elements.get('a1').hidden, true);
+    assert.equal(f.floating[0].children.find(child => child.className === 'task-drag-count').textContent, '2');
+    // a1 travels as a card stacked behind the dragged one.
+    assert.equal(f.floating.length, 2);
+    assert.equal(f.floating[1].classList.contains('drag-follower'), true);
+    assert.match(f.floating[1].style.transform, /translate\(12px, 12px\)$/);
+    f.key('ArrowUp');
+    f.key('Enter');
+    // a1 is still before the drop slot in the saved list, so the index counts it.
+    assert.deepEqual(f.commits, [['a3', 'a', 'a', 1, false, null, ['a1']]]);
+    await Promise.resolve();
+    assert.deepEqual(batches, [['a3', ['a1']]]);
+    assert.equal(f.elements.get('a1').hidden, false);
+    assert.equal(f.floating.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('a cancelled batch drag shows the selected tasks again without moving them', () => {
+  const batches = [];
+  const f = fixture({ getBatch: () => ['a2', 'b1'], onBatchDrop: (...args) => batches.push(args) });
+  try {
+    f.lift('a1');
+    assert.deepEqual(['a2', 'b1', 'a3'].map(id => Boolean(f.elements.get(id).hidden)), [true, true, false]);
+    f.key('ArrowRight');
+    f.key('Escape');
+    assert.deepEqual(f.order(), [['a1', 'a2', 'a3'], ['b1'], []]);
+    assert.deepEqual(['a2', 'b1'].map(id => f.elements.get(id).hidden), [false, false]);
+    assert.equal(f.commits.length, 0);
+    assert.equal(batches.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('holding a task over a phone list tab aims it at the top of that list, then shows the list', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tab = { ...categoryTab(), dataset: { id: 'b' } };
+  const opened = [];
+  const f = fixture({ listStrip: { contains: element => element === tab }, onListOpen: id => opened.push(id) });
+  f.doc.elementFromPoint = (x, y) => y < 80 ? tab : null;
+  try {
+    f.pointer('a2');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 40 });
+    assert.equal(tab.classList.contains('task-drop-target'), true);
+    assert.deepEqual(f.order(), [['a1', 'a3'], ['a2', 'b1'], []]);
+    t.mock.timers.tick(500);
+    assert.deepEqual(opened, ['b']);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 40 });
+    assert.deepEqual(f.commits, [['a2', 'a', 'b', 0, false, null]]);
+    assert.equal(tab.classList.contains('task-drop-target'), false);
+  } finally { f.cleanup(); }
+});
+
+test('a touch drag held over a phone category icon opens that category', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const icon = { ...categoryTab(), dataset: { id: 'work' } };
+  const opened = [];
+  const f = fixture({
+    categoryBar: { contains: element => element === icon },
+    onCategoryOpen(id) { opened.push(id); return true; },
+  });
+  f.doc.elementFromPoint = (x, y) => y > 700 ? icon : null;
+  try {
+    f.pointer('a2', { pointerType: 'touch' });
+    t.mock.timers.tick(350);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 760 });
+    assert.equal(icon.classList.contains('list-drop-target'), true);
+    t.mock.timers.tick(500);
+    assert.deepEqual(opened, ['work']);
+    assert.equal(f.commits.length, 0);
   } finally { f.cleanup(); }
 });

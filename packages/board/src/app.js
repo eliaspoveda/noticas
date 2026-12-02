@@ -5,7 +5,7 @@ import {
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
-  categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
+  categoryPanelHTML, firstTaskHint, noteHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
 import { icon } from './icons.js';
@@ -3032,6 +3032,102 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   return true;
 }
 
+// On desktop a note is edited in place on its list, like a task; elsewhere it opens in its own editor.
+const inlineNotes = () => !isAndroid && !narrow.matches && !phoneLandscape.matches;
+function openNote(options) {
+  return inlineNotes() ? editNoteInline(options) : openNoteScreen(options);
+}
+
+function noteInput(name, value, label, limit) {
+  const input = document.createElement('textarea');
+  input.className = 'task-inline-input';
+  input.name = name;
+  input.rows = 1;
+  input.maxLength = limit;
+  input.value = value;
+  input.placeholder = label;
+  input.setAttribute('aria-label', label);
+  input.setAttribute('aria-describedby', 'inline-edit-help');
+  return input;
+}
+
+// A note's title and text become fields in its card, or in a new card at the top of the list from Add note. Leaving
+// them saves the note, as the note editor does when it closes: an emptied note is deleted, with Undo, and a new one
+// left empty is dropped. Enter in the title moves on to the text, where it starts a new line; Escape saves.
+function editNoteInline({ card, listId: newListId }) {
+  if (activeNote || taskScreen.open) return false;
+  activeInlineEdit?.();
+  if (activeInlineEdit) return false;
+  closeMenu(false);
+  const categoryId = state.selectedId;
+  const listId = card?.dataset.listId ?? newListId;
+  const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
+  const existing = card ? findList()?.tasks.find(item => item.id === card.dataset.task) : null;
+  if (!findList() || (card && !existing)) return false;
+  const id = existing?.id ?? uid();
+  if (!card) {
+    const notes = app.querySelector(`[data-list="${CSS.escape(listId)}"] .task-list`);
+    if (!notes) return false;
+    notes.insertAdjacentHTML('afterbegin', noteHTML({ id, title: '', details: '' }, listId));
+    card = notes.firstElementChild;
+  }
+  const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, 300);
+  const detailsInput = noteInput('details', existing?.details ?? '', t.noteText, 10000);
+  detailsInput.setAttribute('data-multiline', '');
+  const titleField = document.createElement('h3');
+  const detailsField = document.createElement('p');
+  titleField.className = detailsField.className = 'task-field is-editing';
+  titleField.append(titleInput);
+  detailsField.append(detailsInput);
+  card.querySelector('.task-text').replaceChildren(titleField, detailsField);
+  card.classList.add('task-editing', 'note-editing');
+
+  function finish({ escape = false } = {}) {
+    if (activeInlineEdit !== finish) return;
+    const title = titleInput.value.trim(), details = detailsInput.value.trim();
+    const empty = !title && !details;
+    const latest = findList()?.tasks.find(item => item.id === id);
+    if (!empty && !existing) {
+      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) return false;
+    } else if (!empty && latest && (title !== latest.title || details !== latest.details)) {
+      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
+        { render: false, message: t.noteSaved })) return false;
+    }
+    activeInlineEdit = null;
+    events.abort();
+    if (categoryId !== state.selectedId) return;
+    renderApp(null, { listIds: [listId] });
+    const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    if (existing && empty) deleteTask(restored);
+    else if (restored && !existing) {
+      revealTask(restored);
+      markAddedTasks([id], { saved: true });
+      pulse('confirm');
+      playSound('add');
+    }
+    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId)));
+    sync?.wake();
+  }
+  activeInlineEdit = finish;
+  const events = watchInlineEdit([titleInput, detailsInput], finish, () => {
+    if (document.activeElement !== titleInput) return false;
+    detailsInput.focus({ preventScroll: true });
+    return true;
+  });
+  // A press on the card around the fields keeps the edit open.
+  events.addControl(card);
+  for (const input of [titleInput, detailsInput]) {
+    resizeTaskInput(input);
+    input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
+  }
+  revealTask(card);
+  // A note opened from its card picks up where its text ends; a new one starts at its title.
+  const input = existing && (existing.details || !existing.title) ? detailsInput : titleInput;
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
+  return true;
+}
+
 // A note opens in its own editor, from its card or from Add note. It is saved as the editor closes.
 function openNoteScreen({ card, listId: newListId }) {
   if (activeNote || taskScreen.open) return false;
@@ -3288,7 +3384,9 @@ document.addEventListener('click', event => {
     }
     if (!event.target.closest('a, button, input, label, textarea')) {
       const card = event.target.closest('[data-task]');
-      if (card?.classList.contains('note')) openNoteScreen({ card });
+      // The space around a note being edited belongs to its text.
+      if (card?.classList.contains('note-editing')) card.querySelector('[name="details"]')?.focus({ preventScroll: true });
+      else if (card?.classList.contains('note')) openNote({ card });
       else if (narrow.matches) openTaskScreen(card);
       else {
         const title = card?.querySelector('[data-field="title"]');
@@ -3348,7 +3446,7 @@ document.addEventListener('click', event => {
     case 'task.add': {
       toasts.dismissUndo();
       if (isAndroid || narrow.matches || phoneLandscape.matches) openTaskScreen(null, { addButton: target });
-      else if (id && isNotesList(current()?.lists.find(list => list.id === id))) openNoteScreen({ listId: id });
+      else if (id && isNotesList(current()?.lists.find(list => list.id === id))) editNoteInline({ listId: id });
       else if (id) addTask(id);
       break;
     }
@@ -3361,7 +3459,7 @@ document.addEventListener('click', event => {
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.open': openTaskScreen(task); break;
-    case 'note.open': openNoteScreen({ card: task }); break;
+    case 'note.open': openNote({ card: task }); break;
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
     case 'list.set-kind': setListKind(id, target.dataset.kind); break;
     case 'list.undo-kind': {

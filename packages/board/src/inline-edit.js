@@ -65,6 +65,8 @@ export function watchInlineEdit(inputs, finish, onEnter) {
     }, { signal });
     input.addEventListener('keydown', event => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+      // A field for longer text, like a note's, keeps Enter for new lines.
+      if (event.key === 'Enter' && input.dataset?.multiline !== undefined) return;
       event.preventDefault();
       event.stopPropagation();
       // Escape saves like clicking away, then keeps focus on what was edited.

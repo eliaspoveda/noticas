@@ -1,7 +1,10 @@
-import { emptyState, initialState, TRASH_LIMIT, validateState, workspaceCountError } from './model.js';
-import { BACKUP_FORMAT, BACKUP_VERSION, encodeWorkspaceData, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
+import { emptyState, initialState, TRASH_LIMIT, validateState, workspaceCountError, WORKSPACE_VERSION } from './model.js';
+import {
+  BACKUP_FORMAT, BACKUP_VERSION, encodeWorkspaceData, isNewerVersion, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, serializeBackup,
+  WorkspaceLimitError,
+} from './workspace-backup.js';
 
-export { serializeBackup, MAX_WORKSPACE_BYTES, WorkspaceLimitError } from './workspace-backup.js';
+export { serializeBackup, MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 
 // Keep the original key so Noticas opens existing workspaces.
 export const STORAGE_KEY = 'still.local.v1';
@@ -19,6 +22,8 @@ function normalizeCategory(category) {
 }
 
 export function normalizeWorkspace(state) {
+  // A newer version's workspace is recognised before anything else is checked, as its shape may be unknown here.
+  if (isNewerVersion(state?.version, WORKSPACE_VERSION)) throw new NewerWorkspaceError();
   const message = workspaceCountError(state);
   if (message) throw new WorkspaceLimitError(message);
   if (state?.trash?.length > TRASH_LIMIT) throw new Error('The workspace data is invalid.');
@@ -46,6 +51,7 @@ export function parseBackup(raw) {
   try { backup = JSON.parse(raw); }
   catch { throw new Error('The backup file does not contain valid JSON.'); }
   if (backup?.format !== BACKUP_FORMAT) throw new Error('Choose a backup exported from Noticas.');
+  if (isNewerVersion(backup.version, BACKUP_VERSION)) throw new NewerWorkspaceError();
   if (backup.version !== BACKUP_VERSION) throw new Error('This version of Noticas cannot read that backup version.');
   return normalizeWorkspace(backup.workspace);
 }
@@ -63,7 +69,9 @@ export function load(storage, key = STORAGE_KEY) {
       raw,
       error: error instanceof WorkspaceLimitError
         ? `${error.message} Your saved data is still in browser storage.`
-        : 'Saved data could not be read. Your existing data has not been changed. This session is temporary.',
+        : error instanceof NewerWorkspaceError
+          ? `${NEWER_WORKSPACE_ERROR} Update Noticas to open it. Your saved data has not been changed. This session is temporary.`
+          : 'Saved data could not be read. Your existing data has not been changed. This session is temporary.',
       readOnly: true,
     };
   }

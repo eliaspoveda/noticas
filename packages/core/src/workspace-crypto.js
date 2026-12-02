@@ -1,5 +1,11 @@
 import { parseBackup } from './storage.js';
-import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
+import {
+  encodeWorkspaceData, isNewerVersion, MAX_WORKSPACE_BYTES, NewerWorkspaceError, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError,
+} from './workspace-backup.js';
+
+// The version of the encrypted snapshot's envelope, written as its `v2.` prefix. See NewerWorkspaceError for when
+// it has to rise.
+const ENVELOPE_VERSION = 2;
 
 // Each upload carries a generation one higher than any this device has seen. It is part of the
 // authenticated data, so the server cannot change it, and a lower one means an older snapshot.
@@ -41,6 +47,10 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
 export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertext }) {
   if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
   const parts = ciphertext.split('.');
+  // A later envelope than the ones below comes from a newer Noticas. It is told apart before decrypting, which
+  // would fail on it the way a wrong key does.
+  const envelope = /^v([1-9]\d{0,8})$/.exec(parts[0]);
+  if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
   let generation = 0;
   if (parts[0] === 'v2') {
     if (!/^[1-9]\d{0,14}$/.test(parts[1] ?? '')) throw new Error('Unrecognized encrypted workspace.');

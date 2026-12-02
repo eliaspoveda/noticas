@@ -398,7 +398,8 @@ test('restore rejects malformed, unrelated, unsupported and invalid backups', ()
   const backup = JSON.parse(serializeBackup(workspace));
   assert.throws(() => parseBackup('{broken'), /valid JSON/);
   assert.throws(() => parseBackup(JSON.stringify(workspace)), /exported from Noticas/);
-  assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 2 })), /backup version/);
+  assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 0 })), /backup version/);
+  assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 2 })), /newer version of Noticas/);
   workspace.categories[0].lists[0].tasks[0].details = null;
   assert.throws(() => parseBackup(serializeBackup(workspace)), /workspace data is invalid/);
 });

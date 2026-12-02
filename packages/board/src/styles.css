@@ -417,6 +417,14 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-sound[hidden] { display:none }
 .mouse-hover .landing-demo-sound:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
 .landing-demo-sound:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+/* Phones have little height to spare: the button is a small borderless line of text close under the board. */
+@media (width <= 600px) {
+  .landing-demo .landing-demo-sound {
+    min-height:32px; margin-block-start:var(--space-1); padding:0 var(--space-3);
+    border-color:transparent; color:var(--muted); font-size:var(--text-sm)
+  }
+  .landing-demo .landing-demo-sound svg { width:16px; height:16px }
+}
 .landing-shot {
   --demo-list-width:288px;
   position:relative; display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;

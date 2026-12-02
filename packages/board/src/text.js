@@ -3,13 +3,13 @@ import { isAndroid } from './platform.js';
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
-  addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Note',
+  addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
   listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
   kindChangeOneAtATime: 'Move tasks into a notes list, or notes into a task list, one at a time.',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
-  taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to', addTaskTo: 'Add task to',
+  taskOptions: 'Task Options', deleteTask: 'Delete task', moveTaskTo: 'Move task to', addTaskTo: 'Add task to', addNoteTo: 'Add note to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed',
@@ -239,7 +239,7 @@ export const copy = {
   recoveryRequired: 'Enter your recovery code or choose to reset sign-in only.',
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
-  discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
+  discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {
   passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`

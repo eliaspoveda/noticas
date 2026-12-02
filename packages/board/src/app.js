@@ -2878,17 +2878,18 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
-  // A notes list takes notes from its own editor; shared text goes to the category's first task list.
-  if (isNotesList(list)) {
-    if (addButton) return openNoteScreen({ listId: list.id });
+  // Add note opens the sheet for a new note; shared text goes to the category's first task list.
+  const noteDraft = Boolean(addButton) && isNotesList(list);
+  if (isNotesList(list) && !noteDraft) {
     if (!prefill) return false;
     list = category.lists.find(item => !isNotesList(item));
   }
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
   const listId = list.id;
-  // A task's sheet moves it between task lists; it becomes a note by being dragged to a notes list.
-  const taskLists = lists => lists.filter(item => !isNotesList(item));
+  // A task's sheet moves it between task lists; it becomes a note by being dragged to a notes list. A new note's
+  // sheet offers the notes lists.
+  const taskLists = lists => lists.filter(item => isNotesList(item) === noteDraft);
   const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
     : list.tasks.find(item => item.id === card.dataset.task);
   if (!task) return false;
@@ -2913,13 +2914,14 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill),
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill), note: noteDraft,
     create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
-      if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
-        { render: false, message: 'Task added.' })) return false;
+      const added = noteDraft ? { title: fields.title, details: fields.details } : fields;
+      if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
+        { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
       // A task saved as the sheet closes sounds once the board is back and the task pops, in onClose.
       if (keepOpen) { pulse('confirm'); playSound('add'); }
       addedId = id;
@@ -3067,11 +3069,14 @@ function editNoteInline({ card, listId: newListId }) {
   const existing = card ? findList()?.tasks.find(item => item.id === card.dataset.task) : null;
   if (!findList() || (card && !existing)) return false;
   const id = existing?.id ?? uid();
+  // A new note opens at the top of the list and grows into place, moving the notes below down, like a new task.
+  let draft = null;
   if (!card) {
     const notes = app.querySelector(`[data-list="${CSS.escape(listId)}"] .task-list`);
     if (!notes) return false;
-    notes.insertAdjacentHTML('afterbegin', noteHTML({ id, title: '', details: '' }, listId));
-    card = notes.firstElementChild;
+    notes.insertAdjacentHTML('afterbegin', `<div class="task-draft" inert>${noteHTML({ id, title: '', details: '' }, listId)}</div>`);
+    draft = notes.firstElementChild;
+    card = draft.firstElementChild;
   }
   const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, 300);
   const detailsInput = noteInput('details', existing?.details ?? '', t.noteText, 10000);
@@ -3098,6 +3103,13 @@ function editNoteInline({ card, listId: newListId }) {
     activeInlineEdit = null;
     events.abort();
     if (categoryId !== state.selectedId) return;
+    // A new note left empty folds away, and the notes below move back up.
+    if (draft && empty) {
+      card.classList.remove('task-editing');
+      collapseInlinePanel(draft, () => draft.remove());
+      if (escape) focusQuietly(app.querySelector(addTaskSelector(listId)));
+      return;
+    }
     renderApp(null, { listIds: [listId] });
     const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
     if (existing && empty) deleteTask(restored);
@@ -3122,7 +3134,12 @@ function editNoteInline({ card, listId: newListId }) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
-  revealTask(card);
+  if (draft) {
+    // Measure the collapsed layout before starting the first transition.
+    if (!reduce.matches) draft.getBoundingClientRect();
+    draft.inert = false;
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  } else revealTask(card);
   // A note opened from its card picks up where its text ends; a new one starts at its title.
   const input = existing && (existing.details || !existing.title) ? detailsInput : titleInput;
   input.focus({ preventScroll: true });

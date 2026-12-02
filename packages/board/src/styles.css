@@ -1862,6 +1862,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .task-screen-details:has(textarea:not(:placeholder-shown)) { color:var(--ink) }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
+/* A new note has no circle or icons, so its title and description share one column. */
+.task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
 .task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
 #task-screen textarea[name="details"] {
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
@@ -2083,6 +2085,8 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)
 }
 .task-screen-footer .task-screen-reminder { flex:1; min-width:0; margin:0 }
+/* A new note has no reminder; its empty place keeps Save on the right. */
+.task-screen-footer .task-screen-reminder[hidden] { display:flex; visibility:hidden }
 .task-screen-footer .task-screen-reminder-button { min-width:0 }
 .task-screen-footer .task-screen-reminder-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .task-screen-footer .fullscreen-primary-action {
@@ -3056,7 +3060,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* A notes list is one surface like a task list, so its header reads as the list's header, with a line between notes:
    two notes are rarely about the same thing, and the line says so in a way the rows of a task list don't. */
 /* Inset to the text on both sides, so it doesn't run into the scroll bar's gutter on one side only. */
-.task-list>.note~.note::before {
+.task-list>:is(.note,.task-draft)~.note::before {
   content:''; position:absolute; inset:-1px var(--list-inset) auto; pointer-events:none;
   border-block-start:1px solid color-mix(in srgb,var(--panel-line) 60%,transparent)
 }

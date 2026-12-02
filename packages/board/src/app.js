@@ -33,6 +33,7 @@ import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
+import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account } from './account.js';
@@ -976,10 +977,10 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
     message,
   })) return false;
   if (converts) {
-    // The card lands first; then both lists are drawn again, with the item in its new form and an Undo.
+    // The card lands first; then both lists are drawn again and it changes into its new form, with an Undo.
     const text = isNotesList(destination) ? p.movedAsNote(destination.name) : p.movedAsTask(destination.name);
     pendingConversion = {
-      listIds: [listId, toListId],
+      taskId, listIds: [...new Set([...pendingConversion?.listIds ?? [], listId, toListId])],
       banner: { message: text, undoAction: 'note.undo-convert', wrap: true, restore: { categoryId: state.selectedId, listId, ...restore } },
     };
     return true;
@@ -1030,11 +1031,21 @@ function savedItems(list, task) {
 function finishConversion() {
   const pending = pendingConversion;
   if (!pending) return;
+  if (pending.banner) {
+    toasts.stage(pending.banner);
+    toasts.reveal(pending.banner);
+    announce(`${pending.banner.message} Undo is available.`);
+    pending.banner = null;
+  }
+  // Picking up another card before this one has landed settles it first. Drawing the lists again then would
+  // cancel that drag, so the lists wait until it settles in turn.
+  if (dragController?.isTracking()) return;
   pendingConversion = null;
-  renderApp(null, { listIds: pending.listIds });
-  toasts.stage(pending.banner);
-  toasts.reveal(pending.banner);
-  announce(`${pending.banner.message} Undo is available.`);
+  // The card changes form where it landed while the rows around it make room for its new height.
+  const card = id => app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
+  const before = reduce.matches ? null : captureConvertingCard(card(pending.taskId));
+  slideTaskRows(pending.listIds, () => renderApp(null, { listIds: pending.listIds }), conversionTiming);
+  morphConvertedCard(card(pending.taskId), before);
 }
 function undoConversion(banner) {
   if (!banner?.restore) return;
@@ -1279,7 +1290,7 @@ function dropTaskBatch(primaryId) {
 }
 // The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
 // around them slide over instead of jumping.
-function slideTaskRows(listIds, change) {
+function slideTaskRows(listIds, change, timing = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }) {
   const selector = listIds.map(id => `[data-list="${CSS.escape(id)}"] :is([data-task],.completed-section)`).join(',');
   const key = el => el.dataset.task ?? `completed-${el.closest('[data-list]').dataset.list}`;
   const before = selector && !reduce.matches && new Map([...app.querySelectorAll(selector)]
@@ -1288,7 +1299,6 @@ function slideTaskRows(listIds, change) {
   const heights = before && new Map(listIds.map(id => [id, listElement(id)?.offsetHeight]));
   change();
   if (!before) return;
-  const timing = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
   for (const [id, height] of heights) {
     const list = listElement(id);
     if (!list || !height || list.offsetHeight === height) continue;

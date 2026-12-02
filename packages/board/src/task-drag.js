@@ -3,6 +3,7 @@ import {
   CATEGORY_HOVER_DELAY, categoryTargetAt, copyForStack, createCategoryHover, fadeStack, followStack, landStack, liftStack,
   removeStack, returnStack,
 } from './category-carry.js';
+import { captureConvertingCard, morphConvertedCard } from './conversion-motion.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
@@ -804,9 +805,14 @@ export function attachTaskDrag({
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
+      // Dropped among items of the other kind, the card is already drawn in its new form: it changes into it
+      // from the floating card's shape rather than swapping in one frame.
+      const converted = landed && !intoTab && !reducedMotion() && previous.ghost.classList.contains('note') !== element.classList.contains('note')
+        ? captureConvertingCard(previous.ghost) : null;
       removeDragGhost(previous.ghost);
       removeStack(previous.followers);
       for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
+      morphConvertedCard(element, converted);
       onSettle();
       // Dropping into or out of Completed changes the task's status, so it sounds like checking it off or reopening it.
       const status = destination.completed !== Boolean(previous.carried.completed);

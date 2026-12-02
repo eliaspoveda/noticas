@@ -165,14 +165,20 @@ export const copy = {
     label: 'A Noticas board with lists of tasks.',
     // A button under the board, off by default, for hearing its sounds as it plays.
     soundOn: 'Turn on sound', soundOff: 'Turn off sound',
-    // Typed into the first list of the first and third categories while the board plays itself. Renew passport and
-    // Buy travel insurance are selected and carried together from Home to Trip, a packing item is deleted, and Work's
-    // Today list is cleared in a quick run.
+    // Typed into the first list of the first and third categories while the board plays itself. Ana's birthday is
+    // finished by ticking its last two subtasks, which completes it, Renew passport and Buy travel insurance are
+    // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a
+    // quick run. A task with subtasks lists the open ones; `done` counts every completed task in the list, subtasks
+    // included, such as the birthday's Book a table.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
       { name: 'Home', lists: [
-        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Renew passport', 'Call Grandma', 'Buy travel insurance', 'Water the plants', 'Pay electricity bill'] },
-        { name: 'Errands', tasks: ['Return library books', 'Buy birthday card for Ana', 'Drop off parcel', 'Fix the leaky tap'] },
+        { name: 'This week', done: 2, tasks: [
+          'Renew passport',
+          { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'], doneSubtasks: 1 },
+          'Buy travel insurance',
+        ] },
+        { name: 'Errands', tasks: ['Return library books', 'Call Grandma', 'Drop off parcel', 'Fix the leaky tap'] },
         { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons', 'Sourdough', 'Spinach'] },
       ] },
       { name: 'Work', lists: [

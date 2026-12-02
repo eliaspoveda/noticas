@@ -2558,11 +2558,18 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .list-head h2:has(>.list-title-drag) { display:block }
+  /* Add task is a plus beside List options, at the top of the list. */
+  :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { grid-template-columns:minmax(0,1fr) auto auto }
   :root:not([data-platform="android"]) .list-head>.task-add-button {
-    --task-add-menu-space:0px;
-    display:grid; grid-area:2 / 1 / auto / -1;
-    margin-inline-end:calc(var(--task-highlight-inset) - var(--list-inset))
+    grid-area:1 / 2; display:flex; align-items:center; justify-content:center; width:var(--list-action-width); min-height:36px;
+    margin:0; padding:0; border-radius:0
   }
+  :root:not([data-platform="android"]) .list-head>.task-add-button>span {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
+  }
+  :root:not([data-platform="android"]) .list-head>.task-add-button svg { width:22px; height:22px; scale:none }
+  :root:not([data-platform="android"]) .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
+  :root:not([data-platform="android"]) .list-head>[data-action="list.menu"] { grid-area:1 / 3 }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
 }

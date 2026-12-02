@@ -611,11 +611,15 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-actions>button { flex-shrink:0 }
 .category-actions>:is([data-action="search"],[data-action="settings"]) { width:44px; min-width:44px; height:44px }
+/* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
+   rather than riding high on the font's ascender space. */
 .account-avatar {
-  display:grid; place-items:center; flex:none; width:28px; height:28px;
+  --avatar-size:28px;
+  display:grid; place-items:center; flex:none; width:var(--avatar-size); height:var(--avatar-size);
   border:1px solid var(--line); border-radius:0;
-  font-size:var(--text-md); font-weight:400; line-height:1; text-transform:uppercase
+  font-size:calc(var(--avatar-size) * .6); font-weight:400; line-height:1; text-transform:uppercase
 }
+.account-avatar>span { display:block; text-box:trim-both cap alphabetic }
 .account-avatar svg { display:block; width:15px; height:15px }
 .task-search {
   --search-width:320px;
@@ -2119,11 +2123,11 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .settings-actions>button.settings-profile { justify-content:flex-start; gap:var(--space-2-5) }
 .settings-profile strong { margin-inline-end:auto }
-.settings-profile .account-avatar { color:var(--muted); font-size:var(--text-xl) }
-.settings-profile .account-avatar svg { width:1em; height:1em }
+.settings-profile .account-avatar { color:var(--muted) }
+.settings-profile .account-avatar svg { width:var(--text-xl); height:var(--text-xl) }
 .settings-profile strong { font-size:var(--text-md); font-weight:600; overflow-wrap:anywhere }
 .settings-identity { display:flex; align-items:center; gap:var(--space-2-5); min-width:0 }
-.settings-identity .account-avatar { width:36px; height:36px; color:var(--muted); font-size:var(--text-xl) }
+.settings-identity .account-avatar { --avatar-size:36px; color:var(--muted) }
 .settings-identity .account-avatar svg { width:18px; height:18px }
 .settings-identity>span { display:grid; gap:var(--space-0-5); min-width:0 }
 .settings-identity small { color:var(--muted); font-size:var(--text-xs) }
@@ -2232,9 +2236,9 @@ dialog.account-panel-dialog[open].dialog-closing {
   .settings-switch { width:52px; height:30px; padding:4px }
   .settings-switch::before { width:20px; height:20px }
   .settings-actions>button.settings-profile { gap:var(--space-3); min-height:64px }
-  .settings-profile .account-avatar { font-size:var(--text-2xl) }
+  .settings-profile .account-avatar svg { width:var(--text-2xl); height:var(--text-2xl) }
   .settings-profile strong,.settings-identity strong { font-size:var(--text-lg) }
-  .settings-identity .account-avatar { width:44px; height:44px }
+  .settings-identity .account-avatar { --avatar-size:44px }
   .settings-identity .account-avatar svg { width:22px; height:22px }
   .settings-identity small { font-size:var(--text-sm) }
   .theme-status { font-size:var(--text-sm) }

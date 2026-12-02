@@ -38,7 +38,7 @@ export function storageWarningHTML(id) {
 }
 
 export function accountAvatarHTML() {
-  return `<span class="account-avatar" aria-hidden="true">${account.initial ? e(account.initial) : icon('person')}</span>`;
+  return `<span class="account-avatar" aria-hidden="true">${account.initial ? `<span>${e(account.initial)}</span>` : icon('person')}</span>`;
 }
 
 // Signed-in workspaces show the account avatar as the entry point to settings.

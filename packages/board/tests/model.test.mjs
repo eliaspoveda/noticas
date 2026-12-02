@@ -50,7 +50,7 @@ test('signed-in workspaces seed only when both local and cloud copies are absent
     let changed;
     const statusChanged = new Promise(resolve => { changed = resolve; });
     const applied = [];
-    const sync = createSync({ storage, owner, client, canApply: () => true, applyWorkspace: workspace => applied.push(workspace), changed });
+    const sync = createSync({ storage, owner, client, canApply: () => true, applyWorkspace: workspace => applied.push(workspace), changed, readKey: async () => undefined });
     try {
       sync.wake();
       await statusChanged;

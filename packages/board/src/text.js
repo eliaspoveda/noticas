@@ -88,6 +88,8 @@ export const copy = {
   syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
   reloadToUpdate: 'Reload this page to update.',
+  reloadToRetry: 'Reload this page to try again.', reopenToRetry: 'Close Noticas and open it again to try again.',
+  browserError: 'Browser error',
   refreshingLists: 'Refreshing lists…', listsRefreshed: 'Lists refreshed.',
   syncChangesArrived: 'Lists updated from another device.', hasOverdueReminders: 'Has overdue reminders', categoriesHaveOverdueReminders: 'Some categories have overdue reminders',
   loadingLists: 'Loading your lists…',

@@ -10,6 +10,11 @@ const attention = 'Sync needs attention';
 const update = 'Update Noticas';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
 const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
+// Browser storage sometimes fails to open for a moment, as when a phone brings back a tab it had put to sleep.
+// Reading the key is retried at each sync check; only failures over this many reads and this long are shown.
+const KEY_READ_ATTEMPTS = 3;
+const KEY_READ_PATIENCE = 60_000;
+const describeError = error => error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
 function parseRecord(raw) {
   if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
@@ -31,7 +36,7 @@ function parseRecord(raw) {
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {} }) {
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {}, readKey = deviceKey }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -55,15 +60,33 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
   let refreshRequest;
+  // Set when the key opened no cloud snapshot: reading it again would give the same key.
+  let keyRejected = false;
+  // Reads of the key that failed in a row, when the first of them failed, and the browser's last error.
+  let keyFailures = 0, keyFailingSince = 0, keyError = '';
   // The cloud revision a newer version of Noticas saved, which this one can't read. It is not fetched again.
   let newerCloud = null;
   let status = error ? { label: outdated ? update : attention, mode: outdated ? 'update' : 'error', detail: error }
     : { label: 'Saved on this device', mode: 'waiting' };
   const table = () => client.from('noticas_workspaces');
-  const setStatus = (label, mode, detail = '') => {
-    status = { label, mode, detail };
+  const setStatus = (label, mode, detail = '', error = '') => {
+    status = error ? { label, mode, detail, error } : { label, mode, detail };
     changed();
   };
+
+  // A failed read is not a missing key: the key stays on the device and the next sync check reads it again.
+  async function loadKey() {
+    try {
+      key = await readKey(owner);
+      keyFailures = 0;
+      keyError = '';
+    } catch (failure) {
+      if (!keyFailures) keyFailingSince = Date.now();
+      keyFailures++;
+      keyError = describeError(failure);
+      console.warn('Noticas could not read the sync key on this device.', failure);
+    }
+  }
 
   function stale() {
     readOnly = true;
@@ -181,6 +204,15 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return data;
   }
 
+  // The app adds how to start Noticas again on this platform.
+  function keyUnavailable() {
+    if (keyFailures < KEY_READ_ATTEMPTS || Date.now() - keyFailingSince < KEY_READ_PATIENCE) {
+      setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+    } else {
+      setStatus(attention, 'reload', 'Noticas couldn’t open this device’s sync key. Your changes are saved on this device.', keyError);
+    }
+  }
+
   function needsPassword() {
     setStatus('Unlock sync', 'password', 'Sign out and sign in again to unlock encrypted sync on this device.');
   }
@@ -211,6 +243,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         return null;
       }
       key = null;
+      keyRejected = true;
       keyVerified = false;
       needsPassword();
       return null;
@@ -319,8 +352,13 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (!canApply() || !commit({ ...record, workspace: initialState() })) return;
         applyWorkspace(record.workspace);
       }
+      if (!key && !keyRejected) {
+        await loadKey();
+        if (blocked || !current()) return;
+      }
       if (!key) {
-        needsPassword();
+        if (keyFailures && !keyRejected) keyUnavailable();
+        else needsPassword();
         return;
       }
       if (cloud && cloud === newerCloud) {
@@ -427,7 +465,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       refreshRequest = null;
     },
     async start() {
-      try { key = await deviceKey(owner); } catch { /* Local edits and exports remain available. */ }
+      // Local edits and exports remain available while the key can't be read.
+      await loadKey();
       wake();
     },
   };

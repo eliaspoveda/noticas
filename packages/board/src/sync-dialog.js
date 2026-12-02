@@ -1,6 +1,7 @@
 import { taskCount, serializeBackup, STORAGE_CONFLICT } from './core.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
+import { isAndroid } from './platform.js';
 
 function count(workspace) {
   const categories = workspace.categories.length;
@@ -67,7 +68,8 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
 
 export function showSyncDialog(options) {
   const { sync, workspace, dialog, open, close, download } = options;
-  const { label, detail } = sync.status;
+  const { label, mode, error } = sync.status;
+  const detail = mode === 'reload' ? `${sync.status.detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : sync.status.detail;
   const conflict = sync.conflict;
   const review = conflict?.issues;
   let controls = '';
@@ -97,6 +99,7 @@ export function showSyncDialog(options) {
 
   const content = `
     ${detail ? `<p class="dialog-description">${e(detail)}</p>` : ''}
+    ${error ? `<p class="dialog-description"><small>${t.browserError}: ${e(error)}</small></p>` : ''}
     ${controls}
     <p class="danger-text" id="sync-error" role="alert" hidden></p>`;
   const actions = button('dialog.close', t.cancel, null, 'secondary-button') + primary;

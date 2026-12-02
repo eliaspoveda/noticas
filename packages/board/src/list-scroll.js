@@ -1,4 +1,4 @@
-// List scrolling: the fade under a scrolled list's header, the custom scrollbar where the browser has no thin one,
+// List scrolling: the custom scrollbar where the browser has no thin one,
 // and the space that keeps the last tasks clear of the storage warning.
 import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 
@@ -16,8 +16,6 @@ function measureListScroll(body) {
 }
 
 function applyListScroll({ list, control, scrollTop, limit }) {
-  const fadeDistance = 16;
-  list.style.setProperty('--list-divider-opacity', Math.max(0, Math.min(1, scrollTop / fadeDistance)));
   if (control) control.value = Math.round(scrollTop);
   if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
 }

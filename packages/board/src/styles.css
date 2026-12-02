@@ -3053,21 +3053,21 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 
 /* Notes lists hold notes instead of tasks, with no checkbox and no Completed section. */
 .list[data-kind="notes"] .completed-section-container { display:none }
-/* A notes list is not one surface holding rows: its header is a card, and each note is a card of its own in the
-   list's colour, with the page showing between them. Two notes are rarely about the same thing, and the gap says so
-   in a way the rows of a task list don't. */
-.list[data-kind="notes"] { background:transparent }
-.list[data-kind="notes"] .list-head {
-  margin-inline:calc(-1 * var(--list-inset)); padding-inline:var(--list-inset); background:var(--surface)
+/* A notes list is one surface like a task list, so its header reads as the list's header, with a line between notes:
+   two notes are rarely about the same thing, and the line says so in a way the rows of a task list don't. */
+/* Inset to the text on both sides, so it doesn't run into the scroll bar's gutter on one side only. */
+.task-list>.note~.note::before {
+  content:''; position:absolute; inset:-1px var(--list-inset) auto; pointer-events:none;
+  border-block-start:1px solid color-mix(in srgb,var(--panel-line) 60%,transparent)
 }
-.list[data-kind="notes"] .list-head::after { inset-inline:0 }
-/* The cards run the full width of the header card, so the list reserves no gutter for a scroll bar. One shows,
-   beside the cards, only once the notes outgrow the list. */
-.list[data-kind="notes"] .list-body { background:none; scrollbar-gutter:auto }
-.list[data-kind="notes"] .task-list { gap:var(--space-2); padding-block-start:var(--space-2) }
 .task.note {
-  grid-template-columns:minmax(0,1fr); padding-block:var(--space-2-5);
-  background:var(--surface); cursor:pointer
+  grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); cursor:pointer
+}
+/* A note edited in place: its title and text become fields at the size they show at, where a task's details
+   grow while edited. */
+.note-editing { cursor:text }
+:root .task.note-editing p.task-field.is-editing {
+  --task-detail-size:inherit; --task-detail-line-height:inherit; --task-detail-spacing:inherit; --task-field-padding-block:0px
 }
 /* With no title, the text is what names the note, so it takes the title's ink. */
 .note .task-title>.note-text { margin-block-start:0; color:var(--ink) }

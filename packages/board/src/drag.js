@@ -141,13 +141,11 @@ function attachReorderDrag({
       const away = offBoard(drag.y, rect);
       const target = away ? categoryTargetAt(drag.x, drag.y, [categoryStrip]) : null;
       drag.hover.set(target, Boolean(onCategoryOpen) && !drag.keyboard);
-      // Lists carried in from another category and held over this category's own tab go in first.
-      if (away && !target && drag.carried && openCategoryTabAt(drag.x, drag.y, [categoryStrip])) {
-        moveToFront();
-        return;
-      }
-      if (away && (lists || target)) {
-        if (target && !gapClosed) {
+      // Over this category's own tab, lists carried in from another one would go in first. The board only
+      // makes room once the pointer comes down to it.
+      const home = away && !target && drag.carried && openCategoryTabAt(drag.x, drag.y, [categoryStrip]);
+      if (away && (lists || target || home)) {
+        if ((target || home) && !gapClosed) {
           const before = positions();
           drag.element.classList.add('list-gap-closed');
           flip(before);
@@ -179,16 +177,6 @@ function attachReorderDrag({
       onPreview(drag.element.dataset[idKey], i);
       announce(`Position ${i + 1} of ${drag.original.length}. Release to place; Escape to cancel.`);
     }
-  }
-  function moveToFront() {
-    const shown = items().filter(el => !lifted(el));
-    const gapClosed = drag.element.classList.contains('list-gap-closed');
-    if (shown[0] === drag.element && !gapClosed) return;
-    const before = positions();
-    if (shown[0] !== drag.element) board.insertBefore(drag.element, items()[0]);
-    drag.element.classList.remove('list-gap-closed');
-    flip(before);
-    pulse('slot');
   }
   function frame(time) {
     if (!drag?.active) return;
@@ -447,7 +435,11 @@ function attachReorderDrag({
       hover: createCategoryHover(openCategory) };
     // After the last list, or before whatever an empty board shows.
     drag.afterLast = original.length ? original.at(-1).nextElementSibling : listTabs ? null : board.firstElementChild;
-    if (!own) board.insertBefore(element, drag.afterLast);
+    // A card from another category takes no room until the pointer comes down to the board.
+    if (!own) {
+      board.insertBefore(element, drag.afterLast);
+      element.classList.add('list-gap-closed');
+    }
     element.classList.add(placeholder);
     // Lists of this board that travel with the drag leave it again, so the rest close up.
     const before = positions();
@@ -466,7 +458,7 @@ function attachReorderDrag({
   }
   // A list carried in from another category lands where its card was, and the stack lands beside it.
   function finishCarried(previous, cancelled) {
-    const index = items().indexOf(previous.element);
+    const index = previous.dropFirst ? 0 : items().indexOf(previous.element);
     previous.element.remove();
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
@@ -502,9 +494,7 @@ function attachReorderDrag({
       if (offBoard(y)) {
         const target = categoryTargetAt(x, y, [categoryStrip]);
         if (!target && drag.carried && openCategoryTabAt(x, y, [categoryStrip])) {
-          drag.x = x;
-          drag.y = y;
-          preview();
+          drag.dropFirst = true;
           return finish();
         }
         if (target || lists) return finish(!target, target);

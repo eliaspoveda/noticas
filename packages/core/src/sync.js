@@ -1,12 +1,13 @@
 import { assertWorkspaceLimits, emptyState, initialState } from './model.js';
 import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
-import { MAX_WORKSPACE_BYTES, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
+import { MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
 import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GENERATION } from './workspace-crypto.js';
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const unavailable = 'Waiting to sync';
 const attention = 'Sync needs attention';
+const update = 'Update Noticas';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
 const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
 
@@ -33,7 +34,7 @@ function parseRecord(raw) {
 export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {} }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
-  let raw, record, error = '', readOnly = false, blocked = false;
+  let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
   let hasWorkspace = false;
   const blankRecord = () => ({ workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null });
   try {
@@ -41,16 +42,22 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     record = raw === null ? blankRecord() : parseRecord(raw);
     hasWorkspace = raw !== null;
   } catch (failure) {
+    // A newer version saved this device's copy, as after going back to an older build. It is left as it is.
+    outdated = failure instanceof NewerWorkspaceError;
     error = failure instanceof WorkspaceLimitError
       ? `${failure.message} Your saved data is still in browser storage.`
-      : 'Saved data could not be read. Your workspace has been left in browser storage.';
+      : outdated
+        ? `${NEWER_WORKSPACE_ERROR} Update Noticas on this device to open it. Your workspace has been left in browser storage.`
+        : 'Saved data could not be read. Your workspace has been left in browser storage.';
     readOnly = true;
     record = blankRecord();
   }
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
   let refreshRequest;
-  let status = error ? { label: attention, mode: 'error', detail: error }
+  // The cloud revision a newer version of Noticas saved, which this one can't read. It is not fetched again.
+  let newerCloud = null;
+  let status = error ? { label: outdated ? update : attention, mode: outdated ? 'update' : 'error', detail: error }
     : { label: 'Saved on this device', mode: 'waiting' };
   const table = () => client.from('noticas_workspaces');
   const setStatus = (label, mode, detail = '') => {
@@ -146,7 +153,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     if (!preferenceOnly) {
       if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation)) return true;
       conflict = null;
-      if (key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+      // The edit is kept here; the notice about updating stays up rather than blinking away until the next check.
+      if (newerCloud) needsUpdate();
+      else if (key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
       wake(700);
     }
     return true;
@@ -176,6 +185,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     setStatus('Unlock sync', 'password', 'Sign out and sign in again to unlock encrypted sync on this device.');
   }
 
+  // Another device saved the cloud workspace with a newer version of Noticas. This one neither reads it nor
+  // uploads over it: it keeps working on its own copy, and the two are brought together once it is updated.
+  function needsUpdate() {
+    setStatus(update, 'update', `${NEWER_WORKSPACE_ERROR} Update Noticas on this device to sync again. Changes made here stay on this device until then.`);
+  }
+
   // Returns { workspace, generation } for the cloud snapshot, or null.
   async function openCloud(revision) {
     const encrypted = await remoteWorkspace(revision);
@@ -187,6 +202,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch (error) {
       if (error instanceof WorkspaceLimitError) {
         setStatus(attention, 'error', `The cloud workspace exceeds a limit. ${error.message}`);
+        return null;
+      }
+      // The key is fine; signing in again would not help.
+      if (error instanceof NewerWorkspaceError) {
+        newerCloud = revision;
+        needsUpdate();
         return null;
       }
       key = null;
@@ -300,6 +321,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       }
       if (!key) {
         needsPassword();
+        return;
+      }
+      if (cloud && cloud === newerCloud) {
+        needsUpdate();
         return;
       }
       if (cloud && cloud === record.sent) {

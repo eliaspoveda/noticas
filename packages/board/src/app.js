@@ -584,9 +584,12 @@ function refreshSyncStatus() {
   if (!sync) return;
   const { mode, label, detail } = sync.status;
   const needsReview = mode === 'conflict';
-  const needsAttention = (mode === 'password' || mode === 'error') && !storageError && !sync.error;
+  // `update` means another device saved the workspace with a newer Noticas than this one.
+  const needsAttention = (mode === 'password' || mode === 'error' || mode === 'update') && !storageError && !sync.error;
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
-  const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? detail || label
+  // On the web, updating is reloading the page; the Android app is updated from where it was installed.
+  const attentionNotice = mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}` : detail || label;
+  const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? attentionNotice
     : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {

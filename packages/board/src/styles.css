@@ -643,7 +643,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
 }
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
-:is(#task-search-screen,#editor:has(>.new-list-page),#task-screen:has(.fullscreen-primary-action)) {
+:is(#task-search-screen,#editor:has(>.new-list-page),#task-screen) {
   inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
   width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
 }
@@ -1693,7 +1693,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 /* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
    scroll the dialog toward it and make the slide jump. */
 #task-screen { background:transparent; overflow:clip }
-#task-screen:not(:has(.fullscreen-primary-action)) { inset:0; width:100%; height:100dvh }
 #task-screen[open] { display:flex; flex-direction:column; animation:none }
 #task-screen::backdrop { background:transparent; pointer-events:none }
 .task-screen-surface { display:flex; flex:1; min-height:0; flex-direction:column; background:var(--paper) }
@@ -1728,13 +1727,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
     mask-image:linear-gradient(#000 calc(100% - var(--task-screen-fade)), transparent);
     animation:task-screen-fade linear both; animation-timeline:scroll(self); animation-range:calc(100% - 32px) 100%
   }
-}
-.task-screen-surface:has(>.fullscreen-primary-action) {
-  display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr); row-gap:var(--space-2)
-}
-.task-screen-surface:has(>.fullscreen-primary-action) > .task-screen-panel {
-  --save-clearance:72px;
-  grid-area:1/1; padding-block-end:var(--save-clearance); scroll-padding-block-end:var(--save-clearance)
 }
 .task-screen-panel header {
   position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
@@ -1946,9 +1938,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .fullscreen-primary-action {
   align-self:flex-end; flex:none; min-height:48px; margin:auto var(--space-4) var(--space-4)
 }
-.task-screen-surface > .fullscreen-primary-action {
-  grid-area:1/1; place-self:end; z-index:2; margin-block-start:0
-}
 /* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:rgb(0 0 0 / 44%) }
 #task-screen.task-sheet > .task-screen-surface {
@@ -1971,14 +1960,11 @@ dialog.account-panel-dialog[open].dialog-closing {
   width:100%; height:100%; max-height:100%; border-radius:0;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
 }
-#task-screen.task-sheet-full .task-screen-panel { flex:1; border-radius:0 }
+#task-screen.task-sheet-full .task-screen-panel { flex:1; padding-block-end:var(--space-8); border-radius:0 }
 #task-screen.task-sheet-full .task-screen-panel header {
   position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--panel)
 }
 #task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
-#task-screen.task-sheet .task-screen-surface > .fullscreen-primary-action {
-  align-self:flex-end; margin:var(--space-1) var(--space-4) var(--space-3); box-shadow:none
-}
 #task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-screen-subtask-group) {
   display:none
 }
@@ -1986,7 +1972,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px)); border-radius:0
 }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
-#task-screen.task-sheet[data-short-viewport] .task-screen-surface > .fullscreen-primary-action { align-self:center; margin:var(--space-1) var(--space-3) }
 /* A new task: its reminder on the left and a compact Save on the right, sharing the bottom row. */
 #task-screen.task-sheet .task-screen-footer {
   display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)

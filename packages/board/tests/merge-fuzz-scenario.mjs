@@ -21,7 +21,9 @@ function random(seed) {
   };
 }
 
-function randomAction(workspace, next, side, counter) {
+// With `notes`, lists also change between tasks and notes, and the times notes keep are counted up from a clock of
+// their own. The histories without it stay exactly as they were, as tests replay some of them by seed.
+function randomAction(workspace, next, side, counter, notes) {
   const pick = items => items[Math.floor(next() * items.length)];
   const id = () => `${side}-${counter.value++}`;
   const allLists = lists(workspace);
@@ -80,18 +82,23 @@ function randomAction(workspace, next, side, counter) {
     },
     () => workspace.trash.length ? { type: 'undo' } : null,
   ];
+  // Changing a list's kind reopens its tasks and drops their reminders and nesting, or gives untitled notes a title.
+  if (notes) builders.push(() => {
+    const { category, list } = pick(allLists) ?? {};
+    return list && { type: 'list.kind', categoryId: category.id, listId: list.id, kind: list.kind === 'notes' ? 'tasks' : 'notes' };
+  });
   for (let attempt = 0; attempt < 10; attempt++) {
     const action = pick(builders)();
-    if (action) return action;
+    if (action) return notes ? { ...action, now: 1_700_000_000_000 + counter.clock++ } : action;
   }
   return null;
 }
 
-function edit(base, next, side, counter, history) {
+function edit(base, next, side, counter, history, notes) {
   let workspace = base;
   const steps = 1 + Math.floor(next() * 6);
   for (let i = 0; i < steps; i++) {
-    const action = randomAction(workspace, next, side, counter);
+    const action = randomAction(workspace, next, side, counter, notes);
     if (!action) continue;
     try {
       workspace = transition(workspace, action);
@@ -103,12 +110,12 @@ function edit(base, next, side, counter, history) {
 
 
 // The shared base and both sides' edits for one seed.
-export function scenario(seed) {
+export function scenario(seed, { notes = false } = {}) {
   const next = random(seed);
-  const counter = { value: 0 };
+  const counter = { value: 0, clock: 0 };
   const history = { shared: [], device: [], cloud: [] };
-  const base = edit(exampleWorkspace(), next, 'base', counter, history.shared);
-  const device = edit(base, next, 'device', counter, history.device);
-  const cloud = edit(base, next, 'cloud', counter, history.cloud);
+  const base = edit(exampleWorkspace(), next, 'base', counter, history.shared, notes);
+  const device = edit(base, next, 'device', counter, history.device, notes);
+  const cloud = edit(base, next, 'cloud', counter, history.cloud, notes);
   return { base, device, cloud, history };
 }

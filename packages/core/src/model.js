@@ -105,7 +105,7 @@ export function groupTasks(tasks) {
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
   if (sortOrder !== 'name') return groups;
-  const compare = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+  const compare = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
   const sort = items => {
     const blocks = [];
     for (const task of items) {
@@ -172,6 +172,63 @@ function withdrawNextOccurrence(list, item) {
 }
 
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
+
+// A list is for tasks or for notes. A notes list is marked `kind: 'notes'`; a list with no kind is for tasks, as
+// every list was before notes. Notes are saved where tasks are, in the list's `tasks`, so that a note and a task
+// can turn into each other and everything that moves, merges and restores tasks does the same for notes.
+//
+// A note is its text (`details`) with an optional title, and the times it was made and last edited. It has no
+// completion, reminder or subtasks. The saved format only adds to what came before, so nothing saved earlier
+// needs converting. A change an older Noticas would misread is a different matter: see the version numbers.
+export const isNotesList = list => list?.kind === 'notes';
+const listKinds = ['tasks', 'notes'];
+const createNotesList = name => ({ ...createList(name, []), kind: 'notes' });
+
+// A note without a title is named by the first line of its text.
+export function itemName(item) {
+  return item.title || item.details.trim().split('\n', 1)[0].trim();
+}
+
+// A task that becomes a note counts as made at that moment. A note coming back from Undo keeps its own times.
+function toNote(item, now) {
+  item.done = false;
+  delete item.completedOrder;
+  delete item.reminder;
+  delete item.parentId;
+  item.created ??= now;
+  item.edited ??= now;
+}
+
+// A task needs a title, so an untitled note gives it the first line of its text.
+function toTask(item) {
+  delete item.created;
+  delete item.edited;
+  if (item.title.trim()) return;
+  const [first, ...rest] = item.details.trim().split('\n');
+  let title = first.trim();
+  let overflow = '';
+  if (title.length > 300) {
+    const cut = title.lastIndexOf(' ', 300);
+    overflow = title.slice(cut > 0 ? cut : 300).trim();
+    title = title.slice(0, cut > 0 ? cut : 300).trim();
+  }
+  item.title = title;
+  item.details = [overflow, ...rest].join('\n').trim();
+}
+
+// Items take the form of the list they land in.
+function fitToList(list, items, now) {
+  for (const item of items) {
+    if (isNotesList(list)) toNote(item, now);
+    else toTask(item);
+  }
+}
+
+function setListKind(list, kind, now) {
+  if (kind === 'notes') list.kind = 'notes';
+  else delete list.kind;
+  fitToList(list, list.tasks, now);
+}
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 40;
 const MAX_CATEGORIES = 25;
@@ -191,7 +248,7 @@ export function workspaceCountError(workspace) {
     if (lists.length > MAX_LISTS_PER_CATEGORY) return `A category can have up to ${MAX_LISTS_PER_CATEGORY} lists.`;
     for (const list of lists) {
       if (!Array.isArray(list?.tasks)) continue;
-      if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} tasks.`;
+      if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.`;
       tasks += list.tasks.length;
       if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`;
     }
@@ -211,11 +268,12 @@ export function emptyState() {
 
 export function initialState() {
   // A new workspace starts with a few common categories so the category bar shows what it is for, each with two lists
-  // so it shows from the start that a category can hold more than one.
+  // so it shows from the start that a category can hold more than one. Ideas holds notes lists, so a list for notes
+  // is there to be found without making one.
   const categories = [
     { id: uid(), name: 'Personal', icon: 'home', lists: [createList('To-Do', []), createList('Shopping', [])] },
     { id: uid(), name: 'Work', icon: 'briefcase', lists: [createList('Tasks', []), createList('Waiting on', [])] },
-    { id: uid(), name: 'Ideas', icon: 'idea', lists: [createList('Inbox', []), createList('Side project', [])] },
+    { id: uid(), name: 'Ideas', icon: 'idea', lists: [createNotesList('Inbox'), createNotesList('Side project')] },
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
 }
@@ -230,6 +288,12 @@ const nameValue = (value, limit) => {
   const name = String(value ?? '').trim();
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
+};
+const noteValue = ({ title = '', details = '' }) => {
+  title = String(title ?? '').trim();
+  details = String(details).trim();
+  if ((!title && !details) || title.length > 300 || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 300.');
+  return { title, details };
 };
 const taskValue = ({ title, details = '' }) => {
   title = String(title ?? '').trim();
@@ -292,6 +356,8 @@ export function transition(current, action) {
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
   const list = category?.lists.find(c => c.id === action.listId);
   const item = list?.tasks.find(t => t.id === action.taskId);
+  // When the action happens, for the times a note keeps. Tests pass their own.
+  const now = Number.isSafeInteger(action.now) ? action.now : Date.now();
 
   function remove(kind, items, entity, parent = {}) {
     const index = items.indexOf(entity);
@@ -332,7 +398,23 @@ export function transition(current, action) {
       if (state.selectedId === category.id) state.selectedId = (categories[index] ?? categories.at(-1))?.id ?? null;
       break;
     }
-    case 'list.add': if (category) category.lists.push(createList(nameValue(action.name, LIST_NAME_LIMIT), [], action.id || undefined)); break;
+    case 'list.add': {
+      if (!category) break;
+      const added = createList(nameValue(action.name, LIST_NAME_LIMIT), [], action.id || undefined);
+      if (action.kind === 'notes') added.kind = 'notes';
+      category.lists.push(added);
+      break;
+    }
+    case 'list.kind': if (list && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
+    case 'list.restore': {
+      // Undo for a change of kind puts the list's items back as they were.
+      if (!list || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
+      if (action.kind === 'notes') list.kind = 'notes';
+      else delete list.kind;
+      list.tasks = structuredClone(action.tasks);
+      if (!validateState(state)) throw new Error('That list could not be put back.');
+      break;
+    }
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
     case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
     case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
@@ -352,6 +434,10 @@ export function transition(current, action) {
     }
     case 'task.add': {
       if (!list) break;
+      if (isNotesList(list)) {
+        list.tasks.unshift({ id: action.id || uid(), ...noteValue(action), done: false, created: now, edited: now });
+        break;
+      }
       const task = {
         id: action.id || uid(), ...taskValue(action), done: false,
         ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}),
@@ -364,9 +450,14 @@ export function transition(current, action) {
       list.tasks.unshift(task, ...children);
       break;
     }
-    case 'task.subtask.add': if (item) addSubtasks(list.tasks, item, [action]); break;
+    case 'task.subtask.add': if (item && !isNotesList(list)) addSubtasks(list.tasks, item, [action]); break;
     case 'task.edit': {
       if (!item) break;
+      if (isNotesList(list)) {
+        const note = noteValue(action);
+        if (note.title !== item.title || note.details !== item.details) Object.assign(item, note, { edited: now });
+        break;
+      }
       Object.assign(item, taskValue(action));
       if (action.subtasks?.length) {
         const parent = action.subtaskParentId ? parentForNewSubtasks(item, list.tasks) : item;
@@ -377,7 +468,7 @@ export function transition(current, action) {
       break;
     }
     case 'task.toggle': {
-      if (!item) break;
+      if (!item || isNotesList(list)) break;
       if (item.done) {
         const children = taskChildren(list.tasks, item.id);
         item.done = false;
@@ -410,7 +501,7 @@ export function transition(current, action) {
       break;
     }
     case 'task.reminder': {
-      if (!item) break;
+      if (!item || isNotesList(list)) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
       break;
@@ -428,6 +519,22 @@ export function transition(current, action) {
       const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
       const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
+      if (isNotesList(destination) || isNotesList(list)) {
+        // Notes have no completion or nesting, so the item and any subtasks land in a row and take the list's form.
+        const moving = [item, ...subtasks];
+        list.tasks = list.tasks.filter(task => !moving.includes(task));
+        const done = !isNotesList(destination) && action.done === true;
+        const index = Math.max(0, Math.min(destination.tasks.length, action.index));
+        destination.tasks.splice(index, 0, ...moving);
+        fitToList(destination, moving, now);
+        for (const task of moving) {
+          task.done = done;
+          delete task.completedOrder;
+          delete task.parentId;
+        }
+        if (done) prependCompletedTasks(destination.tasks, moving);
+        break;
+      }
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
         break;
@@ -467,8 +574,21 @@ export function transition(current, action) {
         else later.index += restored.length;
       }
       items.splice(Math.min(Math.max(0, index), items.length), 0, ...restored);
+      // The list may have changed kind since the deletion.
+      if (entry.kind === 'task') fitToList(parentList, restored, now);
       state.selectedId = entry.kind === 'category' ? entry.entity.id : entry.categoryId;
       trash.splice(entryIndex, 1);
+      break;
+    }
+    case 'task.restore': {
+      // Undo for a move that changed an item's form puts the saved copies back where they were.
+      if (!list || !Array.isArray(action.items) || !Number.isInteger(action.index)) break;
+      const ids = new Set(action.items.map(saved => saved.id));
+      for (const peerCategory of categories) {
+        for (const peer of peerCategory.lists) peer.tasks = peer.tasks.filter(task => !ids.has(task.id));
+      }
+      list.tasks.splice(Math.max(0, Math.min(list.tasks.length, action.index)), 0, ...structuredClone(action.items));
+      if (!validateState(state)) throw new Error('Those items could not be put back.');
       break;
     }
     case 'haptics': state.haptics = Boolean(action.enabled); break;
@@ -482,18 +602,22 @@ export function validateState(s) {
   const seen = new Set();
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
-  const taskOk = t => t && id(t.id) && typeof t.title === 'string' && t.title.trim().length > 0 && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000 && typeof t.done === 'boolean'
+  const stamp = value => value === undefined || (Number.isSafeInteger(value) && value > 0);
+  // A note may have no title, as long as it has text; a task always has one. `untitled` says which is being checked.
+  const taskOk = (t, untitled = false) => t && id(t.id) && typeof t.title === 'string' && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000
+    && (t.title.trim().length > 0 || (untitled && t.details.trim().length > 0)) && typeof t.done === 'boolean'
+    && stamp(t.created) && stamp(t.edited)
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
     && (t.reminder === undefined || isReminder(t.reminder));
-  const listOk = c => c && id(c.id) && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0) return false;
-    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
-      || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child) && child.parentId === t.entity.id))) : true) return false;
+    if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity, true) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
+      || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
 }

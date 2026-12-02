@@ -585,10 +585,12 @@ function refreshSyncStatus() {
   const { mode, label, detail } = sync.status;
   const needsReview = mode === 'conflict';
   // `update` means another device saved the workspace with a newer Noticas than this one.
-  const needsAttention = (mode === 'password' || mode === 'error' || mode === 'update') && !storageError && !sync.error;
+  // `reload` means this device's sync key couldn't be read for a while; starting Noticas again usually helps.
+  const needsAttention = ['password', 'error', 'update', 'reload'].includes(mode) && !storageError && !sync.error;
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
   // On the web, updating is reloading the page; the Android app is updated from where it was installed.
-  const attentionNotice = mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}` : detail || label;
+  const attentionNotice = mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
+    : mode === 'reload' ? `${detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : detail || label;
   const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? attentionNotice
     : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');

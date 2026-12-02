@@ -835,8 +835,14 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .category-panel {
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }
+/* The list tabs sit on a hairline that spans the card's width, with the selected tab's bar resting on it. The line closes the
+   header and ties the tabs to the card they switch, so the two header rows don't read as one loose block. It is painted as
+   a background so the tabs and their bar draw over it. */
 .list-navigation {
-  display:none; flex-shrink:0; padding-inline-end:var(--board-gutter); margin-bottom:var(--space-2)
+  display:none; flex-shrink:0; padding-inline-end:var(--board-gutter);
+  margin-block:var(--space-1) var(--space-2);
+  background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
+    left var(--board-gutter) bottom / calc(100% - 2 * var(--board-gutter)) 1px
 }
 .list-tabs {
   --tab-fade-width:24px;
@@ -859,7 +865,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 .mouse-hover .list-tab:hover { color:var(--ink) }
 .list-tab-indicator {
-  visibility:hidden; position:absolute; inset:auto 12px 7px; height:3px;
+  visibility:hidden; position:absolute; inset:auto 12px 0; height:3px;
   border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
@@ -890,7 +896,12 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .board::-webkit-scrollbar { display:none }
 .board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
-.list-tabs-outgoing { margin:0 }
+/* The leaving strip covers the tab row, so it carries its stretch of the row's hairline. */
+.list-tabs-outgoing {
+  margin:0;
+  background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
+    left var(--board-gutter) bottom / calc(100% - var(--board-gutter)) 1px,var(--paper)
+}
 .board-navigation {
   --board-chevron-size:36px; --board-chevron-padding:var(--space-0-5);
   display:none; position:absolute; z-index:2;
@@ -1399,7 +1410,8 @@ body.account-panel-open .category-actions>[data-action="settings"] {
    from its own size to a slight overshoot at 70ms. Kept light, as tasks are often added several in a row. */
 .task-added>.task-highlight { animation:task-added-settle 420ms ease-out }
 .task-added .task-check>span { animation:task-added-pop 200ms var(--ease) }
-/* A task saved from its sheet glows brighter and longer, so the eye finds it as the board comes back. */
+/* A task saved from its sheet glows brighter and longer, so the eye finds it as the board comes back.
+   Its pop's 120ms delay is SAVED_POP_DELAY in app.js, which times the add sound to it. */
 .task-added.task-saved>.task-highlight { animation:task-saved-settle 1400ms ease-out }
 .task-added.task-saved .task-check>span { animation:task-added-pop 260ms 120ms var(--ease) }
 @keyframes task-added-pop {

@@ -2358,7 +2358,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 /* A new task draft replaces the hint. */
 .task-list:not(:empty)+.list-empty-hint { display:none }
 .drop-placeholder { visibility:hidden }
-.list.drop-placeholder.list-gap-closed { display:none }
+:is(.list,.list-tab).drop-placeholder.list-gap-closed { display:none }
 .drag-ghost:not(.task-drag-ghost) { max-height:calc(100dvh - 50px) }
 .drag-ghost {
   --drag-shadow-transition:box-shadow var(--duration-fast) var(--ease);

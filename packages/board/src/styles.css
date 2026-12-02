@@ -295,13 +295,19 @@ a { color:inherit; text-underline-offset:3px }
   .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
   .signin-brand img { width:24px; height:24px }
 }
-/* Shrinks to keep the headline on one line: 21 monospace characters, each 0.6em wide. */
-.landing-headline { margin:0; font-size:min(46px,100cqi / 12.6); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
+/* Shrinks to keep the headline on one line with its longest word and the cursor, A beautiful▌ task board.: 24
+   monospace characters, each 0.6em wide. */
+.landing-headline { margin:0; font-size:min(46px,100cqi / 14.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
 /* The key word sits on an accent bar, like a selection in the terminal. */
 .landing-headline-break { display:none }
 .landing-headline em {
   font-style:normal; color:var(--accent-text);
   background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
+}
+/* While the word is retyped, the block cursor stands at its end, as on the sample board. */
+.landing-headline-typing em::after {
+  content:''; display:inline-block; width:.55em; height:1em; margin-inline-start:.05em; vertical-align:-.12em;
+  background:var(--accent); animation:landing-caret 1s steps(1) infinite
 }
 .landing-points { display:grid; gap:var(--space-2); margin:var(--space-6) 0 0; padding:0; list-style:none; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
 .landing-points li { display:grid; grid-template-columns:20px 1fr; gap:var(--space-3) }
@@ -407,23 +413,23 @@ a { color:inherit; text-underline-offset:3px }
   background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 30%,transparent),transparent);
   filter:blur(28px)
 }
-/* The button for the board's sounds sits centred under the frame, outside the picture, and is the one part of the demo
+/* Play and the sound button sit side by side, centred under the frame, outside the picture: the one part of the demo
    that takes the pointer. */
-.landing-demo-sound {
-  justify-self:center; align-self:center; flex:none; margin-block-start:var(--space-4);
-  border-color:var(--field-line); color:var(--ink); font-weight:600; pointer-events:auto
+.landing-demo-controls {
+  display:flex; flex:none; flex-wrap:wrap; justify-content:center; justify-self:center; align-self:center;
+  gap:var(--space-3); margin-block-start:var(--space-4); pointer-events:auto
 }
-.landing-demo-sound svg { width:18px; height:18px }
-.landing-demo-sound[hidden] { display:none }
-.mouse-hover .landing-demo-sound:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
-.landing-demo-sound:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
-/* Phones have little height to spare: the button is a small borderless line of text close under the board. */
+.landing-demo-controls button { border-color:var(--field-line); color:var(--ink); font-weight:600 }
+.landing-demo-controls svg { width:18px; height:18px }
+.mouse-hover .landing-demo-controls button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.landing-demo-controls button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+/* Phones have little height to spare: the buttons are small borderless lines of text close under the board. */
 @media (width <= 600px) {
-  .landing-demo .landing-demo-sound {
-    min-height:32px; margin-block-start:var(--space-1); padding:0 var(--space-3);
-    border-color:transparent; color:var(--muted); font-size:var(--text-sm)
+  .landing-demo-controls { gap:var(--space-1); margin-block-start:var(--space-1) }
+  .landing-demo-controls button {
+    min-height:32px; padding:0 var(--space-3); border-color:transparent; color:var(--muted); font-size:var(--text-sm)
   }
-  .landing-demo .landing-demo-sound svg { width:16px; height:16px }
+  .landing-demo-controls svg { width:16px; height:16px }
 }
 .landing-shot {
   --demo-list-width:288px;

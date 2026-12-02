@@ -157,14 +157,20 @@ export const copy = {
   finishEmailChangeDetail: 'Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.',
   accountDeleted: 'Your Noticas account was deleted.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
-  // The middle part is highlighted.
+  // The middle part is highlighted. On the web landing page it is typed out in turn as each of landingWords, and
+  // landingHeadlineText is what screen readers hear in its place.
   landingHeadline: ['A ', 'private', ' task board.'],
+  landingWords: ['private', 'beautiful', 'fun'],
+  landingHeadlineText: 'A private, beautiful and fun task board.',
   createAccountIntro: 'Your password encrypts your tasks, so not even Noticas can read them.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
     label: 'A Noticas board with lists of tasks.',
-    // A button under the board, off by default, for hearing its sounds as it plays.
-    soundOn: 'Turn on sound', soundOff: 'Turn off sound',
+    // A button under the board for turning its sounds off and on again. Sound starts on.
+    // Shown beside the speaker icon, which says what is turned on or off; screen readers hear the full name.
+    soundOn: 'Turn on', soundOff: 'Turn off', soundOnName: 'Turn on sound', soundOffName: 'Turn off sound',
+    // Under the board, which waits still until the visitor plays it.
+    play: 'Play', pause: 'Pause',
     // Typed into the first list of the first and third categories while the board plays itself. Ana's birthday is
     // finished by ticking its last two subtasks, which completes it, Renew passport and Buy travel insurance are
     // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a

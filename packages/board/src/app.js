@@ -1700,7 +1700,9 @@ function showMenu(kind, id, trigger, point) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
         + (showSelection || fromBar || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
-        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
+        // Ordering the lists organises the category, as Manage categories does; holding a list tab does it too.
+        + (fromBar && (current()?.lists.length ?? 0) > 1 ? button('list.reorder', t.reorderLists, 'grip', '', dialogAttrs) : '');
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task') {
@@ -1716,14 +1718,10 @@ function showMenu(kind, id, trigger, point) {
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
-    // On phones the tab row's List options also holds New list, which acts on the whole category, so it sits above
-    // the visible list's own actions with a divider between them.
-    const newList = list && trigger.closest('.list-navigation')
-      ? button('list.add', t.newList, 'plus', '', 'role="menuitem" aria-haspopup="dialog"') + divider : '';
+    // List options holds only what acts on the list itself. On phones New list is the plus beside the tabs, and
+    // the lists are reordered by holding a tab or from the category menu, so nothing here acts on the whole category.
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
-    el.innerHTML = newList + button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
-      + (list && compactCategories() && current().lists.length > 1
-        ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
+    el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + (list ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
@@ -1825,8 +1823,9 @@ function openListReorder(trigger) {
   if (!lists || lists.length < 2 || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
   const triggerId = trigger.dataset.id;
   const returnToTab = trigger.matches('.list-tab');
+  const fromBar = trigger.id === 'category-bar-more';
   const returnTo = () => returnToTab ? listTab(triggerId)
-    : document.querySelector(listMenuSelector(triggerId));
+    : fromBar ? trigger : document.querySelector(listMenuSelector(triggerId));
   activeInlineEdit?.();
   closeMenu(false);
   listNavigation.interrupt();

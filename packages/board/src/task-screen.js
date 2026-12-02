@@ -75,8 +75,7 @@ export function showTaskScreen({
       ${isDraft ? `<div class="task-screen-footer">
         ${reminderHTML}
         ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
-      </div>`
-    : button('task.toggle-screen', task.done ? t.markUncompleted : t.markCompleted, null, 'primary-button fullscreen-primary-action')}
+      </div>` : ''}
     </div>
     <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
@@ -97,7 +96,7 @@ export function showTaskScreen({
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
   const confirmation = dialog.querySelector('#task-discard-confirmation');
-  // Saved tasks keep their edits as they go, so their main button completes them instead of saving.
+  // Only a new task has a Save button: saved tasks keep their edits as they go and close with Back.
   const saveButton = dialog.querySelector('.fullscreen-primary-action');
   const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
@@ -378,10 +377,7 @@ export function showTaskScreen({
     if (title.value.trim()) clearTitleError();
     updateSaveButton();
   }, { signal });
-  saveButton.addEventListener('click', () => {
-    if (isDraft) close('save');
-    else close('toggle');
-  }, { signal });
+  saveButton?.addEventListener('click', () => close('save'), { signal });
   dialog.querySelector('[data-action="task.screen-back"]')?.addEventListener('click', back, { signal });
   // Tapping the dimmed board above the sheet: drafts work like Back, saved tasks keep their edits.
   dialog.addEventListener('click', event => {

@@ -3399,6 +3399,16 @@ document.addEventListener('contextmenu', event => {
   event.preventDefault();
   showMenu('category', tab.dataset.id, tab, { x: event.clientX, y: event.clientY });
 });
+// Double-clicking the desktop sidebar's empty space collapses or expands it, as its toggle does; its controls keep
+// their own double-clicks.
+document.addEventListener('dblclick', event => {
+  const sidebar = event.target.closest('.topbar');
+  if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
+  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search')) return;
+  window.getSelection()?.removeAllRanges();
+  setSidebarCollapsed(!sidebarCollapsed());
+  syncSidebar();
+});
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   if (dialog.open) trackOverlayHistory();

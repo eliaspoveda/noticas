@@ -163,17 +163,20 @@ export const copy = {
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
     label: 'A Noticas board with lists of tasks.',
-    // Typed into the first list of the first and third categories while the board plays itself. Renew passport is
-    // carried from Home to Trip, and a Work task is deleted.
+    // A button under the board, off by default, for hearing its sounds as it plays.
+    soundOn: 'Turn on sound', soundOff: 'Turn off sound',
+    // Typed into the first list of the first and third categories while the board plays itself. Renew passport and
+    // Buy travel insurance are selected and carried together from Home to Trip, a packing item is deleted, and Work's
+    // Today list is cleared in a quick run.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
       { name: 'Home', lists: [
-        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Renew passport', 'Call Grandma', 'Water the plants', 'Pay electricity bill'] },
+        { name: 'This week', done: 1, tasks: ['Book dentist appointment', 'Renew passport', 'Call Grandma', 'Buy travel insurance', 'Water the plants', 'Pay electricity bill'] },
         { name: 'Errands', tasks: ['Return library books', 'Buy birthday card for Ana', 'Drop off parcel', 'Fix the leaky tap'] },
         { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons', 'Sourdough', 'Spinach'] },
       ] },
       { name: 'Work', lists: [
-        { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday', 'Approve design changes', 'Prep 1:1 notes'] },
+        { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday', 'Prep 1:1 notes'] },
         { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki', 'Plan Q4 roadmap', 'Renew software licences'] },
         { name: 'Ideas', tasks: ['Weekly demo day', 'Shorter standups', 'Shared reading list'] },
       ] },

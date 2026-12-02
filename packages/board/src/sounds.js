@@ -10,6 +10,11 @@ const CHECK_RELEASE = 0.034;
 // Keep in step with the .list-cleared animations in styles.css.
 const CLEARED_NOTES = [1046, 1318, 1568, 2093];
 const CLEARED_STEP = 0.07;
+// Tasks completed in quick succession ring one step higher each, up a pentatonic scale from the usual ring,
+// so rings that overlap still sound well together. A completion within STREAK_MS of the last one carries the run on;
+// past the top note it holds there. Reopening, undoing or clearing a list ends the run.
+const STREAK_NOTES = [1568, 1760, 2093, 2349, 2637, 3136];
+const STREAK_MS = 1200;
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
@@ -23,6 +28,21 @@ const IDLE_MS = 4000;
 let idleTimer = 0;
 // Seconds every note of the sound being played waits, to start with an animation that begins later.
 let soundDelay = 0;
+let streakStep = -1;
+let streakAt = -Infinity;
+
+// The ring for this completion: the next note up while a run is going, else the first.
+function streakNote() {
+  const now = performance.now() + soundDelay * 1000;
+  streakStep = now - streakAt < STREAK_MS ? Math.min(streakStep + 1, STREAK_NOTES.length - 1) : 0;
+  streakAt = now;
+  return STREAK_NOTES[streakStep];
+}
+
+function endStreak() {
+  streakStep = -1;
+  streakAt = -Infinity;
+}
 
 export function soundsEnabled() {
   let value = session;
@@ -125,17 +145,34 @@ function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length *
   source.stop(start + length + 0.02);
 }
 
+function tap(ac) {
+  tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
+}
+
 const sounds = {
   // A soft tap as the box presses in, then a bright ring as it springs back and the tick draws,
   // with a faint shimmer for the sparks. The ring fades with the ripple.
   complete(ac) {
-    tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
-    tone(ac, { type: 'triangle', at: CHECK_RELEASE, from: 1568, length: 0.26, gain: 0.45, attack: 0.003 });
-    tone(ac, { at: CHECK_RELEASE, from: 3136, length: 0.12, gain: 0.08, attack: 0.003 });
+    tap(ac);
+    sounds.chime(ac);
+  },
+  // The ring alone, for a subtask ticked in turn after its parent, with no press of its own.
+  // Each step up is a little quieter, so a long run doesn't turn shrill.
+  chime(ac) {
+    const hz = streakNote();
+    const softer = 1 - streakStep * 0.06;
+    tone(ac, { type: 'triangle', at: CHECK_RELEASE, from: hz, length: 0.26, gain: 0.45 * softer, attack: 0.003 });
+    tone(ac, { at: CHECK_RELEASE, from: hz * 2, length: 0.12, gain: 0.08 * softer * softer, attack: 0.003 });
   },
   // The last open task in a list is done: the same tap, then a rising C–E–G–C run in place of the ring.
   cleared(ac) {
-    tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
+    tap(ac);
+    sounds.clearedRun(ac);
+  },
+  // The run alone, for a list cleared by the last subtask ticked in turn. It ends any run of rings: its notes
+  // share their key, so after a climb it lands as the resolution.
+  clearedRun(ac) {
+    endStreak();
     CLEARED_NOTES.forEach((hz, index) => {
       const last = index === CLEARED_NOTES.length - 1;
       tone(ac, { type: 'triangle', at: CHECK_RELEASE + index * CLEARED_STEP, from: hz,
@@ -145,6 +182,7 @@ const sounds = {
   },
   // A falling glide that lasts as long as the tick takes to undraw, ending as the box settles.
   reopen(ac) {
+    endStreak();
     tone(ac, { type: 'triangle', from: 784, to: 392, glide: 0.2, length: 0.26, gain: 0.3, attack: 0.008 });
   },
   add(ac) {
@@ -157,6 +195,7 @@ const sounds = {
   },
   // The deletion whoosh in reverse.
   undo(ac) {
+    endStreak();
     whoosh(ac, { from: 500, to: 2400, length: 0.16, gain: 0.45 });
   },
   // A crisp click: a short bright tick with a burst of noise for the edge.

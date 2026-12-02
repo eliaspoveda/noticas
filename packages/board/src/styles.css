@@ -1351,14 +1351,18 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 /* A reopened task's tick keeps its done size and colour while it undraws, instead of snapping smaller first. */
 .task-reopening .task-check path { stroke:var(--accent) }
 /* The box presses in, then springs back at --check-release, when the tick, ripple and sparks all start
-   and the completion sound rings. Keep in step with CHECK_RELEASE in sounds.js and the 9% press in check-pop. */
-.task.task-completing { --check-release:34ms; animation:completion-glow 540ms ease-out }
+   and the completion sound rings. Keep in step with CHECK_RELEASE in sounds.js and the 9% press in check-pop.
+   A completed parent's subtasks tick in turn, each --cascade after the parent (set by subtaskCascade in app.js);
+   until then a subtask's box holds its unticked look. */
+.task.task-completing {
+  --check-release:34ms; --cascade:0ms; animation:completion-glow 540ms var(--cascade) ease-out
+}
 .task-completing .task-check>span {
-  position:relative; animation:check-pop 380ms var(--ease)
+  position:relative; animation:check-pop 380ms var(--cascade) var(--ease) both
 }
 .task-completing .task-check>span::after {
   content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:0;
-  animation:check-ripple 400ms var(--check-release) var(--ease) both
+  animation:check-ripple 400ms calc(var(--check-release) + var(--cascade)) var(--ease) both
 }
 .task-completing .task-check>span::before {
   content:""; position:absolute; top:50%; left:50%; width:32px; height:32px;
@@ -1369,10 +1373,10 @@ body.account-panel-open .category-actions>[data-action="settings"] {
     linear-gradient(var(--muted),var(--muted)) 21.5px 3.3px / 2.4px 2.4px,
     linear-gradient(var(--muted),var(--muted)) 27.4px 21px / 1.6px 1.6px;
   background-repeat:no-repeat;
-  animation:check-sparks 360ms var(--check-release) var(--ease) both
+  animation:check-sparks 360ms calc(var(--check-release) + var(--cascade)) var(--ease) both
 }
 .task-completing .task-check path {
-  stroke-dasharray:1; animation:check-draw var(--duration-medium) var(--check-release) ease-out both
+  stroke-dasharray:1; animation:check-draw var(--duration-medium) calc(var(--check-release) + var(--cascade)) ease-out both
 }
 .task-reopening .task-check>span { animation:check-return 340ms var(--ease) both }
 .task-reopening .task-check path {

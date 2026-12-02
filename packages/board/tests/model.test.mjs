@@ -226,6 +226,7 @@ test('new completions appear first and reopening restores the active order', () 
   const list = original.categories[0].lists[0];
   list.tasks.push(
     { id: 'send', title: 'Send the brief', details: '', done: false, parentId: 'draft' },
+    { id: 'proof', title: 'Proofread the brief', details: '', done: false, parentId: 'draft' },
     { id: 'file', title: 'File the brief', details: '', done: true },
   );
   const toggle = (workspace, taskId) => act(workspace, { type: 'task.toggle', listId: list.id, taskId });
@@ -235,10 +236,10 @@ test('new completions appear first and reopening restores the active order', () 
   let workspace = toggle(original, 'send');
   assert.deepEqual(completedIds(workspace), ['send', 'review', 'file']);
   workspace = toggle(workspace, 'draft');
-  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
+  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'proof', 'review', 'file']);
   assert.equal(groupTasks(tasks(workspace)).parents.get('send'), 'draft');
   workspace = parseBackup(serializeBackup(workspace));
-  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'review', 'file']);
+  assert.deepEqual(completedIds(workspace), ['draft', 'send', 'proof', 'review', 'file']);
 
   workspace = toggle(workspace, 'draft');
   assert.deepEqual(workspace, original);
@@ -473,6 +474,33 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other', parentId, 'child']);
   assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), ['finished']);
   assert.equal(parents().get('child'), parentId);
+});
+
+test('completing the last open subtask completes its parent, and reopening a subtask reopens the parent', () => {
+  let workspace = initialState();
+  const listId = workspace.categories[0].lists[0].id;
+  workspace = act(workspace, { type: 'task.add', listId, id: 'parent', title: 'Parent' });
+  for (const id of ['one', 'two', 'three']) {
+    workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'parent', id, title: id });
+  }
+  workspace = act(workspace, { type: 'task.add', listId, id: 'other', title: 'Other' });
+  const tasks = () => workspace.categories[0].lists[0].tasks;
+  const done = () => completedTasks(tasks()).map(task => task.id);
+  const toggle = taskId => { workspace = act(workspace, { type: 'task.toggle', listId, taskId }); };
+
+  toggle('one');
+  toggle('three');
+  assert.deepEqual(done(), ['three', 'one']);
+  toggle('two');
+  // The finished family moves to Completed together, the subtasks in their order below the parent.
+  assert.deepEqual(done(), ['parent', 'one', 'two', 'three']);
+  assert.deepEqual([...groupTasks(tasks()).parents], [['one', 'parent'], ['two', 'parent'], ['three', 'parent']]);
+  assert.ok(validateState(workspace));
+
+  toggle('two');
+  assert.deepEqual(tasks().filter(task => !task.done).map(task => task.id), ['other', 'parent', 'two']);
+  assert.deepEqual(done(), ['one', 'three']);
+  assert.equal(groupTasks(tasks()).parents.get('two'), 'parent');
 });
 
 test('adding a subtask keeps the existing children in order and uses the saved task relationship', () => {

@@ -1497,6 +1497,25 @@ body.account-panel-open .category-actions>[data-action="settings"] {
   0% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
 }
+/* Finishing a parent's last open subtask completes the parent. Its other subtasks, in Completed, pop their ticks
+   in turn from the top, each on a rising pluck, then the parent ticks on a chord as its row glows in the accent.
+   Each delay is --cheer-delay, set by cheerFamily in app.js; keep in step with the family sound in sounds.js. */
+.task-cheer .task-check>span { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
+.task-cheer .task-check path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
+.task-family-done>.task-highlight { animation:family-done-glow 1000ms var(--cheer-delay) ease-out backwards }
+@keyframes task-cheer-pop {
+  0%,100% { transform:scale(1) }
+  35% { transform:scale(1.22) }
+}
+@keyframes task-cheer-tint {
+  0%,100% { stroke:var(--accent) }
+  30% { stroke:color-mix(in srgb,var(--accent) 55%,white) }
+}
+/* No end frame: the highlight eases into whatever it rests at. */
+@keyframes family-done-glow {
+  0% { opacity:0 }
+  18% { opacity:1; background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
+}
 /* The last open task in a list is done. From --check-release a band of accent light crosses the list, in step
    with the rising notes of the cleared sound, then fades at the far edge as the list's border and surface glow
    on the last note (34ms + 3 × 70ms). Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */

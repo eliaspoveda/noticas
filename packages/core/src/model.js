@@ -121,6 +121,15 @@ export function sortedTaskGroups(tasks, sortOrder) {
 const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
+/** The open parent whose subtasks would all be done once this open subtask is completed, if there is one. */
+export function parentFinishedBy(tasks, task) {
+  const parent = task.parentId ? tasks.find(item => item.id === task.parentId && !item.parentId) : null;
+  if (!parent || parent.done || task.done) return null;
+  return taskChildren(tasks, parent.id).every(child => child === task || child.done) ? parent : null;
+}
+
+const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
+
 export function parentForNewSubtasks(task, tasks) {
   const parent = tasks.find(candidate => candidate.id === task.parentId) ?? task;
   return canAddSubtasks(parent, tasks) ? parent : null;
@@ -369,11 +378,18 @@ export function transition(current, action) {
     }
     case 'task.toggle': {
       if (!item) break;
-      const children = taskChildren(list.tasks, item.id);
       if (item.done) {
+        const children = taskChildren(list.tasks, item.id);
         item.done = false;
         delete item.completedOrder;
         if (item.reminder?.next) withdrawNextOccurrence(list, item);
+        // A done parent has every subtask done, so reopening one of them reopens the parent as well.
+        const parent = doneParent(list.tasks, item);
+        if (parent) {
+          parent.done = false;
+          delete parent.completedOrder;
+          if (parent.reminder?.next) withdrawNextOccurrence(list, parent);
+        }
         // Undo supplies the IDs that were open before completion.
         for (const child of children) {
           if (action.reopenSubtaskIds && !action.reopenSubtaskIds.includes(child.id)) continue;
@@ -382,12 +398,15 @@ export function transition(current, action) {
         }
         break;
       }
+      // Completing a parent's last open subtask completes the parent too, and the family moves to Completed together.
+      const target = parentFinishedBy(list.tasks, item) ?? item;
+      const children = taskChildren(list.tasks, target.id);
       // Keep the saved task position so reopening also restores child placement.
-      const group = [item, ...children];
-      const next = item.reminder?.repeat ? nextReminder(item.reminder, action.now ? new Date(action.now) : undefined) : null;
+      const group = [target, ...children];
+      const next = target.reminder?.repeat ? nextReminder(target.reminder, action.now ? new Date(action.now) : undefined) : null;
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
-      if (next) addNextOccurrence(list, item, children, next, action.nextId);
+      if (next) addNextOccurrence(list, target, children, next, action.nextId);
       break;
     }
     case 'task.reminder': {

@@ -3,6 +3,9 @@ import { icon } from './icons.js';
 import { account } from './account.js';
 import { sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
+import { categoryIcon } from './category-icons.js';
+
+export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
@@ -48,7 +51,8 @@ function settingsButtonHTML(dialogAttrs) {
 // While a signed-in device waits for its first lists, only the account button can be used.
 function categoryNavigationHTML({ categories }, cat, loading = false) {
   const waiting = loading ? ' inert' : '';
-  const tabs = categories.map(({ id, name }) => {
+  const tabs = categories.map(category => {
+    const { id, name } = category;
     const selected = id === cat?.id;
     const label = e(name);
     return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
@@ -56,7 +60,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        <span class="category-name" data-label="${label}">${label}</span>
+        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>
       </span></button>`;
   }).join('');
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
@@ -70,9 +74,10 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
           data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
       </div>
     </div>
+    <h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>
     <div class="category-picker"${waiting}>
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
-        <span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
+        ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
     </div>
     <div class="category-actions">
@@ -94,6 +99,21 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       ${settingsButtonHTML(dialogAttrs)}
     </div>
   </div>`;
+}
+
+// Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. category-bar.js
+// hides the categories that don't fit behind More, which also adds and manages them.
+function categoryBarHTML({ categories }, cat, loading = false) {
+  // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
+  const tabs = categories.map(category => `<button type="button" class="category-bar-tab" data-action="category.select"
+      data-id="${category.id}"${category.id === cat?.id ? ' aria-current="true"' : ''}><span class="category-bar-tab-content">
+      ${categoryIconHTML(category)}<span class="category-name">${e(category.name)}</span></span></button>`).join('');
+  return `<nav class="category-bar" aria-label="${t.categories}"${loading ? ' inert' : ''}>
+    <span class="category-bar-indicator" aria-hidden="true" hidden></span>
+    ${tabs}
+    ${button('category.picker', t.categoryOptions, 'dots', 'icon-button category-bar-end',
+      `id="category-bar-more" aria-label="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false"`)}
+  </nav>`;
 }
 
 function listNavigationHTML(lists) {
@@ -327,6 +347,7 @@ export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
     <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
+    ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;
 }
 

@@ -6,8 +6,10 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
   categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
-  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML,
+  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
+import { icon } from './icons.js';
+import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
 import { animateAccountPanelNavigation, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createTaskSearch } from './task-search.js';
@@ -18,6 +20,7 @@ import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
 import { attachCategoryOverflow } from './category-overflow.js';
+import { attachCategoryBar } from './category-bar.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
@@ -104,6 +107,7 @@ let boardNavigation;
 let listNavigation;
 let listPadding;
 let categoryOverflow;
+let categoryBar;
 let promotedCategoryId;
 let settleBoardExit;
 let settleListReturn;
@@ -440,6 +444,12 @@ function markOverdueReminders() {
   const more = app.querySelector('#desktop-category-picker');
   const hidden = categoryOverflow?.hiddenIds ?? new Set();
   if (more) markOverdue(more, more, [...hidden].some(id => overdue.has(id)), t.categoriesHaveOverdueReminders);
+  for (const tab of app.querySelectorAll('.category-bar-tab')) {
+    markOverdue(tab, tab.querySelector('.category-bar-tab-content'), overdue.has(tab.dataset.id), t.hasOverdueReminders);
+  }
+  const barMore = app.querySelector('#category-bar-more');
+  const barHidden = categoryBar?.hiddenIds ?? new Set();
+  if (barMore) markOverdue(barMore, barMore, [...barHidden].some(id => overdue.has(id)), t.categoriesHaveOverdueReminders);
 }
 function overdueCategoryIds() {
   const now = new Date();
@@ -579,12 +589,14 @@ function refreshSyncStatus() {
   const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
   if (live.textContent !== announcement) live.textContent = announcement;
 }
+// Phones choose categories from the bar at the bottom; Android tablets from the title picker; wider screens from tabs.
 function categoryPickerTrigger() {
+  if (categoryBar?.shown()) return categoryBar.more;
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
 }
 function focusCategory(id = state.selectedId) {
-  const compact = compactCategories();
-  const tab = !compact && document.querySelector(`#category-tab-${id}:not([hidden])`);
+  const tab = categoryBar?.shown() ? categoryBar.tab(id)
+    : !compactCategories() && document.querySelector(`#category-tab-${id}:not([hidden])`);
   (tab || categoryPickerTrigger())?.focus({ preventScroll: true });
 }
 function selectCategory(id, onSelected = () => focusCategory(id), { promote = false } = {}) {
@@ -999,7 +1011,7 @@ function labelCategoryPanel() {
   if (!panel || !state.selectedId) return;
   const compact = compactCategories();
   panel.setAttribute('role', compact ? 'group' : 'tabpanel');
-  panel.setAttribute('aria-labelledby', compact ? 'active-category' : `category-tab-${state.selectedId}`);
+  panel.setAttribute('aria-labelledby', compact ? 'category-heading' : `category-tab-${state.selectedId}`);
 }
 
 function updateSelectedCategory(previous, cat) {
@@ -1010,8 +1022,18 @@ function updateSelectedCategory(previous, cat) {
   next.setAttribute('aria-selected', 'true');
   next.tabIndex = 0;
   next.querySelector('.category-tab-content').append(indicator);
-  document.querySelector('#active-category .category-name').textContent = cat.name;
+  const pickerName = document.querySelector('#active-category .category-name');
+  pickerName.textContent = cat.name;
+  pickerName.parentElement.querySelector('.category-icon')?.remove();
+  pickerName.insertAdjacentHTML('beforebegin', categoryIconHTML(cat));
+  const heading = document.querySelector('#category-heading');
+  heading.textContent = cat.name;
+  // On phones the heading is the title: the new name fades in as the bar's highlight slides to its icon.
+  if (!reduce.matches && categoryBar?.shown()) {
+    heading.animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 220, easing: 'ease-out' });
+  }
   categoryOverflow.fit();
+  categoryBar?.select(cat.id, { animate: !reduce.matches });
 }
 
 // The board elements and current data for the given lists, or null if any is not on the board.
@@ -1081,6 +1103,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     updateSelectedCategory(previousCategoryTab, cat);
   } else {
     categoryOverflow?.disconnect();
+    categoryBar?.disconnect();
     const loading = loadingStatus();
     // Focus stays on the board when the lists replace the loading status.
     const keepFocus = showingLoading && !loading
@@ -1105,6 +1128,13 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
         closeMenu(false, { animate: false });
         picker.focus({ preventScroll: true });
       }
+    },
+  });
+  const bar = document.querySelector('.category-bar');
+  if (!keepNavigation && !partialLists) categoryBar = bar && attachCategoryBar(bar, {
+    onChange: () => {
+      markOverdueReminders();
+      if (menu?.trigger.hidden) closeMenu(false, { animate: false });
     },
   });
   const boardControls = document.querySelector('.board-navigation');
@@ -1171,6 +1201,7 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
 }
 function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
+  const fromBar = trigger.id === 'category-bar-more';
   const choosingCategory = kind === 'category-picker';
   if (!fromTab && menu?.trigger === trigger && menu.kind === kind) return closeMenu();
   closeMenu(false, { animate: false });
@@ -1183,19 +1214,20 @@ function showMenu(kind, id, trigger, point) {
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
     if (trigger.id === 'desktop-category-picker') el.classList.add('category-overflow-menu');
-    const showSelection = !id && compactCategories();
+    const showSelection = !id && compactCategories() && !fromBar;
+    const hidden = fromBar ? categoryBar?.hiddenIds : categoryOverflow?.hiddenIds;
     const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
-      && (id || categoryOverflow?.hiddenIds.has(cat.id))));
+      && (id || hidden?.has(cat.id))));
     el.innerHTML = destinations.map(cat => {
       const selected = showSelection && cat.id === state.selectedId;
       const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
-      return button(id ? 'list.move-to-category' : 'category.select', cat.name, null, '',
+      return button(id ? 'list.move-to-category' : 'category.select', cat.name, categoryIcon(cat), '',
         `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
     }).join('');
     if (!id) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
-        + (showSelection || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + (showSelection || fromBar || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
       markOverdueMenuRows(el);
     }
@@ -1213,7 +1245,7 @@ function showMenu(kind, id, trigger, point) {
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
-    el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : 'Rename', null, '', attrs)
+    el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
       + (list && compactCategories() && current().lists.length > 1
         ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)
@@ -1243,7 +1275,7 @@ function showMenu(kind, id, trigger, point) {
   const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
   el.style.maxHeight = `${point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
-  const anchorLeft = fromTab || (choosingCategory && !id) ? rect.left : rect.right - width;
+  const anchorLeft = fromTab || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
   const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
   const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));
@@ -1268,13 +1300,14 @@ function renderCategoryManager(focusId, action) {
   hideTooltip(categoryManager);
   categoryManagerDrag?.cancel();
   const content = categoryManager.querySelector('.category-manager-categories');
-  const rows = state.categories.map(({ id, name }) => {
+  const rows = state.categories.map(category => {
+    const { id, name } = category;
     const attrs = `data-id="${id}"`;
     return `<li data-managed-category="${id}">
       ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}
-      <span class="managed-category-name">${e(name)}</span>
+      ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
       <div class="managed-category-actions">
-        ${iconButton('category.rename', `Rename ${name}`, 'edit', attrs, 'Rename')}
+        ${iconButton('category.rename', `Edit ${name}`, 'edit', attrs, 'Edit')}
         ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', state.categories.length === 1)}
       </div></li>`;
   });
@@ -1495,6 +1528,7 @@ function categoryNameDialog(id = null, returnTo) {
   const field = `<input id="category-title" class="dialog-field" type="text" required maxlength="${CATEGORY_NAME_LIMIT}" value="${e(original)}"
     ${positioning ? 'data-category-name-editor' : ''}
     autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.categoryName}" placeholder="${t.categoryName}">
+    ${categoryIconPickerHTML(entity ? categoryIcon(entity) : suggestCategoryIcon(''))}
     ${workspaceLimitHTML}`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
@@ -1503,6 +1537,10 @@ function categoryNameDialog(id = null, returnTo) {
     dialog.dataset.categoryTrigger = 'picker';
   }
   const input = dialog.querySelector('#category-title');
+  // The icon follows the name as it's typed until one is picked, or while an existing category has none of its own.
+  const iconPicker = attachCategoryIconPicker(dialog.querySelector('.category-icon-grid'), {
+    follows: !entity || entity.icon === undefined,
+  });
   positioning?.track(input);
   input.focus({ preventScroll: Boolean(positioning) });
   input.select();
@@ -1511,7 +1549,9 @@ function categoryNameDialog(id = null, returnTo) {
     event.preventDefault();
     if (!input.value.trim()) { input.setCustomValidity('Please enter a name.'); input.reportValidity(); return; }
     const name = input.value.trim();
-    const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, categoryId: id }, { message: entity ? p.renamed(name) : p.created(name) });
+    const chosenIcon = iconPicker.value();
+    const message = !entity ? p.created(name) : name !== entity.name ? p.renamed(name) : p.iconChanged(name);
+    const applied = dispatch({ type: entity ? 'category.rename' : 'category.add', name, icon: chosenIcon, categoryId: id }, { message });
     if (!applied) return;
     if (!entity && positioning) {
       const button = app.querySelector('#board .empty-list-slot');
@@ -1530,7 +1570,60 @@ function categoryNameDialog(id = null, returnTo) {
     if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
     else focusCategory(entity?.id ?? state.selectedId);
   };
-  input.oninput = () => input.setCustomValidity('');
+  input.oninput = () => {
+    input.setCustomValidity('');
+    iconPicker.suggest(input.value);
+  };
+}
+function categoryIconPickerHTML(selected) {
+  const options = CATEGORY_ICONS.map(name => `<button type="button" class="category-icon-option" role="radio" data-icon="${name}"
+    aria-checked="${name === selected}" tabindex="${name === selected ? 0 : -1}" aria-label="${t.categoryIcons[name]}"
+    data-tooltip="${t.categoryIcons[name]}">${icon(name)}</button>`).join('');
+  return `<div class="category-icon-picker">
+    <span id="category-icon-label" class="category-icon-label">${t.categoryIcon}</span>
+    <div class="category-icon-grid" role="radiogroup" aria-labelledby="category-icon-label">${options}</div>
+  </div>`;
+}
+// The icons are a radio group: a click or Space picks one, and the arrow keys move through the grid row by row.
+function attachCategoryIconPicker(grid, { follows }) {
+  const options = [...grid.children];
+  let current = options.find(option => option.getAttribute('aria-checked') === 'true');
+  function choose(option, focus = false) {
+    if (!option) return;
+    current?.setAttribute('aria-checked', 'false');
+    current?.setAttribute('tabindex', '-1');
+    option.setAttribute('aria-checked', 'true');
+    option.setAttribute('tabindex', '0');
+    current = option;
+    if (focus) option.focus();
+  }
+  grid.addEventListener('click', event => {
+    const option = event.target.closest('.category-icon-option');
+    if (!option) return;
+    follows = false;
+    choose(option);
+  });
+  grid.addEventListener('keydown', event => {
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
+    const rtl = getComputedStyle(grid).direction === 'rtl';
+    let step = steps[event.key];
+    if (event.key === 'Home' || event.key === 'End') step = 0;
+    if (step === undefined) return;
+    event.preventDefault();
+    if (rtl && Math.abs(step) === 1) step = -step;
+    const index = options.indexOf(current);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+      : Math.max(0, Math.min(options.length - 1, index + step));
+    follows = false;
+    choose(options[next], true);
+  });
+  return {
+    value: () => current.dataset.icon,
+    suggest(name) {
+      if (follows) choose(grid.querySelector(`[data-icon="${suggestCategoryIcon(name)}"]`));
+    },
+  };
 }
 // A new list or category grows into place over 260ms, in step with the listAdd or categoryAdd sound.
 const ARRIVAL_MS = 260;
@@ -2757,7 +2850,7 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   listReorderDrag?.cancel();
-  const hadCategoryPicker = menu?.trigger.matches('#active-category, #desktop-category-picker');
+  const hadCategoryPicker = menu?.trigger.matches('#active-category, #desktop-category-picker, #category-bar-more');
   closeMenu(false, { animate: false });
   categoryOverflow?.resize();
   labelCategoryPanel();

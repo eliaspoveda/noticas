@@ -8,18 +8,18 @@ import { linkify } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 function checkStarterWorkspace(workspace) {
-  assert.equal(workspace.categories.length, 1);
-  const [category] = workspace.categories;
-  assert.equal(category.name, 'Personal');
-  assert.equal(workspace.selectedId, category.id);
-  assert.equal(category.lists.length, 1);
-  const [list] = category.lists;
-  assert.equal(list.name, 'To-Do');
-  assert.deepEqual(list.tasks, []);
+  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => l.name)]);
+  assert.deepEqual(shape, [
+    ['Personal', 'home', ['To-Do', 'Shopping']],
+    ['Work', 'briefcase', ['Tasks', 'Waiting on']],
+    ['Ideas', 'idea', ['Inbox', 'Side project']],
+  ]);
+  assert.equal(workspace.selectedId, workspace.categories[0].id);
+  for (const category of workspace.categories) for (const list of category.lists) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
 }
 
-test('a fresh offline workspace starts with Personal and an empty To-Do list', () => {
+test('a fresh offline workspace starts with Personal, Work and Ideas, each with two empty lists', () => {
   const result = load(memory());
   assert.equal(result.fresh, true);
   checkStarterWorkspace(result.state);

@@ -83,6 +83,7 @@ export const copy = {
   syncReviewNotice: 'Edits from another device need review.',
   syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
+  reloadToUpdate: 'Reload this page to update.',
   refreshingLists: 'Refreshing lists…', listsRefreshed: 'Lists refreshed.',
   syncChangesArrived: 'Lists updated from another device.', hasOverdueReminders: 'Has overdue reminders', categoriesHaveOverdueReminders: 'Some categories have overdue reminders',
   loadingLists: 'Loading your lists…',

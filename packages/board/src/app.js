@@ -1034,10 +1034,6 @@ function updateSelectedCategory(previous, cat) {
   pickerName.insertAdjacentHTML('beforebegin', categoryIconHTML(cat));
   const heading = document.querySelector('#category-heading');
   heading.textContent = cat.name;
-  // On phones the heading is the title: the new name fades in as the bar's highlight slides to its icon.
-  if (!reduce.matches && categoryBar?.shown()) {
-    heading.animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 220, easing: 'ease-out' });
-  }
   categoryOverflow.fit();
   categoryBar?.select(cat.id, { animate: !reduce.matches });
 }
@@ -1059,6 +1055,8 @@ function renderableLists(listIds) {
 // The new category's lists come in from the side of the tab that was chosen, so the switch reads as a move along the
 // tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
 // the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
+// On phones the category's name is the title above, and it fades with the lists, so the header and content change as
+// one and the bar's sliding highlight is the only movement.
 function animateCategorySwitch(previousId, nextId, board, listTabs) {
   if (reduce.matches || !board || !previousId || previousId === nextId) return;
   const ids = state.categories.map(category => category.id);
@@ -1069,6 +1067,7 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
   listTabs?.animate({ opacity: [.4, 1] }, timing);
+  if (categoryBar?.shown()) document.querySelector('#category-heading')?.animate({ opacity: [.4, 1] }, timing);
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {

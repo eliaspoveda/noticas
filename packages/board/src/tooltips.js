@@ -32,6 +32,8 @@ export function attachTooltips() {
     trigger = control;
     timer = setTimeout(() => {
       if (!control.isConnected || control.matches('[aria-expanded="true"]') || !control.getClientRects().length) return hide();
+      // A control that shows its own name, as in the expanded sidebar, needs no tooltip repeating it.
+      if (getComputedStyle(control).getPropertyValue('--tooltip').trim() === 'none') return hide();
       const rect = control.getBoundingClientRect();
       const host = control.closest('dialog') || document.body;
       tooltip ??= createTooltip();

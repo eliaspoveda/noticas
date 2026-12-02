@@ -1,6 +1,5 @@
 // List scrolling: the custom scrollbar where the browser has no thin one,
 // and the space that keeps the last tasks clear of the storage warning.
-import { trackScrollbarHighlights } from './list-scrollbar-highlight.js';
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
 export const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
@@ -36,15 +35,12 @@ export function restoreListScroll(board, offsets) {
 
 // Keeps each list clear of the storage warning and in step with its scrollbar while the board resizes. `narrow` is the
 // phone layout's media query. The warning's height goes on the page, so the toast and the phone's add-task button can sit
-// above it. A partial render keeps the board, so it passes the previous result as `previous` to reuse its highlight
-// tracker, which listens on the board itself.
-export function observeListPadding(board, { onResize, previous, narrow }) {
+// above it.
+export function observeListPadding(board, { onResize, narrow }) {
   const warning = document.querySelector('#storage-warning');
   if (!warning) return;
   const storageWarning = warning;
   const contents = [...board.querySelectorAll('.list-content')];
-  const refreshScrollbarHighlights = previous?.board === board ? previous.refreshScrollbarHighlights
-    : trackScrollbarHighlights(board);
   const events = new AbortController();
   const { signal } = events;
   const scrollbars = hasListScrollbar ? contents.map(content => {
@@ -82,9 +78,11 @@ export function observeListPadding(board, { onResize, previous, narrow }) {
     });
     for (const { body, clearance, overflowing, menuGutter } of listMeasurements) {
       const { style } = body;
-      if (!hasListScrollbar) body.parentElement.toggleAttribute('data-overflowing', overflowing);
-      if (style.getPropertyValue('--list-menu-gutter') !== menuGutter) {
-        style.setProperty('--list-menu-gutter', menuGutter);
+      const list = body.parentElement;
+      if (!hasListScrollbar) list.toggleAttribute('data-overflowing', overflowing);
+      // On the list, so its header ends where its cards do, beside the scrollbar's gutter.
+      if (list.style.getPropertyValue('--list-menu-gutter') !== menuGutter) {
+        list.style.setProperty('--list-menu-gutter', menuGutter);
       }
       if (style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         style.setProperty('--list-bottom-clearance', clearance);
@@ -111,7 +109,6 @@ export function observeListPadding(board, { onResize, previous, narrow }) {
       control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
     }
     updateListScrolls(listMeasurements.map(({ body }) => body).filter(body => body.parentElement.hasAttribute('data-overflowing')));
-    refreshScrollbarHighlights();
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
@@ -121,7 +118,7 @@ export function observeListPadding(board, { onResize, previous, narrow }) {
   observer.observe(warning);
   updatePadding();
   return {
-    board, refreshScrollbarHighlights,
+    board,
     dispose() {
       observer.disconnect();
       events.abort();

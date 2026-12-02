@@ -1136,7 +1136,13 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 }
 .list-title-drag {
   display:block; width:fit-content; max-width:100%; min-height:40px; padding:var(--space-1) 0;
-  text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
+  text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:text; user-select:none;
+  text-decoration:underline transparent; text-decoration-thickness:1px; text-underline-offset:4px;
+  transition:text-decoration-color var(--duration-fast) ease
+}
+/* Clicking the title renames the list (dragging it still moves the list), so a mouse hover hints that it is editable. */
+:where(.mouse-hover) :where(body:not(.tab-stale)) .list-title-drag:hover {
+  text-decoration-color:var(--subtle)
 }
 .list-head h2 { font-size:16px; line-height:1.4; font-weight:700; flex:1; min-width:0; margin:0 }
 .list-head h2:has(>.list-title-drag) { display:none }

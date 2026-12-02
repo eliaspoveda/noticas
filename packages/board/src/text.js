@@ -14,7 +14,7 @@ export const copy = {
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed',
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
-  categories: 'Categories', more: 'More', moreCategories: 'More categories', moveToCategory: 'Move to category',
+  categories: 'Categories', collapseSidebar: 'Collapse sidebar', expandSidebar: 'Expand sidebar', more: 'More', moreCategories: 'More categories', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',

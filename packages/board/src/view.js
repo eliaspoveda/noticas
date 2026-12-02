@@ -66,19 +66,19 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   return `<div class="category-navigation">
-    <div class="desktop-category-navigation"${waiting}>
-      <div class="category-tabs" role="tablist" aria-label="Categories">${tabs}</div>
-      <div class="category-tab-actions">
-        <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.picker"
-          aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false">${icon('chevron-down')}<span class="category-overflow-label"
-          data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
-      </div>
-    </div>
     <h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>
     <div class="category-picker"${waiting}>
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
+    </div>
+    <div class="desktop-category-navigation"${waiting}>
+      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
+      <div class="category-tab-actions">
+        <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.picker"
+          aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false">${icon('chevron-down')}<span class="category-overflow-label"
+          data-menu-label="${t.moreCategories}" hidden>${t.more}${icon('chevron-down')}</span></button>
+      </div>
     </div>
     <div class="category-actions">
       ${iconButton('search', t.searchTasks, 'search', `aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`, null)}
@@ -96,8 +96,9 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
           </div>
         </div>
       </form>
-      ${settingsButtonHTML(dialogAttrs)}
     </div>
+    ${iconButton('sidebar.toggle', t.collapseSidebar, 'sidebar', 'aria-expanded="true" aria-controls="category-tabs"')}
+    ${settingsButtonHTML(dialogAttrs)}
   </div>`;
 }
 

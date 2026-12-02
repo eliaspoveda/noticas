@@ -21,7 +21,11 @@ export function attachCategoryOverflow(strip, picker, { promotedId, canFit, onCh
 
   function fit() {
     const available = navigation.getBoundingClientRect().width;
-    if (!available || !canFit()) return;
+    if (!available || !canFit()) {
+      // With none hidden, every tab shows in its current order, so a reorder still reaches the visible ones.
+      if (!hiddenIds.size) visible = tabs;
+      return;
+    }
     const focused = document.activeElement;
     if (!widths) {
       for (const tab of tabs) tab.hidden = false;

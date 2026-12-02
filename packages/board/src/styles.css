@@ -643,7 +643,9 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .topbar {
   min-height:68px; flex-shrink:0;
   padding-inline:var(--board-gutter);
-  display:flex; align-items:center; gap:var(--space-8)
+  display:flex; align-items:center; gap:var(--space-8);
+  /* The bar is a solid band in the lists' colour, so the app's controls read as one strip above the board. */
+  background:var(--surface)
 }
 .sync-copy { display:flex; align-items:center; gap:var(--space-2); padding-block:var(--space-2-5); border-bottom:1px solid var(--line) }
 .sync-copy>div { flex:1; min-width:0 }
@@ -666,7 +668,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
-.category-actions>:is([data-action="search"],[data-action="settings"]) { width:44px; min-width:44px; height:44px }
+:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:44px; min-width:44px; height:44px }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
    rather than riding high on the font's ascender space. */
 .account-avatar {
@@ -707,7 +709,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-field input[type="search"] {
   display:block; min-width:0; padding:var(--space-2) var(--space-2-5); border:0; border-radius:0; background:var(--surface)
 }
-.category-actions .search-field input { height:var(--toolbar-highlight-size); padding-block:var(--space-1-5) }
+.category-actions .search-field input {
+  height:var(--toolbar-highlight-size); padding-block:var(--space-1-5);
+  /* The top bar is in the lists' colour, so a field opened on it takes the page's to show where it is. */
+  background:var(--paper)
+}
 @media(forced-colors:none) {
   .search-field input[type="search"]::-webkit-search-cancel-button { filter:grayscale(1) }
 }
@@ -1035,7 +1041,7 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   .board-navigation>.icon-button::after { scale:var(--highlight-scale,1) }
 }
 .list {
-  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative; background:var(--surface);
+  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative;
   display:flex; flex-direction:column; overflow:clip;
   border-radius:var(--board-surface-radius); padding-inline:var(--list-inset)
 }
@@ -1058,12 +1064,14 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list-head {
   --list-head-gap:var(--space-0-5);
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
-  flex-shrink:0; min-height:60px; padding:var(--space-1-5) 0; column-gap:var(--list-head-gap)
+  flex-shrink:0; min-height:60px; padding:var(--space-1-5) var(--list-inset); column-gap:var(--list-head-gap);
+  margin-inline:calc(-1 * var(--list-inset))
 }
+/* A header sits on the page over a hairline the list's width, like the phone's list tabs, so it reads as the list's
+   heading and not as one more row or note card below it. */
 .list-head::after {
-  content:''; position:absolute; z-index:1; inset:auto calc(1px - var(--list-inset)) 0;
-  border-block-end:1px solid color-mix(in srgb,var(--panel-line) 60%,transparent); pointer-events:none;
-  opacity:var(--list-divider-opacity,0)
+  content:''; position:absolute; z-index:1; inset:auto 0 0;
+  border-block-end:1px solid var(--panel-line); pointer-events:none
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 @property --list-scrollbar-opacity {
@@ -1081,10 +1089,14 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
   padding-bottom:calc(max(calc(var(--space-3) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
-  margin-inline:calc(-1 * var(--list-inset)); background:var(--task-scrollbar-highlight,none)
+  /* The list itself is clear: its header and its body are two surfaces with the page showing between them, as
+     between a notes list's cards. */
+  margin:var(--space-2) calc(-1 * var(--list-inset)) 0; background:var(--task-scrollbar-highlight,none),var(--surface)
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .list-body { background:none }
+  .list-body { background-image:none }
+/* A list with no tasks, open or completed, shows only its header, so no empty strip of surface hangs below it. */
+.list-body:has(.task-list:empty):not(:has(.completed-task-list>*)) { background-color:transparent }
 /* While a task is dragged or lands, its gap can move above the top visible row. Scroll anchoring would
    then scroll the list by the gap's height, putting another row under the finger, so the gap moved again
    and dragging upward stuttered. */
@@ -1181,6 +1193,7 @@ input.list-title-input[type="text"] {
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
+.control-tooltip.beside { padding:0 0 0 var(--space-3) }
 .control-tooltip>span {
   display:block; padding:var(--space-1-5) var(--space-2-5); border:1px solid var(--line);
   border-radius:0; background:var(--hover); color:var(--ink);
@@ -1209,7 +1222,7 @@ input.list-title-input[type="text"] {
   border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
 }
-.category-actions>:is([data-action="search"],[data-action="settings"])::after,
+:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after,
 .category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after,
 .category-bar-end::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
@@ -1223,7 +1236,7 @@ body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-pi
 [data-action="task.screen-menu"][aria-expanded="true"],
 [data-action="task.pick-list"][aria-expanded="true"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
-body.account-panel-open .category-actions>[data-action="settings"] {
+body.account-panel-open .category-navigation>[data-action="settings"] {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
 .list-head>.task-add-button::after {
@@ -1566,6 +1579,16 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 @keyframes list-cleared-glow {
   0%,100% { box-shadow:inset 0 0 0 1px transparent; background-color:var(--surface) }
   12% { box-shadow:inset 0 0 0 1px var(--accent); background-color:color-mix(in srgb,var(--accent) 7%,var(--surface)) }
+}
+/* A board list is clear between its header and body, so its edge glows and its body takes the surface glow. */
+.list.list-cleared { animation-name:list-cleared-edge }
+.list.list-cleared>.list-body { animation:list-cleared-surface 700ms 244ms ease-out both }
+@keyframes list-cleared-edge {
+  0%,100% { box-shadow:inset 0 0 0 1px transparent }
+  12% { box-shadow:inset 0 0 0 1px var(--accent) }
+}
+@keyframes list-cleared-surface {
+  12% { background-color:color-mix(in srgb,var(--accent) 7%,var(--surface)) }
 }
 .task-text { min-width:0 }
 .task-title {
@@ -2145,7 +2168,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   background:var(--sync-change-cue-fill);
   border-inline-start:3px solid var(--accent)
 }
-.list-head>.sync-change-cue { inset-inline:calc(1px - var(--list-inset)) }
+.list-head>.sync-change-cue { inset-inline:1px }
 .sync-change-cue[data-scrollbar-highlight] { background:none }
 .list-content.holds-sync-outgoing { position:relative }
 .sync-outgoing-task { position:absolute; margin:0; pointer-events:none }
@@ -3055,16 +3078,19 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 
 /* Notes lists hold notes instead of tasks, with no checkbox and no Completed section. */
 .list[data-kind="notes"] .completed-section-container { display:none }
-/* A notes list is one surface like a task list, so its header reads as the list's header, with a line between notes:
-   two notes are rarely about the same thing, and the line says so in a way the rows of a task list don't. */
-/* Inset to the text on both sides, so it doesn't run into the scroll bar's gutter on one side only. */
-.task-list>:is(.note,.task-draft)~.note::before {
-  content:''; position:absolute; inset:-1px var(--list-inset) auto; pointer-events:none;
-  border-block-start:1px solid color-mix(in srgb,var(--panel-line) 60%,transparent)
-}
+/* A notes list is not one surface holding rows: each note is a card of its own in the list's colour, with the page
+   showing between them. Two notes are rarely about the same thing, and the gap says so in a way the rows of a task
+   list don't. The header keeps its own colour, so it doesn't read as one more card. */
+/* The cards run the full width of the header, so the list reserves no gutter for a scroll bar. One shows, beside
+   the cards, only once the notes outgrow the list. */
+.list[data-kind="notes"] .list-body { background:none; scrollbar-gutter:auto }
+.list[data-kind="notes"] .task-list { gap:var(--space-2) }
 .task.note {
-  grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); cursor:pointer
+  grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); background:var(--surface); cursor:pointer
 }
+/* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
+   from the notes around it. A note with no title keeps its text at the usual weight. */
+.task.note h3 { font-weight:600 }
 /* A note edited in place: its title and text become fields at the size they show at, where a task's details
    grow while edited. */
 .note-editing { cursor:text }
@@ -3116,3 +3142,88 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }
 .list-kind-picker>.field-label { margin-block-start:0; padding:0 }
 .list-kind-picker .theme-option { height:44px; padding-inline:var(--space-4); font-size:var(--text-md) }
+
+/* On screens wider than a phone, outside Android, the categories, search and settings sit in a sidebar along the left
+   edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
+   does, and names each in a tooltip. */
+.category-navigation>[data-action="sidebar.toggle"] { display:none }
+@media (width > 720px) {
+  :root:not([data-platform="android"]) {
+    --sidebar-width:232px;
+    --sidebar-collapsed-width:60px;
+    --sidebar-padding:var(--space-2-5);
+  }
+  :root:not([data-platform="android"]) main { flex-direction:row }
+  /* Above the board, so the search field and its results can open over the lists. */
+  :where(:root:not([data-platform="android"])) .topbar { position:relative; z-index:3 }
+  :root:not([data-platform="android"]) .topbar {
+    flex:none; flex-direction:column; align-items:stretch; width:var(--sidebar-width); min-height:0;
+    padding:var(--sidebar-padding); gap:0; overflow:visible
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar { width:var(--sidebar-collapsed-width) }
+  /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
+  :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
+  /* The categories fill the sidebar from the top. Below them sit search, the toggle and, at the very bottom, the
+     account. Collapsed, the same column shows only icons. */
+  :root:not([data-platform="android"]) .category-navigation {
+    --sidebar-control-size:40px;
+    flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
+    grid-template:"tabs" minmax(0,1fr) "search" auto "toggle" auto "settings" auto / minmax(0,1fr)
+  }
+  :root:not([data-platform="android"]) .category-actions { display:contents }
+  :root:not([data-platform="android"]) .category-navigation>[data-action="sidebar.toggle"] {
+    display:flex; grid-area:toggle; justify-self:start; width:40px; min-width:40px; height:40px
+  }
+  :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
+    grid-area:search; justify-self:start; width:40px; min-width:40px; height:40px
+  }
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
+    grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-navigation>[data-action="sidebar.toggle"],
+    .category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
+    justify-self:center
+  }
+
+  :root:not([data-platform="android"]) .desktop-category-navigation {
+    grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0;
+    margin-block-end:var(--space-3)
+  }
+  :root:not([data-platform="android"]) .category-tabs {
+    flex-direction:column; flex:0 1 auto; align-self:stretch; min-height:0; margin:0; padding:0;
+    gap:var(--space-0-5); overflow:hidden auto; scrollbar-width:thin
+  }
+  :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-1) 0 0 }
+  :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
+  :root:not([data-platform="android"]) .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab-content {
+    grid-template-columns:auto; justify-content:center; padding-inline:0
+  }
+  /* Collapsed tabs keep their names for screen readers. */
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
+  }
+  :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab-actions { justify-content:center }
+
+  /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it. Below the button
+     sit the toggle and the account; the results open upward from there. */
+  :root:not([data-platform="android"]) .task-search {
+    position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
+    inset-block-end:calc(var(--sidebar-padding) + 2 * (var(--sidebar-control-size) + var(--space-1))
+      + (var(--sidebar-control-size) - var(--toolbar-highlight-size)) / 2)
+  }
+  :root:not([data-platform="android"]) .category-actions .search-field input {
+    width:100%; background:var(--panel); box-shadow:0 0 0 1px var(--panel-line)
+  }
+  :root:not([data-platform="android"]) .search-panel:not([hidden]) { inset:auto auto calc(100% + 6px) 0 }
+
+  /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
+  :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }
+}
+@media (width > 720px) and (prefers-reduced-motion:no-preference) {
+  :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
+  :root:not([data-platform="android"]) .task-search .search-field { clip-path:inset(0 100% 0 0); translate:-8px 0 }
+  :root:not([data-platform="android"]) .task-search:not([inert]) .search-field { clip-path:inset(0); translate:none }
+}

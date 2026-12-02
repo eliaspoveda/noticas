@@ -95,6 +95,8 @@ function attachReorderDrag({
   const category = type === 'category';
   const managedList = type === 'managed-list';
   const vertical = category || managedList;
+  // The order runs down the page for the dialogs' rows and the sidebar's category tabs, and across for lists.
+  const column = vertical || tabs;
   // A list lands with a heavier sound than the click of a task or category tab, as a bigger thing set down.
   const dropSound = lists || listTabs || managedList ? 'listDrop' : 'drop';
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
@@ -107,8 +109,8 @@ function attachReorderDrag({
   const ghostMarker = lists ? 'list-drag-ghost' : tabs ? 'category-tab-drag-ghost' : category ? 'category-drag-ghost'
     : managedList ? 'list-reorder-drag-ghost' : '';
   const liftOffset = tabs ? 5 : 0;
-  const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
-  const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
+  const previousKey = column ? 'ArrowUp' : 'ArrowLeft';
+  const nextKey = column ? 'ArrowDown' : 'ArrowRight';
   const handleSelector = tabs || listTabs ? itemSelector : '[data-drag]';
   // Lists move between categories: a board's lists below the category tabs, or a phone's list tabs above
   // the category icons.
@@ -122,16 +124,18 @@ function attachReorderDrag({
   );
   const lifted = el => drag?.followers?.some(follower => follower.item === el);
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
-  // Off the board toward the categories: above a board's lists, or above or below a phone's list tabs.
-  const offBoard = (y, rect = board.getBoundingClientRect()) => y < rect.top || (listTabs && y > rect.bottom);
+  // Off the board toward the categories: above a board's lists or beside them toward the sidebar, or above or below
+  // a phone's list tabs.
+  const offBoard = (x, y, rect = board.getBoundingClientRect()) => listTabs ? y < rect.top || y > rect.bottom
+    : y < rect.top || x < rect.left;
   function flip(before) {
     if (reducedMotion()) return;
     for (const [el, old] of before) {
       shifts.get(el)?.cancel();
       const now = el.getBoundingClientRect();
-      const distance = vertical ? old.top - now.top : old.left - now.left;
+      const distance = column ? old.top - now.top : old.left - now.left;
       if (Math.abs(distance) > 1) {
-        shifts.set(el, el.animate([{ transform: `translate${vertical ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        shifts.set(el, el.animate([{ transform: `translate${column ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }));
       }
     }
   }
@@ -140,7 +144,7 @@ function attachReorderDrag({
     const rect = board.getBoundingClientRect();
     const gapClosed = carries && drag.element.classList.contains('list-gap-closed');
     if (carries) {
-      const away = offBoard(drag.y, rect);
+      const away = offBoard(drag.x, drag.y, rect);
       const target = away ? categoryTargetAt(drag.x, drag.y, [categoryStrip]) : null;
       drag.hover.set(target, Boolean(onCategoryOpen) && !drag.keyboard);
       // Over this category's own tab, lists carried in from another one would go in first. The board only
@@ -157,11 +161,11 @@ function attachReorderDrag({
       }
     }
     const others = items().filter(el => el !== drag.element && !lifted(el));
-    const center = listTabs ? drag.x : (vertical ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
-    const origin = vertical ? rect.top - board.scrollTop
-      : rect.left - (tabs || listTabs ? 0 : board.offsetLeft) - board.scrollLeft;
+    const center = listTabs ? drag.x : (column ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
+    const origin = column ? rect.top - board.scrollTop
+      : rect.left - (listTabs ? 0 : board.offsetLeft) - board.scrollLeft;
     const next = others.find(el => {
-      const middle = vertical ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
+      const middle = column ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
       return center < origin + middle;
     }) || drag.afterLast;
     const sameSlot = drag.element.nextElementSibling === next;
@@ -184,21 +188,24 @@ function attachReorderDrag({
     if (!drag?.active) return;
     if (drag.keyboard) return;
     const boardRect = board.getBoundingClientRect();
-    const scroller = lists && categoryStrip && drag.y < boardRect.top ? categoryStrip : board;
+    const scroller = lists && categoryStrip && (drag.y < boardRect.top || drag.x < boardRect.left) ? categoryStrip : board;
+    // Tabs in the sidebar scroll down the page, tabs in a row across it, whatever the order being dragged.
+    const stripRect = scroller === board ? null : scroller.getBoundingClientRect();
+    const down = stripRect ? stripRect.height > stripRect.width : column;
     const rect = scroller === board ? boardRect : scroller.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time || time));
     drag.time = time;
-    const start = vertical ? rect.top : rect.left;
-    const end = vertical ? rect.bottom : rect.right;
-    const point = vertical ? drag.y : drag.x;
-    const edge = vertical ? Math.min(48, rect.height / 3) : 70;
+    const start = down ? rect.top : rect.left;
+    const end = down ? rect.bottom : rect.right;
+    const point = down ? drag.y : drag.x;
+    const edge = down ? Math.min(48, rect.height / 3) : 70;
     let speed = 0;
     if (point < start + edge) speed = -Math.min(1, (start + edge - point) / edge);
     else if (point > end - edge) speed = Math.min(1, (point - end + edge) / edge);
     const overScroller = listTabs ? drag.y >= rect.top && drag.y <= rect.bottom
       : scroller === board || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
     if (speed && overScroller) {
-      scroller[vertical ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
+      scroller[down ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
       move();
     }
     drag.raf = requestAnimationFrame(frame);
@@ -210,7 +217,7 @@ function attachReorderDrag({
     drag.afterLast = drag.original.at(-1).nextElementSibling;
     if (listTabs) drag.stripScroll = board.scrollLeft;
     drag.active = true;
-    drag.size = vertical ? rect.height : rect.width;
+    drag.size = column ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
     drag.offsetY = drag.startY - rect.top;
     drag.hover = createCategoryHover(openCategory);
@@ -236,7 +243,7 @@ function attachReorderDrag({
     board.classList.add('drag-active');
     onPreview(drag.element.dataset[idKey], drag.index);
     announce(drag.batch.length ? `${drag.batch.length + 1} lists picked up. Move horizontally; Escape cancels.`
-      : `${kind} picked up. Move ${vertical ? 'up or down' : 'horizontally'}; Escape cancels.`);
+      : `${kind} picked up. Move ${column ? 'up or down' : 'horizontally'}; Escape cancels.`);
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
   function positionGhost(left, top) {
@@ -252,7 +259,7 @@ function attachReorderDrag({
     const { x, y, offsetX, offsetY, ghost } = drag;
     const left = x - offsetX;
     const top = y - offsetY;
-    if (category) {
+    if (category || tabs) {
       const bounds = board.getBoundingClientRect();
       const alignedTop = Math.max(bounds.top, Math.min(top, bounds.bottom - drag.size));
       ghost.style.transform = `translate3d(${drag.startX - offsetX}px, ${alignedTop}px, 0)`;
@@ -493,7 +500,7 @@ function attachReorderDrag({
   function up(event) {
     if (carries && drag.active) {
       const { clientX: x, clientY: y } = event;
-      if (offBoard(y)) {
+      if (offBoard(x, y)) {
         const target = categoryTargetAt(x, y, [categoryStrip]);
         if (!target && drag.carried && openCategoryTabAt(x, y, [categoryStrip])) {
           drag.dropFirst = true;

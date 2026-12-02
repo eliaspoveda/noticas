@@ -625,9 +625,27 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0
 }
 .task-search:is(:not([inert]),.search-closing) { width:var(--search-width); margin-inline-end:0 }
-.task-search:not([inert]) { opacity:1; transition:opacity var(--duration-fast) ease-out }
-.task-search.search-closing { transition:opacity var(--duration-fast) ease-in }
+.task-search:not([inert]) { opacity:1 }
 .search-field { overflow:hidden }
+/* The field opens quickly out of the lens beside it and folds back into it, on the board's own curve,
+   rather than a whole box fading in place. */
+@media(prefers-reduced-motion:no-preference) {
+  .task-search { transition:opacity var(--duration-fast) var(--ease) }
+  .task-search.search-closing { transition:opacity var(--duration-fast) cubic-bezier(.4,0,1,1) }
+  .task-search .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
+  .task-search:not([inert]) .search-field {
+    clip-path:inset(0); translate:none;
+    transition:clip-path var(--duration-quick) var(--ease),translate var(--duration-quick) var(--ease)
+  }
+  .task-search.search-closing .search-field {
+    transition:clip-path var(--duration-fast) cubic-bezier(.4,0,1,1),translate var(--duration-fast) cubic-bezier(.4,0,1,1)
+  }
+  /* Recent searches wait for the field to finish opening, so they never show beneath a half-drawn field. */
+  .task-search:not([inert]) .search-panel:not([hidden]) {
+    animation:search-panel-in var(--duration-fast) var(--duration-quick) var(--ease) backwards
+  }
+  @keyframes search-panel-in { from { opacity:0; translate:0 -4px } }
+}
 .search-field input[type="search"] {
   display:block; min-width:0; padding:var(--space-2) var(--space-2-5); border:0; border-radius:0; background:var(--surface)
 }
@@ -640,7 +658,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:var(--space-2) var(--search-results-gutter);
-  border-radius:var(--board-surface-radius); background:var(--panel); box-shadow:var(--panel-shadow)
+  border-radius:var(--board-surface-radius); background:var(--panel);
+  /* A quiet edge, not the accent ring other floating panels take: typing stays in the field above, and the ring
+     beside it read as if focus had moved into the panel. */
+  box-shadow:0 0 0 1px var(--panel-line)
 }
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
 :is(#task-search-screen,#editor:has(>.new-list-page),#task-screen) {
@@ -660,6 +681,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
   margin-inline-end:0; opacity:1; transition:none
 }
+#task-search-screen .task-search .search-field { clip-path:none; translate:none; transition:none }
+#task-search-screen .task-search .search-panel:not([hidden]) { animation:none }
 @media(prefers-reduced-motion:no-preference) {
   #task-search-screen { transition:opacity var(--duration-medium) var(--ease) }
   #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) ease-in }
@@ -2780,7 +2803,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
-  button,.list,dialog,.toast { border:1px solid ButtonText }
+  button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
   .list-head>.task-add-button { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }

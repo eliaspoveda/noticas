@@ -2,12 +2,19 @@ const inlinePadding = element => {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
 };
-const EASING = 'cubic-bezier(.2,.8,.2,1)';
+// The selection pulse: a quick swell to its peak, then a slower settle back to rest. The haptic tick fires as the
+// swell starts and is over in a few tens of milliseconds, so the peak comes soon after (90ms in) and the eye reads
+// the tick and the swell as one beat; the settle that follows is what the finger no longer feels.
+const PULSE_DURATION = 340;
+const PULSE_PEAK = 90 / PULSE_DURATION;
+const PULSE_OUT = 'cubic-bezier(.2,.7,.3,1)';
+const PULSE_SETTLE = 'cubic-bezier(.4,0,.2,1)';
 
 // Fits the phone category bar to its width. Each category gets an equal slot for its icon, as does More at the end;
 // those that don't fit go behind More, while the open one always keeps a place, in the last slot if need be.
-// One highlight sits under the open tab's icon and slides to the next one when the selection changes.
-export function attachCategoryBar(bar, { onChange }) {
+// One highlight sits under the open tab's icon. When the selection changes it leaves the old tab at once and pulses
+// in on the new one, rather than travelling across the tabs in between.
+export function attachCategoryBar(bar, { onChange, onSelect }) {
   const tabs = [...bar.querySelectorAll('.category-bar-tab')];
   const more = bar.querySelector('#category-bar-more');
   const indicator = bar.querySelector('.category-bar-indicator');
@@ -56,24 +63,36 @@ export function attachCategoryBar(bar, { onChange }) {
     if (changed) onChange();
   }
 
-  // With `animate`, the highlight slides from the old tab to the new one. A tab that comes out from behind More
-  // fades in where it lands.
+  // A change of category is felt as one haptic tick, with reduced motion too. With `animate`, the new tab also gives
+  // one pulse in step with it: its highlight swells in from the icon's middle while the icon grows, both peaking
+  // together just past full size, then settling. The icon starts from its resting size so nothing jumps on the first
+  // frame. A tab that comes out from behind More fades in where it lands.
   function select(id, { animate = false } = {}) {
-    const from = animate && !indicator.hidden ? indicatorBox() : null;
+    const previous = selectedTab();
     const wasShown = new Set(tabs.filter(tab => !tab.hidden));
     for (const tab of tabs) {
       if (tab.dataset.id === id) tab.setAttribute('aria-current', 'true');
       else tab.removeAttribute('aria-current');
     }
     fit();
+    const current = selectedTab();
+    if (!current || current === previous || !bar.offsetWidth) return;
+    onSelect?.();
     if (!animate) return;
     const to = indicatorBox();
-    if (from && to) {
+    if (to) {
+      const at = `translateX(${to.x}px)`;
       indicator.animate([
-        { transform: `translateX(${from.x}px)`, width: `${from.width}px` },
-        { transform: `translateX(${to.x}px)`, width: `${to.width}px` },
-      ], { duration: 260, easing: EASING });
+        { transform: `${at} scale(.6)`, opacity: 0, easing: PULSE_OUT },
+        { transform: `${at} scale(1.08)`, opacity: 1, offset: PULSE_PEAK, easing: PULSE_SETTLE },
+        { transform: `${at} scale(1)`, opacity: 1 },
+      ], { duration: PULSE_DURATION });
     }
+    current.querySelector('.category-icon')?.animate([
+      { transform: 'scale(1)', easing: PULSE_OUT },
+      { transform: 'scale(1.16)', offset: PULSE_PEAK, easing: PULSE_SETTLE },
+      { transform: 'scale(1)' },
+    ], { duration: PULSE_DURATION });
     for (const tab of tabs) {
       if (!tab.hidden && !wasShown.has(tab)) tab.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
     }

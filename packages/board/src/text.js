@@ -216,7 +216,7 @@ export const copy = {
   recoveryCodeRejected: 'That recovery code couldn’t unlock your notes. Check the code and try again.',
   recoveryRequired: 'Enter your recovery code or choose to reset sign-in only.',
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
-  discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard changes', keepEditing: 'Keep editing',
+  discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
   discardTaskTitle: 'Discard current task?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
 };
 export const phrases = {

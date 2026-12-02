@@ -1142,6 +1142,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       markOverdueReminders();
       if (menu?.trigger.hidden) closeMenu(false, { animate: false });
     },
+    onSelect: () => pulse('step'),
   });
   const boardControls = document.querySelector('.board-navigation');
   if (!partialLists) {
@@ -1309,13 +1310,14 @@ function renderCategoryManager(focusId, action) {
   const rows = state.categories.map(category => {
     const { id, name } = category;
     const attrs = `data-id="${id}"`;
+    // The handle leads, as in a reorder list; tapping the category itself edits it, and delete waits at the far
+    // end, quiet until pressed, so the row reads as the category rather than as its riskiest action.
     return `<li data-managed-category="${id}">
-      ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}
-      ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
-      <div class="managed-category-actions">
-        ${iconButton('category.rename', `Edit ${name}`, 'edit', attrs, 'Edit')}
-        ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', state.categories.length === 1)}
-      </div></li>`;
+      ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', state.categories.length === 1)}
+      <button type="button" class="managed-category-edit" data-action="category.rename" ${attrs} aria-label="${e(`Edit ${name}`)}">
+        ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
+      </button>
+      ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
   });
   content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
     : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`;
@@ -1337,7 +1339,8 @@ function manageCategories() {
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
-  button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
+  button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"')
+    + button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
   renderCategoryManager();
   refreshStatus();
   categoryDialogPosition.prepare();
@@ -1408,16 +1411,33 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   if (from) dialogMotion = animateAccountPanelNavigation(dialog, from, direction, outgoing);
   trackOverlayHistory();
 }
+// Asked on top of the dialog, as the task screen asks about a draft, so the form underneath stays exactly as it was.
+function confirmDiscard() {
+  if (dialog.querySelector(':scope > .discard-confirmation')) return;
+  const confirmation = document.createElement('dialog');
+  confirmation.className = 'discard-confirmation';
+  confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-labelledby', 'discard-title');
+  confirmation.setAttribute('aria-describedby', 'discard-description');
+  confirmation.innerHTML = compactDialogHTML(t.discardTitle,
+    `<p id="discard-description" class="dialog-description">${t.discardBody}</p>`,
+    `${button('dialog.keep', t.keepEditing, null, '', 'autofocus')}${button('dialog.discard', t.discard, null, 'danger-text')}`,
+    { titleId: 'discard-title' });
+  confirmation.addEventListener('close', () => {
+    confirmation.remove();
+    if (dialog.open) dialog.querySelector('input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
+  });
+  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  dialog.append(confirmation);
+  confirmation.showModal();
+}
 function closeDialog(force = false) {
   if (accountActionPending) return;
   if (!force && dialogDirty()) {
-    const existing = dialog.querySelector('.discard-prompt');
-    if (existing) return;
-    const warning = document.createElement('div'); warning.className = 'discard-prompt'; warning.setAttribute('role', 'group'); warning.setAttribute('aria-label', t.discardTitle);
-    warning.innerHTML = `<strong>${t.discardTitle}</strong><p>${t.discardBody}</p><div>${button('dialog.keep', t.keepEditing, null, 'secondary-button')}${button('dialog.discard', t.discard, null, 'danger-button')}</div>`;
-    const content = dialog.querySelector('.compact-dialog-body') || dialog;
-    content.append(warning); warning.querySelector('button').focus(); return;
+    confirmDiscard();
+    return;
   }
+  dialog.querySelector(':scope > .discard-confirmation')?.close();
   listReorderDrag?.cancel();
   listReorderDrag = null;
   cancelDialogMotion();
@@ -2825,7 +2845,7 @@ document.addEventListener('click', event => {
     case 'account.signOut': confirmSignOut(); break;
     case 'account.delete': confirmDeleteAccount(); break;
     case 'dialog.close': dismissDialog(); break;
-    case 'dialog.keep': dialog.querySelector('.discard-prompt')?.remove(); dialog.querySelector('input,textarea')?.focus(); break;
+    case 'dialog.keep': target.closest('dialog')?.close(); break;
     case 'dialog.discard': closeDialog(true); break;
     case 'workspace.reload': location.reload(); break;
     case 'retry': persist(); announce(storageError || t.saved); break;

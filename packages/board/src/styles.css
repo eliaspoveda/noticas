@@ -2645,9 +2645,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .reminder-chip {
   /* No outline: an icon and text like the task's other lines. The side padding, pulled back by the
      margin, keeps the bell in line with the text and gives the hover highlight room. A block (not inline) box
-     adds no line-box space, and the bottom margin tucks the tap area's lower padding into the row's own,
+     adds no line-box space. The top margin centres the text where a note's line would sit (the 28px tap area
+     reaching up over the title), and the bottom margin tucks the tap area's lower padding into the row's own,
      so the next task sits its usual distance away. */
-  display:flex; width:fit-content; gap:var(--space-1-5); max-width:calc(100% + 8px); min-height:28px; margin-block:var(--space-0-5) calc(-1 * var(--space-1)); margin-inline-start:calc(-1 * var(--space-2));
+  display:flex; width:fit-content; gap:var(--space-1-5); max-width:calc(100% + 8px); min-height:28px; margin-block:var(--reminder-chip-offset) calc(-1 * var(--space-1)); margin-inline-start:calc(-1 * var(--space-2));
   padding:3px var(--space-2); border:0; color:var(--task-ink);
   font-size:var(--text-sm); line-height:18px; position:relative; z-index:2; cursor:pointer
 }
@@ -2656,16 +2657,25 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .reminder-chip.is-overdue { color:var(--task-title-error) }
 .task.completed .reminder-chip { color:var(--subtle) }
 /* The chip and its remove button share a row; the X takes the chip's colour. */
-.reminder-chip-row { display:flex; align-items:center; width:fit-content; max-width:100%; min-width:0; color:var(--task-ink) }
+.reminder-chip-row {
+  /* Centres the chip's 28px tap area on where a note's line would sit under the title. */
+  --reminder-chip-offset:calc(var(--task-detail-spacing) + var(--task-detail-line-height) / 2 - 14px);
+  display:flex; align-items:center; width:fit-content; max-width:100%; min-width:0; color:var(--task-ink)
+}
 .reminder-chip-row:has(>.reminder-chip.is-overdue) { color:var(--task-title-error) }
 .task.completed .reminder-chip-row { color:var(--subtle) }
 .reminder-chip-row>.reminder-chip { min-width:0 }
 .reminder-chip-clear.icon-button {
-  width:28px; min-width:28px; height:28px; margin-block:var(--space-0-5) calc(-1 * var(--space-1)); margin-inline-start:var(--space-0-5);
+  width:28px; min-width:28px; height:28px; margin-block:var(--reminder-chip-offset) calc(-1 * var(--space-1)); margin-inline-start:var(--space-0-5);
   color:inherit; position:relative; z-index:2
 }
 .reminder-chip-clear svg { width:15px; height:15px }
 .mouse-hover .reminder-chip-clear.icon-button:hover { color:inherit }
+/* On touch screens the X keeps its 48px tap area, but its margins pull it back to the chip's height so it
+   doesn't push the next task away. */
+@media(hover:none) {
+  .reminder-chip-clear.icon-button { height:48px; min-height:48px; margin-block:calc(var(--reminder-chip-offset) - 10px) calc(-1 * var(--space-1) - 10px) }
+}
 /* With a mouse the X shows only while the task is hovered or focused, keeping the board calm. */
 .mouse-hover .task:not(:hover,:focus-within) .reminder-chip-clear { opacity:0 }
 .task-screen-reminder {

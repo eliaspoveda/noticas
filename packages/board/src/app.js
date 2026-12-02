@@ -1688,7 +1688,7 @@ function addTask(listId) {
     const saveDraft = !cancel && Boolean(title);
     if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}) },
       { render: false, message: 'Task added.' })) return;
-    if (saveDraft) playSound('add');
+    if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
     events.abort();
     if (saveDraft) {
@@ -2216,7 +2216,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...fields },
         { render: false, message: 'Task added.' })) return false;
       // A task saved as the sheet closes sounds once the board is back and the task pops, in onClose.
-      if (keepOpen) playSound('add');
+      if (keepOpen) { pulse('confirm'); playSound('add'); }
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
@@ -2280,8 +2280,13 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       else if (isNew) {
         // Point out the task the sheet just saved, now that the board is back in view.
         if (action === 'save' && restored && addedId) markAddedTasks([addedId], { saved: true });
-        // Lands with the saved task's pop, which waits SAVED_POP_DELAY after the sheet has slid away.
-        if (action === 'save') playSound('add', restored && !reduce.matches ? SAVED_POP_DELAY : 0);
+        // The sound and haptic land with the saved task's pop, which waits SAVED_POP_DELAY after the sheet has slid away.
+        if (action === 'save') {
+          const delay = restored && !reduce.matches ? SAVED_POP_DELAY : 0;
+          playSound('add', delay);
+          if (delay) setTimeout(() => pulse('confirm'), delay);
+          else pulse('confirm');
+        }
         app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId))?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {

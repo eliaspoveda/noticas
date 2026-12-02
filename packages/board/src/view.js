@@ -285,7 +285,7 @@ export function listHTML(list, expanded, emptyHint = '') {
       </div>
       <div class="list-content">
         <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
-        ${emptyHint && !list.tasks.length ? `<p class="list-empty-hint">${e(emptyHint)}</p>` : ''}
+        ${list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint ? ' data-first-task' : ''}>${e(emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
           <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>

@@ -95,6 +95,8 @@ function attachReorderDrag({
   const category = type === 'category';
   const managedList = type === 'managed-list';
   const vertical = category || managedList;
+  // A list lands with a heavier sound than the click of a task or category tab, as a bigger thing set down.
+  const dropSound = lists || listTabs || managedList ? 'listDrop' : 'drop';
   const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]'
     : tabs ? '.category-tab:not([hidden])' : listTabs ? '.list-tab' : '.list';
@@ -377,7 +379,7 @@ function attachReorderDrag({
       if (placed && previous.batch?.length) onBatchDrop(previous.element.dataset[idKey]);
       dropFollowers(previous);
       // The haptic and the drop sound play as the item lands, not when the finger lifts.
-      if (landed && placed) pulse('confirm', 'drop');
+      if (landed && placed) pulse('confirm', dropSound);
       if (previous.handle.isConnected && (document.activeElement === document.body || document.activeElement === previous.handle)) previous.handle.focus({ preventScroll: true });
     };
     settlePrevious = settle;
@@ -478,7 +480,7 @@ function attachReorderDrag({
     const settle = () => {
       if (--remaining > 0) return;
       for (const card of cards) card.classList.remove(placeholder);
-      pulse('confirm', 'drop');
+      pulse('confirm', dropSound);
     };
     settleDragGhost(previous.ghost, element.getBoundingClientRect(), reducedMotion, () => { removeDragGhost(previous.ghost); settle(); });
     previous.followers.forEach(({ ghost }, i) => {

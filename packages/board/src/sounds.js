@@ -225,6 +225,13 @@ const sounds = {
     tone(ac, { from: 1800, to: 1200, length: 0.025, gain: 0.35, attack: 0.001 });
     whoosh(ac, { from: 4000, to: 3000, length: 0.02, gain: 0.5, q: 1.5, attack: 0.001 });
   },
+  // A list set down in its new place: a soft, low knock with a short brush of air, heavier and rounder than
+  // a task's click, as for a bigger card laid flat.
+  listDrop(ac) {
+    tone(ac, { from: 340, to: 210, glide: 0.05, length: 0.08, gain: 0.55, attack: 0.002 });
+    tone(ac, { from: 680, to: 420, glide: 0.04, length: 0.04, gain: 0.12, attack: 0.002 });
+    whoosh(ac, { from: 1400, to: 700, length: 0.05, gain: 0.3, q: 0.9, attack: 0.002 });
+  },
   // A new list: a round, rising pop with an octave above it, settling as the list finishes growing in.
   listAdd(ac) {
     tone(ac, { from: 260, to: 620, glide: 0.12, length: 0.18, gain: 0.5, attack: 0.005 });

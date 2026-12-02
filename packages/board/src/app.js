@@ -2104,7 +2104,8 @@ function addGoogleTasks(lists) {
   announce(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
 }
 
-function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
+function animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade = []) {
+  const cascadeDelays = new Map(cascade.map(({ id, delay }) => [id, delay]));
   const list = app.querySelector(`[data-list="${listId}"]`);
   const section = list.querySelector('.completed-section');
   const container = section.parentElement;
@@ -2128,13 +2129,15 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop) {
     card.inert = true;
     card.classList.remove('task-completing', 'task-reopening');
     card.classList.add(completed ? 'task-completing' : 'task-reopening');
+    card.style.setProperty('--cascade', `${cascadeDelays.get(id) ?? 0}ms`);
     card.querySelector('[data-action="task.toggle"]').checked = completed;
     source.insertBefore(card, anchors.get(nextId) ?? null);
     anchors.set(id, card);
   }
 
-  // A completed or reopened task stays in place as long either way, so its tick can finish before it moves.
-  const delay = 600;
+  // A completed or reopened task stays in place as long either way, so its tick can finish before it moves;
+  // a parent waits for its last subtask's tick too.
+  const delay = 600 + (cascade.at(-1)?.delay ?? 0);
   const outgoing = rows.map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   if (firstCompletion || lastReopening) {
@@ -2204,6 +2207,8 @@ function toggleTask(task, completed) {
         ? addTaskSelector(listId) : `${listSelector} .completed-toggle`;
   }
 
+  const cascade = completed ? subtaskCascade(rows, taskId) : [];
+
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: completed ? t.taskCompleted : t.taskReopened })) {
     task.querySelector('input').checked = !completed;
     return;
@@ -2211,9 +2216,32 @@ function toggleTask(task, completed) {
   if (completed) pulse('confirm');
   // Completing the last open task in a list celebrates the cleared list in place of the usual ring.
   const cleared = completed && isListCleared(listId);
-  playSound(cleared ? 'cleared' : completed ? 'complete' : 'reopen');
-  if (cleared && animate) celebrateClearedList(listId);
-  if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop);
+  if (!completed) playSound('reopen');
+  else {
+    // A completed parent's open subtasks tick in turn from the top, each a step up the scale, as if clicked
+    // in a quick run. The last one clears the list if the parent's tick didn't already.
+    playSound(cleared && !cascade.length ? 'cleared' : 'complete');
+    cascade.forEach((row, index) => {
+      const last = index === cascade.length - 1;
+      playSound(cleared && last ? 'clearedRun' : 'chime', row.delay);
+    });
+  }
+  const cascadeEnd = cascade.at(-1)?.delay ?? 0;
+  if (cleared && animate) {
+    if (cascadeEnd) setTimeout(() => celebrateClearedList(listId), cascadeEnd);
+    else celebrateClearedList(listId);
+  }
+  if (animate) animateTaskStatus(rows, listId, taskId, completed, scrollTop, cascade);
+}
+
+// A completed parent's open subtasks, each with how long after the parent it ticks: CASCADE_STEP apart,
+// closer together for a long list so the whole run stays within CASCADE_MAX.
+const CASCADE_STEP = 70;
+const CASCADE_MAX = 400;
+function subtaskCascade(rows, taskId) {
+  const opening = rows.filter(({ card, id }) => id !== taskId && !card.querySelector('[data-action="task.toggle"]').checked);
+  const step = Math.min(CASCADE_STEP, CASCADE_MAX / Math.max(opening.length, 1));
+  return opening.map((row, index) => ({ id: row.id, delay: Math.round((index + 1) * step) }));
 }
 
 function isListCleared(listId) {

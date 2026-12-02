@@ -1,4 +1,8 @@
-import { attachDragInput, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import {
+  CATEGORY_HOVER_DELAY, categoryTargetAt, copyForStack, createCategoryHover, fadeStack, followStack, landStack, liftStack,
+  removeStack, returnStack,
+} from './category-carry.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
@@ -6,8 +10,6 @@ const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
 const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
-// Holding a task over another category's tab opens that category.
-const CATEGORY_HOVER_DELAY = 500;
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -24,7 +26,8 @@ function copyTaskCard(element) {
 function carryTask(task, card = task.carried?.card) {
   return { ...task.carried, card, taskId: task.element.dataset.task, listId: task.listId, completed: task.completed,
     childCount: task.carried?.childCount ?? task.children.length, ghost: task.ghost, offsetX: task.offsetX,
-    offsetY: task.offsetY, x: task.x, y: task.y, pointerId: task.pointerId, mouse: task.mouse };
+    offsetY: task.offsetY, x: task.x, y: task.y, pointerId: task.pointerId, mouse: task.mouse, batch: task.batch,
+    followers: task.followers };
 }
 
 // Task moves stay in the DOM until drop; cancellation never changes saved state.
@@ -36,6 +39,12 @@ export function attachTaskDrag({
   getChildIds = () => [], previewChildren = () => true, canStart = () => true, onStart = () => {},
   onListPreview = () => {}, onFinish = () => {}, onSettle = () => {},
   categoryStrip = null, onCategoryOpen = null, onCategoryDrop = () => null,
+  // Phones: the bar of category icons along the bottom opens a category like a tab, and holding a task over
+  // one of the list tabs (listStrip) aims it at the top of that list, then shows the list with onListOpen(listId).
+  categoryBar = null, listStrip = null, onListOpen = () => {},
+  // Other selected tasks travel with the dragged one: getBatch(taskId) names them, they wait hidden during the
+  // drag, and onBatchDrop(taskId, batchIds) puts them beside it once it has landed.
+  getBatch = () => [], onBatchDrop = () => {},
   // A task dropped into its own list's Completed section can leave the list with nothing open:
   // isListCleared(listId) asks, and onListCleared(listId) celebrates it, as checking the task off does.
   isListCleared = () => false, onListCleared = () => {},
@@ -59,10 +68,49 @@ export function attachTaskDrag({
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
   // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
   const closedSectionOf = element => element.closest('.completed-section:not([open])');
+  const visibleList = () => {
+    const rect = board.getBoundingClientRect();
+    return listAt(rect.left + rect.width / 2);
+  };
   const listAt = x => lists().find(list => {
     const box = list.getBoundingClientRect();
     return x >= box.left - 9 && x <= box.right + 9;
   });
+  // The other selected tasks, and their subtasks, step out of the board while they travel with the drag.
+  function hideBatch(task) {
+    task.batch ??= [];
+    task.batchHidden = new Set();
+    if (!task.batch.length) return;
+    const ids = new Set(task.batch);
+    for (const element of board.querySelectorAll('[data-task]')) {
+      if (!ids.has(element.dataset.task) && !ids.has(element.dataset.parentTask ?? '')) continue;
+      if (element.hidden) continue;
+      element.hidden = true;
+      task.batchHidden.add(element);
+    }
+  }
+  function showBatch(task) {
+    for (const element of task.batchHidden ?? []) element.hidden = false;
+    task.batchHidden = new Set();
+  }
+  function addBatchCount(task) {
+    if (!task.batch?.length || task.ghost.querySelector('.task-drag-count')) return;
+    const count = document.createElement('span');
+    count.className = 'task-drag-count';
+    count.setAttribute('aria-hidden', 'true');
+    count.textContent = String(task.batch.length + 1);
+    task.ghost.append(count);
+  }
+  // The drop index the app expects counts the travelling tasks that are hidden in the same group.
+  function savedIndex(task, { taskGroup, index }) {
+    if (!task.batchHidden?.size) return index;
+    let count = 0;
+    for (const element of taskGroup.querySelectorAll(':scope > [data-task]')) {
+      if (element === task.element) return count;
+      if (!element.hidden || task.batchHidden.has(element)) count++;
+    }
+    return index;
+  }
   function updateCompletedCounts() {
     for (const list of lists()) {
       const taskGroup = taskGroupFor(list, true);
@@ -253,9 +301,17 @@ export function attachTaskDrag({
   function preview() {
     const rect = board.getBoundingClientRect();
     const insideBoard = drag.y >= rect.top && drag.y <= rect.bottom && drag.x >= rect.left && drag.x <= rect.right;
-    hoverCategory(drag.y < rect.top ? categoryTabAt(drag.x, drag.y) : null);
+    drag.hover.set(insideBoard ? null : categoryTabAt(drag.x, drag.y));
+    const listTab = insideBoard ? null : listTabAt(drag.x, drag.y);
+    hoverListTab(listTab);
+    if (listTab) {
+      const list = lists().find(element => element.dataset.list === listTab.dataset.id);
+      drag.valid = Boolean(list);
+      if (list) place(list, false, 0);
+      return;
+    }
     const target = insideBoard && listAt(drag.x);
-    if (insideBoard) onListPreview(drag.listId, drag.x - drag.startX + board.scrollLeft - drag.startScroll);
+    if (insideBoard) onListPreview(drag.previewListId ?? drag.listId, drag.x - drag.startX + board.scrollLeft - drag.startScroll);
     drag.valid = Boolean(target);
     if (!target) {
       showTargetList(drag, null);
@@ -296,7 +352,15 @@ export function attachTaskDrag({
   }
   function follow() {
     const { ghost, x, y, offsetX, offsetY } = drag;
-    ghost.style.transform = liftedDragTransform(x - offsetX, y - offsetY, offsetX, offsetY);
+    // Like a dragged list, the card shrinks over the category tabs and stays below their row.
+    const strip = categoryStrip?.offsetParent && categoryStrip.getBoundingClientRect();
+    if (strip?.height) {
+      const width = parseFloat(ghost.style.width) || ghost.offsetWidth;
+      const preview = categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, target: drag.hover.tab });
+      ghost.style.setProperty('--list-preview-progress', preview.progress);
+      ghost.style.transform = preview.transform;
+    } else ghost.style.transform = liftedDragTransform(x - offsetX, y - offsetY, offsetX, offsetY);
+    followStack(drag.followers, ghost);
   }
   function frame(time) {
     if (!drag?.active || drag.keyboard) return;
@@ -405,6 +469,13 @@ export function attachTaskDrag({
     const sourceTasks = tasks(drag.source);
     drag.next = sourceTasks[sourceTasks.indexOf(drag.element) + 1] ?? null;
     prepareChildren();
+    if (!drag.carried) drag.batch ??= getBatch(drag.element.dataset.task) ?? [];
+    // The other selected tasks fly from their rows to a stack behind this one. A drag carried back from another
+    // category keeps the stack it already has.
+    const stacking = drag.followers ? [] : [...board.querySelectorAll('[data-task]')]
+      .filter(element => drag.batch.includes(element.dataset.task) && !element.hidden);
+    const starts = stacking.map(element => element.getBoundingClientRect());
+    hideBatch(drag);
     const rect = ghostRect(drag);
     // A drag carried back to its own category keeps the card that is already floating.
     if (!drag.ghost) {
@@ -413,9 +484,15 @@ export function attachTaskDrag({
       drag.ghost = createTaskGhost(rect);
       if (drag.mouse) drag.ghost.classList.add('mouse-drag');
     }
+    addBatchCount(drag);
     showTargetList(drag, drag.list);
     sizeGhostToHighlight(drag, rect);
-    follow();
+    if (!drag.followers) {
+      const stack = liftStack(stacking, starts, { copy: (element, start) => copyForStack(element, start, 'task-drag-ghost'), reducedMotion });
+      drag.followers = stack.stack;
+      follow();
+      stack.flyIn();
+    } else follow();
 
     if (drag.children.length) {
       for (const { element } of drag.children) element.hidden = true;
@@ -430,7 +507,8 @@ export function attachTaskDrag({
     board.classList.add('drag-active');
     onListPreview(drag.listId, 0);
     if (drag.touch && !drag.carried) pulse('pickup');
-    announce(drag.children.length ? p.taskGroupPickedUp(drag.children.length)
+    announce(drag.batch.length ? `${drag.batch.length + 1} tasks picked up. Enter to place. Escape cancels.`
+      : drag.children.length ? p.taskGroupPickedUp(drag.children.length)
       : 'Task picked up. Use arrows to move, or Shift and Left or Right to change indentation. Enter to place. Escape cancels.');
     if (!drag.keyboard) drag.raf = requestAnimationFrame(frame);
   }
@@ -440,8 +518,10 @@ export function attachTaskDrag({
   }
   function finish(cancelled = false) {
     if (!drag) return;
-    clearCategoryHover(drag);
-    if (drag.carried) return finishCarried(cancelled);
+    const droppedOnTab = drag.listTab;
+    drag.hover?.clear();
+    clearListTabHover(drag);
+    if (drag.carried) return finishCarried(cancelled, droppedOnTab);
     const previous = drag;
     const destination = previous.active ? location() : null;
     drag = null;
@@ -465,10 +545,16 @@ export function attachTaskDrag({
       previous.element.dataset.listId = destination.list.dataset.list;
       if (previous.targetParentId) previous.element.dataset.parentTask = previous.targetParentId;
       else delete previous.element.dataset.parentTask;
-      placed = onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list, destination.index,
-        destination.completed, previous.targetParentId) !== false;
+      placed = onDrop(previous.element.dataset.task, previous.listId, destination.list.dataset.list,
+        savedIndex(previous, destination), destination.completed, previous.targetParentId,
+        ...previous.batch.length ? [previous.batch] : []) !== false;
     }
     if (!placed) {
+      showBatch(previous);
+      // The stack flies back to the rows it came from.
+      const cards = [...board.querySelectorAll('[data-task]')];
+      returnStack(previous.followers, ({ id }) => cards.find(card => card.dataset.task === id && !card.hidden), reducedMotion);
+      previous.followers = [];
       showTargetList(previous, previous.list);
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
@@ -492,7 +578,9 @@ export function attachTaskDrag({
     if (previous.completedSource || destination.completed || previous.children.length) updateCompletedCounts();
     if (heights) resizeLists(heights);
     if (before) flip(before, previous.element);
-    const childLandings = reducedMotion() ? [] : separateChildLandings(previous);
+    // Released on the tab of a list that is not on screen, the card goes into the tab rather than off the edge.
+    const intoTab = placed && !reducedMotion() && droppedOnTab && offBoard(previous.element) ? droppedOnTab : null;
+    const childLandings = reducedMotion() || intoTab ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
     if (ghostShape && (previous.element.dataset.parentTask ?? null) !== previous.parentId) {
       const destinationStyle = getComputedStyle(previous.ghost);
@@ -505,9 +593,24 @@ export function attachTaskDrag({
       showTargetList(previous, null);
       showClosedTarget(previous, null);
       removeDragGhost(previous.ghost);
+      removeStack(previous.followers);
       previous.element.classList.remove('task-drop-placeholder');
       for (const { ghost } of childLandings) removeDragGhost(ghost);
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
+      if (placed && previous.batch.length) {
+        // The app draws the lists again with the travelling tasks in place, so pick up the new cards. They
+        // stay hidden until then, so they appear where they land rather than first back where they were.
+        const id = previous.element.dataset.task;
+        onBatchDrop(id, previous.batch);
+        showBatch(previous);
+        const cards = [...board.querySelectorAll('[data-task]')];
+        const find = taskId => cards.find(card => card.dataset.task === taskId);
+        previous.element = find(id) ?? previous.element;
+        if (statusCards.length) {
+          statusCards.splice(0, statusCards.length, ...[id, ...previous.batch].map(find)
+            .filter(card => card?.classList.contains('completed') === destination.completed));
+        }
+      } else showBatch(previous);
       onSettle();
       // The haptic and the sound play as the card lands, not when the finger lifts. Landing in or out of
       // Completed plays the completion animation below, so it gets the matching sound instead of the drop click.
@@ -537,26 +640,48 @@ export function attachTaskDrag({
       if (--remaining === 0) settle(true);
     };
     for (const { ghost, target } of childLandings) settleDragGhost(ghost, target, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    if (rect.closed) fadeIntoHeader(previous.ghost);
+    if (placed) landStack(previous.followers, rect, reducedMotion);
+    if (intoTab) flyIntoTab(previous.ghost, intoTab, finishLanding);
+    else settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
+    if (rect.closed && !intoTab) fadeIntoHeader(previous.ghost);
+  }
+  function offBoard(element) {
+    const rect = element.getBoundingClientRect();
+    const bounds = board.getBoundingClientRect();
+    return rect.right <= bounds.left + 1 || rect.left >= bounds.right - 1;
+  }
+  function flyIntoTab(ghost, tab, done) {
+    const from = getComputedStyle(ghost).transform;
+    const target = tab.getBoundingClientRect();
+    const scale = Math.min(1, target.width / ghost.offsetWidth);
+    const x = target.left + (target.width - ghost.offsetWidth * scale) / 2;
+    const y = target.top + (target.height - ghost.offsetHeight * scale) / 2;
+    ghost.classList.add('drag-ghost-settling');
+    ghost.animate([{ transform: from, opacity: 1 }, { transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`, opacity: 0 }],
+      { duration: 220, easing: TASK_LANDING_EASING, fill: 'forwards' }).finished.then(done, done);
   }
   function categoryTabAt(x, y) {
-    if (!categoryStrip || !onCategoryOpen || drag.keyboard || drag.touch) return null;
-    const tab = document.elementFromPoint(x, y)?.closest('.category-tab[aria-selected="false"]');
-    return tab && categoryStrip.contains(tab) ? tab : null;
+    if (!onCategoryOpen || drag.keyboard) return null;
+    return categoryTargetAt(x, y, [categoryStrip, categoryBar]);
   }
-  function hoverCategory(tab) {
-    if ((drag.categoryTab ?? null) === tab) return;
-    clearCategoryHover(drag);
+  function listTabAt(x, y) {
+    if (!listStrip || drag.keyboard) return null;
+    const tab = document.elementFromPoint(x, y)?.closest('.list-tab');
+    return tab && listStrip.contains(tab) ? tab : null;
+  }
+  // Holding over a list tab shows that list, so the task can go further down it than the top.
+  function hoverListTab(tab) {
+    if ((drag.listTab ?? null) === tab) return;
+    clearListTabHover(drag);
     if (!tab) return;
-    drag.categoryTab = tab;
-    tab.classList.add('list-drop-target');
-    drag.categoryTimer = setTimeout(openCategory, CATEGORY_HOVER_DELAY);
+    drag.listTab = tab;
+    tab.classList.add('task-drop-target');
+    drag.listTabTimer = setTimeout(() => onListOpen(tab.dataset.id), CATEGORY_HOVER_DELAY);
   }
-  function clearCategoryHover(task) {
-    clearTimeout(task.categoryTimer);
-    task.categoryTab?.classList.remove('list-drop-target');
-    task.categoryTab = null;
+  function clearListTabHover(task) {
+    clearTimeout(task.listTabTimer);
+    task.listTab?.classList.remove('task-drop-target');
+    task.listTab = null;
   }
   // Put the board back as it was before the drag, without landing the floating card.
   function restoreOrigin(previous) {
@@ -574,6 +699,7 @@ export function attachTaskDrag({
         element.hidden = false;
       }
       previous.completedSource?.classList.remove('completed-drag-source');
+      showBatch(previous);
     }
     if (previous.revealed) previous.revealed.open = false;
     showClosedTarget(previous, null);
@@ -585,11 +711,11 @@ export function attachTaskDrag({
     const remove = () => removeDragGhost(ghost);
     ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out', fill: 'forwards' }).finished.then(remove, remove);
   }
-  function openCategory() {
+  function openCategory(tab) {
     const previous = drag;
-    const tab = previous?.categoryTab;
-    if (!tab) return;
-    clearCategoryHover(previous);
+    if (!previous) return;
+    previous.hover.clear();
+    clearListTabHover(previous);
     drag = null;
     input.release();
     restoreOrigin(previous);
@@ -603,9 +729,10 @@ export function attachTaskDrag({
       card.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
       carried = carryTask(previous, card);
     }
-    if (onCategoryOpen(tab.dataset.category, carried)) return;
+    if (onCategoryOpen(tab.dataset.category ?? tab.dataset.id, carried)) return;
     document.body.classList.remove('is-dragging');
     fadeGhost(previous.ghost);
+    fadeStack(previous.followers, reducedMotion);
     announce('Task move cancelled. Position unchanged.');
   }
   // Continue a drag that started on another board. The pointer is still held.
@@ -617,7 +744,7 @@ export function attachTaskDrag({
     const original = lists().flatMap(list => [...tasks(taskGroupFor(list, false)), ...tasks(taskGroupFor(list, true))])
       .find(element => element.dataset.task === carried.taskId);
     if (original) {
-      prepare(original, pointer);
+      prepare(original, { ...pointer, batch: carried.batch ?? [], followers: carried.followers ?? [] });
       begin();
       preview();
       return true;
@@ -629,7 +756,10 @@ export function attachTaskDrag({
     element.classList.add('task-drop-placeholder');
     drag = { ...pointer, element, highlight: element.querySelector('.task-highlight'), source: null, list: null,
       listId: carried.listId, parentId: null, targetParentId: null, completed: carried.completed, carried,
-      children: [], childPreviews: new Map(), active: true, startScroll: board.scrollLeft };
+      children: [], childPreviews: new Map(), active: true, startScroll: board.scrollLeft, batch: carried.batch ?? [],
+      followers: carried.followers ?? [], hover: createCategoryHover(openCategory),
+      // The list it came from is on the other board, so moves across lists count from the one on screen.
+      previewListId: visibleList()?.dataset.list };
     element.insertAdjacentHTML('beforeend', icon('subtask'));
     drag.arrow = element.lastElementChild;
     drag.arrow.classList.add('task-drop-nesting-arrow');
@@ -640,7 +770,7 @@ export function attachTaskDrag({
     drag.raf = requestAnimationFrame(frame);
     return true;
   }
-  function finishCarried(cancelled) {
+  function finishCarried(cancelled, droppedOnTab) {
     const previous = drag;
     const destination = previous.element.parentElement ? location() : null;
     drag = null;
@@ -657,6 +787,7 @@ export function attachTaskDrag({
       if (heights) resizeLists(heights);
       if (before) flip(before, null);
       fadeGhost(previous.ghost);
+      fadeStack(previous.followers, reducedMotion);
       announce(cancelled ? 'Task move cancelled. Position unchanged.' : 'Task not moved.');
       return;
     }
@@ -667,10 +798,14 @@ export function attachTaskDrag({
     for (const card of children) card.classList.add('task-drop-child');
     const rect = sizeGhostToHighlight({ element, highlight: element.querySelector('.task-highlight'), children,
       ghost: previous.ghost });
+    // The new board drew its tabs again, so find the one the task was released on by its list.
+    const tab = droppedOnTab && [...document.querySelectorAll('.list-tab')].find(peer => peer.dataset.id === droppedOnTab.dataset.id);
+    const intoTab = !reducedMotion() && tab && offBoard(element) ? tab : null;
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       removeDragGhost(previous.ghost);
+      removeStack(previous.followers);
       for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
       onSettle();
       // Dropping into or out of Completed changes the task's status, so it sounds like checking it off or reopening it.
@@ -679,8 +814,10 @@ export function attachTaskDrag({
       if (element.contains(document.activeElement)) document.activeElement.blur();
     };
     settlePrevious = settle;
-    settleDragGhost(previous.ghost, rect, reducedMotion, () => settle(true), TASK_LANDING_EASING);
-    if (rect.closed) fadeIntoHeader(previous.ghost);
+    landStack(previous.followers, rect, reducedMotion);
+    if (intoTab) flyIntoTab(previous.ghost, intoTab, () => settle(true));
+    else settleDragGhost(previous.ghost, rect, reducedMotion, () => settle(true), TASK_LANDING_EASING);
+    if (rect.closed && !intoTab) fadeIntoHeader(previous.ghost);
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';
@@ -749,7 +886,8 @@ export function attachTaskDrag({
     const list = listFor(element);
     const parentId = element.dataset.parentTask ?? null;
     drag = { element, highlight: element.querySelector('.task-highlight'), source, list, listId: element.dataset.listId,
-      parentId, targetParentId: parentId, completed: source === taskGroupFor(list, true), ...extra };
+      parentId, targetParentId: parentId, completed: source === taskGroupFor(list, true),
+      hover: createCategoryHover(openCategory), ...extra };
     input.track(drag);
   }
   board.addEventListener('pointerdown', event => {

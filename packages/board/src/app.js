@@ -25,6 +25,7 @@ import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
+import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
 import { playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
@@ -611,7 +612,7 @@ function selectCategory(id, onSelected = () => focusCategory(id), { promote = fa
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
-  toasts.clear(entry => entry.listMove);
+  toasts.clear(entry => entry.listMove || entry.taskMoves);
   const previousPromotion = promotedCategoryId;
   promotedCategoryId = promote ? id : null;
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) {
@@ -698,25 +699,46 @@ function updateListArrivalHighlights() {
   }
 }
 
-function moveListToCategory(listId, toCategoryId, arrival) {
-  const source = current();
+function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCategoryId = state.selectedId) {
+  const sourceOf = () => state.categories.find(cat => cat.id === fromCategoryId);
+  const source = sourceOf();
   const destination = state.categories.find(cat => cat.id === toCategoryId);
   const index = source?.lists.findIndex(list => list.id === listId) ?? -1;
-  if (!destination || source === destination || index < 0) return;
-
-  const message = p.listMoved(source.lists[index].name, destination.name);
+  if (!destination || source?.id === destination.id || index < 0) return;
+  // Selected lists go along in their order on the board, and one Undo brings them all back.
+  const ids = batch.length ? pendingListBatch?.primaryId === listId ? pendingListBatch.order : [listId, ...batch] : [listId];
+  pendingListBatch = null;
+  const moves = [];
+  for (const id of ids.slice(0, -1)) {
+    const from = sourceOf().lists.findIndex(list => list.id === id);
+    const length = state.categories.find(cat => cat.id === toCategoryId)?.lists.length ?? 0;
+    if (from < 0 || !dispatch({ type: 'list.move', listId: id, categoryId: source.id, toCategoryId, index: length },
+      { render: false })) continue;
+    moves.push({ listId: id, categoryId: destination.id, toCategoryId: source.id, index: from });
+  }
+  const lastId = ids.at(-1);
+  const lastIndex = sourceOf().lists.findIndex(list => list.id === lastId);
+  if (lastIndex >= 0) moves.push({ listId: lastId, categoryId: destination.id, toCategoryId: source.id, index: lastIndex });
+  const message = moves.length > 1 ? `${moves.length} lists moved to “${destination.name}”.`
+    : p.listMoved(source.lists[index].name, destination.name);
   const announcement = `${message} Undo is available.`;
   const moveToast = {
     message,
     undoAction: 'list.undo-move',
-    listMove: { listId, categoryId: destination.id, toCategoryId: source.id, index },
+    listMove: moves.find(move => move.listId === listId) ?? moves[0],
+    ...(moves.length > 1 && { listMoves: moves }),
   };
-  if (!dispatch({
-    type: 'list.move', listId, categoryId: source.id, toCategoryId, index: destination.lists.length,
+  const moved = lastIndex >= 0 && dispatch({
+    type: 'list.move', listId: lastId, categoryId: source.id, toCategoryId,
+    index: state.categories.find(cat => cat.id === toCategoryId)?.lists.length ?? 0,
   }, {
     message: announcement, banner: moveToast, arrival,
     afterRender: () => app.querySelector('#board').focus({ preventScroll: true }),
-  })) return;
+  });
+  if (!moved) {
+    if (ids.length > 1) renderApp();
+    return;
+  }
   if (!arrival) return;
   listArrivals.set(arrival, toCategoryId);
   updateListArrivalHighlights();
@@ -724,6 +746,88 @@ function moveListToCategory(listId, toCategoryId, arrival) {
     listArrivals.delete(arrival);
     updateListArrivalHighlights();
   });
+}
+
+// Holding a dragged list over another category's tab opens it and hands the floating cards to the new board.
+function carryListToCategory(categoryId, carried) {
+  carried.categoryId ??= state.selectedId;
+  let resumed = false;
+  selectCategory(categoryId, () => { resumed = dragController?.resumeList(carried) ?? false; });
+  if (resumed) blinkCategory(categoryId);
+  return resumed;
+}
+
+// Lists carried in from another category go in where the card was dropped, in their order on their old board,
+// and one Undo takes them all back.
+function dropListFromCategory(carried, index) {
+  const sourceOf = () => state.categories.find(cat => cat.id === carried.categoryId);
+  const target = current();
+  if (!sourceOf() || !target || carried.categoryId === target.id) return null;
+  const ids = (pendingListBatch?.primaryId === carried.listId ? pendingListBatch.order : [carried.listId, ...(carried.batch ?? [])])
+    .filter(id => sourceOf().lists.some(list => list.id === id));
+  pendingListBatch = null;
+  if (!ids.length) return null;
+  const names = new Map(sourceOf().lists.map(list => [list.id, list.name]));
+  const moves = ids.map(listId => ({ listId, categoryId: target.id, toCategoryId: carried.categoryId,
+    index: sourceOf().lists.findIndex(list => list.id === listId) }));
+  // Undo puts each back where it was before the ones moved ahead of it left.
+  ids.forEach((listId, i) => { moves[i].index -= ids.slice(0, i).filter(id => sourceOf().lists.findIndex(list => list.id === id) < moves[i].index).length; });
+  const message = ids.length > 1 ? `${ids.length} lists moved to “${target.name}”.` : p.listMoved(names.get(ids[0]), target.name);
+  const banner = { message, undoAction: 'list.undo-move', listMove: moves.find(move => move.listId === carried.listId) ?? moves[0],
+    ...(moves.length > 1 && { listMoves: moves }) };
+  let at = Math.max(0, Math.min(index, target.lists.length));
+  for (const [i, listId] of ids.entries()) {
+    const last = i === ids.length - 1;
+    const moved = dispatch({ type: 'list.move', listId, categoryId: carried.categoryId, toCategoryId: target.id, index: at },
+      last ? { message: `${message} Undo is available.`, banner } : { render: false });
+    if (moved) at++;
+    else if (last) renderApp();
+  }
+  const element = id => app.querySelector(`#board > [data-list="${CSS.escape(id)}"]`);
+  const primary = element(carried.listId);
+  const others = ids.filter(id => id !== carried.listId);
+  return primary ? { element: primary, batch: others.map(element), tab: listTab(carried.listId), batchTabs: others.map(id => listTab(id)) } : null;
+}
+
+function locateTask(taskId) {
+  for (const category of state.categories) {
+    for (const list of category.lists) {
+      const task = list.tasks.find(peer => peer.id === taskId);
+      if (task) return { category, list, task };
+    }
+  }
+  return null;
+}
+
+// Puts tasks moved between categories back where they were, last moved first, and shows them there.
+function undoTaskMove(banner) {
+  const moves = banner?.taskMoves;
+  if (!moves?.length) return;
+  let restored = 0;
+  for (const { taskId, categoryId, listId, ...origin } of [...moves].reverse()) {
+    const from = locateTask(taskId);
+    const home = state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId);
+    if (!from || !home) continue;
+    if (dispatch({
+      type: 'task.move', taskId, categoryId: from.category.id, listId: from.list.id, toCategoryId: categoryId, toListId: listId, ...origin,
+    }, { render: false, dismissBanner: banner })) restored++;
+  }
+  if (!restored) return showActionError('Those tasks are no longer where they were moved to.');
+  const homeId = moves[0].categoryId;
+  const reveal = () => {
+    const card = app.querySelector(`#board [data-task="${CSS.escape(moves[0].taskId)}"]`);
+    if (!card) return;
+    showList(card.closest('[data-list]')?.dataset.list);
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  };
+  if (homeId !== state.selectedId) selectCategory(homeId, reveal);
+  else {
+    renderApp();
+    reveal();
+  }
+  announce(restored > 1 ? `${restored} tasks moved back.` : 'Task moved back.');
+  pulse('confirm');
+  playSound('undo');
 }
 
 function undoListMove(banner) {
@@ -736,7 +840,10 @@ function undoListMove(banner) {
   if (latest !== banner) return showActionError(t.undoLatestListMove);
   if (!destination) return showActionError(t.undoListMoveMissingCategory);
   if (!list) return showActionError(t.undoListMoveMissingList);
-  if (dispatch({ type: 'list.move', ...move, selectDestination: true }, {
+  // Several lists moved together go back in reverse, each to the place it left.
+  const moves = banner.listMoves ?? [move];
+  for (const earlier of moves.slice(1).reverse()) dispatch({ type: 'list.move', ...earlier }, { render: false });
+  if (dispatch({ type: 'list.move', ...moves[0], selectDestination: true }, {
     dismissBanner: banner,
     afterRender: showRestoredList,
   })) {
@@ -834,14 +941,15 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
   return true;
 }
 
-function moveTask(taskId, listId, toListId, index, done, parentId) {
+function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
   if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return false;
   }
   const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
-  if (!drop) return false;
+  // Dropping a selected task where it was still gathers the others beside it.
+  if (!drop) return batch.length > 0;
   const { destination, task, action, changesStatus, peers, childIds } = drop;
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompleted : t.taskReopened)
@@ -878,6 +986,7 @@ function carryTaskToCategory(categoryId, carried) {
   carried.categoryId ??= state.selectedId;
   let resumed = false;
   selectCategory(categoryId, () => { resumed = dragController?.resumeTask(carried) ?? false; });
+  if (resumed) blinkCategory(categoryId);
   return resumed;
 }
 
@@ -904,12 +1013,282 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
     type: 'task.move', categoryId: source.id, listId: sourceList.id, taskId: task.id, toCategoryId: target.id, toListId,
     index: savedIndex, done, parentId: withSubtasks ? null : parentId, completedIndex: done ? index : undefined, withSubtasks,
   };
-  // Screen readers still hear where the task went; there is no visible confirmation.
-  if (!dispatch(action, { message: p.taskMovedToCategory(destination.name, target.name) })) return null;
+  const moves = [taskOrigin(source, sourceList, task)];
+  if (!dispatch(action)) return null;
+  if (carried.batch?.length) {
+    const lists = placeTaskBatch(task.id, moves).filter(id => target.lists.some(list => list.id === id));
+    if (lists.length) slideTaskRows(lists, () => renderApp(null, { listIds: lists }));
+  }
+  // The task left a category that is no longer on screen, so one Undo takes it, and any that went with it, back.
+  const message = moves.length > 1 ? `${moves.length} tasks moved to “${target.name}”.` : p.taskMovedToCategory(destination.name, target.name);
+  const banner = { message, undoAction: 'task.undo-move', taskMoves: moves, wrap: true };
+  toasts.stage(banner);
+  toasts.reveal(banner);
+  announce(`${message} Undo is available.`);
   const list = app.querySelector(`#board [data-list="${CSS.escape(toListId)}"]`);
   const cards = list ? [...list.querySelectorAll('[data-task]')] : [];
   const element = cards.find(card => card.dataset.task === task.id);
   return element ? { element, children: cards.filter(card => childIds.has(card.dataset.task)) } : null;
+}
+
+// Ctrl-click (⌘-click on a Mac) picks several tasks, or several lists, to move together: dragging one of them
+// brings the rest along. A plain click or Escape lets them go.
+const selection = { kind: null, ids: new Set() };
+let pendingTaskBatch = null;
+let pendingListBatch = null;
+const selectionClass = { task: 'task-selected', list: 'list-selected' };
+function selectedElement(kind, id) {
+  const board = app.querySelector('#board');
+  if (!board) return null;
+  return kind === 'task' ? board.querySelector(`[data-task="${CSS.escape(id)}"]`)
+    : board.querySelector(`:scope > .list[data-list="${CSS.escape(id)}"]`);
+}
+function paintSelection() {
+  for (const element of app.querySelectorAll('.task-selected,.list-selected')) {
+    element.classList.remove('task-selected', 'list-selected');
+  }
+  for (const id of [...selection.ids]) {
+    const element = selectedElement(selection.kind, id);
+    if (element) element.classList.add(selectionClass[selection.kind]);
+    else selection.ids.delete(id);
+  }
+  if (!selection.ids.size) selection.kind = null;
+  listPadding?.refreshScrollbarHighlights();
+}
+function toggleSelection(kind, id) {
+  if (selection.kind !== kind) selection.ids.clear();
+  selection.kind = kind;
+  if (selection.ids.has(id)) selection.ids.delete(id);
+  else selection.ids.add(id);
+  paintSelection();
+  const size = selection.ids.size;
+  announce(size ? `${size} ${kind === 'task' ? (size === 1 ? 'task' : 'tasks') : (size === 1 ? 'list' : 'lists')} selected.`
+    : 'Selection cleared.');
+}
+function clearSelection() {
+  if (!selection.ids.size) return false;
+  selection.ids.clear();
+  paintSelection();
+  return true;
+}
+// The selected items, in the order they appear on the board.
+function selectedInOrder(kind) {
+  if (selection.kind !== kind) return [];
+  const board = app.querySelector('#board');
+  const elements = board ? [...board.querySelectorAll(kind === 'task' ? '[data-task]' : ':scope > .list')] : [];
+  const ids = elements.map(element => kind === 'task' ? element.dataset.task : element.dataset.list)
+    .filter(id => selection.ids.has(id));
+  if (kind !== 'task') return ids;
+  // A selected subtask already travels with its selected parent.
+  return ids.filter(id => !selection.ids.has(selectedElement('task', id)?.dataset.parentTask ?? ''));
+}
+// Dragging a selected item takes the others with it; dragging any other item lets the selection go.
+function selectionBatch(kind, id) {
+  const order = selectedInOrder(kind);
+  if (!order.includes(id)) {
+    clearSelection();
+    return [];
+  }
+  if (order.length < 2) return [];
+  if (kind === 'task') {
+    // A subtask of the dragged task already comes along with it.
+    const childIds = new Set([...app.querySelectorAll(`#board [data-parent-task="${CSS.escape(id)}"]`)].map(card => card.dataset.task));
+    const tasks = order.filter(taskId => !childIds.has(taskId));
+    pendingTaskBatch = { primaryId: id, order: tasks, categoryId: state.selectedId };
+    return tasks.filter(taskId => taskId !== id);
+  }
+  pendingListBatch = { primaryId: id, order };
+  return order.filter(listId => listId !== id);
+}
+document.addEventListener('click', event => {
+  if (!selection.ids.size && !(event.ctrlKey || event.metaKey)) return;
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
+    if (!event.shiftKey && !event.altKey) clearSelection();
+    return;
+  }
+  const board = event.target.closest('#board');
+  if (!board || dragController?.isDragging()) return;
+  const card = event.target.closest('[data-task]');
+  const head = !card && event.target.closest('.list-head');
+  if (card && !event.target.closest('a, label, input, textarea, [data-action="task.menu"]')
+      && !card.querySelector('.task-inline-input')) {
+    toggleSelection('task', card.dataset.task);
+  } else if (head && !event.target.closest('[data-action], input')) {
+    toggleSelection('list', head.closest('.list').dataset.list);
+  } else return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || !selection.ids.size || dialog.open || menu
+      || dragController?.isDragging()) return;
+  if (clearSelection()) announce('Selection cleared.');
+});
+
+function findTaskIn(category, taskId) {
+  for (const list of category?.lists ?? []) {
+    const task = list.tasks.find(task => task.id === taskId);
+    if (task) return { list, task };
+  }
+  return null;
+}
+// Moves a task, with its subtasks, just before or after another task in the open category.
+// Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
+function taskOrigin(category, list, task) {
+  const done = Boolean(task.done);
+  return { taskId: task.id, categoryId: category.id, listId: list.id, index: list.tasks.indexOf(task), done,
+    parentId: task.parentId ?? null, completedIndex: done ? completedTasks(list.tasks).indexOf(task) : undefined,
+    withSubtasks: taskChildren(list.tasks, task.id).length > 0 };
+}
+
+function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), record = null) {
+  const target = current();
+  const from = findTaskIn(fromCategory, taskId);
+  const to = findTaskIn(target, anchorId);
+  if (!from || !to || from.task === to.task) return null;
+  const { list: source, task } = from;
+  const { list: destination } = to;
+  const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
+  const { parents } = groupTasks(destination.tasks);
+  let anchor = to.task;
+  // A task with subtasks can't sit among another task's subtasks, so it goes beside their parent.
+  if (childIds.size && parents.has(anchor.id)) anchor = destination.tasks.find(peer => peer.id === parents.get(anchor.id)) ?? anchor;
+  const done = anchor.done;
+  const group = (done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done))
+    .filter(peer => peer !== task && !childIds.has(peer.id));
+  let at = group.indexOf(anchor);
+  if (at < 0) return null;
+  if (!before) {
+    at += 1;
+    while (group[at] && parents.get(group[at].id) === anchor.id) at += 1;
+  }
+  const parentId = childIds.size ? null : parents.get(anchor.id) ?? null;
+  const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
+  const next = group[at];
+  const previous = group[at - 1];
+  const index = next ? rest.indexOf(next) : previous ? rest.indexOf(previous) + 1 : rest.length;
+  const crossing = fromCategory.id !== target.id;
+  const action = {
+    type: 'task.move', taskId, listId: source.id, toListId: destination.id, index, done, parentId,
+    completedIndex: done ? at : undefined, withSubtasks: childIds.size > 0,
+    ...(crossing && { categoryId: fromCategory.id, toCategoryId: target.id }),
+  };
+  const origin = record && taskOrigin(fromCategory, source, task);
+  if (!dispatch(action, { render: false })) return null;
+  record?.push(origin);
+  return [source.id, destination.id];
+}
+// Puts the other selected tasks beside the one that was dragged, in the order they had on the board.
+function placeTaskBatch(primaryId, record = null) {
+  const batch = pendingTaskBatch;
+  pendingTaskBatch = null;
+  if (!batch || batch.primaryId !== primaryId) return [];
+  const index = batch.order.indexOf(primaryId);
+  const touched = new Set();
+  let anchor = primaryId;
+  let moved = 0;
+  const place = (taskId, anchorId, before) => {
+    // Every move saves a new workspace, so the source category is looked up again each time.
+    const fromCategory = state.categories.find(cat => cat.id === batch.categoryId);
+    const source = findTaskIn(fromCategory, taskId) ? fromCategory : current();
+    const lists = placeTaskBeside(taskId, anchorId, before, source, record);
+    if (!lists) return false;
+    lists.forEach(id => touched.add(id));
+    moved += 1;
+    return true;
+  };
+  for (const taskId of batch.order.slice(index + 1)) {
+    if (place(taskId, anchor, false)) anchor = taskId;
+  }
+  for (const taskId of batch.order.slice(0, index)) place(taskId, primaryId, true);
+  if (moved) announce(`${moved + 1} tasks moved.`);
+  return [...touched];
+}
+function dropTaskBatch(primaryId) {
+  const lists = placeTaskBatch(primaryId);
+  if (!lists.length) return;
+  const onBoard = new Set(current()?.lists.map(list => list.id));
+  const listIds = lists.filter(id => onBoard.has(id));
+  slideTaskRows(listIds, () => renderApp(null, { listIds }));
+}
+// The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
+// around them slide over instead of jumping.
+function slideTaskRows(listIds, change) {
+  const selector = listIds.map(id => `[data-list="${CSS.escape(id)}"] :is([data-task],.completed-section)`).join(',');
+  const key = el => el.dataset.task ?? `completed-${el.closest('[data-list]').dataset.list}`;
+  const before = selector && !reduce.matches && new Map([...app.querySelectorAll(selector)]
+    .filter(el => el.getClientRects().length).map(el => [key(el), el.getBoundingClientRect()]));
+  const listElement = id => app.querySelector(`#board [data-list="${CSS.escape(id)}"]`);
+  const heights = before && new Map(listIds.map(id => [id, listElement(id)?.offsetHeight]));
+  change();
+  if (!before) return;
+  const timing = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  for (const [id, height] of heights) {
+    const list = listElement(id);
+    if (!list || !height || list.offsetHeight === height) continue;
+    // The list's edge grows or shrinks with the rows, while its scroller keeps the final size so nothing scrolls.
+    const body = list.querySelector('.list-body');
+    const content = body?.querySelector('.list-content');
+    const fits = body && content && content.offsetHeight + parseFloat(getComputedStyle(body).paddingBottom) <= body.clientHeight + 0.5;
+    if (body) {
+      const viewport = { minHeight: `${body.offsetHeight}px`, ...(fits && { overflow: 'visible' }) };
+      body.animate([viewport, viewport], timing);
+    }
+    list.animate({ height: [`${height}px`, `${list.offsetHeight}px`] }, timing);
+  }
+  for (const el of app.querySelectorAll(selector)) {
+    if (!el.getClientRects().length) continue;
+    const old = before.get(key(el));
+    const rect = el.getBoundingClientRect();
+    if (!old) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], timing);
+    else if (old.top !== rect.top || old.left !== rect.left) {
+      el.animate([{ transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)` }, { transform: 'none' }], timing);
+    }
+  }
+}
+// Puts the other selected lists beside the one that was dragged, in the order they had on the board.
+function dropListBatch(primaryId) {
+  const batch = pendingListBatch;
+  pendingListBatch = null;
+  if (!batch || batch.primaryId !== primaryId) return;
+  const index = batch.order.indexOf(primaryId);
+  const placeBeside = (listId, anchorId, before) => {
+    const lists = current()?.lists ?? [];
+    const list = lists.find(list => list.id === listId);
+    const rest = lists.filter(peer => peer !== list);
+    const at = rest.findIndex(peer => peer.id === anchorId);
+    if (!list || at < 0) return false;
+    return dispatch({ type: 'list.move', listId, index: before ? at : at + 1 }, { render: false });
+  };
+  let anchor = primaryId;
+  for (const listId of batch.order.slice(index + 1)) {
+    if (placeBeside(listId, anchor, false)) anchor = listId;
+  }
+  for (const listId of batch.order.slice(0, index)) placeBeside(listId, primaryId, true);
+  // The lists slide from where they were to their new places, and the ones that travelled brighten as they go.
+  const listsOnBoard = () => [...app.querySelectorAll('#board > .list')];
+  const before = !reduce.matches && new Map(listsOnBoard().filter(list => list.getClientRects().length)
+    .map(list => [list.dataset.list, list.getBoundingClientRect()]));
+  renderApp();
+  announce(`${batch.order.length} lists moved.`);
+  if (!before) return;
+  const board = app.querySelector('#board');
+  const travelled = new Set(batch.order.filter(id => id !== primaryId));
+  const timing = { duration: 380, easing: 'cubic-bezier(.3,0,.2,1)' };
+  // The travelled lists were off the board during the drag, so they fan out from where the dragged one landed.
+  const landing = before.get(primaryId);
+  const animations = listsOnBoard().flatMap(list => {
+    const rect = list.getBoundingClientRect();
+    const old = travelled.has(list.dataset.list) ? landing : before.get(list.dataset.list);
+    if (!old || (old.left === rect.left && old.top === rect.top && !travelled.has(list.dataset.list))) return [];
+    const from = { transform: `translate(${old.left - rect.left}px, ${old.top - rect.top}px)`,
+      ...(travelled.has(list.dataset.list) && { opacity: 0 }) };
+    return [list.animate([from, { transform: 'none', opacity: 1 }], timing)];
+  });
+  if (!animations.length) return;
+  // Scroll snap would otherwise treat the lists' moving positions as snap points.
+  board.classList.add('list-layout-moving');
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => board.classList.remove('list-layout-moving'));
 }
 
 function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
@@ -928,7 +1307,9 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   if (!keepNavigation) categoryDrag = attachTabDrag({ ...options, tabs, onDrop: moveVisibleCategory });
   const onFinish = () => listNavigation?.finishDrag();
   const taskDrag = attachTaskDrag({ ...options, board, onDrop: moveTask, previewChildren: previewTaskChildren,
+    getBatch: id => selectionBatch('task', id), onBatchDrop: dropTaskBatch,
     categoryStrip: tabs, onCategoryOpen: carryTaskToCategory, onCategoryDrop: dropTaskFromCategory,
+    categoryBar: document.querySelector('.category-bar'), listStrip: listTabs, onListOpen: id => showList(id, { animate: true }),
     // Hover can stay on the same row through a drop, so its opacity may never transition.
     onSettle: () => listPadding?.refreshScrollbarHighlights(),
     onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish,
@@ -936,14 +1317,21 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
     } });
+  let listDrag;
   const drags = [
-    attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
+    listDrag = attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
+      onCategoryOpen: carryListToCategory, onCarriedDrop: dropListFromCategory,
+      getBatch: id => selectionBatch('list', id), onBatchDrop: dropListBatch,
       onPreview: (id, index) => listNavigation?.previewOrder(id, index), onFinish }),
     taskDrag,
     categoryDrag,
   ];
-  if (listTabs) drags.push(attachListTabDrag({
+  let listTabDrag;
+  if (listTabs) drags.push(listTabDrag = attachListTabDrag({
     ...options, strip: listTabs,
+    // On phones a list tab goes to another category over the category icons, as a list does over the tabs.
+    categoryStrip: document.querySelector('.category-bar'), onCategoryDrop: moveListToCategory,
+    onCategoryOpen: carryListToCategory, onCarriedDrop: dropListFromCategory, onTabHold: openListReorder,
     onDrop(id, index) {
       const list = document.getElementById(`board-list-${id}`);
       const lists = [...board.querySelectorAll(':scope > .list')];
@@ -962,6 +1350,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   return {
     cancel() { for (const drag of drags) drag.cancel(); },
     resumeTask: carried => taskDrag.resume(carried),
+    resumeList: carried => listTabDrag?.resume(carried) || listDrag.resume(carried),
     isDragging: () => drags.some(drag => drag.isDragging()),
     isTracking: () => drags.some(drag => drag.isTracking()),
   };
@@ -1171,6 +1560,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   if (keepNavigation) animateCategorySwitch(previousCategory, cat.id, board, listTabs);
   markOverdueReminders();
   refreshStatus();
+  paintSelection();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 // The open menu's task keeps its highlight; a class avoids a :has() check on every card.
@@ -2742,6 +3132,7 @@ document.addEventListener('click', event => {
     case 'list.rename': editListTitle(id); break;
     case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
+    case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
     case 'list.menu': {
       // The phone's List options button follows the list on screen.
       if (target.closest('.list-navigation')) target.dataset.id = visibleListId() ?? '';

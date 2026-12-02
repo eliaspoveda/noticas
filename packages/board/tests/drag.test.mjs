@@ -4,7 +4,7 @@ import { attachListDrag } from '../src/drag.js';
 
 // Small DOM contract double: tests the controller's order/commit/cancellation behavior.
 // Actual layout, paint, and motion are checked separately in the browser.
-function fixture({ reduced = false } = {}) {
+function fixture({ reduced = false, ...options } = {}) {
   const saved = {};
   for (const key of ['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle']) saved[key] = globalThis[key];
   const target = () => ({
@@ -13,7 +13,7 @@ function fixture({ reduced = false } = {}) {
     removeEventListener(type, fn) { this.handlers.get(type)?.delete(fn); },
     emit(type, extra = {}) { const event = { preventDefault() {}, stopImmediatePropagation() {}, ...extra }; for (const fn of [...(this.handlers.get(type) || [])]) fn(event); },
   });
-  const classes = () => ({ add() {}, remove() {}, toggle() {} });
+  const classes = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); }, toggle(name, value) { if (value) this.values.add(name); else this.values.delete(name); } });
   let animations = 0;
   function animate() {
     animations++;
@@ -21,7 +21,8 @@ function fixture({ reduced = false } = {}) {
   }
   const floating = [];
   const body = { classList: classes(), append(el) { floating.push(el); } };
-  const doc = { ...target(), body, activeElement: body };
+  const doc = { ...target(), body, activeElement: body, documentElement: { clientWidth: 1280 },
+    createElement: () => ({ setAttribute() {} }) };
   const win = target();
   const ticks = new Map(); let frameId = 0;
   globalThis.document = doc; globalThis.window = win;
@@ -30,25 +31,25 @@ function fixture({ reduced = false } = {}) {
   globalThis.cancelAnimationFrame = id => ticks.delete(id);
   const board = { ...target(), classList: classes(), scrollLeft: 0, offsetLeft: 0, children: [],
     querySelectorAll() { return this.children.filter(el => el.dataset.list); },
-    getBoundingClientRect() { return { left: 0, right: 640, width: 640 }; },
-    insertBefore(el, next) { this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
+    getBoundingClientRect() { return { left: 0, right: 640, width: 640, top: 100, bottom: 700 }; },
+    insertBefore(el, next) { if (this.children.includes(el)) this.children.splice(this.children.indexOf(el), 1); const i = this.children.indexOf(next); this.children.splice(i < 0 ? this.children.length : i, 0, el); },
     append(...elements) { elements.forEach(el => this.insertBefore(el, null)); },
   };
   for (const id of ['a', 'b', 'c', 'd']) {
     const el = { dataset: { list: id }, classList: classes(), offsetWidth: 300,
       get offsetLeft() { return board.children.indexOf(this) * 320; },
       get nextElementSibling() { return board.children[board.children.indexOf(this) + 1] ?? null; },
-      querySelector() { return { scrollTop: 0 }; },
+      querySelector(selector) { return selector === '[data-drag]' ? this.handle : { scrollTop: 0 }; },
       getBoundingClientRect() { return { left: this.offsetLeft - board.scrollLeft, top: 200, width: 300, height: 350 }; },
       animate,
       scrollIntoView() { board.scrollLeft = Math.max(0, this.offsetLeft - 320); },
-      cloneNode() { return { classList: classes(), style: {}, setAttribute() {}, querySelectorAll() { return []; }, querySelector() { return { scrollTop: 0 }; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
+      cloneNode() { return { classList: classes(), style: { setProperty(name, value) { this[name] = value; }, getPropertyValue(name) { return this[name] ?? ''; } }, setAttribute() {}, removeAttribute() {}, children: [], append(child) { this.children.push(child); }, querySelectorAll() { return []; }, querySelector() { return { scrollTop: 0 }; }, animate() { animations++; return { finished: Promise.resolve() }; }, remove() { floating.splice(floating.indexOf(this), 1); } }; },
     };
     el.handle = { isConnected: true, closest(selector) { return selector === '.list' ? el : selector === '[data-drag]' ? this : null; }, focus() { doc.activeElement = this; } };
     board.children.push(el);
   }
   const commits = [], announcements = [];
-  const controller = attachListDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }) });
+  const controller = attachListDrag({ board, reducedMotion: () => reduced, announce: text => announcements.push(text), pulse() {}, onDrop: (id, index) => commits.push({ id, index }), ...options });
   return { board, doc, win, commits, controller, floating, announcements,
     order: () => board.children.filter(el => el.dataset.list).map(el => el.dataset.list),
     handle: id => board.children.find(el => el.dataset?.list === id).handle,
@@ -163,5 +164,122 @@ test('the whole list title area starts a drag while its options button stays cli
     f.doc.emit('pointerup', { pointerId: 1 });
     assert.equal(f.commits.length, 1);
     assert.ok(f.commits[0].index > 0);
+  } finally { f.cleanup(); }
+});
+
+test('selected lists leave the board while one is dragged, follow it, and are placed beside it after the drop', async () => {
+  const batches = [];
+  const f = fixture({ reduced: true, getBatch: id => id === 'a' ? ['c'] : [], onBatchDrop: id => batches.push(id) });
+  try {
+    const list = id => f.board.children.find(el => el.dataset.list === id);
+    f.board.emit('keydown', { target: f.handle('a'), key: ' ' });
+    assert.equal(list('c').classList.values.has('list-batch-lifted'), true);
+    assert.equal(f.floating[0].children[0].textContent, '2');
+    // The dragged list's ghost and one following it.
+    assert.equal(f.floating.length, 2);
+    assert.equal(f.floating[1].classList.values.has('drag-follower'), true);
+    assert.match(f.floating[1].style.transform, /translate\(12px, 12px\)$/);
+    // Keyboard moves skip the lifted list: one step right puts a after b.
+    f.doc.emit('keydown', { key: 'ArrowRight' }); f.doc.emit('keydown', { key: 'Enter' });
+    assert.deepEqual(f.order(), ['b', 'a', 'c', 'd']);
+    assert.deepEqual(f.commits, [{ id: 'a', index: 1 }]);
+    assert.deepEqual(batches, ['a']);
+    assert.equal(list('c').classList.values.has('list-batch-lifted'), false);
+    assert.equal(f.floating.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('a cancelled multi-list drag puts the lifted lists back in their slots', () => {
+  const batches = [];
+  const f = fixture({ reduced: true, getBatch: id => id === 'b' ? ['a', 'd'] : [], onBatchDrop: id => batches.push(id) });
+  try {
+    const list = id => f.board.children.find(el => el.dataset.list === id);
+    f.board.emit('keydown', { target: f.handle('b'), key: ' ' });
+    assert.deepEqual(['a', 'd'].map(id => list(id).classList.values.has('list-batch-lifted')), [true, true]);
+    f.doc.emit('keydown', { key: 'ArrowRight' }); f.doc.emit('keydown', { key: 'Escape' });
+    assert.deepEqual(f.order(), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(['a', 'd'].map(id => list(id).classList.values.has('list-batch-lifted')), [false, false]);
+    assert.equal(f.commits.length, 0);
+    assert.equal(batches.length, 0);
+    assert.equal(f.floating.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('holding a dragged list over a category tab opens it and the new board takes up the drag', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const classList = { values: new Set(), add(name) { this.values.add(name); }, remove(name) { this.values.delete(name); } };
+  const tab = { dataset: { category: 'two' }, classList, closest() { return this; },
+    firstElementChild: { getBoundingClientRect: () => ({ bottom: 60 }) } };
+  const opened = [];
+  const drops = [];
+  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+    onCategoryOpen(id, carried) { opened.push({ id, carried }); return true; },
+    onCategoryDrop: (...args) => drops.push(args) });
+  f.doc.elementFromPoint = (x, y) => y < 100 ? tab : null;
+  try {
+    f.board.emit('pointerdown', { target: f.handle('a'), button: 0, pointerId: 1, clientX: 20, clientY: 220 });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 50 });
+    assert.equal(tab.classList.values.has('list-drop-target'), true);
+    t.mock.timers.tick(499);
+    assert.equal(opened.length, 0);
+    t.mock.timers.tick(1);
+    assert.equal(opened.length, 1);
+    const [{ id, carried }] = opened;
+    assert.equal(id, 'two');
+    assert.equal(carried.listId, 'a');
+    assert.ok(carried.ghost);
+    assert.equal(f.controller.isTracking(), false);
+    assert.deepEqual(f.order(), ['a', 'b', 'c', 'd']);
+    assert.equal(drops.length, 0);
+    // Back on a board that has the list, the list itself takes up the drag and drops as usual.
+    assert.equal(f.controller.resume(carried), true);
+    assert.equal(f.controller.isDragging(), true);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 1030, clientY: 230 });
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 1030, clientY: 230 });
+    assert.deepEqual(f.commits, [{ id: 'a', index: 3 }]);
+  } finally { f.cleanup(); }
+});
+
+test('releasing a dragged list over a category tab moves it there without opening it', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const classList = { values: new Set(), add(name) { this.values.add(name); }, remove(name) { this.values.delete(name); } };
+  const tab = { dataset: { category: 'two' }, classList, closest() { return this; },
+    firstElementChild: { getBoundingClientRect: () => ({ bottom: 60 }) } };
+  const opened = [];
+  const drops = [];
+  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+    onCategoryOpen(id) { opened.push(id); return true; }, onCategoryDrop: (...args) => drops.push(args.slice(0, 2)) });
+  f.doc.elementFromPoint = (x, y) => y < 100 ? tab : null;
+  try {
+    f.board.emit('pointerdown', { target: f.handle('b'), button: 0, pointerId: 1, clientX: 340, clientY: 220 });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 40, clientY: 50 });
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 40, clientY: 50 });
+    assert.deepEqual(drops, [['b', 'two']]);
+    t.mock.timers.tick(1000);
+    assert.equal(opened.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('a list carried into a category and released over that category\'s own tab goes in first', () => {
+  const values = () => ({ values: new Set(), contains(name) { return this.values.has(name); }, add(...names) { names.forEach(name => this.values.add(name)); }, remove(...names) { names.forEach(name => this.values.delete(name)); } });
+  const openTab = { dataset: { category: 'two' }, classList: values(),
+    closest(selector) { return selector.startsWith('.category-tab[aria-selected="true"]') ? this : null; } };
+  const drops = [];
+  const f = fixture({ reduced: true,
+    categoryStrip: { contains: element => element === openTab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+    onCarriedDrop(carried, index) { drops.push([carried.listId, index]); return { element: f.board.children[0], batch: [] }; } });
+  f.doc.elementFromPoint = (x, y) => y < 100 ? openTab : null;
+  try {
+    const card = { dataset: { list: 'z' }, classList: values(), remove() { f.board.children.splice(f.board.children.indexOf(this), 1); },
+      querySelector() { return null; }, getBoundingClientRect: () => ({ left: 1280, top: 200, width: 300, height: 350 }) };
+    const ghost = f.board.children[0].cloneNode();
+    const carried = { type: 'list', listId: 'z', categoryId: 'one', card, ghost, batch: [], followers: [],
+      offsetX: 20, offsetY: 20, size: 300, x: 40, y: 50, pointerId: 1 };
+    assert.equal(f.controller.resume(carried), true);
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 42, clientY: 50 });
+    assert.deepEqual(f.order(), ['z', 'a', 'b', 'c', 'd']);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 42, clientY: 50 });
+    assert.deepEqual(drops, [['z', 0]]);
+    assert.equal(f.controller.isDragging(), false);
   } finally { f.cleanup(); }
 });

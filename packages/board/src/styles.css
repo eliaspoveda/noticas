@@ -3040,3 +3040,67 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* The count takes the place of the floating task's menu button. */
 .task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
 .task-drag-ghost:has(>.task-drag-count) .task-title>[data-action="task.menu"] { visibility:hidden }
+
+/* Notes lists hold notes instead of tasks, with no checkbox and no Completed section. */
+.list[data-kind="notes"] .completed-section-container { display:none }
+/* A notes list is not one surface holding rows: its header is a card, and each note is a card of its own in the
+   list's colour, with the page showing between them. Two notes are rarely about the same thing, and the gap says so
+   in a way the rows of a task list don't. */
+.list[data-kind="notes"] { background:transparent }
+.list[data-kind="notes"] .list-head {
+  margin-inline:calc(-1 * var(--list-inset)); padding-inline:var(--list-inset); background:var(--surface)
+}
+.list[data-kind="notes"] .list-head::after { inset-inline:0 }
+/* The cards run the full width of the header card, so the list reserves no gutter for a scroll bar. One shows,
+   beside the cards, only once the notes outgrow the list. */
+.list[data-kind="notes"] .list-body { background:none; scrollbar-gutter:auto }
+.list[data-kind="notes"] .task-list { gap:var(--space-2); padding-block-start:var(--space-2) }
+.task.note {
+  grid-template-columns:minmax(0,1fr); padding-block:var(--space-2-5);
+  background:var(--surface); cursor:pointer
+}
+/* With no title, the text is what names the note, so it takes the title's ink. */
+.note .task-title>.note-text { margin-block-start:0; color:var(--ink) }
+/* A note shows the start of its text; the editor shows all of it. */
+.note-text-lines {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden;
+  position:relative; z-index:1; pointer-events:none
+}
+.note-text-lines a { pointer-events:auto }
+
+/* The note editor is a dialog on wide screens and a full page on phones. */
+#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden }
+#note-screen[open] { display:flex; flex-direction:column }
+.note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
+.note-screen-surface>header { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3) }
+.note-screen-list {
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--muted); font-size:var(--text-md)
+}
+.note-screen-body {
+  display:flex; flex:1; flex-direction:column; min-height:240px; overflow:auto;
+  padding:var(--space-2) var(--space-6) var(--space-6); cursor:text
+}
+#note-screen textarea {
+  display:block; field-sizing:content; width:100%; min-height:0; max-height:none; padding:0; border:0;
+  resize:none; overflow:hidden; background:transparent; outline:0; font-family:var(--font)
+}
+#note-screen textarea[name="title"] { flex:none; margin-block-end:var(--space-3); font-size:var(--text-xl); font-weight:600; line-height:1.3 }
+#note-screen textarea[name="details"] { flex:1 0 auto; font-size:var(--text-lg); line-height:1.6 }
+#note-screen [data-workspace-limit] { margin:0 var(--space-6) var(--space-4) }
+@media (max-width:720px) {
+  #note-screen {
+    position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+    width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
+    max-width:none; max-height:none; margin:0; border:0; background:var(--paper); box-shadow:none
+  }
+  #note-screen[open] { animation:none }
+  .note-screen-surface { max-height:none; padding-block-start:env(safe-area-inset-top) }
+  .note-screen-surface>header .icon-button { width:48px; height:48px; flex:none }
+  .note-screen-body { padding-inline:var(--space-5) }
+}
+
+/* The New list page asks whether the list holds tasks or notes. */
+.list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }
+.list-kind-picker>.field-label { margin-block-start:0; padding:0 }
+.list-kind-picker .theme-option { height:44px; padding-inline:var(--space-4); font-size:var(--text-md) }

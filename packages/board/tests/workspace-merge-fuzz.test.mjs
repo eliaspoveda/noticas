@@ -50,11 +50,12 @@ function checkNothingLost(base, device, cloud, merged, label) {
   }
 }
 
-test(`random edit histories merge without losing or duplicating tasks (${TRIALS} trials)`, () => {
+// Run once with task lists only, and once with lists that also change between tasks and notes.
+for (const notes of [false, true]) test(`random edit histories${notes ? ' with notes lists' : ''} merge without losing or duplicating tasks (${TRIALS} trials)`, () => {
   const stats = { merged: 0, questions: 0, limits: 0, wholeSide: [] };
   for (let seed = FIRST_SEED; seed < FIRST_SEED + TRIALS; seed++) {
-    const { base, device, cloud, history } = scenario(seed);
-    const label = `seed ${seed} (replay with MERGE_FUZZ_SEED=${seed} MERGE_FUZZ_TRIALS=1)`;
+    const { base, device, cloud, history } = scenario(seed, { notes });
+    const label = `seed ${seed}${notes ? ' with notes lists' : ''} (replay with MERGE_FUZZ_SEED=${seed} MERGE_FUZZ_TRIALS=1)`;
     try {
       const result = mergeWorkspace(base, device, cloud);
       if (result.issues) {
@@ -86,7 +87,7 @@ test(`random edit histories merge without losing or duplicating tasks (${TRIALS}
       throw error;
     }
   }
-  console.log(`merge fuzz: ${stats.merged} merged, ${stats.questions} asked questions, ${stats.limits} hit limits, `
+  console.log(`merge fuzz${notes ? ' with notes lists' : ''}: ${stats.merged} merged, ${stats.questions} asked questions, ${stats.limits} hit limits, `
     + `${stats.wholeSide.length} fell back to keeping one side (seeds ${[...new Set(stats.wholeSide)].join(', ') || 'none'})`);
   // Make sure the generator exercises all three outcomes, not just easy merges.
   assert.ok(stats.merged > TRIALS / 4, `too few clean merges: ${JSON.stringify(stats)}`);

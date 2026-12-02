@@ -1,0 +1,100 @@
+// The note editor: a full page on phones and a dialog on wider screens. The text is the note and the title is
+// optional. There is no Save button: the note is saved when the editor closes, and an empty one is discarded.
+import { copy as t, escapeHTML as e } from './text.js';
+import { icon } from './icons.js';
+import { resizeTaskInput, workspaceLimitHTML } from './view.js';
+
+/**
+ * @param {{
+ *   dialog: HTMLDialogElement, listName: string, note: { title: string, details: string }, isNew: boolean,
+ *   focusText: boolean, save: (fields: { title: string, details: string }, options: { create: boolean }) => boolean,
+ *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
+ * }} options
+ * `save` stores the note and says whether it could; `create` is true until the note exists. `onClose` hears whether
+ * the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
+ * (`remove`): it was emptied, or Delete was pressed.
+ */
+export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, onClose }) {
+  dialog.innerHTML = `
+    <div class="note-screen-surface">
+      <header>
+        <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
+        <span class="note-screen-list">${e(listName)}</span>
+        <button type="button" class="icon-button" data-note-delete aria-label="${t.deleteNote}">${icon('trash')}</button>
+      </header>
+      <div class="note-screen-body">
+        <textarea name="title" rows="1" maxlength="300" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
+        <textarea name="details" rows="1" maxlength="10000" placeholder="${t.noteText}" aria-label="${t.noteText}"></textarea>
+      </div>
+      ${workspaceLimitHTML}
+    </div>`;
+  dialog.setAttribute('aria-label', isNew ? t.addNote : note.title || t.noteText);
+  const title = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="title"]'));
+  const details = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="details"]'));
+  const body = /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-body'));
+  const events = new AbortController();
+  const { signal } = events;
+  const autoSize = CSS.supports('field-sizing: content');
+  title.value = note.title;
+  details.value = note.details;
+  // What is stored now, or null while a new note has not been saved yet.
+  let stored = isNew ? null : { title: note.title, details: note.details };
+  let edited = false;
+  let closed = false;
+
+  const fields = () => ({ title: title.value.trim(), details: details.value.trim() });
+
+  // Saves what is typed so far. An empty note is left alone: closing decides whether it goes.
+  function flush() {
+    const next = fields();
+    if (!next.title && !next.details) return true;
+    if (stored && next.title === stored.title && next.details === stored.details) return true;
+    if (!save(next, { create: !stored })) return false;
+    stored = next;
+    edited = true;
+    return true;
+  }
+
+  function close({ remove = false } = {}) {
+    if (closed) return true;
+    if (!remove && !flush()) return false;
+    const next = fields();
+    closed = true;
+    events.abort();
+    dialog.close();
+    dialog.replaceChildren();
+    onClose({ saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || (!next.title && !next.details)) });
+    return true;
+  }
+
+  dialog.querySelector('[data-note-close]')?.addEventListener('click', () => close(), { signal });
+  dialog.querySelector('[data-note-delete]')?.addEventListener('click', () => close({ remove: true }), { signal });
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    close();
+  }, { signal });
+  // Enter in the title moves on to the text.
+  title.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    details.focus({ preventScroll: true });
+  }, { signal });
+  // The space under a short note belongs to its text.
+  body.addEventListener('click', event => {
+    if (event.target === body) details.focus({ preventScroll: true });
+  }, { signal });
+  if (!autoSize) {
+    for (const field of [title, details]) {
+      field.addEventListener('input', () => resizeTaskInput(field), { signal });
+    }
+  }
+
+  dialog.showModal();
+  if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
+  if (focusText) {
+    details.focus({ preventScroll: true });
+    details.setSelectionRange(details.value.length, details.value.length);
+  } else /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-close]'))?.focus({ preventScroll: true });
+
+  return { close, save: flush };
+}

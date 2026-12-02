@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { sortedTaskGroups, taskCount } from './core.js';
+import { isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 
@@ -233,6 +233,24 @@ export function taskHTML(task, listId, parentId) {
   </article>`;
 }
 
+// A note shows its title, if it has one, and the start of its text. The whole card opens the note.
+export function noteHTML(note, listId) {
+  const name = itemName(note);
+  const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
+  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${linkify(note.details)}</span>${note.title ? '' : open}</p>` : '';
+  return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
+    tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">
+    <span class="task-highlight" aria-hidden="true"></span>
+    <div class="task-text">
+      <div class="task-title">
+        ${note.title ? `<h3 class="task-field"><span class="task-title-text">${linkify(note.title)}</span>${open}</h3>` : text}
+        ${iconButton('task.menu', p.menu(name), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
+      </div>
+      ${note.title ? text : ''}
+    </div>
+  </article>`;
+}
+
 function taskPromptFieldHTML(field, hint, label = hint) {
   const tag = field === 'title' ? 'h3' : field === 'details' ? 'p' : 'div';
   const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="300"${field === 'title' ? ' required' : ''}`;
@@ -269,23 +287,32 @@ export function taskDraftHTML() {
   </div>`;
 }
 
+// Every item in a notes list shows, whatever an older version of the app saved on it.
+export function notesInOrder(list) {
+  if (list.sortOrder !== 'name') return list.tasks;
+  return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
+}
+
 export function listHTML(list, expanded, emptyHint = '') {
-  const { active, completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder);
+  const notes = isNotesList(list);
+  const { active, completed, parents } = notes ? { active: [], completed: [], parents: new Map() }
+    : sortedTaskGroups(list.tasks, list.sortOrder);
   const attrs = `data-id="${list.id}"`;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
-      ${button('task.add', t.addTask, 'plus', 'task-add-button', attrs)}
+      ${button('task.add', notes ? t.addNote : t.addTask, 'plus', 'task-add-button', attrs)}
     </header>
     <div class="list-body">
       <div class="list-scrollbar-track">
         <input class="list-scrollbar" type="range" min="0" aria-orientation="vertical" aria-label="${t.scrollTasks}" hidden>
       </div>
       <div class="list-content">
-        <div class="task-list">${active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
-        ${list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint ? ' data-first-task' : ''}>${e(emptyHint || p.emptyList(list.name))}</p>`}
+        <div class="task-list">${notes ? notesInOrder(list).map(note => noteHTML(note, list.id)).join('')
+    : active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+        ${list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
           <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
@@ -334,7 +361,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
-      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}</button>` : ''}
+      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addToList}">${icon('plus')}</button>` : ''}
       ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
@@ -363,7 +390,7 @@ function searchHighlightHTML(text, ranges) {
 export function searchResultsHTML(results) {
   return results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
-      <span class="search-result-title">${searchHighlightHTML(task.title.normalize(), titleMatches)}</span>
+      <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
       <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>

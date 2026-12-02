@@ -237,7 +237,20 @@ const sounds = {
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
  */
 export function playSound(name, delay = 0) {
-  if (document.visibilityState !== 'visible' || !soundsEnabled()) return;
+  if (soundsEnabled()) play(name, delay);
+}
+
+/**
+ * For the homepage's sample board, which has its own sound switch, off until the visitor turns it on, so the
+ * board's Sound effects setting doesn't apply.
+ * @param {keyof typeof sounds} name
+ */
+export function playDemoSound(name) {
+  play(name, 0);
+}
+
+function play(name, delay) {
+  if (document.visibilityState !== 'visible') return;
   try {
     const ac = audio();
     if (!ac) return;

@@ -407,6 +407,16 @@ a { color:inherit; text-underline-offset:3px }
   background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 30%,transparent),transparent);
   filter:blur(28px)
 }
+/* The button for the board's sounds sits centred under the frame, outside the picture, and is the one part of the demo
+   that takes the pointer. */
+.landing-demo-sound {
+  justify-self:center; align-self:center; flex:none; margin-block-start:var(--space-4);
+  border-color:var(--field-line); color:var(--ink); font-weight:600; pointer-events:auto
+}
+.landing-demo-sound svg { width:18px; height:18px }
+.landing-demo-sound[hidden] { display:none }
+.mouse-hover .landing-demo-sound:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.landing-demo-sound:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
 .landing-shot {
   --demo-list-width:288px;
   position:relative; display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
@@ -416,14 +426,26 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-tab {
   display:grid; place-items:center; min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
 }
-/* The current category, and a tab a task is held over, take the theme's selection colour, as on the real board. */
+/* The current category takes the theme's selection colour, and a tab a task is held over the hover tint, so it never
+   reads as the open category; once that category opens, its tab blinks the tint twice, as on the real board. */
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
-.landing-demo-tab:is([data-current],.landing-demo-drop-target) { background:var(--selected); color:var(--ink) }
+.landing-demo-tab[data-current] { background:var(--selected); color:var(--ink) }
+.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight); color:var(--ink) }
+.landing-demo-tab.landing-demo-opened { color:var(--ink); animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
+@keyframes landing-demo-opened { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
 .landing-demo-more { display:grid; place-items:center; width:36px; color:var(--muted) }
 .landing-demo-more svg { width:18px; height:18px }
 .landing-demo-board { display:flex; align-items:flex-start; gap:var(--space-2); min-height:0 }
 .landing-demo-list {
+  position:relative; overflow:hidden;
   flex:0 0 var(--demo-list-width); padding:0 var(--space-2) var(--space-2); background:var(--surface); border:1px solid var(--panel-line)
+}
+/* A cleared list: the board's band of light crossing it and the glow of its edge (.list.list-cleared). */
+.landing-demo-list.cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
+.landing-demo-list.cleared::after {
+  content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
+  background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
+  animation:list-cleared-sweep 210ms 34ms linear both
 }
 .landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:48px; padding-inline:var(--space-2) var(--space-1) }
 .landing-demo-list h3 { margin:0; font-size:var(--text-md); font-weight:700 }
@@ -437,12 +459,22 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
+/* A Ctrl-clicked task keeps an accent highlight, like the board's selection. */
+.landing-demo-task.selected { background:color-mix(in srgb,var(--accent) 24%,var(--surface)) }
 /* The space a carried task leaves, or will land in, stays empty. */
 .landing-demo-slot>* { visibility:hidden }
-/* The card being carried floats over the frame, lifted on a shadow like the board's drag preview. */
+/* The card being carried floats over the frame, lifted on a shadow like the board's drag preview, with the other
+   selected tasks stacked behind it, each keeping an edge so it reads as its own card. */
+.landing-demo-carry { position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:top left }
 .landing-demo-ghost {
-  position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:top left;
-  background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
+  position:relative; background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
+}
+.landing-demo-follower { position:absolute; inset:0; z-index:-1; box-shadow:inset 0 0 0 1px var(--line),0 8px 20px #0004 }
+/* How many tasks the card carries. */
+.landing-demo-count {
+  position:absolute; inset-block:0; inset-inline-end:var(--space-2); margin-block:auto; block-size:1.5em; min-inline-size:1.5em;
+  padding:0 var(--space-1); line-height:1.5em; text-align:center; font-size:var(--text-sm,.75rem); font-weight:700;
+  font-variant-numeric:tabular-nums; background:var(--primary-fill); color:var(--primary-ink)
 }
 .landing-demo-box {
   display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px;

@@ -102,6 +102,14 @@ export function primeSounds() {
     try { audio(); } catch { /* Sound is never required for an interaction. */ }
   };
   for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, wake, { capture: true, passive: true });
+  // A drag can last longer than IDLE_MS with no press, and its drop sound plays when it lands: moving while
+  // pressed keeps the audio awake, checked at most once a second.
+  let lastMove = 0;
+  window.addEventListener('pointermove', event => {
+    if (!event.buttons || event.timeStamp - lastMove < 1000) return;
+    lastMove = event.timeStamp;
+    wake();
+  }, { capture: true, passive: true });
 }
 
 // Where audio reaches the speakers later than a frame reaches the screen (often on Android),
@@ -291,8 +299,16 @@ function play(name, delay, detail = undefined) {
   try {
     const ac = audio();
     if (!ac) return;
-    soundDelay = delay / 1000;
-    sounds[name](ac, detail);
+    const start = () => {
+      try {
+        soundDelay = delay / 1000;
+        sounds[name](ac, detail);
+      } catch { /* Sound is never required for an interaction. */ }
+      finally { soundDelay = 0; }
+    };
+    // Audio released after IDLE_MS takes a moment to come back, and notes scheduled before then can be cut
+    // or lost, a short click entirely, so a sound that finds it asleep waits until it is running again.
+    if (ac.state === 'running') start();
+    else ac.resume().then(start, () => {});
   } catch { /* Sound is never required for an interaction. */ }
-  finally { soundDelay = 0; }
 }

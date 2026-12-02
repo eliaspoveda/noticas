@@ -143,8 +143,13 @@ export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip,
   const left = x - offsetX;
   const top = y - offsetY;
   const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
-  const previewLeft = `calc(${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
-  const minTop = target ? target.firstElementChild.getBoundingClientRect().bottom + 4 : strip.bottom;
+  // Tabs in a row above the board hold the card below them; tabs in a sidebar hold it beside them, so the tab
+  // being aimed at stays in sight.
+  const beside = strip.height > strip.width;
+  const edge = target?.firstElementChild.getBoundingClientRect();
+  const minLeft = beside ? (edge ? edge.right : strip.right) + 4 : -1e5;
+  const previewLeft = `max(${minLeft}px, ${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;
+  const minTop = beside ? -1e5 : edge ? edge.bottom + 4 : strip.bottom;
   const previewTop = `max(${minTop}px, ${top}px + ${offsetY}px * (1 - ${lift}))`;
   const scale = `calc(${lift} * (1 - ${progress}) + ${compactScale} * ${progress})`;
   return { progress: overStrip ? '1' : '0', transform: `translate3d(${previewLeft}, ${previewTop}, 0) scale(${scale})` };

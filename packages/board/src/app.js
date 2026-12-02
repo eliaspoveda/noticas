@@ -22,6 +22,7 @@ import { attachBoardNavigation, attachListNavigation } from './list-navigation.j
 import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
 import { attachCategoryOverflow } from './category-overflow.js';
 import { attachCategoryBar } from './category-bar.js';
+import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
@@ -1477,6 +1478,23 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
   }, settle);
 }
 
+// The sidebar's toggle says what it will do, and collapsed category tabs, showing only their icons, name themselves
+// in a tooltip.
+function syncSidebar() {
+  const collapsed = sidebarCollapsed();
+  const toggle = document.querySelector('[data-action="sidebar.toggle"]');
+  if (toggle) {
+    const label = collapsed ? t.expandSidebar : t.collapseSidebar;
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', label);
+    toggle.dataset.tooltip = label;
+  }
+  for (const tab of document.querySelectorAll('.category-tab')) {
+    if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
+    else delete tab.dataset.tooltip;
+  }
+}
+
 function labelCategoryPanel() {
   const panel = document.querySelector('#category-panel');
   if (!panel || !state.selectedId) return;
@@ -1584,14 +1602,15 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
+  syncSidebar();
   toasts.render();
   const board = document.querySelector('#board');
   const tabs = document.querySelector('.category-tabs');
   const picker = document.querySelector('#desktop-category-picker');
   if (!keepNavigation && !partialLists) categoryOverflow = picker && attachCategoryOverflow(tabs, picker, {
     promotedId: () => promotedCategoryId,
-    // Keep the open menu stable while the search field retracts beside it.
-    canFit: () => !dragController?.isDragging() && menu?.trigger !== picker,
+    // The sidebar lists every category, scrolling when they outgrow it, so none goes behind More.
+    canFit: () => false,
     onChange: () => {
       markOverdueReminders();
       if (menu?.trigger.hidden) {
@@ -2835,7 +2854,7 @@ function celebrateClearedList(listId) {
   void list.offsetWidth; // Restart the animation when another list was cleared just before.
   list.classList.add('list-cleared');
   list.addEventListener('animationend', function done(event) {
-    if (event.target !== list || event.animationName !== 'list-cleared-glow') return;
+    if (event.target !== list || event.animationName !== 'list-cleared-edge') return;
     list.classList.remove('list-cleared');
     list.removeEventListener('animationend', done);
   });
@@ -3434,6 +3453,10 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
+    case 'sidebar.toggle':
+      setSidebarCollapsed(!sidebarCollapsed());
+      syncSidebar();
+      break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':
@@ -3624,11 +3647,11 @@ document.addEventListener('keydown', event => {
     } else if (event.key === 'Escape' || event.key === 'Tab') { if (event.key === 'Escape') event.preventDefault(); closeMenu(); }
   } else if (!dialog.open && event.target.matches('.category-tab')
       && (['Home', 'End'].includes(event.key)
-        || (['ArrowLeft', 'ArrowRight'].includes(event.key) && event.target.matches(keyboardFocus)))) {
+        || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.matches(keyboardFocus)))) {
     event.preventDefault();
     const tabs = categoryOverflow.visible;
     const index = tabs.indexOf(event.target);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length;
     selectCategory(tabs[next].dataset.id);
   } else if (canUseBoardArrowKeys()) {
     boardNavigation?.handleKey(event);

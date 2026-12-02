@@ -201,8 +201,14 @@ export function emptyState() {
 }
 
 export function initialState() {
-  const category = { id: uid(), name: 'Personal', icon: 'home', lists: [createList('To-Do', [])] };
-  return { ...emptyState(), categories: [category], selectedId: category.id };
+  // A new workspace starts with a few common categories so the category bar shows what it is for, each with two lists
+  // so it shows from the start that a category can hold more than one.
+  const categories = [
+    { id: uid(), name: 'Personal', icon: 'home', lists: [createList('To-Do', []), createList('Shopping', [])] },
+    { id: uid(), name: 'Work', icon: 'briefcase', lists: [createList('Tasks', []), createList('Waiting on', [])] },
+    { id: uid(), name: 'Ideas', icon: 'idea', lists: [createList('Inbox', []), createList('Side project', [])] },
+  ];
+  return { ...emptyState(), categories, selectedId: categories[0].id };
 }
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.

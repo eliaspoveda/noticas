@@ -55,7 +55,7 @@ test('Google Tasks lists arrive in a new category, in Google’s order, with sub
     ['A list name that runs well over forty characters long', []],
   ]);
   assert.equal(validateState(workspace), true);
-  assert.equal(workspace.categories.length, 2);
+  assert.equal(workspace.categories.length, initialState().categories.length + 1);
   assert.equal(workspace.selectedId, categories[0].id);
   const [category] = categories;
   assert.equal(category.name, 'Google Tasks');

@@ -3144,6 +3144,12 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
+    // A still click on a list's title renames it; a press that moves drags the list, and the drag swallows its click.
+    const listTitle = event.target.closest('.list-title-drag');
+    if (listTitle && !dragController?.isDragging()) {
+      editListTitle(listTitle.closest('[data-list]').dataset.list);
+      return;
+    }
     if (!event.target.closest('a, button, input, label, textarea')) {
       const card = event.target.closest('[data-task]');
       if (narrow.matches) openTaskScreen(card);
@@ -3327,6 +3333,12 @@ document.addEventListener('keydown', event => {
   if (dialog.open && dialog.contains(event.target) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault();
     dialog.querySelector('form')?.requestSubmit();
+  }
+  if (event.key === 'F2' && !event.isComposing && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey
+      && !dialog.open && !menu && !dragController?.isTracking() && event.target.matches('.list-title-drag')) {
+    event.preventDefault();
+    editListTitle(event.target.closest('[data-list]').dataset.list);
+    return;
   }
   if (!dialog.open && !dragController?.isDragging() && event.target.matches('.category-tab')
       && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {

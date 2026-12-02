@@ -32,6 +32,13 @@ test('a plain click on a card is blocked, but a link inside the task still opens
   assert.equal(blocksStaleEdit({ type: 'click', target: element() }), false);
 });
 
+test('clicking or pressing F2 on a list title, which renames the list, is blocked', () => {
+  const title = element({ '.list-title-drag': 'self' });
+  assert.equal(blocksStaleEdit({ type: 'click', target: title }), true);
+  assert.equal(blocksStaleEdit({ type: 'keydown', key: 'F2', target: title }), true);
+  assert.equal(blocksStaleEdit({ type: 'keydown', key: 'F2', target: element() }), false);
+});
+
 test('Space or Enter only blocks when it would pick up a card or a drag handle', () => {
   const card = element({ '[data-task]': 'self' });
   assert.equal(blocksStaleEdit({ type: 'keydown', key: ' ', target: card }), true);

@@ -64,7 +64,7 @@ export const copy = {
   categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details',
   inlineHelp: 'Edit in place. Press Enter or Escape, or click away, to save.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
-  listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel.',
+  listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel. Press F2 to rename it.',
   taskTitleRequired: 'Enter a title before saving.',
   inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',

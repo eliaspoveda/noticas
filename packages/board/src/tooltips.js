@@ -37,8 +37,18 @@ export function attachTooltips() {
       tooltip ??= createTooltip();
       if (tooltip.parentElement !== host) host.append(tooltip);
       tooltip.firstElementChild.textContent = control.dataset.tooltip;
+      // Controls in the sidebar name themselves to its right, over the lists, rather than below. The layout says where:
+      // a phone's or Android tablet's top bar keeps them below.
+      const beside = getComputedStyle(control).getPropertyValue('--tooltip-side').trim() === 'end';
+      tooltip.classList.toggle('beside', beside);
       tooltip.hidden = false;
       const { offsetWidth: width, offsetHeight: height } = tooltip;
+      if (beside) {
+        tooltip.classList.remove('above');
+        tooltip.style.left = `${rect.right}px`;
+        tooltip.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, rect.top + (rect.height - height) / 2))}px`;
+        return;
+      }
       const left = rect.left + (rect.width - width) / 2;
       const spaceBelow = innerHeight - rect.bottom;
       const above = height > spaceBelow && rect.top > spaceBelow;

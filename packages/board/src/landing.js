@@ -21,11 +21,18 @@ export const landingIntroHTML = () => {
 // How long each word stays, and how fast it is erased and typed, a little unevenly, as a person would.
 const wordHold = 2600;
 
-/** @param {HTMLElement | null} headline */
+// While the sample board plays, the headline holds still so the two don't compete for the eye: a word being erased or
+// typed is finished first, and the cursor goes once it rests. When the board is paused, the words turn again.
+/**
+ * @param {HTMLElement | null} headline
+ * @returns {(held: boolean) => void} Holds the headline on its word, or lets it turn again.
+ */
 export function startLandingHeadline(headline) {
   const word = headline?.querySelector('em');
   // With reduced motion the headline stays on its first word.
-  if (!word || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!word || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  let held = false;
+  let release = () => {};
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   // It holds still while the tab is hidden or a panel such as Sign in is open.
   const whilePaused = async () => {
@@ -37,6 +44,14 @@ export function startLandingHeadline(headline) {
       await sleep(wordHold);
       await whilePaused();
       if (!headline.isConnected) return;
+      if (held) {
+        headline.classList.remove('landing-headline-typing');
+        await new Promise(resolve => { release = resolve; });
+        headline.classList.add('landing-headline-typing');
+        // The word that was showing stays a full turn before it changes.
+        index--;
+        continue;
+      }
       while (word.textContent) {
         word.textContent = word.textContent.slice(0, -1);
         await sleep(40 + Math.random() * 30);
@@ -49,6 +64,10 @@ export function startLandingHeadline(headline) {
       }
     }
   })();
+  return next => {
+    held = next;
+    if (!held) release();
+  };
 }
 
 // The Android app's first screen. People get here after choosing the app in the store, so it doesn't pitch the
@@ -143,8 +162,11 @@ const fromHTML = html => {
   return /** @type {HTMLElement} */ (template.content.firstElementChild);
 };
 
-/** @param {HTMLElement | null} root */
-export function startLandingDemo(root) {
+/**
+ * @param {HTMLElement | null} root
+ * @param {(playing: boolean) => void} [onPlay] Told when the board starts or stops playing.
+ */
+export function startLandingDemo(root, onPlay = () => {}) {
   if (!root) return;
   const board = /** @type {HTMLElement} */ (root.querySelector('.landing-demo-board'));
   const tabs = [...root.querySelectorAll('[data-demo-category]')];
@@ -169,6 +191,7 @@ export function startLandingDemo(root) {
   let held = [];
   function setPlaying(next) {
     playing = next;
+    onPlay(playing);
     playSwitch.querySelector('svg').outerHTML = icon(playing ? 'pause' : 'play');
     playSwitch.querySelector('span').textContent = playing ? t.landingDemo.pause : t.landingDemo.play;
     if (playing) {

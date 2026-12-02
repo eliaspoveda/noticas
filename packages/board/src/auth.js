@@ -610,8 +610,8 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
     };
   }
   if (landing) {
-    startLandingDemo(app.querySelector('.landing-demo'));
-    startLandingHeadline(app.querySelector('.landing-headline'));
+    const holdHeadline = startLandingHeadline(app.querySelector('.landing-headline'));
+    startLandingDemo(app.querySelector('.landing-demo'), holdHeadline);
     for (const button of app.querySelectorAll('[data-landing]')) button.onclick = () => goTo(button.dataset.landing);
     return;
   }

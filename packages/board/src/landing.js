@@ -1,5 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
+import { playDemoSound } from './sounds.js';
 
 // Returning visitors look for Sign in in the top corner; the page itself invites newcomers to create an account.
 export const landingHeaderHTML = () => `<header class="landing-header">
@@ -33,8 +34,10 @@ export const androidLandingHTML = () => {
 };
 
 // A small board drawn from the theme's colours, so it matches whichever theme is on. It plays itself, adding,
-// completing and deleting tasks, switching categories, and carrying a task onto another category's tab. It is a picture of the board, not one to use: it can do far less than the
-// real board, so visitors only watch it.
+// completing and deleting tasks, switching categories, selecting two tasks and carrying them onto another category's
+// tab, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
+// real board, so visitors only watch it. Under it is a button for hearing the board's sounds, off at first: a page
+// that makes noise unasked is unwelcome. It sits outside the picture, where it reads as a control.
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
     <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name }, index) =>
@@ -43,6 +46,7 @@ export const landingDemoHTML = () => `<div class="landing-demo">
     </div>
     <div class="landing-demo-board"></div>
   </div>
+  <button type="button" class="secondary-button landing-demo-sound">${icon('sound-off')}<span>${t.landingDemo.soundOn}</span></button>
 </div>`;
 
 let lastId = 0;
@@ -75,9 +79,14 @@ const moveRow = (row, frames, timing = rowTiming) => row.animate(frames, timing)
 const deleteFade = { duration: 220, easing: 'ease-out', fill: /** @type {const} */ ('forwards') };
 const deleteGap = 160;
 const deleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: /** @type {const} */ ('both') };
-// A tab opens when a dragged task is held over it for about half a second.
+// A tab opens when a dragged task is held over it for about half a second, and blinks as it opens.
 const tabHold = 550;
+const tabBlink = 480;
 const lift = 'scale(1.04)';
+// Each task stacked behind the carried one sits this much further down and to the side.
+const stackStep = 12;
+// Tasks completed in a quick run stay ticked in place until the run has paused this long.
+const runHold = 1000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
@@ -90,8 +99,18 @@ export function startLandingDemo(root) {
   if (!root) return;
   const board = /** @type {HTMLElement} */ (root.querySelector('.landing-demo-board'));
   const tabs = [...root.querySelectorAll('[data-demo-category]')];
+  const soundSwitch = /** @type {HTMLButtonElement} */ (root.querySelector('.landing-demo-sound'));
   let categories = sampleBoard();
   let current = 0;
+  let soundOn = false;
+  const sound = name => { if (soundOn && root.isConnected) playDemoSound(name); };
+  soundSwitch.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundSwitch.querySelector('svg').outerHTML = icon(soundOn ? 'sound' : 'sound-off');
+    soundSwitch.querySelector('span').textContent = soundOn ? t.landingDemo.soundOff : t.landingDemo.soundOn;
+    // A click says the sound is on, and wakes the audio while the browser allows it.
+    sound('drop');
+  });
 
   // The board holds still while the tab is hidden or a panel such as Sign in is open over it, so the visitor comes
   // back to it where they left it.
@@ -109,26 +128,51 @@ export function startLandingDemo(root) {
     if (slide) board.animate({ opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }, switchTiming);
   }
 
-  // The demo hovers a task for a moment before ticking it, like a pointer would, then files it under Completed.
-  async function tick(listIndex, position) {
+  const rowsOf = listIndex => [...(listElement(listIndex)?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)') ?? [])];
+
+  // The demo hovers each task for a moment before ticking it, like a pointer would, then files them under Completed.
+  // Several ticked one after another are a quick run, as on the board: each rings a step higher, they stay ticked in
+  // place, so the next box is still under the pointer, and move to Completed together once the run pauses. Ticking the
+  // last open task celebrates the cleared list with a rising run of notes and a light across it.
+  async function tick(listIndex, ...positions) {
     const section = listElement(listIndex);
-    const row = section?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)')[position];
-    if (!row) return;
-    row.classList.add('pressing');
-    await sleep(350);
-    row.classList.remove('pressing');
+    const all = rowsOf(listIndex);
+    const rows = positions.map(position => all[position]).filter(Boolean);
+    if (!rows.length) return;
     const list = lists()[listIndex];
-    list.tasks = list.tasks.filter(task => task.id !== Number(row.dataset.demoTask));
-    list.done++;
-    // The board's completion: the box presses and pops, then the tick draws as the ripple and sparks start.
-    row.classList.add('done', 'completing');
-    await sleep(600);
-    if (!row.isConnected) return;
-    await moveRow(row, [shownRow, hiddenRow(row.offsetHeight)]);
-    row.remove();
+    for (const [index, row] of rows.entries()) {
+      if (index) await sleep(150);
+      row.classList.add('pressing');
+      await sleep(index ? 250 : 350);
+      row.classList.remove('pressing');
+      list.tasks = list.tasks.filter(task => task.id !== Number(row.dataset.demoTask));
+      list.done++;
+      // The board's completion: the box presses and pops, then the tick draws as the ripple and sparks start.
+      row.classList.add('done', 'completing');
+      const cleared = !list.tasks.length;
+      sound(cleared ? 'cleared' : 'complete');
+      if (cleared) section.classList.add('cleared');
+    }
+    await sleep(rows.length > 1 ? runHold : 600);
+    if (!section.isConnected) return;
+    await Promise.all(rows.map(row => moveRow(row, [shownRow, hiddenRow(row.offsetHeight)])));
+    rows.forEach(row => row.remove());
     const counter = section.querySelector('.landing-demo-completed');
     counter.hidden = false;
     counter.querySelector('span').textContent = p.completed(list.done);
+  }
+
+  // Ctrl-clicking tasks picks them out with an accent highlight, ready to be carried together.
+  async function select(listIndex, ...positions) {
+    const all = rowsOf(listIndex);
+    for (const position of positions) {
+      const row = all[position];
+      if (!row) continue;
+      row.classList.add('pressing');
+      await sleep(320);
+      row.classList.replace('pressing', 'selected');
+      await sleep(260);
+    }
   }
 
   // The demo deletes a task the way the board does: it is swiped away with its highlight as it fades, leaves its space
@@ -138,6 +182,7 @@ export function startLandingDemo(root) {
     if (!row) return;
     row.classList.add('pressing');
     await sleep(500);
+    sound('delete');
     const swipe = getComputedStyle(row).direction === 'rtl' ? '-28px 0' : '28px 0';
     await row.animate({ opacity: [1, 0], translate: ['0 0', swipe] }, deleteFade).finished.catch(() => {});
     await sleep(deleteGap);
@@ -148,33 +193,67 @@ export function startLandingDemo(root) {
     row.remove();
   }
 
-  // The demo picks a task up, carries it onto another category's tab, waits there until the category opens, and drops
-  // the task at the top of one of its lists. The floating card sits on the frame, so it stays while the board changes.
-  async function carryToCategory(listIndex, position, categoryIndex, targetIndex) {
-    const row = listElement(listIndex)?.querySelectorAll('.landing-demo-task:not(.landing-demo-draft)')[position];
+  // The demo picks up the selected tasks, carries them as a stack onto another category's tab, waits there until the
+  // category opens, and drops them at the top of one of its lists in their board order. The floating stack sits on the
+  // frame, so it stays while the board changes.
+  async function carryToCategory(listIndex, categoryIndex, targetIndex) {
+    const rows = /** @type {HTMLElement[]} */ (rowsOf(listIndex).filter(row => row.classList.contains('selected')));
+    const [row, ...followers] = rows;
     const tab = tabs[categoryIndex];
     if (!row || !tab) return;
     row.classList.add('pressing');
     await sleep(350);
     const shot = /** @type {HTMLElement} */ (root.querySelector('.landing-shot'));
-    const ghost = /** @type {HTMLElement} */ (row.cloneNode(true));
-    ghost.classList.replace('pressing', 'landing-demo-ghost');
-    ghost.style.width = `${row.offsetWidth}px`;
-    shot.append(ghost);
+    const copy = item => {
+      const ghost = /** @type {HTMLElement} */ (item.cloneNode(true));
+      ghost.classList.remove('pressing', 'selected');
+      ghost.classList.add('landing-demo-ghost');
+      return ghost;
+    };
+    const carrier = document.createElement('div');
+    carrier.className = 'landing-demo-carry';
+    carrier.style.width = `${row.offsetWidth}px`;
+    const leader = copy(row);
+    // The card says how many tasks it carries.
+    if (followers.length) leader.insertAdjacentHTML('beforeend', `<span class="landing-demo-count">${rows.length}</span>`);
+    carrier.append(leader);
+    shot.append(carrier);
     // Positions are measured on screen, then turned into the card's own pixels, which zoom can make larger.
-    const scale = ghost.getBoundingClientRect().width / ghost.offsetWidth || 1;
-    const spot = (element, x = 0, y = 0) => {
+    const scale = carrier.getBoundingClientRect().width / carrier.offsetWidth || 1;
+    const offset = element => {
       const frame = shot.getBoundingClientRect(), box = element.getBoundingClientRect();
-      return `translate(${(box.left - frame.left) / scale + x}px, ${(box.top - frame.top) / scale + y}px)`;
+      return [(box.left - frame.left) / scale, (box.top - frame.top) / scale];
+    };
+    const spot = (element, x = 0, y = 0) => {
+      const [left, top] = offset(element);
+      return `translate(${left + x}px, ${top + y}px)`;
     };
     const glide = async (from, to, duration, easing = 'cubic-bezier(.4,0,.2,1)') => {
-      await ghost.animate({ transform: [from, to] }, { duration, easing, fill: 'forwards' }).finished.catch(() => {});
-      ghost.style.transform = to;
+      await carrier.animate({ transform: [from, to] }, { duration, easing, fill: 'forwards' }).finished.catch(() => {});
+      carrier.style.transform = to;
     };
     const start = spot(row);
-    row.classList.remove('pressing');
+    carrier.style.transform = start;
+    row.classList.remove('pressing', 'selected');
     row.classList.add('landing-demo-slot');
+    // The other selected tasks leave their places, so the tasks around them close up, and fly to a stack behind the card.
+    const [rowLeft, rowTop] = offset(row);
+    const stack = followers.map((follower, index) => {
+      const ghost = copy(follower);
+      ghost.classList.add('landing-demo-follower');
+      const step = stackStep * Math.min(index + 1, 3);
+      const [left, top] = offset(follower);
+      ghost.style.translate = `${step}px ${step}px`;
+      carrier.append(ghost);
+      ghost.animate({ translate: [`${left - rowLeft}px ${top - rowTop}px`, `${step}px ${step}px`] },
+        { duration: 280, delay: 30 * index, easing: switchTiming.easing, fill: 'backwards' });
+      follower.classList.remove('selected');
+      follower.classList.add('landing-demo-slot');
+      void moveRow(follower, [shownRow, hiddenRow(follower.offsetHeight)]).then(() => follower.remove());
+      return ghost;
+    });
     await glide(start, `${start} ${lift}`, 120);
+    await sleep(followers.length ? 220 : 0);
     // The card hangs just under the tab, held by its top corner, so the tab stays in sight as it lights up.
     const overTab = `${spot(tab, tab.offsetWidth / 2 - 20, tab.offsetHeight - 10)} ${lift}`;
     await glide(`${start} ${lift}`, overTab, 700);
@@ -182,20 +261,29 @@ export function startLandingDemo(root) {
     await sleep(tabHold);
     await whilePaused();
     const list = lists()[listIndex];
-    const task = list.tasks.find(item => item.id === Number(row.dataset.demoTask));
-    list.tasks = list.tasks.filter(item => item !== task);
-    tab.classList.remove('landing-demo-drop-target');
+    const ids = new Set(rows.map(item => Number(item.dataset.demoTask)));
+    const moved = list.tasks.filter(item => ids.has(item.id));
+    list.tasks = list.tasks.filter(item => !ids.has(item.id));
+    // The tab blinks its highlight twice as the category opens, then shows as the open one.
+    tab.classList.replace('landing-demo-drop-target', 'landing-demo-opened');
+    setTimeout(() => tab.classList.remove('landing-demo-opened'), tabBlink);
     showCategory(categoryIndex, true);
-    const slot = fromHTML(taskHTML(task));
-    slot.classList.add('landing-demo-slot');
-    listElement(targetIndex).querySelector('ul').prepend(slot);
+    const slots = moved.map(task => {
+      const slot = fromHTML(taskHTML(task));
+      slot.classList.add('landing-demo-slot');
+      return slot;
+    });
+    listElement(targetIndex).querySelector('ul').prepend(...slots);
     await sleep(250);
-    void moveRow(slot, [hiddenRow(slot.offsetHeight), shownRow]);
-    await glide(overTab, `${spot(slot)} ${lift}`, 520);
-    await glide(`${spot(slot)} ${lift}`, spot(slot), 160);
-    ghost.remove();
-    slot.classList.remove('landing-demo-slot');
-    categories[categoryIndex][targetIndex].tasks.unshift(task);
+    slots.forEach(slot => void moveRow(slot, [hiddenRow(slot.offsetHeight), shownRow]));
+    await glide(overTab, `${spot(slots[0])} ${lift}`, 520);
+    // The stack lands with the card and fades as the tasks appear in their places.
+    for (const ghost of stack) ghost.animate({ opacity: [1, 0] }, { duration: 160, fill: 'forwards' });
+    await glide(`${spot(slots[0])} ${lift}`, spot(slots[0]), 160);
+    sound('drop');
+    carrier.remove();
+    slots.forEach(slot => slot.classList.remove('landing-demo-slot'));
+    categories[categoryIndex][targetIndex].tasks.unshift(...moved);
   }
 
   // A new task typed into the top of a list, behind a block cursor.
@@ -220,21 +308,37 @@ export function startLandingDemo(root) {
     const added = fromHTML(taskHTML(task));
     added.classList.add('added');
     row.replaceWith(added);
+    sound('add');
+  }
+
+  // At the end of a round the board fades out, is set back to how it began, and fades in on the first category, so the
+  // next round starts from a calm board instead of jumping.
+  async function restart() {
+    const parts = [board, root.querySelector('.landing-demo-tabs')];
+    const fade = (keyframes, timing) => parts.map(part => part.animate({ opacity: keyframes }, { ...timing, fill: 'forwards' }));
+    const out = fade([1, 0], { duration: 360, easing: 'ease-in' });
+    await Promise.all(out.map(animation => animation.finished.catch(() => {})));
+    categories = sampleBoard();
+    showCategory(0);
+    const back = fade([0, 1], { duration: 480, easing: 'ease-out' });
+    await Promise.all(back.map(animation => animation.finished.catch(() => {})));
+    [...out, ...back].forEach(animation => animation.cancel());
   }
 
   async function play() {
     const [first, second] = t.landingDemo.typed;
+    // Each sound the board makes comes up once: adding, completing, carrying tasks to another category, deleting, a
+    // quick run of completions climbing the scale, and the last one clearing the list.
     const steps = [
       [1200, () => typeTask(0, first)],
       [600, () => tick(0, 3)],
-      [500, () => tick(1, 0)],
-      [900, () => carryToCategory(0, 2, 2, 0)],
+      [800, () => select(0, 2, 3)],
+      [300, () => carryToCategory(0, 2, 0)],
       [1100, () => typeTask(0, second)],
-      [500, () => tick(1, 1)],
+      [700, () => deleteTask(1, 2)],
       [1500, () => showCategory(1, true)],
-      [900, () => deleteTask(0, 1)],
-      [700, () => tick(0, 0)],
-      [2400, () => { categories = sampleBoard(); showCategory(0, true); }],
+      [900, () => tick(0, 0, 1, 2, 3)],
+      [2800, restart],
     ];
     for (;;) {
       for (const [delay, step] of steps) {
@@ -247,6 +351,7 @@ export function startLandingDemo(root) {
   }
 
   showCategory(0);
-  // With reduced motion the board stays still.
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) void play();
+  // With reduced motion the board stays still, and so has nothing to hear.
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) soundSwitch.hidden = true;
+  else void play();
 }

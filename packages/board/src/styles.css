@@ -2539,6 +2539,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
     display:inline-flex; width:44px; min-width:44px; margin-inline-start:var(--space-2)
   }
+  /* New list moves into List options here, leaving the tabs the room its button took. */
+  main:has(.add-task-fab) .list-navigation>[data-action="list.add"] { display:none }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
     inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);

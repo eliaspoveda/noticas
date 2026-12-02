@@ -1250,8 +1250,12 @@ function showMenu(kind, id, trigger, point) {
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
+    // On phones the tab row's List options also holds New list, which acts on the whole category, so it sits above
+    // the visible list's own actions with a divider between them.
+    const newList = list && trigger.closest('.list-navigation')
+      ? button('list.add', t.newList, 'plus', '', 'role="menuitem" aria-haspopup="dialog"') + divider : '';
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
-    el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
+    el.innerHTML = newList + button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
       + (list && compactCategories() && current().lists.length > 1
         ? button('list.reorder', t.reorderLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && (compactCategories() || categoryOverflow?.hiddenIds.size)

@@ -201,9 +201,16 @@ export function emptyState() {
 }
 
 export function initialState() {
-  const category = { id: uid(), name: 'Personal', lists: [createList('To-Do', [])] };
+  const category = { id: uid(), name: 'Personal', icon: 'home', lists: [createList('To-Do', [])] };
   return { ...emptyState(), categories: [category], selectedId: category.id };
 }
+// A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
+// newer version with icons this one lacks still loads; the interface shows its default icon for those.
+export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+const iconValue = value => {
+  if (!isCategoryIcon(value)) throw new Error('Choose an icon from the list.');
+  return value;
+};
 const nameValue = (value, limit) => {
   const name = String(value ?? '').trim();
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
@@ -282,7 +289,8 @@ export function transition(current, action) {
   switch (action.type) {
     case 'category.add': {
       const id = action.id || uid();
-      categories.push({ id, name: nameValue(action.name, CATEGORY_NAME_LIMIT), lists: [] });
+      const name = nameValue(action.name, CATEGORY_NAME_LIMIT);
+      categories.push(action.icon === undefined ? { id, name, lists: [] } : { id, name, icon: iconValue(action.icon), lists: [] });
       state.selectedId = id;
       break;
     }
@@ -293,7 +301,14 @@ export function transition(current, action) {
       if (!validateState(state)) throw new Error('These lists could not be imported.');
       break;
     }
-    case 'category.rename': if (category) category.name = nameValue(action.name, CATEGORY_NAME_LIMIT); break;
+    case 'category.rename': {
+      if (!category) break;
+      const name = nameValue(action.name, CATEGORY_NAME_LIMIT);
+      const icon = action.icon === undefined ? category.icon : iconValue(action.icon);
+      category.name = name;
+      if (icon !== undefined) category.icon = icon;
+      break;
+    }
     case 'category.select': if (category) state.selectedId = category.id; break;
     case 'category.move': if (category) move(categories, category, action.index); break;
     case 'category.delete': {
@@ -447,7 +462,7 @@ export function validateState(s) {
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
     && (t.reminder === undefined || isReminder(t.reminder));
   const listOk = c => c && id(c.id) && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(taskOk);
-  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
+  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || s.version !== 1 || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {

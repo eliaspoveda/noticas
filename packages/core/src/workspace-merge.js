@@ -3,7 +3,7 @@ import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const name = item => item.title ?? item.name;
-const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder' };
+const fieldNames = { name: 'Name', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon' };
 const describeReminder = reminder => !reminder ? 'No reminder'
   : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
 

@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exampleWorkspace } from './fixtures.mjs';
+import { initialState, transition as act, validateState, serializeBackup, parseBackup } from '../src/core.js';
+import { mergeWorkspace } from '../../core/src/workspace-merge.js';
+import { CATEGORY_ICONS, DEFAULT_CATEGORY_ICON, categoryIcon, suggestCategoryIcon } from '../src/category-icons.js';
+import { icon } from '../src/icons.js';
+
+test('the starter category comes with the home icon', () => {
+  assert.equal(initialState().categories[0].icon, 'home');
+});
+
+test('a new category keeps the icon it was given, and one added without an icon has none', () => {
+  let state = act(initialState(), { type: 'category.add', name: 'Gym', icon: 'dumbbell' });
+  assert.equal(state.categories.at(-1).icon, 'dumbbell');
+  state = act(state, { type: 'category.add', name: 'Later' });
+  assert.equal(Object.hasOwn(state.categories.at(-1), 'icon'), false);
+  assert.ok(validateState(state));
+});
+
+test('editing a category changes its icon only when one is given', () => {
+  let state = initialState();
+  state = act(state, { type: 'category.rename', name: 'Home', icon: 'people' });
+  assert.equal(state.categories[0].icon, 'people');
+  state = act(state, { type: 'category.rename', name: 'Family' });
+  assert.deepEqual([state.categories[0].name, state.categories[0].icon], ['Family', 'people']);
+});
+
+test('an icon must be a plain name, but one this version lacks still loads', () => {
+  assert.throws(() => act(initialState(), { type: 'category.add', name: 'Bad', icon: '<svg>' }));
+  const newer = initialState();
+  newer.categories[0].icon = 'rocket';
+  assert.ok(validateState(newer));
+  assert.equal(categoryIcon(newer.categories[0]), DEFAULT_CATEGORY_ICON);
+  newer.categories[0].icon = 'Not an icon';
+  assert.equal(validateState(newer), false);
+});
+
+test('icons survive backups and merge like any other field', () => {
+  const base = exampleWorkspace();
+  const id = base.categories[0].id;
+  const restored = parseBackup(serializeBackup(act(base, { type: 'category.rename', categoryId: id, name: base.categories[0].name, icon: 'star' })));
+  assert.equal(restored.categories[0].icon, 'star');
+  const device = act(base, { type: 'category.rename', categoryId: id, name: base.categories[0].name, icon: 'star' });
+  const cloud = act(base, { type: 'category.rename', categoryId: id, name: 'Renamed elsewhere' });
+  const { workspace } = mergeWorkspace(base, device, cloud);
+  assert.deepEqual([workspace.categories[0].name, workspace.categories[0].icon], ['Renamed elsewhere', 'star']);
+});
+
+test('a name suggests its icon, and a category without one shows the suggestion', () => {
+  assert.equal(suggestCategoryIcon('Work'), 'briefcase');
+  assert.equal(suggestCategoryIcon('Weekly groceries'), 'cart');
+  assert.equal(suggestCategoryIcon('Taxes'), 'money');
+  assert.equal(suggestCategoryIcon('Cartoons'), DEFAULT_CATEGORY_ICON);
+  assert.equal(suggestCategoryIcon(''), DEFAULT_CATEGORY_ICON);
+  assert.equal(categoryIcon({ name: 'Dog walks' }), 'paw');
+});
+
+test('every icon in the set has a drawing', () => {
+  for (const name of CATEGORY_ICONS) assert.match(icon(name), /<(path|circle)/, name);
+});

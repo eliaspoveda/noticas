@@ -240,7 +240,7 @@ svg { width:20px; height:20px; flex-shrink:0 }
 }
 button:disabled:focus { outline:none }
 a { color:inherit; text-underline-offset:3px }
-.sr-only,.icon-button>span:not(.account-avatar) {
+.sr-only,.icon-button>span:not(.account-avatar,.overdue-dot) {
   position:absolute; width:1px; height:1px; padding:0; margin:-1px;
   overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0
 }
@@ -737,7 +737,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tabs:empty { display:none }
 .category-tab {
-  position:relative; flex-shrink:0; min-width:44px; max-width:240px; min-height:48px;
+  position:relative; flex-shrink:0; min-width:44px; max-width:266px; min-height:48px;
   padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
 }
 .category-tab[hidden] { display:none }
@@ -747,7 +747,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab-content {
   min-height:40px; padding:var(--space-2) var(--list-inset);
   --category-drop-background:var(--selected);
-  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); border-radius:0;
+  position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2);
+  border-radius:0;
   background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
   transition:background-color var(--hover-highlight-transition)
 }
@@ -806,8 +807,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-picker-label { display:flex; gap:var(--space-1) }
 .category-picker-label>svg { width:16px; height:16px }
-.category-picker-control svg { transform:rotate(0deg); transition:transform var(--duration-medium) ease }
-.category-picker-control[aria-expanded="true"] svg { transform:rotate(180deg) }
+.category-picker-control svg:not(.category-icon) { transform:rotate(0deg); transition:transform var(--duration-medium) ease }
+.category-picker-control[aria-expanded="true"] svg:not(.category-icon) { transform:rotate(180deg) }
+/* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
+.category-icon { flex:none; width:18px; height:18px }
+.category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
 .category-picker-control:focus-visible { outline-offset:-2px }
 #desktop-category-picker { flex:none; min-width:44px; border-radius:0 }
 .category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color var(--duration-medium) ease }
@@ -1091,19 +1095,21 @@ input.list-title-input[type="text"] {
 .task-text,.completed-toggle { position:relative }
 .task-text { align-self:start }
 .task-highlight,
-:where(button:not(.category-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
+:where(button:not(.category-tab,.category-bar-tab),.completed-toggle,.list-reorder-row,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
   border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
 }
 .category-actions>:is([data-action="search"],[data-action="settings"])::after,
-.category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after {
+.category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after,
+.category-bar-end::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
 #desktop-category-picker.has-overflow-label::after,.list-tabs>.list-tab::after { width:auto }
 :is(#desktop-category-picker,#active-category)[aria-expanded="true"],
 body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
 .category-tab[aria-expanded="true"],
+#category-bar-more[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
 [data-action="task.screen-menu"][aria-expanded="true"],
 [data-action="task.pick-list"][aria-expanded="true"],
@@ -1606,6 +1612,7 @@ body.account-panel-open .category-actions>[data-action="settings"] {
 .category-overflow-menu { max-width:min(240px,calc(100vw - 16px)) }
 .category-overflow-menu button { font-size:var(--text-lg) }
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
+.category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
 .category-overflow-menu [data-action="category.select"]>span {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
@@ -2063,6 +2070,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .managed-categories li:first-child { border-top:0 }
 .managed-category-name { flex:1; min-width:0; overflow-wrap:anywhere }
+:is(.managed-categories li,.category-drag-ghost)>.category-icon { color:var(--muted) }
 .managed-category-actions { display:flex; flex-shrink:0; gap:var(--space-2) }
 .managed-categories button:focus-visible { outline-offset:-2px }
 .category-drag-handle { cursor:grab; touch-action:none; user-select:none }
@@ -2466,7 +2474,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
       calc(var(--list-card-end) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
   }
-  body { --storage-warning-bottom:calc(16px + var(--safe-area-bottom)) }
+  body { --storage-warning-bottom:calc(16px + var(--category-bar-space)) }
   .storage-warning:not([hidden]) {
     flex-direction:column; align-items:flex-start; gap:var(--space-3);
     padding:var(--space-4); border-radius:0; font-size:var(--text-md)
@@ -2492,8 +2500,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media(max-width:720px) {
   body {
     --fab-height:56px;
-    --fab-bottom:calc(24px + var(--safe-area-bottom));
-    --fab-clearance:calc(var(--fab-bottom) + var(--fab-height) + var(--space-3))
+    --fab-bottom:calc(16px + var(--category-bar-space));
+    /* Measured from the bottom of the board, which ends at the category bar. */
+    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
   body.has-storage-warning { --fab-bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px) }
   /* With Add task floating and List options beside the tabs, each list's header row is left empty,
@@ -2533,6 +2542,74 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   body:has(.add-task-fab) > .toast-stack { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
 }
 @media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
+.category-icon-picker { display:grid; gap:var(--space-1-5) }
+.category-icon-label { color:var(--muted); font-size:var(--text-sm) }
+.category-icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(40px,1fr)); gap:var(--space-1) }
+.category-icon-option {
+  position:relative; display:grid; place-items:center; height:40px; padding:0; border:1px solid transparent; color:var(--muted)
+}
+.category-icon-option svg { width:20px; height:20px }
+.category-icon-option[aria-checked="true"] { border-color:var(--accent); background:var(--selected); color:var(--ink) }
+.category-icon-option:focus-visible { outline-offset:-2px }
+/* Phones switch categories from a bar of icons along the bottom, in reach of the thumb. The open category's name is
+   the screen's title above, beside Search and the account button, and More at the bar's end adds and manages them. */
+.category-bar { display:none }
+@media(max-width:720px) {
+  body {
+    --category-bar-height:56px;
+    --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom))
+  }
+  /* The board ends at the bar, which keeps the screen's bottom inset itself. */
+  main:has(.category-bar) .category-panel { --safe-area-bottom:0px }
+  main:has(.category-bar) .category-picker { display:none }
+  /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
+  main:has(.category-bar) .category-heading {
+    position:static; flex:1; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
+    clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px
+  }
+  .category-bar {
+    --category-bar-slot:56px;
+    position:relative; isolation:isolate; display:flex; flex:none; align-items:stretch;
+    padding:0 max(var(--space-1),env(safe-area-inset-right)) var(--safe-area-bottom) max(var(--space-1),env(safe-area-inset-left));
+    border-top:1px solid var(--line); background:var(--paper)
+  }
+  .category-bar>[hidden] { display:none }
+  .category-bar-tab {
+    flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5); color:var(--muted)
+  }
+  .category-bar-tab-content {
+    position:relative; display:flex; align-items:center; justify-content:center; height:100%;
+    margin-inline:auto; padding:0 var(--space-3); transition:background-color var(--duration-fast) ease-out
+  }
+  .category-bar-tab-content>.category-icon { width:22px; height:22px }
+  /* Names are for screen readers; the title above shows the open one. */
+  .category-bar-tab .category-name {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
+  }
+  .category-bar-tab[aria-current] { color:var(--ink) }
+  /* One highlight slides from tab to tab, placed by category-bar.js under the open tab's icon. */
+  .category-bar-indicator {
+    position:absolute; z-index:-1; inset-block-start:var(--space-2); inset-inline-start:0;
+    height:calc(var(--category-bar-height) - 2 * var(--space-2)); background:var(--selected); pointer-events:none
+  }
+  .category-bar-indicator[hidden] { display:none }
+  .category-bar-tab:not([aria-current]):active .category-bar-tab-content,
+  .mouse-hover .category-bar-tab:not([aria-current]):hover .category-bar-tab-content { background:var(--hover) }
+  .category-bar-tab:focus-visible { outline:none }
+  :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:2px solid var(--focus) }
+  .category-bar-end { position:relative; flex:none; width:56px; min-width:0; height:var(--category-bar-height) }
+  .category-bar-end svg { width:22px; height:22px }
+  .category-bar-end>.overdue-dot { inset-block-start:var(--space-3); inset-inline-start:var(--space-3) }
+  /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
+  main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
+  .workspace-loading .category-bar>* { visibility:hidden }
+  body:has(.category-bar):not(.has-storage-warning,:has(.add-task-fab)) > .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
+}
+@media(forced-colors:active) {
+  .category-bar-indicator { background:Highlight }
+  .category-bar-tab[aria-current] { color:HighlightText }
+}
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important }
   .board-outgoing,.list-tabs-outgoing { display:none }

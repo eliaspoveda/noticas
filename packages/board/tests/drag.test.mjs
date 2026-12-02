@@ -277,7 +277,9 @@ test('a list carried into a category and released over that category\'s own tab 
       offsetX: 20, offsetY: 20, size: 300, x: 40, y: 50, pointerId: 1 };
     assert.equal(f.controller.resume(carried), true);
     f.doc.emit('pointermove', { pointerId: 1, clientX: 42, clientY: 50 });
-    assert.deepEqual(f.order(), ['z', 'a', 'b', 'c', 'd']);
+    // The board makes no room while the pointer stays on the tab.
+    assert.equal(card.classList.contains('list-gap-closed'), true);
+    assert.deepEqual(['a', 'b', 'c', 'd'].map(id => f.board.children.find(el => el.dataset.list === id).classList.values.has('list-gap-closed')), [false, false, false, false]);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 42, clientY: 50 });
     assert.deepEqual(drops, [['z', 0]]);
     assert.equal(f.controller.isDragging(), false);

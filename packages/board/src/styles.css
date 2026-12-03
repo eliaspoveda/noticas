@@ -435,44 +435,52 @@ a { color:inherit; text-underline-offset:3px }
   .landing-demo-controls svg { width:16px; height:16px }
 }
 .landing-shot {
-  --demo-list-width:288px;
-  position:relative; display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
+  --demo-list-width:240px;
+  position:relative; display:flex; height:420px; overflow:hidden;
   background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
 }
-.landing-demo-tabs { display:flex; flex:none; align-items:center; gap:var(--space-1); margin-block-end:var(--space-3) }
-.landing-demo-tab {
-  display:grid; place-items:center; min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
+/* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
+   colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
+.landing-demo-sidebar {
+  display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
+  background:var(--surface)
 }
-/* The current category takes the theme's selection colour, and a tab a task is held over the hover tint, so it never
-   reads as the open category; once that category opens, its tab blinks the tint twice, as on the real board. */
+.landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5); padding-block-start:var(--space-2-5) }
+.landing-demo-tab,.landing-demo-tool {
+  display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
+  min-height:40px; padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
+}
+.landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
+.landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
+.landing-demo-tool { color:var(--muted) }
+/* The open category takes the theme's selection colour, and a row a task is held over the hover tint, so it never
+   reads as the open category; once that category opens, its row blinks the tint twice, as on the real board. */
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
-.landing-demo-tab[data-current] { background:var(--selected); color:var(--ink) }
-.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight); color:var(--ink) }
-.landing-demo-tab.landing-demo-opened { color:var(--ink); animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
+.landing-demo-tab[data-current] { background:var(--selected); font-weight:700 }
+.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight) }
+.landing-demo-tab.landing-demo-opened { animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
 @keyframes landing-demo-opened { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
-.landing-demo-more { display:grid; place-items:center; width:36px; color:var(--muted) }
-.landing-demo-more svg { width:18px; height:18px }
-.landing-demo-board { display:flex; align-items:flex-start; gap:var(--space-2); min-height:0 }
-.landing-demo-list {
-  position:relative; overflow:hidden;
-  flex:0 0 var(--demo-list-width); padding:0 var(--space-2) var(--space-2); background:var(--surface); border:1px solid var(--panel-line)
-}
-/* A cleared list: the board's band of light crossing it and the glow of its edge (.list-cleared .cleared-card). */
-.landing-demo-list.cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
-.landing-demo-list.cleared::after {
+.landing-demo-board { display:flex; flex:1; align-items:flex-start; gap:var(--space-3-5); min-width:0; padding-inline:var(--space-3-5) }
+/* A list is a header over its cards, which stand apart on the page: Add task, the open tasks, and Completed. */
+.landing-demo-list { position:relative; display:grid; gap:var(--space-2); flex:0 0 var(--demo-list-width) }
+/* A cleared list: the board's band of light crossing its tasks' card and the glow of its edge (.list-cleared .cleared-card). */
+.landing-demo-list.cleared ul { position:relative; overflow:hidden; animation:list-cleared-glow 700ms 244ms ease-out both }
+.landing-demo-list.cleared ul::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
   background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
   animation:list-cleared-sweep 210ms 34ms linear both
 }
-.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:48px; padding-inline:var(--space-2) var(--space-1) }
-.landing-demo-list h3 { margin:0; font-size:var(--text-md); font-weight:700 }
+.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:var(--space-2) var(--space-1) 0 var(--space-2) }
+.landing-demo-list h3 { margin:0; font-size:var(--text-lg); font-weight:700 }
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
+.landing-demo-list:not(.landing-demo-notes) ul:has(li) { padding-block:var(--space-2); background:var(--surface) }
+.landing-demo-add,.landing-demo-completed { background:var(--surface) }
 .landing-demo-add,.landing-demo-task,.landing-demo-completed {
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
 }
-.landing-demo-add { margin:0; color:var(--highlight) }
+.landing-demo-add { min-height:40px; margin:0; color:var(--highlight) }
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
@@ -544,15 +552,13 @@ a { color:inherit; text-underline-offset:3px }
 /* The demo's own typing shows a block cursor, as in a terminal. */
 .landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
 @keyframes landing-caret { 50% { opacity:0 } }
-/* A notes list sits on the paper, as on the board, with each note a card of its own: its title heavier than the
-   start of its text, which is cut after a few lines. */
-.landing-demo-list.landing-demo-notes { background:none; border-color:transparent }
-.landing-demo-notes .landing-demo-add { margin-block-end:var(--space-2); background:var(--surface); border:1px solid var(--panel-line) }
+/* In a notes list each note is a card of its own: its title heavier than the start of its text, which is cut after a
+   few lines. */
 .landing-demo-notes ul { display:grid; gap:var(--space-2) }
-.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); border:1px solid var(--panel-line); color:var(--task-ink); font-size:var(--text-md) }
+.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
 .landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
 .landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0 }
-.landing-demo-completed { margin:var(--space-2) 0 0; color:var(--muted); transform-origin:left center }
+.landing-demo-completed { min-height:40px; margin:0; color:var(--muted); transform-origin:left center }
 .landing-demo-completed[hidden] { display:none }
 .landing-demo-completed svg { width:16px; height:16px }
 @media (width <= 600px) {
@@ -566,6 +572,8 @@ a { color:inherit; text-underline-offset:3px }
     flex:1 1 0; min-height:0; height:auto;
     mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
   }
+  .landing-demo-sidebar { width:60px }
+  .landing-demo-tab>span,.landing-demo-tool>span { visibility:hidden }
 }
 @media (600px < width <= 960px) {
   .signin-landing { --landing-width:min(100%,640px) }

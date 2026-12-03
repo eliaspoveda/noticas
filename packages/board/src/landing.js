@@ -87,19 +87,23 @@ export const androidLandingHTML = () => {
 </div>`;
 };
 
-// A small board drawn from the theme's colours, so it matches whichever theme is on. Beside its task lists sits a notes
+// A small board drawn from the theme's colours, so it matches whichever theme is on, laid out as the desktop board is:
+// the categories in a sidebar on the left, and each list a header over its cards. Beside its task lists sits a notes
 // list, so visitors see that Noticas keeps notes too. It plays itself, adding,
 // completing and deleting tasks, switching categories, selecting two tasks and carrying them onto another category's
-// tab, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
+// row in the sidebar, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
 // real board, so visitors only watch it. Under it are its two controls, outside the picture where they read as
 // controls: Play, as the board waits still until the visitor asks for it, since a page that moves or makes noise
 // unasked is unwelcome, and a button to turn the board's sounds off. Sound starts on: nothing plays before Play, and
 // that click is also what lets the browser start audio.
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
-    <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name }, index) =>
-      `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${e(name)}</span>`).join('')}
-      <span class="landing-demo-more">${icon('chevron-down')}</span>
+    <div class="landing-demo-sidebar">
+      <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name, icon: symbol }, index) =>
+        `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${icon(symbol)}<span>${e(name)}</span></span>`).join('')}
+      </div>
+      <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
+      <span class="landing-demo-tool">${icon('gear')}<span>${t.settings}</span></span>
     </div>
     <div class="landing-demo-board"></div>
   </div>
@@ -400,8 +404,9 @@ export function startLandingDemo(root, onPlay = () => {}) {
     });
     await glide(start, `${start} ${lift}`, 120);
     await sleep(followers.length ? 220 : 0);
-    // The card hangs just under the tab, held by its top corner, so the tab stays in sight as it lights up.
-    const overTab = `${spot(tab, tab.offsetWidth / 2 - 20, tab.offsetHeight - 10)} ${lift}`;
+    // The card hangs from the end of the category's row by its top corner, so the row's name stays in sight as it
+    // lights up.
+    const overTab = `${spot(tab, tab.offsetWidth - 16, tab.offsetHeight / 2)} ${lift}`;
     await glide(`${start} ${lift}`, overTab, 700);
     tab.classList.add('landing-demo-drop-target');
     await sleep(tabHold);

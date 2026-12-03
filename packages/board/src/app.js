@@ -51,7 +51,7 @@ import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
-import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { closeReminderPicker, reminderPickerOpen, setReminderPickerHaptics, showReminderPicker } from './reminder-picker.js';
 import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
@@ -203,6 +203,7 @@ function pulse(kind = 'tick') {
     try { android.androidHaptic(kind); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
+setReminderPickerHaptics(() => pulse());
 function writeWorkspace(workspace, preferenceOnly) {
   if (sync) {
     const ok = sync.saveWorkspace(workspace, preferenceOnly && !storageError);
@@ -1607,6 +1608,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       if (menu?.trigger.hidden) closeMenu(false, { animate: false });
     },
     onSelect: () => pulse('step'),
+    onMore: () => pulse('step'),
     // Holding a category opens Manage categories, as its row in the More menu does.
     onHold: () => {
       if (dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;

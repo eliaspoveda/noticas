@@ -3226,7 +3226,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
   }
-  :root:not([data-platform="android"]) main { flex-direction:row }
+  /* Only the board: the sign-in, startup and recovery pages stay a column. */
+  :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
   /* Above the board, so the search field and its results can open over the lists. */
   :where(:root:not([data-platform="android"])) .topbar { position:relative; z-index:3 }
   :root:not([data-platform="android"]) .topbar {

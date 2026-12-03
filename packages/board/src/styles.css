@@ -1040,13 +1040,16 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
   border-radius:var(--board-surface-radius); padding-inline:var(--list-inset)
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
+/* Add list sits where the next list's header would: the header's height, inset and type size, so its plus and label
+   line up with the list titles beside it. */
 .board-add-list {
-  display:none; flex:none; justify-content:flex-start; margin-inline-start:var(--space-1);
-  min-height:44px; padding:0 var(--space-3); border-radius:0; color:var(--muted); white-space:nowrap
+  display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
+  min-width:200px; height:60px; padding:0 var(--list-inset); border-radius:0;
+  color:var(--muted); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
-.board-add-list svg { width:16px; height:16px }
-.board-add-list:focus-visible { background:var(--hover); color:var(--ink) }
-.mouse-hover .board-add-list:hover { color:var(--ink) }
+.board-add-list svg { width:20px; height:20px; flex:none }
+/* The shared button highlight shows on hover; only the label brightens here. */
+.board-add-list:focus-visible,.mouse-hover .board-add-list:hover { color:var(--ink) }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
   border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);

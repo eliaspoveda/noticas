@@ -3138,7 +3138,8 @@ function editNoteInline({ card, listId: newListId }) {
     card = draft.firstElementChild;
   }
   const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, 300);
-  const detailsInput = noteInput('details', existing?.details ?? '', t.noteText, 10000);
+  const detailsInput = noteInput('details', existing?.details ?? '', t.addDescription, 10000);
+  detailsInput.setAttribute('aria-label', t.description);
   detailsInput.setAttribute('data-multiline', '');
   const titleField = document.createElement('h3');
   const detailsField = document.createElement('p');
@@ -3200,8 +3201,9 @@ function editNoteInline({ card, listId: newListId }) {
     draft.inert = false;
     card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   } else revealTask(card);
-  // A note opened from its card picks up where its text ends; a new one starts at its title.
-  const input = existing && (existing.details || !existing.title) ? detailsInput : titleInput;
+  // A note picks up where its text ends, and a new one starts in its text, which is all most notes need. One with
+  // only a title opens at its title.
+  const input = existing && existing.title && !existing.details ? titleInput : detailsInput;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
   return true;

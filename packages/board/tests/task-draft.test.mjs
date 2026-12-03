@@ -225,7 +225,7 @@ test('title and details can be filled in either order before saving', async t =>
       const title = f.add();
       const details = f.list.firstElementChild.querySelector('[name="details"]');
       assert.equal(details.value, '');
-      assert.equal(details.placeholder, 'Details');
+      assert.equal(details.placeholder, 'Add description');
       if (firstField === 'title') title.value = 'Untitled task';
       f.blur(title, details);
       details.value = 'Add some detail';
@@ -407,7 +407,7 @@ test('editing a title reveals an empty details and saves both fields together', 
     const title = f.editTitle(card);
     assert.equal(card.details.inert, false);
     const details = card.details.querySelector('textarea');
-    assert.equal(details.placeholder, 'Details');
+    assert.equal(details.placeholder, 'Add description');
     title.value = 'New title';
     f.blur(title, details);
     details.value = 'Escaped details';

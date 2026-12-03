@@ -13,7 +13,7 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
+- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `qr-sign-in`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
 - [`VERSION`](VERSION): app version.
 
 ## Checks
@@ -104,12 +104,22 @@ Database and edge function changes are deployed by hand from the repository root
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
+apps/web/node_modules/.bin/supabase functions deploy qr-sign-in --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes that expire in ten minutes, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
+
+### Signing in by QR code
+
+A device signs in without a password by QR code, from Sign in with a QR code on it and Settings, Account, Sign in on another device on a signed-in one. Either device can show the code and the other scan it; phones start with the camera, computers with a code.
+
+- The device signing in shows a code with a random ID and a public key made for that sign-in. The signed-in device scans it and, once the person confirms, asks the `qr-sign-in` function for a one-time sign-in token for its own account (the token an email sign-in link carries, made without sending an email). It seals the token and its copy of the workspace key to that public key and leaves them for the ID with `noticas_answer_qr_sign_in`.
+- Or the signed-in device shows a code with a random ID and a secret, offered with `noticas_offer_qr_sign_in`. The device signing in scans it, makes a key pair and sends its public key and a name such as "Chrome on Android" with `noticas_request_qr_sign_in`, sealed with the secret so the server can't swap in a key of its own. The signed-in device reads it with `noticas_qr_sign_in_request`, asks "Allow Chrome on Android to sign in?", and answers as above.
+
+Either way the device signing in collects the answer once with `noticas_take_qr_sign_in`, signs in with the token and keeps the workspace key, which also opens the account's key pairs. Codes only travel from screen to camera, so the server never holds what opens what it stores. The Android app asks for the camera only when someone scans.
 
 When sign-in, sync or offline reopening change, test them on the live site.
 

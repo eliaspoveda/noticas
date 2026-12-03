@@ -3868,3 +3868,23 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-invite input { width:100% }
 .share-error { margin:var(--space-2) 0 0 }
 .share-delete { margin-inline-end:auto }
+/* Signing in by QR code. Under Sign in, the way to use a code from a signed-in device; its page shows the code on
+   white with the quiet zone readers need, in the dark theme too. */
+.signin-auth .signin-form .signin-qr {
+  display:flex; align-items:center; justify-content:center; gap:var(--space-2); width:100%; min-height:48px;
+  margin-top:var(--space-3); border-color:var(--field-line); color:var(--ink); font-size:var(--text-md); font-weight:600
+}
+.signin-qr svg { width:20px; height:20px }
+.mouse-hover .signin-auth .signin-form .signin-qr:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.signin-qr:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.qr-sign-in-code { display:grid; place-items:center; width:min(100%,280px); aspect-ratio:1; margin:var(--space-2) auto var(--space-4) }
+.qr-sign-in-code svg { display:block; width:100%; height:100%; border-radius:8px }
+.qr-sign-in-code[aria-busy="true"] { border-radius:8px; background:var(--surface) }
+.qr-sign-in .qr-sign-in-status { text-align:center }
+.qr-preview { display:block; width:100%; max-height:min(42dvh,320px); margin:var(--space-3) 0; border-radius:12px; background:var(--surface); object-fit:cover }
+.qr-preview[hidden] { display:none }
+.qr-scan-warning { margin-top:var(--space-3); font-size:var(--text-sm) }
+.qr-confirm-title { margin:0 0 var(--space-2); font-size:var(--text-lg); font-weight:700 }
+.compact-dialog-body>.dialog-actions { margin-top:var(--space-5) }
+.qr-switch { min-height:44px; margin-top:var(--space-2); color:var(--accent-text); font-weight:600 }
+.qr-other-device .qr-sign-in-code { margin-block:var(--space-3) }

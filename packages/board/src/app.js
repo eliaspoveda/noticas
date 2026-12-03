@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, parentFinishedBy, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -2751,25 +2751,20 @@ function toggleTask(task, completed) {
   const item = list?.tasks.find(entry => entry.id === taskId);
   if (!item) return;
 
-  // Completing a parent's last open subtask completes the parent too, and reopening a subtask of a done parent
-  // reopens it (see task.toggle), so the parent's row moves with the subtask.
-  const finishing = completed ? parentFinishedBy(list.tasks, item) : null;
-  const familyParentId = finishing?.id
-    ?? (!completed ? list.tasks.find(entry => entry.id === item.parentId && entry.done)?.id : undefined);
+  // Reopening a subtask of a done parent reopens the parent too (see task.toggle), so its row moves with the subtask.
+  const reopenedParentId = completed ? undefined : list.tasks.find(entry => entry.id === item.parentId && entry.done)?.id;
   const childIds = new Set(taskChildren(list.tasks, taskId).map(child => child.id));
   const rowId = card => card.dataset.task ?? card.dataset.heldTask;
   const rowsOf = (cards, moves) => cards.flatMap((card, index) => moves(card) ? [{
     card, id: rowId(card), nextId: cards[index + 1] && rowId(cards[index + 1]),
   }] : []);
   const peers = [...task.parentElement.querySelectorAll(':scope > :is([data-task],[data-held-task])')];
-  const moving = card => card === task || childIds.has(card.dataset.task) || (familyParentId && card.dataset.task === familyParentId)
+  const moving = card => card === task || childIds.has(card.dataset.task) || (reopenedParentId && card.dataset.task === reopenedParentId)
     || Boolean(holding && card.dataset.heldTask);
   const rows = rowsOf(peers, moving);
-  // A finished parent's other subtasks are already in Completed; they move up with it to sit below it there.
-  const others = new Set(finishing ? taskChildren(list.tasks, finishing.id).map(child => child.id).filter(id => id !== taskId) : []);
   const completedPeers = completed
     ? [...task.closest('[data-list]').querySelectorAll('.completed-task-list > :is([data-task],[data-held-task])')] : [];
-  const relocating = rowsOf(completedPeers, card => others.has(card.dataset.task) || Boolean(holding && card.dataset.heldTask));
+  const relocating = rowsOf(completedPeers, card => Boolean(holding && card.dataset.heldTask));
   const animate = !reduce.matches && (completed || task.closest('.completed-section[open]'));
   const scrollTop = task.closest('.list-body').scrollTop;
   let focus = animate ? null : `[data-task="${taskId}"] input`;
@@ -2785,11 +2780,6 @@ function toggleTask(task, completed) {
 
   const cascade = completed ? subtaskCascade(rows, childIds) : [];
   const delays = new Map(cascade.map(({ id, delay }) => [id, delay]));
-  // A finished family is rewarded once the subtask's ring fades: its other subtasks pop their ticks in turn with
-  // rising plucks, then the parent ticks on a chord. The plucks keep within FAMILY_SPAN.
-  const familyStep = Math.min(FAMILY_STEP, FAMILY_SPAN / Math.max(others.size, 1));
-  const parentAt = finishing ? CLEARED_PAUSE + others.size * familyStep : 0;
-  if (finishing) delays.set(finishing.id, parentAt);
 
   if (!dispatch({ type: 'task.toggle', listId, taskId }, { focus, message: completed ? t.taskCompleted : t.taskReopened })) {
     task.querySelector('input').checked = !completed;
@@ -2799,20 +2789,16 @@ function toggleTask(task, completed) {
   holding?.keep();
   if (completed) pulse('confirm');
   // Completing the last open task in a list celebrates the cleared list in place of the usual ring. When it ends
-  // a run of rings, from quick ticks, a parent's subtasks or a finished family, the last task rings too and the
+  // a run of rings, from quick ticks or a parent's subtasks, the last task rings too and the
   // celebration follows after CLEARED_PAUSE, so it doesn't crowd that ring.
   const cleared = completed && isListCleared(listId);
-  const afterRun = cleared && (Boolean(finishing) || cascade.length > 0 || completionRunGoing());
+  const afterRun = cleared && (cascade.length > 0 || completionRunGoing());
   if (!completed) playSound('reopen');
   else {
     // A completed parent's open subtasks tick in turn from the top, each a step up the scale, as if clicked
     // in a quick run.
     playSound(cleared && !afterRun ? 'cleared' : 'complete');
     for (const row of cascade) playSound('chime', row.delay);
-  }
-  if (finishing) {
-    playSound('family', CLEARED_PAUSE, { others: others.size, step: familyStep / 1000 });
-    setTimeout(() => pulse('confirm'), parentAt);
   }
   const lastTick = Math.max(0, ...delays.values());
   const celebrateAt = afterRun ? lastTick + CLEARED_PAUSE : 0;
@@ -2824,22 +2810,6 @@ function toggleTask(task, completed) {
     if (celebrateAt) setTimeout(() => celebrateClearedList(listId), celebrateAt);
     else celebrateClearedList(listId);
   }
-  if (finishing) cheerFamily(rows, relocating, others, finishing.id, familyStep);
-}
-
-// The finished family's other subtasks pop their ticks in turn, from the top of Completed, and the parent's row
-// glows as it ticks. Keep in step with the family sound in sounds.js.
-const FAMILY_STEP = 60;
-const FAMILY_SPAN = 360;
-function cheerFamily(rows, relocating, others, parentId, step) {
-  const cheer = (card, className, delay) => {
-    card.style.setProperty('--cheer-delay', `${delay}ms`);
-    card.classList.add(className);
-  };
-  relocating.filter(({ id }) => others.has(id))
-    .forEach(({ card }, index) => cheer(card, 'task-cheer', CLEARED_PAUSE + index * step));
-  const parent = rows.find(({ id }) => id === parentId)?.card;
-  if (parent) cheer(parent, 'task-family-done', CLEARED_PAUSE + others.size * step);
 }
 
 // A completed parent's open subtasks, each with how long after the parent it ticks: CASCADE_STEP apart,

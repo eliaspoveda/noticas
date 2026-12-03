@@ -479,7 +479,7 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   assert.equal(parents().get('child'), parentId);
 });
 
-test('completing the last open subtask completes its parent, and reopening a subtask reopens the parent', () => {
+test('completing the last open subtask leaves its parent open, and reopening a subtask of a done parent reopens the parent', () => {
   let workspace = initialState();
   const listId = workspace.categories[0].lists[0].id;
   workspace = act(workspace, { type: 'task.add', listId, id: 'parent', title: 'Parent' });
@@ -495,7 +495,12 @@ test('completing the last open subtask completes its parent, and reopening a sub
   toggle('three');
   assert.deepEqual(done(), ['three', 'one']);
   toggle('two');
-  // The finished family moves to Completed together, the subtasks in their order below the parent.
+  // The parent stays open until it is ticked itself.
+  assert.deepEqual(tasks().filter(task => !task.done).map(task => task.id), ['other', 'parent']);
+  assert.deepEqual(done(), ['two', 'three', 'one']);
+  assert.ok(validateState(workspace));
+  toggle('parent');
+  // The family is in Completed together, the subtasks in their order below the parent.
   assert.deepEqual(done(), ['parent', 'one', 'two', 'three']);
   assert.deepEqual([...groupTasks(tasks()).parents], [['one', 'parent'], ['two', 'parent'], ['three', 'parent']]);
   assert.ok(validateState(workspace));

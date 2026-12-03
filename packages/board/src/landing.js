@@ -109,11 +109,11 @@ export const landingDemoHTML = () => `<div class="landing-demo">
 </div>`;
 
 let lastId = 0;
-// A task with subtasks is followed by its open ones; `family` counts all of its subtasks, done ones included.
+// A task with subtasks is followed by its open ones.
 const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks, done = 0 }) => ({
   name, done, tasks: tasks.flatMap(item => {
     if (typeof item === 'string') return [{ id: ++lastId, title: item }];
-    const parent = { id: ++lastId, title: item.title, family: item.subtasks.length + (item.doneSubtasks ?? 0) };
+    const parent = { id: ++lastId, title: item.title };
     return [parent, ...item.subtasks.map(title => ({ id: ++lastId, title, parent: parent.id }))];
   }),
 })));
@@ -151,10 +151,10 @@ const lift = 'scale(1.04)';
 const stackStep = 12;
 // Tasks completed in a quick run stay ticked in place until the run has paused this long.
 const runHold = 1000;
-// The board's timings for what follows a run of rings: the pause for a ring to fade before a finished family's
-// plucks or a cleared list's celebration, and the plucks' spacing.
+// The board's timings for what follows a tick: the pause for a ring to fade before a cleared list's celebration,
+// and the spacing of a ticked parent's subtasks as they tick in turn.
 const ringFade = 300;
-const pluckStep = 60;
+const cascadeStep = 70;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
@@ -246,8 +246,8 @@ export function startLandingDemo(root, onPlay = () => {}) {
   // The demo hovers each task for a moment before ticking it, like a pointer would, then files them under Completed.
   // Several ticked one after another are a quick run, as on the board: each rings a step higher, they stay ticked in
   // place, so the next box is still under the pointer, and move to Completed together once the run pauses. Ticking a
-  // parent's last open subtask completes the parent: once the ring fades, the family is rewarded with a rising pluck
-  // for each of its other subtasks and a chord as the parent ticks and glows. Ticking the last open task in the list
+  // parent completes its open subtasks too: they tick in turn from the top, each a step up the scale, and move with
+  // it. Ticking the last open task in the list
   // celebrates the cleared list with a rising run of notes and a light across it; after a run of rings it waits for
   // the last ring to fade.
   async function tick(listIndex, ...positions) {
@@ -269,29 +269,20 @@ export function startLandingDemo(root, onPlay = () => {}) {
       list.done++;
       // The board's completion: the box presses and pops, then the tick draws as the ripple and sparks start.
       row.classList.add('done', 'completing');
-      const parent = task.parent && list.tasks.find(item => item.id === task.parent);
-      const finishing = parent && !list.tasks.some(item => item.parent === parent.id) ? parent : null;
-      if (finishing) {
-        list.tasks = list.tasks.filter(item => item !== finishing);
-        list.done++;
-      }
+      const subtasks = list.tasks.filter(item => item.parent === task.id);
+      list.tasks = list.tasks.filter(item => !subtasks.includes(item));
+      list.done += subtasks.length;
       const cleared = !list.tasks.length;
-      const afterRun = cleared && (index > 0 || Boolean(finishing));
+      const afterRun = cleared && (index > 0 || subtasks.length > 0);
       sound(cleared && !afterRun ? 'cleared' : 'complete');
       lastTick = 0;
-      if (finishing) {
-        const others = finishing.family - 1;
-        const parentAt = ringFade + others * pluckStep;
-        sound('family', ringFade, { others, step: pluckStep / 1000 });
-        // The subtasks still in sight pop their ticks with their plucks, in turn from the top.
-        moving.filter(item => item !== row && Number(item.dataset.parent) === finishing.id)
-          .forEach((item, at) => cheer(item, 'cheer', ringFade + at * pluckStep));
-        const parentRow = rowFor(finishing.id);
-        if (parentRow) {
-          moving.push(parentRow);
-          later(() => parentRow.classList.add('done', 'completing', 'family-done'), parentAt);
-        }
-        lastTick = parentAt;
+      for (const [at, subtask] of subtasks.entries()) {
+        const subtaskRow = rowFor(subtask.id);
+        if (!subtaskRow || moving.includes(subtaskRow)) continue;
+        lastTick = (at + 1) * cascadeStep;
+        moving.push(subtaskRow);
+        sound('chime', lastTick);
+        later(() => subtaskRow.classList.add('done', 'completing'), lastTick);
       }
       if (cleared) {
         const celebrateAt = afterRun ? lastTick + ringFade : 0;
@@ -307,11 +298,6 @@ export function startLandingDemo(root, onPlay = () => {}) {
     counter.hidden = false;
     counter.querySelector('span').textContent = p.completed(list.done);
   }
-
-  const cheer = (row, className, delay) => {
-    row.style.setProperty('--cheer-delay', `${delay}ms`);
-    row.classList.add(className);
-  };
 
   // Ctrl-clicking tasks picks them out with an accent highlight, ready to be carried together.
   async function select(listIndex, ...positions) {
@@ -477,11 +463,11 @@ export function startLandingDemo(root, onPlay = () => {}) {
 
   async function loop() {
     const [first, second] = t.landingDemo.typed;
-    // Each sound the board makes comes up once: adding, finishing a parent with its last subtasks, carrying tasks to
+    // Each sound the board makes comes up once: adding, completing a parent with its open subtasks, carrying tasks to
     // another category, deleting, and a quick run of completions climbing the scale until the list is cleared.
     const steps = [
       [1200, () => typeTask(0, first)],
-      [600, () => tick(0, 3, 4)],
+      [600, () => tick(0, 2)],
       [800, () => select(0, 1, 2)],
       [300, () => carryToCategory(0, 2, 0)],
       [1100, () => typeTask(0, second)],

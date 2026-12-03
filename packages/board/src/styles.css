@@ -534,16 +534,6 @@ a { color:inherit; text-underline-offset:3px }
    warms toward the accent, then fades. */
 /* A subtask sits under its parent with its box below the parent's title, as on the board. */
 .landing-demo-subtask { padding-inline-start:calc(var(--space-2) + 30px) }
-/* A finished family (.task-cheer and .task-family-done on the board): the other subtasks pop their ticks in turn on
-   their plucks, then the parent ticks on the chord as its row glows in the accent. */
-.landing-demo-task.completing.cheer .landing-demo-box { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
-.landing-demo-task.completing.cheer .landing-demo-box path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
-.landing-demo-task.completing.family-done { animation:landing-demo-family 1000ms ease-out }
-@keyframes landing-demo-family {
-  0% { background-color:transparent }
-  18% { background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
-  100% { background-color:transparent }
-}
 .landing-demo-draft { background:var(--hover-highlight) }
 .landing-demo-task.added { animation:landing-demo-added 420ms ease-out }
 .landing-demo-task.added .landing-demo-box { animation:task-added-pop 200ms var(--ease) }
@@ -1561,25 +1551,6 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 @keyframes task-saved-settle {
   0% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
-}
-/* Finishing a parent's last open subtask completes the parent. Its other subtasks, in Completed, pop their ticks
-   in turn from the top, each on a rising pluck, then the parent ticks on a chord as its row glows in the accent.
-   Each delay is --cheer-delay, set by cheerFamily in app.js; keep in step with the family sound in sounds.js. */
-.task-cheer .task-check>span { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
-.task-cheer .task-check path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
-.task-family-done>.task-highlight { animation:family-done-glow 1000ms var(--cheer-delay) ease-out backwards }
-@keyframes task-cheer-pop {
-  0%,100% { transform:scale(1) }
-  35% { transform:scale(1.22) }
-}
-@keyframes task-cheer-tint {
-  0%,100% { stroke:var(--accent) }
-  30% { stroke:color-mix(in srgb,var(--accent) 55%,white) }
-}
-/* No end frame: the highlight eases into whatever it rests at. */
-@keyframes family-done-glow {
-  0% { opacity:0 }
-  18% { opacity:1; background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
 }
 /* The last open task in a list is done. From --check-release a band of accent light crosses the list's cards, in
    step with the rising notes of the cleared sound, then fades at their far edge as each card's border and surface

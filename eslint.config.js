@@ -36,6 +36,11 @@ export default [
     },
   },
   {
+    // The command-line app runs in Node.
+    files: ['apps/cli/**/*.js'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     files: ['**/*.mjs', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
   },

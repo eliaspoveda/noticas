@@ -34,9 +34,9 @@ function parseRecord(raw) {
 }
 
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
-// revision it replaced.
-/** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {}, readKey = deviceKey }) {
+// revision it replaced. `online` says whether the device has a network; outside a browser the caller supplies it.
+/** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, online?: () => boolean } & Record<string, any>} options */
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -110,7 +110,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     readOnly = blocked = false;
     error = '';
     conflict = null;
-    if (record.pending || !record.revision) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+    if (record.pending || !record.revision) setStatus(online() ? 'Saved on this device' : unavailable, 'waiting');
     else setStatus('Synced', 'synced');
     return true;
   }
@@ -178,7 +178,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       conflict = null;
       // The edit is kept here; the notice about updating stays up rather than blinking away until the next check.
       if (newerCloud) needsUpdate();
-      else if (key) setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+      else if (key) setStatus(online() ? 'Saved on this device' : unavailable, 'waiting');
       wake(700);
     }
     return true;
@@ -207,7 +207,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   // The app adds how to start Noticas again on this platform.
   function keyUnavailable() {
     if (keyFailures < KEY_READ_ATTEMPTS || Date.now() - keyFailingSince < KEY_READ_PATIENCE) {
-      setStatus(navigator.onLine ? 'Saved on this device' : unavailable, 'waiting');
+      setStatus(online() ? 'Saved on this device' : unavailable, 'waiting');
     } else {
       setStatus(attention, 'reload', 'Noticas couldn’t open this device’s sync key. Your changes are saved on this device.', keyError);
     }
@@ -306,7 +306,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function report(error) {
     if (error instanceof WorkspaceLimitError || (error.code === '23514' && error.message?.includes('noticas_workspaces_ciphertext_size'))) {
       setStatus(attention, 'error', error instanceof WorkspaceLimitError ? error.message : WORKSPACE_SIZE_ERROR);
-    } else if (!navigator.onLine || (!error.code && !error.status) || error.status >= 500) {
+    } else if (!online() || (!error.code && !error.status) || error.status >= 500) {
       setStatus(unavailable, 'waiting', 'Your saved workspace stays on this device. Noticas will retry when it can connect.');
     } else {
       setStatus(attention, 'error', 'Noticas could not access cloud sync. Try again or sign in again if your session has expired.');
@@ -335,7 +335,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     busy = true;
     try {
       if (blocked || !current() || conflict) return;
-      if (!navigator.onLine) {
+      if (!online()) {
         setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
         return;
       }

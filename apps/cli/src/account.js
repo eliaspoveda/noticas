@@ -1,0 +1,219 @@
+// Signing in and out, and opening the signed-in account's workspace. The CLI is one more Noticas device: it signs
+// in with the same email and password, keeps the workspace key on this computer and syncs the encrypted workspace.
+import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
+import {
+  base64url, createSync, deriveAccountKeys, fromBase64url, normalizeAccountEmail, pendingReminders, reminderSchedule,
+} from '../../../packages/core/src/core.js';
+import { fileStorage, readJSON, writePrivateFile } from './files.js';
+import { chooseSecretStore, secretStore } from './secrets.js';
+
+// The hosted Noticas. The key is the publishable one every copy of the web app carries.
+const hosted = {
+  supabaseUrl: 'https://yvvuhiqhqhaafekhdxvv.supabase.co',
+  publishableKey: 'sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM',
+};
+
+/** NOTICAS_SUPABASE_URL and NOTICAS_PUBLISHABLE_KEY point the CLI at another server, such as the local one. */
+export function serverConfig(env = process.env) {
+  const supabaseUrl = env.NOTICAS_SUPABASE_URL, publishableKey = env.NOTICAS_PUBLISHABLE_KEY;
+  if (Boolean(supabaseUrl) !== Boolean(publishableKey)) throw new CommandError('Set both NOTICAS_SUPABASE_URL and NOTICAS_PUBLISHABLE_KEY, or neither.');
+  return supabaseUrl ? { supabaseUrl, publishableKey } : hosted;
+}
+
+/** A problem to tell the person about as it is, without a stack trace. */
+export class CommandError extends Error {}
+
+const SIGN_IN = 'Run `noticas login` to sign in.';
+const userId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const accountFile = folder => join(folder, 'account.json');
+const unreachable = error => !error?.status || error.status >= 500 || error.name === 'AuthRetryableFetchError';
+
+async function createClient({ supabaseUrl, publishableKey }, storage) {
+  // Loaded when first used, so the tests, which bring their own server, run without the CLI's packages installed.
+  const { createClient } = await import('@supabase/supabase-js');
+  return createClient(supabaseUrl, publishableKey, {
+    auth: {
+      storageKey: 'session', persistSession: Boolean(storage), autoRefreshToken: false, detectSessionInUrl: false,
+      ...(storage && { storage }),
+    },
+    global: {
+      fetch: (input, options) => fetch(input, {
+        ...options,
+        signal: options?.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
+      }),
+    },
+  });
+}
+
+// The sign-in session lives with the other secrets and is saved again whenever it is renewed.
+const sessionStorage = secrets => ({
+  getItem: name => secrets.get(name),
+  setItem: (name, value) => secrets.set(name, value),
+  removeItem: name => secrets.remove(name),
+});
+
+export const savedAccount = folder => readJSON(accountFile(folder));
+
+/**
+ * Signs in on this computer. The password opens the workspace key, as it does in the app, and is not kept.
+ * @param {{ connect?: typeof createClient }} [options] tests pass their own client
+ */
+export async function signIn(folder, { email, password }, { env = process.env, connect = createClient } = {}) {
+  const server = serverConfig(env);
+  const address = normalizeAccountEmail(email);
+  if (!address || !password) throw new CommandError('Enter the email and password of your Noticas account.');
+  const { credential, wrappingKey } = await deriveAccountKeys(address, password);
+  const login = await connect(server);
+  let session, user;
+  try {
+    const { data, error } = await login.auth.signInWithPassword({ email: address, password: credential });
+    if (error?.code === 'email_not_confirmed') throw new CommandError('This account’s email is not confirmed yet. Finish creating the account in Noticas, then sign in here.');
+    if (error && unreachable(error)) throw new CommandError('Noticas could not be reached. Check your connection and try again.');
+    if (error || !data.session || !userId.test(data.user?.id)) throw new CommandError('That email or password is not right.');
+    ({ session, user } = data);
+  } finally {
+    await login.auth.dispose?.();
+  }
+  const key = hasPasswordKey(user) ? await unlockPasswordKey(user, wrappingKey).catch(() => null) : null;
+  if (!key) throw new CommandError('The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.');
+
+  const previous = savedAccount(folder);
+  if (previous) await forget(folder, previous);
+  const secrets = await chooseSecretStore(folder, env);
+  await secrets.set('workspace-key', base64url(new Uint8Array(await crypto.subtle.exportKey('raw', key))));
+  const client = await connect(server, sessionStorage(secrets));
+  try {
+    const { error } = await client.auth.setSession(session);
+    if (error) throw new CommandError('The sign-in could not be saved on this computer. Try again.');
+  } finally {
+    await client.auth.dispose?.();
+  }
+  const account = { id: user.id, email: user.email?.trim() || address, secrets: secrets.kind, supabaseUrl: server.supabaseUrl };
+  writePrivateFile(accountFile(folder), JSON.stringify(account));
+  return account;
+}
+
+async function forget(folder, account) {
+  const secrets = secretStore(folder, account.secrets);
+  await secrets.remove('workspace-key').catch(() => {});
+  for (const name of ['session', 'session-user', 'session-code-verifier']) await secrets.remove(name).catch(() => {});
+  for (const name of ['account.json', 'secrets.json', 'workspace', 'backups', 'scope.json']) {
+    rmSync(join(folder, name), { recursive: true, force: true });
+  }
+}
+
+/** Signs out here and removes the workspace, its key and the backups from this computer. Other devices are untouched. */
+export async function signOut(folder, { env = process.env, connect = createClient } = {}) {
+  const account = savedAccount(folder);
+  if (!account) return false;
+  try {
+    const client = await connect(serverConfig(env), sessionStorage(secretStore(folder, account.secrets)));
+    await client.auth.signOut({ scope: 'local' });
+    await client.auth.dispose?.();
+  } catch { /* The saved session is removed below either way. */ }
+  await forget(folder, account);
+  return true;
+}
+
+// What sync shows while it is still working has no explanation with it; what it shows when it has stopped does.
+const stopped = status => status.mode !== 'waiting' || Boolean(status.detail);
+
+/**
+ * Opens the signed-in account's workspace and brings it up to date with the cloud.
+ * `state` is 'synced', or 'offline' when the cloud could not be reached and the copy on this computer is used.
+ */
+export async function openWorkspace(folder, { env = process.env, connect = createClient } = {}) {
+  const account = savedAccount(folder);
+  if (!account) throw new CommandError(`You are not signed in. ${SIGN_IN}`);
+  const server = serverConfig(env);
+  if (account.supabaseUrl !== server.supabaseUrl) throw new CommandError(`This folder is signed in to another server. ${SIGN_IN}`);
+  const secrets = secretStore(folder, account.secrets);
+  const rawKey = await secrets.get('workspace-key');
+  if (!rawKey) throw new CommandError(`The workspace key is missing from this computer. ${SIGN_IN}`);
+  const key = await crypto.subtle.importKey('raw', fromBase64url(rawKey), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const client = await connect(server, sessionStorage(secrets));
+
+  let reachable = true;
+  const { data, error } = await client.auth.getSession().catch(error => ({ data: { session: null }, error }));
+  if (error && unreachable(error)) reachable = false;
+  else if (error || data.session?.user.id !== account.id) {
+    await client.auth.dispose?.();
+    throw new CommandError(`Your sign-in has expired. ${SIGN_IN}`);
+  }
+
+  const storage = fileStorage(join(folder, 'workspace'));
+  const uploads = [];
+  const sync = createSync({
+    storage, owner: account.id, client, readKey: async () => key, online: () => reachable,
+    canApply: () => true, applyWorkspace() {}, changed() {}, uploaded: change => uploads.push(change),
+  });
+
+  // Runs sync until it has nothing left to do or cannot go on.
+  async function settle() {
+    for (let round = 0; round < 12; round++) {
+      await sync.refresh();
+      if (sync.conflict) return 'conflict';
+      if (sync.status.mode === 'synced' && !sync.hasPendingChanges) return 'synced';
+      if (stopped(sync.status)) break;
+    }
+    const { mode, detail, label } = sync.status;
+    if (mode === 'waiting') return 'offline';
+    if (mode === 'password') throw new CommandError(`The key on this computer no longer opens the workspace. ${SIGN_IN}`);
+    if (mode === 'update') throw new CommandError('This workspace was saved by a newer version of Noticas. Update the Noticas CLI to use it.');
+    throw new CommandError(detail || sync.error || label);
+  }
+
+  // Tells the server when reminders are due, as every device does after an upload, so push reminders follow the change.
+  async function publishReminders() {
+    const latest = uploads.at(-1);
+    if (!latest) return true;
+    try {
+      const entries = await reminderSchedule(key, account.id, pendingReminders(latest.workspace));
+      const { error } = await client.rpc('noticas_replace_reminder_schedule', { p_revision: latest.revision, p_reminders: entries });
+      return !error;
+    } catch { return false; }
+  }
+
+  await sync.start();
+  let state;
+  try { state = await settle(); }
+  catch (error) {
+    sync.stop();
+    await client.auth.dispose?.();
+    throw error;
+  }
+  // A change this computer made earlier and the cloud changed since could not be combined. The cloud's version is
+  // kept: a command either lands whole or not at all, and the one that did not can be run again.
+  if (state === 'conflict') state = await dropPending();
+
+  async function dropPending() {
+    sync.resolve('cloud', sync.conflict);
+    storage.removeMatching(`${sync.storageKey}.recovery.`);
+    return settle();
+  }
+
+  return {
+    account, state,
+    get workspace() { return sync.workspace; },
+    get hasWorkspace() { return sync.hasWorkspace; },
+    /**
+     * Saves a changed workspace and uploads it. Returns 'synced', 'offline' when it is saved here and will upload
+     * with the next command, or 'conflict' when the cloud changed in a way that could not be combined and nothing
+     * was changed.
+     */
+    async save(workspace) {
+      if (!sync.saveWorkspace(workspace)) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
+      const result = await settle();
+      if (result !== 'conflict') return result;
+      await dropPending();
+      return 'conflict';
+    },
+    publishReminders,
+    async close() {
+      sync.stop();
+      await client.auth.dispose?.();
+    },
+  };
+}

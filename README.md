@@ -8,7 +8,8 @@ Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK
 
 - [`apps/web/`](apps/web/): web build, local server and service worker.
 - [`apps/android/`](apps/android/): Android app that wraps the shared UI in a WebView.
-- [`packages/board/`](packages/board/): shared UI and all JavaScript tests.
+- [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
+- [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
 - [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account` and `send-reminders` functions.
 - [`VERSION`](VERSION): app version.
@@ -49,6 +50,30 @@ noticasReleaseStorePassword=…
 ```
 
 The alias defaults to `noticas`; set `noticasReleaseKeyAlias` and `noticasReleaseKeyPassword` if yours differ. Without these properties, release builds are unsigned.
+
+## Command line
+
+`noticas` reads and changes a workspace from a terminal, so a script or an AI agent can work with the same tasks and notes as the apps. It is one more device: it signs in with the account's email and password, keeps the workspace key on the computer and syncs the encrypted workspace, so the server still sees nothing readable.
+
+Requires Node.js 22+. From `apps/cli`, run `npm ci`, then `npm link` to put `noticas` on the path (or run `node apps/cli/bin/noticas.js`).
+
+```sh
+noticas login                 # asks for the email and password; the password is not kept
+noticas show                  # every category, list, task and note, with their IDs
+noticas task add <list> "Call the bank" --date 2027-01-15 --time 09:00
+noticas task move <id> --before <id>
+noticas help                  # every command
+```
+
+- Results are JSON. Everything is named by its ID, and the first characters of one are enough.
+- Each command downloads the workspace, makes its change and uploads it. A change made on another device at the same moment is combined with it as the apps do. If the two can't be combined, the command changes nothing and says so.
+- `noticas batch` runs several commands as one change.
+- Deleting moves things to the app's trash (`noticas trash`, `noticas restore`). Before every change, a backup the app can restore is saved in the CLI's folder; the last 20 are kept.
+- `noticas scope set <category>...` limits the commands to some categories. The CLI enforces this itself: the key on the computer still opens the whole workspace.
+- The key and the session are kept in the desktop keyring on Linux when there is one, and otherwise in a file only the user can read. The workspace copy and the backups are files in the CLI's folder, readable as they are, like the browser's copy. `noticas logout` removes all of it. `noticas status` shows the folder; `NOTICAS_HOME` moves it.
+- Account changes (email, password, recovery code, deleting the account) stay in the apps.
+
+To use the local Supabase stack from `npm run dev`, set `NOTICAS_SUPABASE_URL=http://127.0.0.1:56421` and `NOTICAS_PUBLISHABLE_KEY` to the stack's publishable key.
 
 ## Hosted release
 

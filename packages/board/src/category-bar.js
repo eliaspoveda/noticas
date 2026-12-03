@@ -14,7 +14,11 @@ const PULSE_SETTLE = 'cubic-bezier(.4,0,.2,1)';
 // those that don't fit go behind More, while the open one always keeps a place, in the last slot if need be.
 // One highlight sits under the open tab's icon. When the selection changes it leaves the old tab at once and pulses
 // in on the new one, rather than travelling across the tabs in between.
-export function attachCategoryBar(bar, { onChange, onSelect }) {
+// A long press on a category (a touch that stays put for HOLD_DELAY) calls onHold instead of opening it.
+const HOLD_DELAY = 500;
+const HOLD_SLOP = 10;
+
+export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {} }) {
   const tabs = [...bar.querySelectorAll('.category-bar-tab')];
   const more = bar.querySelector('#category-bar-more');
   const indicator = bar.querySelector('.category-bar-indicator');
@@ -98,6 +102,47 @@ export function attachCategoryBar(bar, { onChange, onSelect }) {
     }
   }
 
+  let press = null;
+  let suppressClick = false;
+  const endPress = () => {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press = null;
+  };
+  const pointerDown = event => {
+    endPress();
+    const tab = event.target.closest('.category-bar-tab');
+    if (!tab || event.pointerType !== 'touch' || !event.isPrimary) return;
+    suppressClick = false;
+    press = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      timer: setTimeout(() => {
+        press = null;
+        if (onHold(tab) !== false) suppressClick = true;
+      }, HOLD_DELAY),
+    };
+  };
+  const pointerMove = event => {
+    if (press?.id === event.pointerId
+      && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP) endPress();
+  };
+  // The tap that ends a hold doesn't also open the category, and the browser's own long-press menu stays away.
+  const click = event => {
+    if (!suppressClick) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const contextMenu = event => {
+    if (event.target.closest('.category-bar-tab')) event.preventDefault();
+  };
+  bar.addEventListener('pointerdown', pointerDown);
+  bar.addEventListener('pointermove', pointerMove);
+  bar.addEventListener('pointerup', endPress);
+  bar.addEventListener('pointercancel', endPress);
+  bar.addEventListener('click', click, true);
+  bar.addEventListener('contextmenu', contextMenu);
+
   let connected = true;
   const observer = new ResizeObserver(fit);
   observer.observe(bar);
@@ -113,6 +158,13 @@ export function attachCategoryBar(bar, { onChange, onSelect }) {
     disconnect() {
       connected = false;
       observer.disconnect();
+      endPress();
+      bar.removeEventListener('pointerdown', pointerDown);
+      bar.removeEventListener('pointermove', pointerMove);
+      bar.removeEventListener('pointerup', endPress);
+      bar.removeEventListener('pointercancel', endPress);
+      bar.removeEventListener('click', click, true);
+      bar.removeEventListener('contextmenu', contextMenu);
     },
   };
 }

@@ -235,7 +235,8 @@ test('title and details can be filled in either order before saving', async t =>
         title.value = 'Title';
       }
       f.key(f.doc.activeElement, 'Enter');
-      assert.equal(f.doc.activeElement, f.doc.body);
+      // Enter saves the task and opens the next draft at the top, with its title focused.
+      assert.equal(f.doc.activeElement, f.list.firstElementChild.querySelector('[name="title"]'));
       const [saved] = f.saved().categories[0].lists[0].tasks;
       assert.equal(saved.title, title.value);
       assert.equal(saved.details, details.value);
@@ -248,11 +249,11 @@ test('saving a draft with only details asks for a title and preserves the detail
   const f = await fixture();
   try {
     const title = f.add();
-    f.key(title, 'Enter');
-    assert.equal(title.attributes.get('aria-invalid'), 'true');
     const details = f.list.firstElementChild.querySelector('[name="details"]');
     f.blur(title, details);
     details.value = 'Keep these details';
+    f.key(details, 'Enter');
+    assert.equal(title.attributes.get('aria-invalid'), 'true');
     f.blur(details);
     assert.equal(f.doc.activeElement, title);
     assert.equal(details.value, 'Keep these details');
@@ -326,7 +327,8 @@ test('several subtasks can be entered before saving a new desktop task', async (
     assert.equal(parent.title, 'Parent task');
     assert.deepEqual(children.map(child => child.title), ['First subtask', 'Second subtask']);
     assert.ok(children.every(child => child.parentId === parent.id));
-    assert.match(f.list.firstElementChild.html, new RegExp(`data-parent-task="${parent.id}"`));
+    // The next draft opens above the saved task and its subtasks.
+    assert.match(f.list.cards[1].html, new RegExp(`data-parent-task="${parent.id}"`));
     assert.equal(f.writes(), 1);
   } finally { f.cleanup(); }
 });
@@ -345,6 +347,9 @@ test('named drafts save once at the top on blur, keyboard save, or page exit', a
       assert.equal(tasks[0].details, '');
       assert.deepEqual(tasks.slice(1), f.original.categories[0].lists[0].tasks);
       assert.deepEqual(state.trash, f.original.trash);
+      assert.equal(f.writes(), 1);
+      // Enter opens the next draft, which closes unsaved once left empty.
+      if (action === 'keyboard') f.blur(f.list.firstElementChild.querySelector('[name="title"]'));
       assert.equal(f.writes(), 1);
       assert.equal(f.list.cards.length, 1);
     } finally { f.cleanup(); }

@@ -2,6 +2,7 @@
 // optional. There is no Save button: the note is saved when the editor closes, and an empty one is discarded.
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
+import { attachBullets } from './bullets.js';
 import { resizeTaskInput, workspaceLimitHTML } from './view.js';
 
 /**
@@ -79,6 +80,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     event.preventDefault();
     details.focus({ preventScroll: true });
   }, { signal });
+  attachBullets(details, signal);
   // The space under a short note belongs to its text.
   body.addEventListener('click', event => {
     if (event.target === body) details.focus({ preventScroll: true });

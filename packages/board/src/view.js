@@ -4,6 +4,7 @@ import { account } from './account.js';
 import { isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
+import { showBullets } from './bullets.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -239,7 +240,7 @@ export function taskHTML(task, listId, parentId) {
 export function noteHTML(note, listId) {
   const name = itemName(note);
   const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
-  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${linkify(note.details)}</span>${note.title ? '' : open}</p>` : '';
+  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${linkify(showBullets(note.details))}</span>${note.title ? '' : open}</p>` : '';
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">
     <span class="task-highlight" aria-hidden="true"></span>

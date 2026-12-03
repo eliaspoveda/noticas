@@ -47,6 +47,8 @@ import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
 import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
+import { trashEntryDetails, trashHTML } from './trash.js';
+import { attachBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
@@ -1713,7 +1715,16 @@ function showMenu(kind, id, trigger, point) {
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task') {
-    el.innerHTML = button('task.delete', trigger.closest('.note') ? t.deleteNote : t.deleteTask, null, 'danger-text', 'role="menuitem"');
+    // A card on the board also offers what its own controls do, so a right-click on it has what its row has.
+    const card = taskMenuCard(trigger);
+    const note = trigger.closest('.note');
+    const item = card && findTask(card.dataset.listId, card.dataset.task);
+    const itemActions = !item ? '' : note ? button('task.menu-open', t.openNote, null, '', 'role="menuitem" aria-haspopup="dialog"')
+      : button('task.menu-open', t.editTask, null, '', 'role="menuitem"')
+        + button('task.menu-toggle', item.done ? t.markNotDone : t.markDone, null, '', 'role="menuitem"')
+        + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, null, '', 'role="menuitem" aria-haspopup="dialog"');
+    el.innerHTML = (itemActions ? itemActions + divider : '')
+      + button('task.delete', note ? t.deleteNote : t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -2285,8 +2296,10 @@ function addTask(listId) {
     if (reminderPickerOpen()) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
-    // Escape on an untitled draft closes it, as there is nothing to save without a title.
-    if (!cancel && !escape && !title && (submit || details || subtasks.length)) {
+    // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
+    // left empty: that ends a run of tasks added one after another.
+    const empty = !title && !details && !subtasks.length && !reminder;
+    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
@@ -2322,7 +2335,9 @@ function addTask(listId) {
       refreshSortedTaskCards(listId);
       markAddedTasks([id, ...children.map(child => child.id)]);
       const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
-      if (escape) focusQuietly(saved);
+      // Enter saves the task and starts the next one, as it does for subtasks and on phones.
+      if (submit) addTask(listId);
+      else if (escape) focusQuietly(saved);
       else if (focus) saved?.focus({ preventScroll: true });
     } else {
       draftCard.classList.remove('task-editing', 'task-edit-panel');
@@ -2476,7 +2491,7 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function settings(returnAction) {
-  openSettingsSurface(settingsHTML({ haptics: state.haptics }),
+  openSettingsSurface(settingsHTML({ haptics: state.haptics, trashCount: state.trash.length }),
     returnAction ? 'back' : undefined);
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
@@ -2508,6 +2523,31 @@ function showBackups(returnAction) {
   openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), lastExport: backups.lastExport() }), returnAction ? 'back' : 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
   focusSettingsRow(returnAction);
+}
+function showTrash() {
+  openSettingsSurface(trashHTML(state), 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.trash');
+  focusSettingsRow();
+}
+// Brings back one deletion from Recently deleted, as Undo would, and redraws the page in place.
+function restoreFromTrash(id) {
+  const entry = state.trash.find(item => item.entity.id === id);
+  const page = dialog.querySelector('.trash-page');
+  if (!entry || !page) return;
+  const { name } = trashEntryDetails(state, entry);
+  const rows = [...page.querySelectorAll('[data-trash-entry]')];
+  const index = rows.findIndex(row => row.dataset.trashEntry === id);
+  const banner = toasts.findUndo(item => item.deletedId === id);
+  if (!dispatch({ type: 'undo', deletedId: id }, { dismissBanner: banner })) return;
+  pulse('confirm');
+  playSound('undo');
+  const next = document.createElement('div');
+  next.innerHTML = trashHTML(state);
+  page.replaceWith(next.querySelector('.trash-page'));
+  const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
+  const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
+  focus.focus({ preventScroll: true });
+  dialog.querySelector('.trash-page [role="status"]').textContent = p.restored(name);
 }
 function openBackupsPanel(action, content) {
   openSettingsSurface(content, 'forward');
@@ -3147,6 +3187,7 @@ function editNoteInline({ card, listId: newListId }) {
   });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
+  attachBullets(detailsInput, events.signal);
   for (const input of [titleInput, detailsInput]) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
@@ -3400,11 +3441,38 @@ function undo(banner) {
   if (deleted.kind === 'category') focusCategory();
   else if (focus) focus.focus({ preventScroll: compactCategories() && deleted.kind === 'list' });
 }
+// A right-click opens the menu of what was clicked, as its three-dot button does: a category or list tab, a list's
+// header, or a task or note. Links, fields and selected text keep the browser's own menu, for copying.
+function contextMenuTarget(target) {
+  const tab = target.closest('.category-tab');
+  if (tab) return { kind: 'category', id: tab.dataset.id, trigger: tab };
+  if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
+  const listTab = target.closest('.list-tab');
+  const listButton = listTab?.closest('.list-navigation')?.querySelector('[data-action="list.menu"]');
+  if (listButton) {
+    listButton.dataset.id = listTab.dataset.id;
+    return { kind: 'list', id: listTab.dataset.id, trigger: listButton };
+  }
+  const head = target.closest('.list-head');
+  const headButton = head?.querySelector('[data-action="list.menu"]');
+  if (headButton) return { kind: 'list', id: headButton.dataset.id, trigger: headButton };
+  const card = target.closest('[data-task]');
+  if (!card || card.matches('.task-editing, .note-editing, .task-deleting') || card.closest('.task-draft')) return null;
+  const taskButton = card.querySelector('.task-title>[data-action="task.menu"]');
+  return taskButton && { kind: 'task', id: null, trigger: taskButton };
+}
 document.addEventListener('contextmenu', event => {
-  const tab = event.target.closest('.category-tab');
-  if (!tab || event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
+  if (event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.containsNode(event.target, true)) return;
+  const found = contextMenuTarget(event.target);
+  if (!found) return;
   event.preventDefault();
-  showMenu('category', tab.dataset.id, tab, { x: event.clientX, y: event.clientY });
+  activeInlineEdit?.();
+  if (activeInlineEdit) return;
+  // A second right-click on the same thing moves its menu rather than closing it.
+  if (menu?.trigger === found.trigger) closeMenu(false, { animate: false });
+  showMenu(found.kind, found.id, found.trigger, { x: event.clientX, y: event.clientY });
 });
 // Double-clicking the desktop sidebar's empty space collapses or expands it, as its toggle does; its controls keep
 // their own double-clicks.
@@ -3505,6 +3573,20 @@ document.addEventListener('click', event => {
         activeTaskScreen?.close('delete');
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
+    case 'task.menu-open':
+    case 'task.menu-toggle':
+    case 'task.menu-reminder': {
+      const card = menu && taskMenuCard(menu.trigger);
+      const trigger = menu?.trigger;
+      closeMenu(action === 'task.menu-reminder');
+      if (!card?.isConnected) break;
+      if (action === 'task.menu-toggle') card.querySelector(':scope > .task-check input')?.click();
+      else if (action === 'task.menu-reminder') openReminderPicker(card, trigger);
+      else if (card.classList.contains('note')) openNote({ card });
+      else if (narrow.matches) openTaskScreen(card);
+      else editTaskField(card.querySelector('[data-field="title"]'));
+      break;
+    }
     case 'task.open': openTaskScreen(task); break;
     case 'note.open': openNote({ card: task }); break;
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
@@ -3533,6 +3615,8 @@ document.addEventListener('click', event => {
       backups.showGoogleTasks();
       break;
     case 'settings.backups': showBackups(); break;
+    case 'settings.trash': showTrash(); break;
+    case 'trash.restore': restoreFromTrash(id); break;
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();

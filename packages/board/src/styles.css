@@ -3108,6 +3108,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
    from the notes around it. A note with no title keeps its text at the usual weight. */
 .task.note h3 { font-weight:600 }
+/* The gap a dragged note will land in is the page between the cards, not an empty card. */
+.task.note.task-drop-placeholder { background:transparent }
 /* A note edited in place: its title and text become fields at the size they show at, where a task's details
    grow while edited. */
 .note-editing { cursor:text }

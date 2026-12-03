@@ -18,6 +18,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
       document.dispatchEvent(new CustomEvent('noticas-keyboardmove', { detail: move }));
       return;
     }
+    // How loud the sounds play, from 0 to 1: lower while media volume is past the app's ceiling (see sounds.js).
+    if (type === 'soundLevel') {
+      window.noticasSoundLevel = value;
+      return;
+    }
     if (type === 'bottomSafeInset') {
       document.documentElement.style.setProperty('--android-bottom-inset', `${value}px`);
       return;

@@ -7,11 +7,17 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
@@ -69,7 +75,19 @@ public final class MainActivity extends Activity {
             "gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox,
             "kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa);
 
+    // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
+    // them quieter by as much as the volume rose, so they never play at full volume.
+    private static final float SOUND_CEILING = 0.6f;
+
     private final ArrayList<Bundle> shares = new ArrayList<>();
+    private float sentSoundLevel = -1;
+    // Android has no public callback for volume changes; they are written to the system settings, which can be watched.
+    private final ContentObserver volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            sendSoundLevel();
+        }
+    };
     private WebView web;
     private WorkspaceRefreshLayout refreshLayout;
     private WebMessagePort port;
@@ -325,6 +343,36 @@ public final class MainActivity extends Activity {
         port.postMessage(new WebMessage("{\"type\":\"bottomSafeInset\",\"value\":" + cssPixels + "}"));
     }
 
+    private void sendSoundLevel() {
+        if (port == null) return;
+        float level = Math.round(soundLevel() * 1000) / 1000f;
+        if (level == sentSoundLevel) return;
+        sentSoundLevel = level;
+        port.postMessage(new WebMessage("{\"type\":\"soundLevel\",\"value\":" + level + "}"));
+    }
+
+    // The gain that brings media volume above the ceiling back down to the ceiling's loudness, from the device's own
+    // volume curve for its speaker.
+    private float soundLevel() {
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (audio == null) return 1;
+        int stream = AudioManager.STREAM_MUSIC;
+        int max = audio.getStreamMaxVolume(stream);
+        int index = audio.getStreamVolume(stream);
+        int ceiling = Math.round(max * SOUND_CEILING);
+        if (max <= 0 || index <= ceiling) return 1;
+        float overDb;
+        try {
+            overDb = audio.getStreamVolumeDb(stream, index, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+                    - audio.getStreamVolumeDb(stream, ceiling, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+        } catch (IllegalArgumentException unsupported) {
+            overDb = Float.NaN;
+        }
+        // Without the curve, take the steps as spread evenly over about 45 dB, as typical phone curves are.
+        if (Float.isNaN(overDb) || Float.isInfinite(overDb)) overDb = 45f * (index - ceiling) / max;
+        return (float) Math.pow(10, -Math.max(0, overDb) / 20);
+    }
+
     private static boolean localOrigin(Uri uri) {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getAuthority());
     }
@@ -384,6 +432,8 @@ public final class MainActivity extends Activity {
             view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
             sendKeyboardVisibility();
             sendBottomSafeInset();
+            sentSoundLevel = -1;
+            sendSoundLevel();
         }
 
         @Override
@@ -762,6 +812,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        getContentResolver().unregisterContentObserver(volumeObserver);
         if (web != null) web.onPause();
         super.onPause();
     }
@@ -771,6 +822,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         if (web != null) web.onResume();
+        getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
+        sendSoundLevel();
     }
 
     private void closePort() {

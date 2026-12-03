@@ -13,7 +13,7 @@ export const landingHeaderHTML = () => `<header class="landing-header">
 export const landingIntroHTML = () => {
   const [before, highlight, after] = t.landingHeadline;
   return `<div class="landing-intro">
-  <h1 class="landing-headline"><span class="sr-only">${t.landingHeadlineText}</span><span aria-hidden="true">${before}<em>${highlight}</em><br class="landing-headline-break">${after}</span></h1>
+  <h1 class="landing-headline"><span class="sr-only">${t.landingHeadlineText}</span><span aria-hidden="true">${before}<em>${highlight}</em>${after.replace('\n', '<br>')}</span></h1>
   <ul class="landing-points">${t.landingPoints.map(point => `<li>${icon('check')}<strong>${point}</strong></li>`).join('')}</ul>
 </div>`;
 };
@@ -78,7 +78,7 @@ export const androidLandingHTML = () => {
   <div class="android-landing-brand">
     <img src="./favicon.svg#brand" alt="" width="72" height="72">
     <h1>Noticas</h1>
-    <p>${before}<em>${highlight}</em>${after}</p>
+    <p>${before}<em>${highlight}</em>${after.replace('\n', ' ')}</p>
   </div>
   <div class="android-landing-actions">
     <button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>
@@ -87,18 +87,23 @@ export const androidLandingHTML = () => {
 </div>`;
 };
 
-// A small board drawn from the theme's colours, so it matches whichever theme is on. It plays itself, adding,
+// A small board drawn from the theme's colours, so it matches whichever theme is on, laid out as the desktop board is:
+// the categories in a sidebar on the left, and each list a header over its cards. Beside its task lists sits a notes
+// list, so visitors see that Noticas keeps notes too. It plays itself, adding,
 // completing and deleting tasks, switching categories, selecting two tasks and carrying them onto another category's
-// tab, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
+// row in the sidebar, and clearing a list in a quick run. It is a picture of the board, not one to use: it can do far less than the
 // real board, so visitors only watch it. Under it are its two controls, outside the picture where they read as
 // controls: Play, as the board waits still until the visitor asks for it, since a page that moves or makes noise
 // unasked is unwelcome, and a button to turn the board's sounds off. Sound starts on: nothing plays before Play, and
 // that click is also what lets the browser start audio.
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
-    <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name }, index) =>
-      `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${e(name)}</span>`).join('')}
-      <span class="landing-demo-more">${icon('chevron-down')}</span>
+    <div class="landing-demo-sidebar">
+      <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name, icon: symbol }, index) =>
+        `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${icon(symbol)}<span>${e(name)}</span></span>`).join('')}
+      </div>
+      <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
+      <span class="landing-demo-tool">${icon('gear')}<span>${t.settings}</span></span>
     </div>
     <div class="landing-demo-board"></div>
   </div>
@@ -109,9 +114,9 @@ export const landingDemoHTML = () => `<div class="landing-demo">
 </div>`;
 
 let lastId = 0;
-// A task with subtasks is followed by its open ones.
-const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks, done = 0 }) => ({
-  name, done, tasks: tasks.flatMap(item => {
+// A task with subtasks is followed by its open ones. A notes list keeps its notes and has no tasks.
+const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks = [], notes, done = 0 }) => ({
+  name, done, notes, tasks: tasks.flatMap(item => {
     if (typeof item === 'string') return [{ id: ++lastId, title: item }];
     const parent = { id: ++lastId, title: item.title };
     return [parent, ...item.subtasks.map(title => ({ id: ++lastId, title, parent: parent.id }))];
@@ -122,7 +127,16 @@ const taskHTML = task => `<li class="landing-demo-task${task.parent ? ' landing-
   <span class="landing-demo-box">${icon('check')}</span><span class="landing-demo-title">${e(task.title)}</span>
 </li>`;
 
-const listHTML = (list, index) => `<section class="landing-demo-list" data-demo-list="${index}">
+// A note shows its title and the start of its text on a card of its own, as on the board.
+const noteHTML = note => `<li class="landing-demo-note"><h4>${e(note.title)}</h4><p>${e(note.text)}</p></li>`;
+
+const notesListHTML = (list, index) => `<section class="landing-demo-list landing-demo-notes" data-demo-list="${index}">
+  <header><h3>${e(list.name)}</h3>${icon('dots')}</header>
+  <p class="landing-demo-add">${icon('plus')}<span>${t.addNote}</span></p>
+  <ul>${list.notes.map(noteHTML).join('')}</ul>
+</section>`;
+
+const listHTML = (list, index) => list.notes ? notesListHTML(list, index) : `<section class="landing-demo-list" data-demo-list="${index}">
   <header><h3>${e(list.name)}</h3>${icon('dots')}</header>
   <p class="landing-demo-add">${icon('plus')}<span>${t.addTask}</span></p>
   <ul>${list.tasks.map(taskHTML).join('')}</ul>
@@ -390,8 +404,9 @@ export function startLandingDemo(root, onPlay = () => {}) {
     });
     await glide(start, `${start} ${lift}`, 120);
     await sleep(followers.length ? 220 : 0);
-    // The card hangs just under the tab, held by its top corner, so the tab stays in sight as it lights up.
-    const overTab = `${spot(tab, tab.offsetWidth / 2 - 20, tab.offsetHeight - 10)} ${lift}`;
+    // The card hangs from the end of the category's row by its top corner, so the row's name stays in sight as it
+    // lights up.
+    const overTab = `${spot(tab, tab.offsetWidth - 16, tab.offsetHeight / 2)} ${lift}`;
     await glide(`${start} ${lift}`, overTab, 700);
     tab.classList.add('landing-demo-drop-target');
     await sleep(tabHold);

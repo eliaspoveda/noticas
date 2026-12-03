@@ -78,8 +78,9 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
     <div class="desktop-category-navigation"${waiting}>
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
-        <button type="button" id="desktop-category-picker" class="category-picker-control" data-action="category.picker"
-          aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false">${icon('chevron-down')}</button>
+        <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
+          aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name">${t.newCategory}</span></span></button>
+        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
     <div class="category-actions">
@@ -133,7 +134,7 @@ function listNavigationHTML(lists) {
 
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
-    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
+    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.addDescription, t.description)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
@@ -279,7 +280,7 @@ export function taskDraftHTML() {
       <span class="task-highlight" aria-hidden="true"></span>
       ${taskCheckHTML()}
       <div class="task-text">
-        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
+        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-reminder-row">
           <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
           <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>

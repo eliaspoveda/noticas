@@ -30,7 +30,13 @@ function parseTime(text) {
 const MINUTES = [0, 15, 30, 45];
 let openPicker = null;
 
+// Each tap on an hour, minute or AM/PM is felt as a light tick (the app passes its haptics in).
+let tick = () => {};
+
 export const reminderPickerOpen = () => Boolean(openPicker);
+export function setReminderPickerHaptics(handler) {
+  tick = handler;
+}
 export function closeReminderPicker() {
   openPicker?.close();
 }
@@ -232,6 +238,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     const [hours, minutes] = shownTime.split(':').map(Number);
     const value = button.dataset.value;
     const keepFocus = times.contains(document.activeElement);
+    tick();
     if (button.dataset.clock === 'meridiem') {
       shownTime = `${pad(value === 'pm' ? hours % 12 + 12 : hours % 12)}:${pad(minutes)}`;
       if (draft.time) setTime(shownTime);

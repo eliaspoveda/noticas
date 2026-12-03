@@ -78,7 +78,10 @@ function device(t, cloud) {
       stdin, stdout: { write: text => { out += text; } }, stderr: { write: text => { err += text; } },
       env: { NOTICAS_HOME: folder, NOTICAS_SECRETS: 'file' }, connect: cloud.connect,
     });
-    return { code, err, out, json: out && code === 0 ? JSON.parse(out) : null };
+    // The MCP server prints one message per line instead of one result.
+    let json = null;
+    try { json = out && code === 0 ? JSON.parse(out) : null; } catch { /* Read `out` instead. */ }
+    return { code, err, out, json };
   }
   return { folder, run, login: () => run(['login', '--email', email], `${password}\n`) };
 }
@@ -256,4 +259,69 @@ test('a second command waits for the first, and a lock left by a stopped command
   // No process has this ID.
   writeFileSync(join(folder, 'lock'), '2147483646');
   (await lockFolder(folder, { patience: 300 }))();
+});
+
+// Talks to `noticas mcp` the way an AI app does: one JSON-RPC message per line, answers read back in order.
+async function mcp(computer, messages) {
+  const { out } = await computer.run(['mcp'], messages.map(message => `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`).join(''));
+  return out.trim().split('\n').map(line => JSON.parse(line));
+}
+const call = (id, name, args = {}) => ({ id, method: 'tools/call', params: { name, arguments: args } });
+const told = answer => JSON.parse(answer.result.content[0].text);
+
+test('an AI app is offered the tools and can read and change the workspace through them', async t => {
+  const cloud = await server();
+  const computer = device(t, cloud);
+  await computer.login();
+  const [hello, listed, shown] = await mcp(computer, [
+    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+    { method: 'notifications/initialized' },
+    { id: 2, method: 'tools/list' },
+    call(3, 'show', { brief: true }),
+  ]);
+  assert.equal(hello.result.protocolVersion, '2025-06-18');
+  assert.equal(hello.result.serverInfo.name, 'noticas');
+  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['show', 'search', 'trash', 'change']);
+  assert.match(listed.result.tools[3].description, /task move <id>/);
+  const list = told(shown).categories[0].lists[0].id;
+
+  const [changed, found, failed, after] = await mcp(computer, [
+    call(1, 'change', { commands: [['task', 'add', list, 'Parent', '--as', 'parent'], ['task', 'add', '--subtask-of', '@parent', 'Child']] }),
+    call(2, 'search', { query: 'child' }),
+    call(3, 'change', { commands: [['task', 'add', list, 'Never added'], ['task', 'done', 'missing']] }),
+    call(4, 'show', { id: list }),
+  ]);
+  assert.equal(changed.result.isError, false);
+  assert.equal(told(changed).results.length, 2);
+  assert.deepEqual(told(found).map(match => match.title), ['Child']);
+  assert.equal(failed.result.isError, true);
+  assert.match(failed.result.content[0].text, /Command 2 .*Nothing was changed/);
+  assert.deepEqual(told(after).tasks.map(task => task.title), ['Parent']);
+  // The change is in the cloud, as one made from the terminal is.
+  assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Parent']);
+});
+
+test('an AI app is told plainly about what it cannot do', async t => {
+  const cloud = await server();
+  const computer = device(t, cloud);
+  const [unsigned] = await mcp(computer, [call(1, 'show')]);
+  assert.equal(unsigned.result.isError, true);
+  assert.match(unsigned.result.content[0].text, /not signed in/);
+
+  await computer.login();
+  const lines = (await computer.run(['mcp'], `not json\n${JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'resources/list' })}\n`)).out.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(lines[0].error.code, -32700);
+  assert.deepEqual(lines[1], { jsonrpc: '2.0', id: 7, error: { code: -32601, message: 'Method not found: resources/list' } });
+  const [older, unknown, sneaky, other] = await mcp(computer, [
+    { id: 1, method: 'initialize', params: { protocolVersion: '1999-01-01' } },
+    call(2, 'fly'),
+    call(3, 'change', { commands: [['logout']] }),
+    call(4, 'change', { commands: 'task done x' }),
+  ]);
+  assert.equal(older.result.protocolVersion, '2025-06-18');
+  assert.equal(unknown.error.code, -32602);
+  assert.equal(sneaky.result.isError, true);
+  assert.equal(other.result.isError, true);
+  // It is still signed in.
+  assert.equal((await computer.run(['status'])).json.signedIn, email);
 });

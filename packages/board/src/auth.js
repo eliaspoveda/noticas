@@ -4,7 +4,7 @@ import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
-  accountName, deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
+  accountName, deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, sealQrSignIn, trustedDeviceKey, workspaceStorageKey,
 } from './core.js';
 import {
   accountNameOf, accountNameUpdate, changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
@@ -13,6 +13,7 @@ import {
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecovery } from './recovery.js';
+import { showQrSignIn } from './qr-sign-in-page.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import {
@@ -409,6 +410,46 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     } catch { return emailErrors.failed; }
   };
 
+  // Signing another device in by QR code, from Settings. Answers the device's code, scanned here or sent back through a
+  // code shown here, with a one-time sign-in token for this account and this device's copy of the workspace key,
+  // sealed so only that device can open them. Returns an error to show, or null.
+  account.approveQrSignIn = async code => {
+    if (!navigator.onLine) return t.scanFailed;
+    try {
+      const key = await trustedDeviceKey(id).catch(() => null);
+      if (!key) return t.scanSignInAgain;
+      const { data: { session }, error: sessionError } = await client.auth.getSession();
+      if (authUnavailable(sessionError)) return t.scanFailed;
+      if (sessionError || session?.user.id !== id) return t.scanSignInAgain;
+      const { data, error, response } = await client.functions.invoke('qr-sign-in', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (response?.status === 401) return t.scanSignInAgain;
+      if (error || data?.user !== id || typeof data.token !== 'string' || typeof data.email !== 'string') return t.scanFailed;
+      const envelope = await sealQrSignIn(code, { user: id, email: data.email, token: data.token, key });
+      const { data: answered, error: answerError } = await client.rpc('noticas_answer_qr_sign_in', { p_id: code.id, p_envelope: envelope });
+      if (answerError) return t.scanFailed;
+      return answered ? null : t.scanCodeUsed;
+    } catch { return t.scanFailed; }
+  };
+  // Whether the other device has collected the answer yet: true once it has, false while it waits.
+  account.qrSignInCollected = async code => {
+    const { data, error } = await client.rpc('noticas_qr_sign_in_waiting', { p_id: code.id });
+    if (error) throw error;
+    return data === false;
+  };
+  // A code shown here: the server keeps its ID, so the device that scans it can send its request back.
+  account.offerQrSignIn = async offerId => {
+    const { error } = await client.rpc('noticas_offer_qr_sign_in', { p_id: offerId });
+    if (error) throw error;
+  };
+  // The sealed request that came back through a code shown here, or null while none has.
+  account.qrSignInRequest = async offerId => {
+    const { data, error } = await client.rpc('noticas_qr_sign_in_request', { p_id: offerId });
+    if (error) throw error;
+    return typeof data === 'string' && data ? data : null;
+  };
+
   try {
     await import('./app.js');
     // Only tabs using this account close when its session is removed.
@@ -441,19 +482,21 @@ const signInFields = `
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
+const signInQr = `<button type="button" class="secondary-button signin-qr" data-self-service="qr">${icon('qr')}${t.qrSignIn}</button>`;
 const signInSwitch = `<p class="signin-switch">${t.newToNoticas}
   <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>`;
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
-// Saves a session just confirmed by a password or an email code, then opens its board in place of the
-// sign-in page. The wrapping key comes from the password and opens the account's notes. A saved session
-// belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
-async function openConfirmedSession(session, wrappingKey, canContinue) {
+// Saves a session just confirmed by a password, an email code or a QR code, then opens its board in place of the
+// sign-in page. The wrapping key comes from the password and opens the account's notes; a QR code brings the
+// workspace key itself instead. A saved session belongs to this device, so the caller must not sign it out;
+// `error` is the message to show otherwise.
+async function openConfirmedSession(session, wrappingKey, canContinue, givenKey = null) {
   const { user } = session;
   const id = user?.id;
   if (!userIdPattern.test(id) || user.is_anonymous) return { saved: false, error: t.signInUnavailable };
-  if (!hasPasswordKey(user)) return { saved: false, error: t.accountNotesLocked };
-  const workspaceKey = await unlockPasswordKey(user, wrappingKey).catch(() => null);
+  if (!givenKey && !hasPasswordKey(user)) return { saved: false, error: t.accountNotesLocked };
+  const workspaceKey = givenKey ?? await unlockPasswordKey(user, wrappingKey).catch(() => null);
   if (!canContinue()) return { saved: false };
   if (!workspaceKey) return { saved: false, error: t.accountNotesLocked };
   try { await rememberDeviceKey(id, workspaceKey); }
@@ -492,6 +535,10 @@ function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCr
   });
   form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
   form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
+  form.querySelector('[data-self-service="qr"]').onclick = () => showQrSignIn({
+    panel: form.closest('[data-auth-panel]'), createClient, openSession: openConfirmedSession,
+    back: () => showSignIn({ email: form.elements.email.value.trim() }),
+  });
   bindSignIn(form, { message, verifyEmail: flows.verifyEmail });
   if (resume) flows.resumeCode(resume);
   return flows;
@@ -607,7 +654,7 @@ const authPageHTML = notice => `<div class="signin-column">
       <div data-auth-panel>
         <form class="signin-form" aria-labelledby="signin-title">
           <h1 id="signin-title" tabindex="-1">${t.signIn}</h1>
-          ${signInNotice(notice)}${signInFields}${signInSubmit}${signInSwitch}
+          ${signInNotice(notice)}${signInFields}${signInSubmit}${signInQr}${signInSwitch}
         </form>
       </div>
     </div>`;

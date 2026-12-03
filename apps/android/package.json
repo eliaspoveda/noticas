@@ -9,6 +9,8 @@
     "test": "node --test ../../packages/board/tests/*.test.mjs tests/*.test.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.117.2"
+    "@supabase/supabase-js": "2.117.2",
+    "jsqr": "1.4.0",
+    "qrcode-generator": "2.0.4"
   }
 }

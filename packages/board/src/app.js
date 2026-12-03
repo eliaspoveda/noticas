@@ -49,6 +49,7 @@ import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
 import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
+import { showSignInOtherDevice } from './qr-sign-in-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
@@ -4883,6 +4884,13 @@ document.addEventListener('click', event => {
         open: content => { openAccountDetails(action, content); return dialog; },
         setPending: pending => { accountActionPending = pending; },
         done: message => { refreshAccountButton(); showAccountMenu(action); announce(message); },
+      });
+      break;
+    case 'account.signInOtherDevice':
+      showSignInOtherDevice({
+        dialog, account,
+        open: content => openAccountDetails(action, content),
+        done: message => { showAccountMenu(action); if (message) announce(message); },
       });
       break;
     case 'account.signOut': confirmSignOut(); break;

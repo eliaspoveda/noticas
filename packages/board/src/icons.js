@@ -10,6 +10,7 @@ const paths = {
   'chevron-down': '<path d="m7 10 5 5 5-5"/>',
   'chevron-left': '<path d="m14 7-5 5 5 5"/>',
   'chevron-right': '<path d="m10 7 5 5-5 5"/>',
+  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2h-2z"/>',
   sidebar: '<rect x="3.5" y="4.5" width="17" height="15"/><path d="M9.5 4.5v15"/>',
   subtask: '<path d="M5 4v11h14m-5-5 5 5-5 5"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',

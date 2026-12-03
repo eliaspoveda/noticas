@@ -1607,6 +1607,17 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       if (menu?.trigger.hidden) closeMenu(false, { animate: false });
     },
     onSelect: () => pulse('step'),
+    // Holding a category opens Manage categories, as its row in the More menu does.
+    onHold: () => {
+      if (dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
+      if (tabIsStale()) {
+        nudgeStaleWarning();
+        return true;
+      }
+      pulse('pickup');
+      manageCategories();
+      return true;
+    },
   });
   const boardControls = document.querySelector('.board-navigation');
   if (!partialLists) {
@@ -1700,9 +1711,7 @@ function showMenu(kind, id, trigger, point) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
         + (showSelection || fromBar || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
-        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
-        // Ordering the lists organises the category, as Manage categories does; holding a list tab does it too.
-        + (fromBar && (current()?.lists.length ?? 0) > 1 ? button('list.reorder', t.reorderLists, 'grip', '', dialogAttrs) : '');
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task') {
@@ -1719,7 +1728,7 @@ function showMenu(kind, id, trigger, point) {
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
     // List options holds only what acts on the list itself. On phones New list is the plus beside the tabs, and
-    // the lists are reordered by holding a tab or from the category menu, so nothing here acts on the whole category.
+    // the lists are reordered by holding a tab, so nothing here acts on the whole category.
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
     el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
@@ -3466,7 +3475,6 @@ document.addEventListener('click', event => {
       addList(target);
       break;
     case 'list.rename': editListTitle(id); break;
-    case 'list.reorder': openListReorder(menu.trigger); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
     case 'list.menu': {

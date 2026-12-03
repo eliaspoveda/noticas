@@ -7,6 +7,7 @@ import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
 import { listWidthChoice, listWidthChoices, selectListWidth } from './list-width.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
+import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
@@ -59,6 +60,16 @@ export function settingsHTML({ haptics }) {
         </div>
       </div>
       <p class="week-start-status theme-status danger-text" role="status"></p>
+      <div class="settings-choice">
+        <span id="time-format-label">${t.timeFormat}</span>
+        <div id="time-format-picker" class="theme-picker" role="radiogroup" aria-labelledby="time-format-label">
+          ${timeFormatChoices.map(choice => `<label class="theme-option week-start-option" data-tooltip="${e(t.timeFormatExamples[choice])}">
+            <input type="radio" name="time-format" value="${choice}" class="sr-only" aria-label="${e(t.timeFormatNames[choice])}"${choice === timeFormatChoice() ? ' checked' : ''}>
+            <span aria-hidden="true">${t.timeFormats[choice]}</span>
+          </label>`).join('')}
+        </div>
+      </div>
+      <p class="time-format-status theme-status danger-text" role="status"></p>
     </section>
     <section class="settings-actions list-width-setting">
       <div class="settings-choice">
@@ -193,6 +204,17 @@ export function attachWeekStartPicker(dialog) {
   if (!picker) return;
   const status = dialog.querySelector('.week-start-status');
   picker.onchange = ({ target }) => { status.textContent = selectWeekStart(target.value) ? '' : t.weekStartSaveFailed; };
+}
+
+/** @param {() => void} onChange Shows reminder times again in the chosen format. */
+export function attachTimeFormatPicker(dialog, onChange) {
+  const picker = dialog.querySelector('#time-format-picker');
+  if (!picker) return;
+  const status = dialog.querySelector('.time-format-status');
+  picker.onchange = ({ target }) => {
+    status.textContent = selectTimeFormat(target.value) ? '' : t.timeFormatSaveFailed;
+    onChange();
+  };
 }
 
 export function attachListWidthPicker(dialog) {

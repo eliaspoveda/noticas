@@ -99,6 +99,9 @@ export const copy = {
   appearance: 'Appearance', themeSets: { light: 'Light themes', dark: 'Dark themes' },
   weekStart: 'Week starts on', weekStarts: { monday: 'Mon', sunday: 'Sun' },
   weekStartSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  timeFormat: 'Time format', timeFormats: { '12h': '12h', '24h': '24h' },
+  timeFormatNames: { '12h': '12-hour clock', '24h': '24-hour clock' }, timeFormatExamples: { '12h': '9:30 PM', '24h': '21:30' },
+  timeFormatSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   listWidth: 'List width', listWidths: { small: 'Small', normal: 'Normal', wide: 'Wide' },
   listWidthSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   colorThemes: {

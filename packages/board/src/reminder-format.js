@@ -1,6 +1,7 @@
 import { localDate, reminderMoment } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
+import { clockTime } from './time-format.js';
 
 /** @typedef {import('../../core/src/reminders.js').Reminder} Reminder */
 /** @typedef {import('../../core/src/reminders.js').ReminderRepeat} ReminderRepeat */
@@ -14,8 +15,7 @@ export const asDate = date => {
 const daysBetween = (a, b) => Math.round((asDate(b).getTime() - asDate(a).getTime()) / 86400000);
 
 /** @param {string} time */
-export const formatTime = time => reminderMoment({ date: '2000-01-01', time })
-  .toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+export const formatTime = time => clockTime(time);
 /** @param {string} date @param {Intl.DateTimeFormatOptions} options */
 export const formatDay = (date, options) => asDate(date).toLocaleDateString(undefined, options);
 /** @param {number} day Sunday is 0. @param {'long' | 'short' | 'narrow'} [width] */

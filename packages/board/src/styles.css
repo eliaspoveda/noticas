@@ -2521,13 +2521,13 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
   :is(.task-drag-ghost,.list-drag-ghost) { --drag-lift-scale:1 }
 }
-/* A dragged task or note has the same accent stroke as a dragged list instead of a shadow, just inside its card's edge,
-   and it fades as the card lands. */
-.drag-ghost.task-drag-ghost {
+/* A dragged task, note or sidebar category has the same accent stroke as a dragged list instead of a shadow, just
+   inside its edge, and it fades as it lands. */
+.drag-ghost:is(.task-drag-ghost,.category-tab) {
   --drag-shadow-transition:outline-color var(--duration-fast) var(--ease);
   box-shadow:none; outline:2px solid var(--accent); outline-offset:-2px
 }
-.drag-ghost.task-drag-ghost.drag-ghost-settling { outline-color:transparent }
+.drag-ghost:is(.task-drag-ghost,.category-tab).drag-ghost-settling { outline-color:transparent }
 @property --list-preview-progress {
   syntax:"<number>";
   inherits:false;

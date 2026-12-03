@@ -605,10 +605,11 @@ function refreshSyncStatus() {
   const announcement = needsReview ? `${message} Use ${t.reviewChanges} on the board.` : message;
   if (live.textContent !== announcement) live.textContent = announcement;
 }
-// Phones choose categories from the bar at the bottom; Android tablets from the title picker; wider screens from tabs.
+// Phones choose categories from the bar at the bottom; Android tablets from the title picker; wider screens from tabs,
+// with New category below them.
 function categoryPickerTrigger() {
   if (categoryBar?.shown()) return categoryBar.more;
-  return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-picker');
+  return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
 }
 function focusCategory(id = state.selectedId) {
   const tab = categoryBar?.shown() ? categoryBar.tab(id)
@@ -1486,6 +1487,13 @@ function syncSidebar() {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
   }
+  // New category shows its name beside its plus; collapsed, the plus names itself the way the tabs do. Its name
+  // stays its accessible name either way.
+  const add = document.querySelector('#desktop-category-add');
+  if (add) {
+    if (collapsed) add.dataset.tooltip = t.newCategory;
+    else delete add.dataset.tooltip;
+  }
 }
 
 function labelCategoryPanel() {
@@ -1697,7 +1705,6 @@ function showMenu(kind, id, trigger, point) {
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
-    if (trigger.id === 'desktop-category-picker') el.classList.add('category-options-menu');
     const showSelection = !id && compactCategories() && !fromBar;
     // The phone's bar hides the categories that don't fit behind its More; the sidebar shows every one.
     const hidden = fromBar ? categoryBar?.hiddenIds : null;
@@ -1712,7 +1719,7 @@ function showMenu(kind, id, trigger, point) {
     if (!id) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
-        + (showSelection || fromBar || trigger.id === 'desktop-category-picker' ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + (showSelection || fromBar ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
       markOverdueMenuRows(el);
     }
@@ -1741,7 +1748,12 @@ function showMenu(kind, id, trigger, point) {
     // List options holds only what acts on the list itself. On phones New list is the plus beside the tabs, and
     // the lists are reordered by holding a tab, so nothing here acts on the whole category.
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
+    // A category's own menu also leads to Manage categories, where they're reordered and given icons: the sidebar
+    // keeps that behind its pencil, which shows only on hover.
+    const manage = kind === 'category' ? button('category.manage', t.manageCategories, null, '',
+      'role="menuitem" aria-haspopup="dialog"') : '';
     el.innerHTML = button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs)
+      + manage
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + (list ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
@@ -2051,7 +2063,7 @@ function categoryNameDialog(id = null, returnTo) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
-  if (trigger.matches('#active-category,#desktop-category-picker') || categoryManager.contains(trigger)) {
+  if (trigger.matches('#active-category,#desktop-category-add') || categoryManager.contains(trigger)) {
     dialog.dataset.categoryTrigger = 'picker';
   }
   const input = dialog.querySelector('#category-title');
@@ -3781,7 +3793,7 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   listReorderDrag?.cancel();
-  const hadCategoryPicker = menu?.trigger.matches('#active-category, #desktop-category-picker, #category-bar-more');
+  const hadCategoryPicker = menu?.trigger.matches('#active-category, #category-bar-more');
   closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });

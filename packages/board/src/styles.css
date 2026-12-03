@@ -902,19 +902,36 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-icon { flex:none; width:18px; height:18px }
 .category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
 .category-picker-control:focus-visible { outline-offset:-2px }
-#desktop-category-picker { flex:none; min-width:44px; border-radius:0 }
-.category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color var(--duration-medium) ease }
-#desktop-category-picker[aria-expanded="true"],
-body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker { color:var(--ink) }
-#desktop-category-picker > svg { width:20px; height:20px }
-#app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
+/* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
+   (Android tablets), and in the desktop sidebar a row like the categories' own, with the pencil over its end. */
+.category-tab-actions { position:relative }
+.category-add-row {
+  flex:none; min-width:44px; padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
+  white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
+}
+.category-add-row::after { display:none }
+.category-add-row .category-tab-content { display:flex; justify-content:center; padding-inline:var(--space-2-5) }
+.category-add-row .category-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.category-add-row svg { width:18px; height:18px }
+.mouse-hover .category-add-row:hover,.category-add-row:active,body.category-editor-picker #desktop-category-add {
+  --hover-highlight-opacity:1; color:var(--ink)
+}
+body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
+.category-add-row:focus-visible { outline:none }
+:where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:2px solid var(--focus) }
+#desktop-category-manage { flex:none; color:var(--subtle) }
+/* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
+   it centres optically with the plus and the name. */
+#desktop-category-manage svg { width:18px; height:18px; translate:0 1px }
+#app:has(.board.drag-active) .category-tab-actions { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity var(--duration-medium) ease }
-  .mouse-hover #desktop-category-picker:hover { color:var(--ink) }
   body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
-  #desktop-category-picker { position:relative }
-  :where(body.has-category-tab-drag-ghost) #desktop-category-picker { transition:none }
-  #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
+  /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
+     categories leaves the sidebar quiet; a category's own menu also has Manage categories. */
+  #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
+  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
+  body.category-manager-open #desktop-category-manage { opacity:1 }
 }
 .category-panel {
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
@@ -1217,8 +1234,9 @@ input.list-title-input[type="text"] {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
 .list-tabs>.list-tab::after { width:auto }
-:is(#desktop-category-picker,#active-category)[aria-expanded="true"],
-body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
+#active-category[aria-expanded="true"],
+body:is(.category-manager-open,.category-editor-picker) #active-category,
+body.category-manager-open #desktop-category-manage,
 .category-tab[aria-expanded="true"],
 #category-bar-more[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
@@ -1766,8 +1784,6 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
 .list-sort-menu [role="menuitemradio"][aria-checked="false"]>svg { visibility:hidden }
-.category-options-menu { max-width:min(240px,calc(100vw - 16px)) }
-.category-options-menu button { font-size:var(--text-lg) }
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
@@ -3257,15 +3273,35 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     flex-direction:column; flex:0 1 auto; align-self:stretch; min-height:0; margin:0; padding:0;
     gap:var(--space-0-5); overflow:hidden auto; scrollbar-width:thin
   }
-  :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-1) 0 0 }
+  :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-0-5) 0 0 }
   :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
   :root:not([data-platform="android"]) .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
+  /* Names start where Search's, Collapse's and Settings' do, one control's width in from the row's edge: the icon's
+     column runs to there from inside the tab's 1px edge and its padding. */
+  :root:not([data-platform="android"]) .category-tab-content {
+    grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr); column-gap:0
+  }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
-  :root:not([data-platform="android"]) #desktop-category-picker { width:var(--sidebar-control-size); min-width:0 }
+  :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
+  :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
+  /* The name keeps clear of the pencil. The room is the name's, which narrows away as the sidebar collapses, so the
+     row never outgrows the collapsed column and the plus stays where the categories' icons are. */
+  :root:not([data-platform="android"]) .category-add-row .category-name {
+    position:static; width:auto; height:auto; clip-path:none;
+    padding-inline-end:calc(var(--sidebar-control-size) - var(--space-2-5))
+  }
+  /* The pencil covers the row's height, not the gap above it, so it centres on the row's plus and name. */
+  :root:not([data-platform="android"]) #desktop-category-manage {
+    position:absolute; inset-block-end:0; inset-inline-end:0; height:var(--sidebar-control-size)
+  }
+  /* Collapsed, New category is its plus alone, lined up with the categories' icons, and names itself in a tooltip;
+     the pencil goes, and Manage categories stays in each category's menu. */
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] #desktop-category-manage { display:none }
 
   /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it. Below the button
      sit the toggle and the account; the results open upward from there. */
@@ -3285,10 +3321,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease)
   }
   :root:not([data-platform="android"]) .task-search .search-field { clip-path:inset(0 100% 0 0); translate:-8px 0 }

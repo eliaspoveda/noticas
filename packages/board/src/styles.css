@@ -471,7 +471,7 @@ a { color:inherit; text-underline-offset:3px }
   animation:list-cleared-sweep 210ms 34ms linear both
 }
 .landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:var(--space-2) var(--space-1) 0 var(--space-2) }
-.landing-demo-list h3 { margin:0; font-size:var(--text-lg); font-weight:700 }
+.landing-demo-list h3 { margin:0; font-size:16px; font-weight:700 }
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
 .landing-demo-list:not(.landing-demo-notes) ul:has(li) { padding-block:var(--space-2); background:var(--surface) }
@@ -557,7 +557,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-notes ul { display:grid; gap:var(--space-2) }
 .landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
 .landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
-.landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0 }
+.landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0; font-size:var(--text-sm) }
 .landing-demo-completed { min-height:40px; margin:0; color:var(--muted); transform-origin:left center }
 .landing-demo-completed[hidden] { display:none }
 .landing-demo-completed svg { width:16px; height:16px }
@@ -581,9 +581,12 @@ a { color:inherit; text-underline-offset:3px }
 }
 @media (width > 960px) {
   .signin-landing { --landing-width:min(100%,1160px) }
-  .landing-layout { grid-template-columns:minmax(0,500px) minmax(0,1fr) }
-  /* Taller windows show more of each list. */
-  .landing-shot { height:clamp(420px,52vh,500px) }
+  /* The text and the board start a little below the header instead of floating in the middle of a tall window. */
+  .landing-layout { grid-template-columns:minmax(0,500px) minmax(0,1fr); margin:var(--space-8) auto auto }
+  /* The board fills the window's height below the header, leaving room for its controls and the footer, so taller
+     windows show more of each list. 320px is the page's padding, the header, the gap under it, the controls and the
+     footer. A zoomed page counts the window's height in its own, larger pixels. */
+  .landing-shot { height:clamp(420px,100dvh / var(--landing-zoom,1) - 320px,720px) }
 }
 /* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
    list. The headline grows; the points get larger type. */
@@ -591,16 +594,15 @@ a { color:inherit; text-underline-offset:3px }
   .signin-landing { --landing-width:min(100%,1520px) }
   .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
   .landing-headline { font-size:min(clamp(46px,3.6vw,68px),100cqi / 12.4) }
-  /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
-  .landing-shot { height:clamp(480px,54vh,600px) }
-  .landing-shot>* { zoom:1.15 }
+  /* The board is drawn at the app's own sizes, with room for wider lists. */
+  .landing-shot { --demo-list-width:280px }
   .landing-points { max-width:52ch; font-size:var(--text-xl) }
   .landing-points svg { margin-top:4px }
 }
 /* Very large screens draw the whole page bigger, as a 1920px-wide window would show it, instead of leaving it small in
    the middle. */
-@media (width > 2200px) { .signin-landing { zoom:1.25 } }
-@media (width > 2800px) { .signin-landing { zoom:1.5 } }
+@media (width > 2200px) { .signin-landing { --landing-zoom:1.25; zoom:var(--landing-zoom) } }
+@media (width > 2800px) { .signin-landing { --landing-zoom:1.5 } }
 .signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:0; font-size:var(--text-lg) }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }

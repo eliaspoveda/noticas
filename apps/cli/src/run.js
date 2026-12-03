@@ -1,0 +1,261 @@
+// The `noticas` command: reads its arguments, opens the workspace, runs the command and prints the result as JSON.
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { parseBackup, pendingReminders, serializeBackup } from '../../../packages/core/src/core.js';
+import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOut } from './account.js';
+import { execute, usages } from './commands.js';
+import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
+import { pick, shortIds } from './workspace.js';
+
+const BACKUPS_KEPT = 20;
+const OFFLINE = 'Noticas could not be reached.';
+
+const help = `Noticas from the command line. It signs in as one more of your devices and syncs the same encrypted workspace.
+
+Account
+  noticas login [--email <email>]     Sign in. The password is asked for, or read from standard input.
+  noticas logout                      Sign out and remove the workspace, its key and the backups from this computer.
+  noticas status                      Who is signed in, and whether the workspace is in sync.
+  noticas scope                       Which categories these commands can see.
+  noticas scope set <category>...     Limit them to some categories.
+  noticas scope all                   Let them see every category again.
+
+Workspace
+${usages.map(usage => `  noticas ${usage}`).join('\n')}
+  noticas backup [<file>]             Save a backup file that Noticas can restore.
+  noticas backup restore <file>       Replace the whole workspace with a backup.
+  noticas batch                       Run several commands as one change. Standard input is a JSON array of commands,
+                                      each an array of words: [["task","done","1a2b3c4d"],["task","delete","5e6f7a8b"]].
+                                      "--as <name>" on an add names the new ID, and later commands use it as "@name".
+
+Everything is named by its ID, shown by \`noticas show\`; the first characters are enough. Results are printed as JSON.
+A backup of the workspace is kept on this computer before every change (the last ${BACKUPS_KEPT}).`;
+
+// JSON with anything short kept on one line, so a list of tasks reads as one task per line.
+function format(value, indent = '') {
+  const inline = JSON.stringify(value);
+  if (value === null || typeof value !== 'object' || inline.length + indent.length <= 110) return inline;
+  const inner = `${indent}  `;
+  const parts = Array.isArray(value) ? value.map(entry => format(entry, inner))
+    : Object.entries(value).map(([name, entry]) => `${JSON.stringify(name)}: ${format(entry, inner)}`);
+  const [open, close] = Array.isArray(value) ? '[]' : '{}';
+  return `${open}\n${parts.map(part => inner + part).join(',\n')}\n${indent}${close}`;
+}
+
+const scopeFile = folder => join(folder, 'scope.json');
+const readScope = folder => readJSON(scopeFile(folder))?.categories ?? null;
+function writeScope(folder, categories) {
+  if (categories) writePrivateFile(scopeFile(folder), JSON.stringify({ categories }));
+  else rmSync(scopeFile(folder), { force: true });
+}
+
+function keepBackup(folder, workspace) {
+  const backups = privateFolder(join(folder, 'backups'));
+  writePrivateFile(join(backups, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`), serializeBackup(workspace));
+  for (const old of readdirSync(backups).filter(name => name.endsWith('.json')).sort().slice(0, -BACKUPS_KEPT)) rmSync(join(backups, old), { force: true });
+}
+
+const reminderSignature = workspace => JSON.stringify(pendingReminders(workspace).map(({ id, title, details, date, time }) => [id, title, details, date, time]));
+
+async function readAll(stream) {
+  let text = '';
+  for await (const chunk of stream) text += chunk;
+  return text;
+}
+
+// Asks on the terminal. A hidden answer is not echoed.
+function ask(io, question, hidden = false) {
+  const { stdin, stderr } = io;
+  return new Promise((resolve, reject) => {
+    let answer = '';
+    stderr.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    const finish = (error) => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off('data', read);
+      stderr.write('\n');
+      if (error) reject(error); else resolve(answer);
+    };
+    function read(chunk) {
+      for (const character of chunk) {
+        if (character === '\r' || character === '\n') return finish();
+        if (character === '\u0003' || character === '\u0004') return finish(new CommandError('Cancelled.'));
+        if (character === '\u007f' || character === '\b') {
+          if (answer && !hidden) stderr.write('\b \b');
+          answer = [...answer].slice(0, -1).join('');
+        } else if (character >= ' ') {
+          answer += character;
+          if (!hidden) stderr.write(character);
+        }
+      }
+    }
+    stdin.on('data', read);
+  });
+}
+
+async function login(folder, argv, io) {
+  const { values } = parseArgs({ args: argv, options: { email: { type: 'string' } } });
+  let { email } = values, password;
+  if (io.stdin.isTTY) {
+    email ??= await ask(io, 'Email: ');
+    password = await ask(io, 'Password: ', true);
+  } else {
+    if (!email) throw new CommandError('Give the account with --email when the password comes from standard input.');
+    password = (await readAll(io.stdin)).split(/\r?\n/, 1)[0];
+  }
+  const account = await signIn(folder, { email, password }, io);
+  return { signedIn: account.email, keyKeptIn: account.secrets === 'keyring' ? 'the desktop keyring' : join(folder, 'secrets.json') };
+}
+
+async function status(folder, io) {
+  const account = savedAccount(folder);
+  if (!account) return { signedIn: false, folder };
+  const result = { signedIn: account.email, server: account.supabaseUrl, folder, keyKeptIn: account.secrets === 'keyring' ? 'the desktop keyring' : 'a file in the folder' };
+  try {
+    const workspace = await openWorkspace(folder, io);
+    result.sync = workspace.state === 'synced' ? 'In sync' : `${OFFLINE} Using the copy saved on this computer.`;
+    const scope = readScope(folder);
+    if (scope) result.scope = workspace.workspace.categories.filter(category => scope.includes(category.id)).map(category => category.name);
+    await workspace.close();
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    result.sync = error.message;
+  }
+  return result;
+}
+
+// Saves a changed workspace, keeping a backup of the one it replaces.
+async function commit(folder, workspace, before, after, output) {
+  if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
+  keepBackup(folder, before);
+  const saved = await workspace.save(after);
+  if (saved === 'conflict') {
+    throw new CommandError('The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.');
+  }
+  const notes = [];
+  if (saved === 'offline') notes.push(`${OFFLINE} The change is saved on this computer and uploads with the next command.`);
+  else if (reminderSignature(before) !== reminderSignature(workspace.workspace) && !await workspace.publishReminders()) {
+    notes.push('The reminder times could not be sent to the server. They are sent again when Noticas is next opened on a device.');
+  }
+  return notes.length && output && typeof output === 'object' && !Array.isArray(output) ? { ...output, sync: notes.join(' ') } : output;
+}
+
+async function withWorkspace(folder, io, run) {
+  const workspace = await openWorkspace(folder, io);
+  try {
+    if (!workspace.hasWorkspace) throw new CommandError(`${OFFLINE} The workspace has not been downloaded to this computer yet.`);
+    if (workspace.state !== 'synced') io.stderr.write(`noticas: ${OFFLINE} This is the copy saved on this computer.\n`);
+    return await run(workspace);
+  } finally {
+    await workspace.close();
+  }
+}
+
+function scopeCommand(folder, argv, io) {
+  const [action, ...references] = argv;
+  return withWorkspace(folder, io, async workspace => {
+    const { categories } = workspace.workspace;
+    if (action === 'all' && !references.length) writeScope(folder, null);
+    else if (action === 'set' && references.length) {
+      writeScope(folder, [...new Set(references.map(reference => pick(categories.map(category => ({ id: category.id })), reference, 'category').id))]);
+    } else if (action !== undefined) throw new CommandError('Usage: noticas scope [set <category>... | all]');
+    const scope = readScope(folder);
+    const id = shortIds(workspace.workspace);
+    const describe = category => ({ id: id(category.id), name: category.name });
+    return scope ? { limitedTo: categories.filter(category => scope.includes(category.id)).map(describe) }
+      : { limitedTo: null, categories: categories.map(describe) };
+  });
+}
+
+function backupCommand(folder, argv, io) {
+  const restoring = argv[0] === 'restore';
+  if (argv.length > (restoring ? 2 : 1) || (restoring && argv.length < 2)) throw new CommandError('Usage: noticas backup [<file>] | noticas backup restore <file>');
+  return withWorkspace(folder, io, async workspace => {
+    // A backup is the whole workspace, which a limited CLI may not read or replace.
+    if (readScope(folder)) throw new CommandError('Backups hold every category. Run `noticas scope all` first.');
+    if (!restoring) {
+      const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      writeFileSync(file, serializeBackup(workspace.workspace), { mode: 0o600 });
+      return { saved: file };
+    }
+    let restored;
+    try { restored = parseBackup(readFileSync(resolve(argv[1]), 'utf8')); }
+    catch (error) { throw new CommandError(error.code === 'ENOENT' ? `There is no file at ${resolve(argv[1])}.` : error.message); }
+    return commit(folder, workspace, workspace.workspace, restored, { restored: true });
+  });
+}
+
+function workspaceCommands(folder, lines, io, batch) {
+  return withWorkspace(folder, io, async workspace => {
+    const before = workspace.workspace;
+    const savedScope = readScope(folder);
+    const context = { scope: savedScope && [...savedScope], names: new Map() };
+    let state = before;
+    const outputs = [];
+    lines.forEach((line, index) => {
+      try {
+        const result = execute(state, line, context);
+        state = result.state;
+        outputs.push(result.output);
+      } catch (error) {
+        if (batch && error instanceof CommandError) throw new CommandError(`Command ${index + 1} (${line.join(' ')}): ${error.message} Nothing was changed.`);
+        throw error;
+      }
+    });
+    const output = batch ? outputs : outputs[0];
+    if (state === before) return output;
+    const result = await commit(folder, workspace, before, state, batch ? { results: outputs } : output);
+    if (context.scope && context.scope.length !== savedScope.length) writeScope(folder, context.scope);
+    return result;
+  });
+}
+
+async function batchCommand(folder, io) {
+  let lines;
+  try { lines = JSON.parse(await readAll(io.stdin)); } catch { lines = null; }
+  if (!Array.isArray(lines) || !lines.length || !lines.every(line => Array.isArray(line) && line.length && line.every(word => typeof word === 'string'))) {
+    throw new CommandError('Standard input must be a JSON array of commands, each an array of words, such as [["task","done","1a2b3c4d"]].');
+  }
+  return workspaceCommands(folder, lines, io, true);
+}
+
+/**
+ * Runs one `noticas` command line.
+ * @param {string[]} argv
+ * @param {{ stdin?: any, stdout?: any, stderr?: any, env?: NodeJS.ProcessEnv, connect?: any }} [io] tests pass their own
+ * @returns {Promise<number>} the exit code
+ */
+export async function main(argv, io = {}) {
+  io = { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr, env: process.env, ...io };
+  const print = value => io.stdout.write(`${typeof value === 'string' ? value : format(value)}\n`);
+  const [command, ...rest] = argv;
+  if (!command || command === 'help' || command === '--help' || command === '-h') {
+    print(help);
+    return 0;
+  }
+  let release;
+  try {
+    const folder = privateFolder(homeFolder(io.env));
+    serverConfig(io.env);
+    release = await lockFolder(folder);
+    if (command === 'login') print(await login(folder, rest, io));
+    else if (command === 'logout') print({ signedOut: await signOut(folder, io) });
+    else if (command === 'status') print(await status(folder, io));
+    else if (command === 'scope') print(await scopeCommand(folder, rest, io));
+    else if (command === 'backup') print(await backupCommand(folder, rest, io));
+    else if (command === 'batch') print(await batchCommand(folder, io));
+    else if (command === 'sync' && !rest.length) print(await withWorkspace(folder, io, async workspace => ({ sync: workspace.state === 'synced' ? 'In sync' : OFFLINE })));
+    else print(await workspaceCommands(folder, [argv], io, false));
+    return 0;
+  } catch (error) {
+    if (!(error instanceof CommandError) && error?.code !== 'ERR_PARSE_ARGS_UNKNOWN_OPTION') throw error;
+    io.stderr.write(`noticas: ${error.message}\n`);
+    return 1;
+  } finally {
+    release?.();
+  }
+}

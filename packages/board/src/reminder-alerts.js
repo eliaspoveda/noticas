@@ -1,4 +1,6 @@
-import { reminderMoment } from './core.js';
+import { pendingReminders } from './core.js';
+
+export { pendingReminders };
 
 // Upcoming reminders for open tasks. Android schedules them with the system so they arrive
 // while the app is closed. A browser without web push shows them from an open tab. With web push
@@ -13,20 +15,6 @@ let latest = [];
 /** @type {((reminders: { id: string, title: string, details: string, date: string, time: string }[]) => void) | null} */
 let nativeSchedule = null;
 let onDue = () => {};
-
-export function pendingReminders(state) {
-  const reminders = [];
-  for (const category of state.categories) {
-    for (const list of category.lists) {
-      for (const task of list.tasks) {
-        if (task.done || !task.reminder) continue;
-        const { date, time } = task.reminder;
-        reminders.push({ id: task.id, title: task.title, details: task.details, date, time: time ?? '', at: reminderMoment(task.reminder).getTime() });
-      }
-    }
-  }
-  return reminders.sort((a, b) => a.at - b.at);
-}
 
 const keyOf = reminder => `${reminder.id}@${reminder.date}T${reminder.time}`;
 

@@ -52,6 +52,25 @@ export function reminderMoment({ date, time = DEFAULT_REMINDER_TIME }) {
   return new Date(year, month - 1, day, hours, minutes);
 }
 
+/**
+ * Upcoming reminders for open tasks, soonest first.
+ * @param {{ categories: { lists: { tasks: any[] }[] }[] }} state
+ * @returns {{ id: string, title: string, details: string, date: string, time: string, at: number }[]}
+ */
+export function pendingReminders(state) {
+  const reminders = [];
+  for (const category of state.categories) {
+    for (const list of category.lists) {
+      for (const task of list.tasks) {
+        if (task.done || !task.reminder) continue;
+        const { date, time } = task.reminder;
+        reminders.push({ id: task.id, title: task.title, details: task.details, date, time: time ?? '', at: reminderMoment(task.reminder).getTime() });
+      }
+    }
+  }
+  return reminders.sort((a, b) => a.at - b.at);
+}
+
 /** Adds months, keeping the start's day where the month has it. @param {string} start @param {number} months */
 function addMonths(start, months) {
   const [year, month, day] = start.split('-').map(Number);

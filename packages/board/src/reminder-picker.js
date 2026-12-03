@@ -3,6 +3,7 @@ import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
 import { weekStart as chosenWeekStart } from './week-start.js';
+import { phoneLayout } from './platform.js';
 
 const pad = n => String(n).padStart(2, '0');
 const dateFromParts = (year, month, day) => `${year}-${pad(month)}-${pad(day)}`;
@@ -464,7 +465,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
 
   function position() {
     // Narrow screens center the panel over a dimmed page, like a dialog.
-    const anchored = matchMedia('(width > 720px)').matches && trigger.isConnected;
+    const anchored = !matchMedia(phoneLayout).matches && trigger.isConnected;
     dialog.classList.toggle('is-anchored', anchored);
     if (!anchored) { dialog.style.left = dialog.style.top = ''; return; }
     const rect = trigger.getBoundingClientRect();

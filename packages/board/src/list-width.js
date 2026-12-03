@@ -1,5 +1,5 @@
 // How wide lists are on screens wider than a phone. Phones always show one full-width list, so the choice only applies above
-// the 720px breakpoint in styles.css. It is kept per device, like the week start: a wide monitor suits wider lists, a laptop may not.
+// the phone layout breakpoint in styles.css (platform.js phoneLayout). It is kept per device, like the week start: a wide monitor suits wider lists, a laptop may not.
 // v1 stored the old names, where 'wide' meant today's Normal, so its choices are left behind rather than misread.
 // Small is the default: it fits more lists side by side on a laptop.
 const key = 'noticas.list-width.v2';

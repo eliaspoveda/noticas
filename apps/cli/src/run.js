@@ -11,6 +11,8 @@ import { pick, shortIds } from './workspace.js';
 
 const BACKUPS_KEPT = 20;
 const OFFLINE = 'Noticas could not be reached.';
+const LIMIT = 'To limit them to some categories, run `noticas scope` to see the categories and `noticas scope set <category>...` to choose.';
+const CHANGE_LIMIT = 'Choose others with `noticas scope set <category>...`, or lift the limit with `noticas scope all`.';
 
 const help = `Noticas from the command line. It signs in as one more of your devices and syncs the same encrypted workspace.
 
@@ -111,7 +113,11 @@ async function login(folder, argv, io) {
     password = (await readAll(io.stdin)).split(/\r?\n/, 1)[0];
   }
   const account = await signIn(folder, { email, password }, io);
-  return { signedIn: account.email, keyKeptIn: account.secrets === 'keyring' ? 'the desktop keyring' : join(folder, 'secrets.json') };
+  return {
+    signedIn: account.email, keyKeptIn: account.secrets === 'keyring' ? 'the desktop keyring' : join(folder, 'secrets.json'),
+    // Signing in is the one moment everyone passes through, so the choice is offered here.
+    canSee: `Commands and AI agents on this computer can now read and change your whole workspace. ${LIMIT}`,
+  };
 }
 
 async function status(folder, io) {
@@ -122,7 +128,9 @@ async function status(folder, io) {
     const workspace = await openWorkspace(folder, io);
     result.sync = workspace.state === 'synced' ? 'In sync' : `${OFFLINE} Using the copy saved on this computer.`;
     const scope = readScope(folder);
-    if (scope) result.scope = workspace.workspace.categories.filter(category => scope.includes(category.id)).map(category => category.name);
+    result.canSee = scope
+      ? `Only these categories: ${workspace.workspace.categories.filter(category => scope.includes(category.id)).map(category => category.name).join(', ') || 'none that still exist'}. ${CHANGE_LIMIT}`
+      : `The whole workspace. ${LIMIT}`;
     await workspace.close();
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
@@ -169,8 +177,9 @@ function scopeCommand(folder, argv, io) {
     const scope = readScope(folder);
     const id = shortIds(workspace.workspace);
     const describe = category => ({ id: id(category.id), name: category.name });
-    return scope ? { limitedTo: categories.filter(category => scope.includes(category.id)).map(describe) }
-      : { limitedTo: null, categories: categories.map(describe) };
+    // The other categories are named too, so that the person can choose them without lifting the limit first.
+    return scope ? { limitedTo: categories.filter(category => scope.includes(category.id)).map(describe), otherCategories: categories.filter(category => !scope.includes(category.id)).map(describe), how: CHANGE_LIMIT }
+      : { limitedTo: null, categories: categories.map(describe), how: LIMIT };
   });
 }
 

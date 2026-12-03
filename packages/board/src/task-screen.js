@@ -163,6 +163,31 @@ export function showTaskScreen({
     return true;
   }
 
+  // While subtasks are added one after another, the line being typed in stays in sight with room to spare below
+  // it, clear of the panel's faded bottom edge and of a keyboard laid over the page. New lines grow in and the
+  // keyboard slides up after the line is chosen, so the panel follows each change in size while the person is
+  // still adding subtasks.
+  let subtaskLine = null;
+  // The line itself has focus, or the one above it while a typed subtask adds the line below.
+  const addingAt = row => row.contains(document.activeElement)
+    || Boolean(row.previousElementSibling?.matches('li') && row.previousElementSibling.contains(document.activeElement));
+  function revealSubtaskLine(row = subtaskLine) {
+    subtaskLine = row;
+    const panel = row?.closest('.task-screen-panel');
+    if (!panel || !row.isConnected || row.hidden || !addingAt(row)) return;
+    const viewport = window.visualViewport;
+    const lift = parseFloat(dialog.style.getPropertyValue('--keyboard-lift')) || 0;
+    let bottom = panel.getBoundingClientRect().bottom;
+    if (viewport) bottom = Math.min(bottom, viewport.offsetTop + viewport.height - lift);
+    const room = Math.max(32, parseFloat(getComputedStyle(panel).paddingBottom) || 0);
+    const overflow = row.getBoundingClientRect().bottom + room - bottom;
+    if (overflow > 0) panel.scrollTop += overflow;
+  }
+  const subtaskResize = new ResizeObserver(() => revealSubtaskLine());
+  subtaskResize.observe(subtasks);
+  window.visualViewport?.addEventListener('resize', () => revealSubtaskLine(), { signal });
+  signal.addEventListener('abort', () => subtaskResize.disconnect(), { once: true });
+
   function addSubtaskRow(subtask, { animate = false } = {}) {
     const row = document.createElement('li');
     row.className = spareSubtask ? 'task-screen-subtask task-screen-subtask-prompt' : 'task-screen-subtask';
@@ -196,20 +221,26 @@ export function showTaskScreen({
       if (!commitTitle()) return;
       if (spareSubtask) {
         const next = row.nextElementSibling?.querySelector('textarea');
-        if (next && field.value) focusSubtaskInput(next);
-        else field.blur();
+        if (next && field.value) {
+          focusSubtaskInput(next);
+          revealSubtaskLine(next.closest('li'));
+        } else field.blur();
       } else if (!row.nextElementSibling && subtaskParentId) {
         addSubtask.hidden = true;
         draftRow.hidden = false;
         if (!autoSize) resizeTaskInput(draft);
         focusSubtaskInput(draft);
+        revealSubtaskLine(draftRow);
       } else field.blur();
     }, { signal });
     if (spareSubtask) {
       field.addEventListener('input', () => {
         // The keyboard's Enter key reads Next while there's a subtask to add.
         field.enterKeyHint = field.value.trim() ? 'next' : 'done';
-        if (!row.nextElementSibling && field.value.trim()) addSubtaskRow(blankSubtask(), { animate: true });
+        if (!row.nextElementSibling && field.value.trim()) {
+          addSubtaskRow(blankSubtask(), { animate: true });
+          revealSubtaskLine(subtasks.lastElementChild);
+        }
       }, { signal });
     }
     check?.addEventListener('change', () => {
@@ -256,7 +287,7 @@ export function showTaskScreen({
     }
     if (keepOpen && title) {
       clearDraft();
-      draftRow.scrollIntoView({ block: 'nearest' });
+      revealSubtaskLine(draftRow);
     } else closeDraft();
     return true;
   }
@@ -422,6 +453,7 @@ export function showTaskScreen({
     draftRow.hidden = false;
     if (!autoSize) resizeTaskInput(draft);
     draft.focus();
+    revealSubtaskLine(draftRow);
   }, { signal });
   draft.addEventListener('blur', () => commitDraft(), { signal });
   // The keyboard's Enter key reads Next while there's a subtask to add.

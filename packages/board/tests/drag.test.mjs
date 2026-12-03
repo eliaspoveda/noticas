@@ -212,7 +212,7 @@ test('holding a dragged list over a category tab opens it and the new board take
     firstElementChild: { getBoundingClientRect: () => ({ bottom: 60 }) } };
   const opened = [];
   const drops = [];
-  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, style: { flexDirection: 'row' }, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
     onCategoryOpen(id, carried) { opened.push({ id, carried }); return true; },
     onCategoryDrop: (...args) => drops.push(args) });
   f.doc.elementFromPoint = (x, y) => y < 100 ? tab : null;
@@ -247,7 +247,7 @@ test('releasing a dragged list over a category tab moves it there without openin
     firstElementChild: { getBoundingClientRect: () => ({ bottom: 60 }) } };
   const opened = [];
   const drops = [];
-  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+  const f = fixture({ reduced: true, categoryStrip: { contains: element => element === tab, style: { flexDirection: 'row' }, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
     onCategoryOpen(id) { opened.push(id); return true; }, onCategoryDrop: (...args) => drops.push(args.slice(0, 2)) });
   f.doc.elementFromPoint = (x, y) => y < 100 ? tab : null;
   try {
@@ -266,7 +266,7 @@ test('a list carried into a category and released over that category\'s own tab 
     closest(selector) { return selector.startsWith('.category-tab[aria-selected="true"]') ? this : null; } };
   const drops = [];
   const f = fixture({ reduced: true,
-    categoryStrip: { contains: element => element === openTab, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
+    categoryStrip: { contains: element => element === openTab, style: { flexDirection: 'row' }, getBoundingClientRect: () => ({ left: 0, right: 640, top: 0, bottom: 100 }) },
     onCarriedDrop(carried, index) { drops.push([carried.listId, index]); return { element: f.board.children[0], batch: [] }; } });
   f.doc.elementFromPoint = (x, y) => y < 100 ? openTab : null;
   try {

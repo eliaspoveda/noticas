@@ -1,4 +1,4 @@
-import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
 import {
   CATEGORY_HOVER_DELAY, categoryTargetAt, copyForStack, createCategoryHover, fadeStack, followStack, landStack, liftStack,
   removeStack, returnStack,
@@ -359,7 +359,9 @@ export function attachTaskDrag({
     const strip = categoryStrip?.offsetParent && categoryStrip.getBoundingClientRect();
     if (strip?.height) {
       const width = parseFloat(ghost.style.width) || ghost.offsetWidth;
-      const preview = categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, target: drag.hover.tab });
+      const preview = categoryPreviewTransform({
+        x, y, offsetX, offsetY, width, strip, beside: stripRunsDown(categoryStrip), target: drag.hover.tab,
+      });
       ghost.style.setProperty('--list-preview-progress', preview.progress);
       ghost.style.transform = preview.transform;
     } else ghost.style.transform = liftedDragTransform(x - offsetX, y - offsetY, offsetX, offsetY);

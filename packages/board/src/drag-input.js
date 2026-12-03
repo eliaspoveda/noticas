@@ -133,7 +133,13 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
 // Over the category tabs a dragged card shrinks so the tabs stay readable, and it never rises over the tab row:
 // it waits just below the tabs, or just below the pill of the tab it would drop on. The ghost's
 // --list-preview-progress (set to the returned progress) eases between the lifted and the compact size.
-export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, target }) {
+// Whether a strip of category tabs runs down the page, as in the desktop sidebar, rather than across it. Its layout
+// says so, not its shape: a sidebar with only a category or two is wider than it is tall.
+export function stripRunsDown(element) {
+  return getComputedStyle(element).flexDirection.startsWith('column');
+}
+
+export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, beside, target }) {
   const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
   const progress = 'var(--list-preview-progress)';
   const compactScale = .72;
@@ -145,7 +151,6 @@ export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip,
   const liftedLeft = `(${left}px + ${offsetX}px * (1 - ${lift}))`;
   // Tabs in a row above the board hold the card below them; tabs in a sidebar hold it beside them, so the tab
   // being aimed at stays in sight.
-  const beside = strip.height > strip.width;
   const edge = target?.firstElementChild.getBoundingClientRect();
   const minLeft = beside ? (edge ? edge.right : strip.right) + 4 : -1e5;
   const previewLeft = `max(${minLeft}px, ${liftedLeft} * (1 - ${progress}) + ${compactLeft}px * ${progress})`;

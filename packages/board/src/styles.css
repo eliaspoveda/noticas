@@ -534,16 +534,6 @@ a { color:inherit; text-underline-offset:3px }
    warms toward the accent, then fades. */
 /* A subtask sits under its parent with its box below the parent's title, as on the board. */
 .landing-demo-subtask { padding-inline-start:calc(var(--space-2) + 30px) }
-/* A finished family (.task-cheer and .task-family-done on the board): the other subtasks pop their ticks in turn on
-   their plucks, then the parent ticks on the chord as its row glows in the accent. */
-.landing-demo-task.completing.cheer .landing-demo-box { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
-.landing-demo-task.completing.cheer .landing-demo-box path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
-.landing-demo-task.completing.family-done { animation:landing-demo-family 1000ms ease-out }
-@keyframes landing-demo-family {
-  0% { background-color:transparent }
-  18% { background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
-  100% { background-color:transparent }
-}
 .landing-demo-draft { background:var(--hover-highlight) }
 .landing-demo-task.added { animation:landing-demo-added 420ms ease-out }
 .landing-demo-task.added .landing-demo-box { animation:task-added-pop 200ms var(--ease) }
@@ -1262,6 +1252,23 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   inset-inline:-1px
 }
 .task:not(.task-edit-panel)>.task-highlight { inset-block:-1px }
+/* The first open task's highlight reaches up to its card's top edge, and the last open or completed task's down to
+   its card's bottom edge, across the card's padding. The reach is drawn beside the highlight, which keeps the row's
+   own size, because a dropped task lands on its highlight's box. */
+.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))>.task-highlight::before,
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))>.task-highlight::after {
+  content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; pointer-events:none
+}
+.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))>.task-highlight::before { bottom:100% }
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))>.task-highlight::after { top:100% }
+/* The row also takes the pointer across that reach, so hovering or clicking the card's edge is hovering or clicking
+   the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
+.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))::before,
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))::after {
+  content:''; position:absolute; inset-inline:-1px; height:calc(var(--space-2) + 1px)
+}
+.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))::before { bottom:100% }
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))::after { top:100% }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
@@ -1392,8 +1399,9 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
     calc(var(--list-inset) + var(--task-drag-gutter-end));
-  /* The ghost sits inside the source row's top and bottom borders. */
-  padding-block:calc(var(--task-row-padding) - 1px);
+  /* The ghost takes its row's highlight box, which reaches 1px past the row's padding, so its content starts 1px further
+     in than the row's padding, whatever width the row's border rounds to on the screen. */
+  border-block-width:0; padding-block:calc(var(--task-row-padding) + 1px);
   min-height:0
 }
 .task.task-drag-ghost[data-parent-task] {
@@ -1403,15 +1411,20 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .task-drag-ghost { background-color:var(--surface) }
 .task-drag-ghost.mouse-drag::before {
   content:''; position:absolute; inset:0; z-index:-1;
-  border-radius:inherit; background:var(--hover-highlight)
+  border-radius:inherit; background:var(--hover-highlight); transition:top var(--task-landing),bottom var(--task-landing)
 }
 /* Finish fading the mouse feedback before revealing an unhovered row. */
 :where(body:not(:has(.task-drop-placeholder:hover))) .task-drag-ghost.mouse-drag.drag-ghost-settling {
   --task-drag-hover-opacity:0
 }
 .task-drag-ghost.mouse-drag.drag-ghost-settling::before {
-  opacity:var(--task-drag-hover-opacity,1); transition:opacity var(--duration-quick) var(--ease)
+  opacity:var(--task-drag-hover-opacity,1);
+  transition:opacity var(--duration-quick) var(--ease),top var(--task-landing),bottom var(--task-landing)
 }
+/* Landing first or last in its card, the card's highlight grows the row's reach to the card's edge as it lands. */
+.task-drag-ghost { --task-landing:160ms cubic-bezier(.25,0,.3,1) }
+.task-drag-ghost.mouse-drag.task-drag-reach-start::before { top:calc(-1 * var(--space-2)) }
+.task-drag-ghost.mouse-drag.task-drag-reach-end::before { bottom:calc(-1 * var(--space-2)) }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   .task-drag-ghost.mouse-drag.drag-ghost-settling .task-title>.icon-button {
     opacity:var(--task-drag-hover-opacity,1); transition:opacity var(--duration-quick) var(--ease)
@@ -1539,25 +1552,6 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   0% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
 }
-/* Finishing a parent's last open subtask completes the parent. Its other subtasks, in Completed, pop their ticks
-   in turn from the top, each on a rising pluck, then the parent ticks on a chord as its row glows in the accent.
-   Each delay is --cheer-delay, set by cheerFamily in app.js; keep in step with the family sound in sounds.js. */
-.task-cheer .task-check>span { animation:task-cheer-pop 260ms var(--cheer-delay) var(--ease) backwards }
-.task-cheer .task-check path { animation:task-cheer-tint 420ms var(--cheer-delay) ease-out backwards }
-.task-family-done>.task-highlight { animation:family-done-glow 1000ms var(--cheer-delay) ease-out backwards }
-@keyframes task-cheer-pop {
-  0%,100% { transform:scale(1) }
-  35% { transform:scale(1.22) }
-}
-@keyframes task-cheer-tint {
-  0%,100% { stroke:var(--accent) }
-  30% { stroke:color-mix(in srgb,var(--accent) 55%,white) }
-}
-/* No end frame: the highlight eases into whatever it rests at. */
-@keyframes family-done-glow {
-  0% { opacity:0 }
-  18% { opacity:1; background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
-}
 /* The last open task in a list is done. From --check-release a band of accent light crosses the list's cards, in
    step with the rising notes of the cleared sound, then fades at their far edge as each card's border and surface
    glow on the last note (34ms + 3 × 70ms). The cards are its open tasks, while the last one waits to move, and its
@@ -1631,13 +1625,17 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   .task-title:dir(rtl) { --task-title-fade-direction:to left }
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child) .task-title>[data-action="task.menu"] {
+  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child,.task-drop-placeholder) .task-title>[data-action="task.menu"] {
   /* Start from zero opacity when the drag preview disappears. */
   visibility:hidden; opacity:0; transition:none
 }
 @media (hover:hover) and (not (any-pointer:coarse)) {
   .task-title>.icon-button {
     transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+  }
+  /* A row's buttons show and hide with its hover highlight, at once, so passing quickly over rows leaves no trail. */
+  :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button {
+    transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
   }
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
@@ -1647,6 +1645,9 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
     .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
   :where(.mouse-hover :is(.scrolling,.layout-settling)) .task:not(.task-editing):hover:not(:focus-within)
     .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+  /* Under the landing card, the row's buttons already show as the card's do, so they don't fade again once it's gone. */
+  :where(body.has-task-drag-ghost) .task.task-drop-placeholder .task-title>.icon-button { opacity:0; transition:none }
+  :where(body.has-task-drag-ghost) .task.task-drop-placeholder:hover .task-title>.icon-button { opacity:1 }
 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }

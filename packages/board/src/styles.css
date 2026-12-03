@@ -2493,6 +2493,9 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
 .list.drag-ghost { transform-origin:top left; transition:--list-preview-progress var(--duration-medium) var(--ease),var(--drag-shadow-transition) }
+/* A list is clear between its header and its cards, so a dragged one carries the page with it: the gaps between its
+   cards would otherwise show the lists it passes over. */
+.list.drag-ghost { background:var(--paper) }
 @property --drag-lift-scale {
   syntax:"<number>";
   inherits:false;

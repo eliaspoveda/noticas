@@ -4,7 +4,7 @@
 // Actions that change the workspace or open a surface whose only purpose is changing it.
 const staleEditActions = new Set([
   'category.add', 'category.rename', 'category.delete', 'category.manage',
-  'list.add', 'list.rename', 'list.reorder', 'list.menu', 'list.set-sort', 'list.move-picker',
+  'list.add', 'list.rename', 'list.menu', 'list.set-sort', 'list.move-picker',
   'list.move-to-category', 'list.delete', 'list.delete-completed', 'list.undo-move', 'task.undo-move',
   'task.add', 'task.menu', 'task.screen-menu', 'task.delete', 'task.open', 'task.reminder',
   'task.inline', 'task.toggle', 'task.subtask.add',

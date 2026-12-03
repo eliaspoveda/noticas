@@ -43,7 +43,7 @@ The app can read the workspace and change it. It can't sign in or out, change wh
 
 ## What an agent can see
 
-An agent you give this to can read and change your whole workspace. To limit it to some categories:
+An agent you give this to can read and change your whole workspace. `noticas login` and `noticas status` tell you so, and how to change it. To limit it to some categories:
 
 ```sh
 noticas scope                     # the categories and their IDs

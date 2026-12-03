@@ -92,7 +92,10 @@ test('signing in downloads the workspace, and a change reaches another device', 
   const cloud = await server();
   const first = device(t, cloud), second = device(t, cloud);
   assert.match((await first.run(['show'])).err, /not signed in/);
-  assert.deepEqual((await first.login()).json.signedIn, email);
+  const signedIn = (await first.login()).json;
+  assert.equal(signedIn.signedIn, email);
+  // Signing in says what agents can now reach and how to narrow it.
+  assert.match(signedIn.canSee, /whole workspace.*noticas scope set/);
   // A new account starts with the same categories as in the app.
   const { categories } = (await first.run(['show'])).json;
   assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work', 'Ideas']);
@@ -239,7 +242,14 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   const computer = device(t, cloud);
   await computer.login();
   const [personal, work] = (await computer.run(['show'])).json.categories;
-  assert.deepEqual((await computer.run(['scope', 'set', work.id])).json, { limitedTo: [{ id: work.id, name: 'Work' }] });
+  // Before any limit, status and scope both say that everything is in reach and how to change that.
+  assert.match((await computer.run(['status'])).json.canSee, /^The whole workspace\. .*noticas scope set/);
+  assert.match((await computer.run(['scope'])).json.how, /noticas scope set/);
+  const limited = (await computer.run(['scope', 'set', work.id])).json;
+  assert.deepEqual(limited.limitedTo, [{ id: work.id, name: 'Work' }]);
+  assert.match(limited.how, /noticas scope all/);
+  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal', 'Ideas']);
+  assert.match((await computer.run(['status'])).json.canSee, /^Only these categories: Work\. .*noticas scope all/);
   assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work']);
   assert.equal((await computer.run(['show', personal.id])).code, 1);
   assert.match((await computer.run(['backup'])).err, /scope all/);

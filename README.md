@@ -69,7 +69,7 @@ noticas help                  # every command
 - Each command downloads the workspace, makes its change and uploads it. A change made on another device at the same moment is combined with it as the apps do. If the two can't be combined, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.
 - Deleting moves things to the app's trash (`noticas trash`, `noticas restore`). Before every change, a backup the app can restore is saved in the CLI's folder; the last 20 are kept.
-- `noticas scope set <category>...` limits the commands to some categories. The CLI enforces this itself: the key on the computer still opens the whole workspace.
+- `noticas scope set <category>...` limits the commands to some categories. The CLI enforces this itself: the key on the computer still opens the whole workspace. Signing in, `noticas status` and `noticas scope` all say what is in reach and how to change it.
 - The key and the session are kept in the desktop keyring on Linux when there is one, and otherwise in a file only the user can read. The workspace copy and the backups are files in the CLI's folder, readable as they are, like the browser's copy. `noticas logout` removes all of it. `noticas status` shows the folder; `NOTICAS_HOME` moves it.
 - Account changes (email, password, recovery code, deleting the account) stay in the apps.
 

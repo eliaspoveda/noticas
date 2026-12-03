@@ -6,6 +6,7 @@ import { parseBackup, pendingReminders, serializeBackup } from '../../../package
 import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOut } from './account.js';
 import { execute, usages } from './commands.js';
 import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
+import { serve } from './mcp.js';
 import { pick, shortIds } from './workspace.js';
 
 const BACKUPS_KEPT = 20;
@@ -28,6 +29,8 @@ ${usages.map(usage => `  noticas ${usage}`).join('\n')}
   noticas batch                       Run several commands as one change. Standard input is a JSON array of commands,
                                       each an array of words: [["task","done","1a2b3c4d"],["task","delete","5e6f7a8b"]].
                                       "--as <name>" on an add names the new ID, and later commands use it as "@name".
+
+  noticas mcp                         Serve these commands to an AI app over the Model Context Protocol.
 
 Everything is named by its ID, shown by \`noticas show\`; the first characters are enough. Results are printed as JSON.
 A backup of the workspace is kept on this computer before every change (the last ${BACKUPS_KEPT}).`;
@@ -223,6 +226,27 @@ async function batchCommand(folder, io) {
   return workspaceCommands(folder, lines, io, true);
 }
 
+// Serves AI apps. Each request takes the folder for itself, as a command typed in a terminal does, so the two can
+// be used side by side.
+async function mcpCommand(io) {
+  const folder = privateFolder(homeFolder(io.env));
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  await serve({
+    input: io.stdin, output: io.stdout, version,
+    async run(lines, batch) {
+      let notice = '';
+      let release;
+      try {
+        release = await lockFolder(folder);
+        const output = await workspaceCommands(folder, lines, { ...io, stderr: { write: text => { notice += text; } } }, batch);
+        return { text: [notice.trim(), format(output)].filter(Boolean).join('\n'), failed: false };
+      } finally {
+        release?.();
+      }
+    },
+  });
+}
+
 /**
  * Runs one `noticas` command line.
  * @param {string[]} argv
@@ -235,6 +259,10 @@ export async function main(argv, io = {}) {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help' || command === '-h') {
     print(help);
+    return 0;
+  }
+  if (command === 'mcp' && !rest.length) {
+    await mcpCommand(io);
     return 0;
   }
   let release;

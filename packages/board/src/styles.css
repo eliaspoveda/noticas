@@ -1211,11 +1211,15 @@ input.list-title-input[type="text"] {
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip.beside { padding:0 0 0 var(--space-3) }
+/* A tooltip is a small floating panel like the menus and toasts: the panel's colour inside the accent ring. */
 .control-tooltip>span {
-  display:block; padding:var(--space-1-5) var(--space-2-5); border:1px solid var(--line);
-  border-radius:0; background:var(--hover); color:var(--ink);
-  font-size:var(--text-sm); line-height:1.2; overflow-wrap:anywhere
+  display:block; padding:var(--space-1-5) var(--space-3); border-radius:var(--board-surface-radius);
+  background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow);
+  font-size:var(--text-sm); line-height:1.4; overflow-wrap:anywhere;
+  animation:tooltip-in var(--duration-fast) var(--ease)
 }
+@keyframes tooltip-in { from { opacity:0 } }
+@media (prefers-reduced-motion:reduce) { .control-tooltip>span { animation:none } }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 /* A task list's open tasks and its completed ones are two cards, with the page showing between them as between a
    notes list's cards. The first task starts as far below its card's top as a note's title does. */

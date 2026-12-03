@@ -217,7 +217,7 @@ export const copy = {
     // notes and ideas as well as tasks; the board only looks at its notes.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
-      { name: 'Home', lists: [
+      { name: 'Home', icon: 'home', lists: [
         { name: 'This week', done: 2, tasks: [
           'Renew passport',
           { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'] },
@@ -230,7 +230,7 @@ export const copy = {
         ] },
         { name: 'Errands', tasks: ['Return library books', 'Call Grandma', 'Drop off parcel', 'Fix the leaky tap'] },
       ] },
-      { name: 'Work', lists: [
+      { name: 'Work', icon: 'briefcase', lists: [
         { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday', 'Prep 1:1 notes'] },
         { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki', 'Plan Q4 roadmap', 'Renew software licences'] },
         { name: 'Ideas', notes: [
@@ -239,7 +239,7 @@ export const copy = {
           { title: 'Shared reading list', text: 'One article a week, picked in turn.' },
         ] },
       ] },
-      { name: 'Trip', lists: [
+      { name: 'Trip', icon: 'plane', lists: [
         { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes', 'Ask Leo to feed the cat', 'Exchange some euros'] },
         { name: 'Packing', tasks: ['Phone charger', 'Sunscreen', 'Sunglasses', 'Walking shoes', 'Travel adapter'] },
         { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata', 'Sunset at Miradouro', 'Day trip to Sintra'] },

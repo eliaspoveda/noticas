@@ -959,7 +959,6 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list-tab:focus-visible { outline-offset:-3px; border-radius:0 }
 :is(.list-tab,.list-reorder-row).drop-placeholder { visibility:visible; opacity:0 }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
-.list-tab.drag-ghost-settling { --drag-shadow-color:transparent }
 /* Buttons are outlined squares, as in Omarchy's own apps. */
 .primary-button {
   min-height:40px; border:1px solid var(--accent); border-radius:0; background:color-mix(in srgb,var(--accent) 8%,transparent);
@@ -2531,13 +2530,13 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
   :is(.task-drag-ghost,.list-drag-ghost) { --drag-lift-scale:1 }
 }
-/* A dragged task, note, sidebar category or dialog row has the same accent stroke as a dragged list instead of a
-   shadow, just inside its edge, and it fades as it lands. */
-.drag-ghost:is(.task-drag-ghost,.category-tab,.category-drag-ghost) {
+/* A dragged task, note, list tab, sidebar category or dialog row has the same accent stroke as a dragged list instead
+   of a shadow, just inside its edge, and it fades as it lands. */
+.drag-ghost:is(.task-drag-ghost,.list-tab,.category-tab,.category-drag-ghost) {
   --drag-shadow-transition:outline-color var(--duration-fast) var(--ease);
   box-shadow:none; outline:2px solid var(--accent); outline-offset:-2px
 }
-.drag-ghost:is(.task-drag-ghost,.category-tab,.category-drag-ghost).drag-ghost-settling { outline-color:transparent }
+.drag-ghost:is(.task-drag-ghost,.list-tab,.category-tab,.category-drag-ghost).drag-ghost-settling { outline-color:transparent }
 @property --list-preview-progress {
   syntax:"<number>";
   inherits:false;
@@ -2583,7 +2582,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-ring-offset:calc(var(--task-circle-gap) + 8.5px);
     --task-detail-size:var(--text-xs);
     --task-detail-line-height:16px;
-    --task-detail-spacing:0px
+    --task-detail-spacing:0px;
+    --note-text-lines:9
   }
   :root:not([data-platform="android"]) :is(.task-details-prompt,.task-details-prompt p,.task-draft p,p.task-field.is-editing) {
     --task-detail-size:var(--text-md);
@@ -3126,9 +3126,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* With no title, the text is what names the note, so it takes the title's ink. */
 .note .task-title>.note-text { margin-block-start:0; color:var(--ink) }
-/* A note shows the start of its text; the editor shows all of it. */
+/* A note shows the start of its text; the editor shows all of it. Desktop sets the text smaller and tighter, so it
+   shows more lines to give a long note about the height it has on a phone. */
 .note-text-lines {
-  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--note-text-lines,6); overflow:hidden;
   position:relative; z-index:1; pointer-events:none
 }
 .note-text-lines a { pointer-events:auto }

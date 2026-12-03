@@ -179,7 +179,7 @@ export const copy = {
     // Under the board, which waits still until the visitor plays it.
     play: 'Play', pause: 'Pause',
     // Typed into the first list of the first and third categories while the board plays itself. Ana's birthday is
-    // finished by ticking its last two subtasks, which completes it, Renew passport and Buy travel insurance are
+    // ticked, which completes its two open subtasks with it, Renew passport and Buy travel insurance are
     // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a
     // quick run. A task with subtasks lists the open ones; `done` counts every completed task in the list, subtasks
     // included, such as the birthday's Book a table.
@@ -188,7 +188,7 @@ export const copy = {
       { name: 'Home', lists: [
         { name: 'This week', done: 2, tasks: [
           'Renew passport',
-          { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'], doneSubtasks: 1 },
+          { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'] },
           'Buy travel insurance',
         ] },
         { name: 'Errands', tasks: ['Return library books', 'Call Grandma', 'Drop off parcel', 'Fix the leaky tap'] },

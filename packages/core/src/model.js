@@ -121,13 +121,6 @@ export function sortedTaskGroups(tasks, sortOrder) {
 const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
-/** The open parent whose subtasks would all be done once this open subtask is completed, if there is one. */
-export function parentFinishedBy(tasks, task) {
-  const parent = task.parentId ? tasks.find(item => item.id === task.parentId && !item.parentId) : null;
-  if (!parent || parent.done || task.done) return null;
-  return taskChildren(tasks, parent.id).every(child => child === task || child.done) ? parent : null;
-}
-
 const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
 
 export function parentForNewSubtasks(task, tasks) {
@@ -492,15 +485,14 @@ export function transition(current, action) {
         }
         break;
       }
-      // Completing a parent's last open subtask completes the parent too, and the family moves to Completed together.
-      const target = parentFinishedBy(list.tasks, item) ?? item;
-      const children = taskChildren(list.tasks, target.id);
+      // Completing a parent's last open subtask leaves the parent open: it is done only when it is ticked itself.
+      const children = taskChildren(list.tasks, item.id);
       // Keep the saved task position so reopening also restores child placement.
-      const group = [target, ...children];
-      const next = target.reminder?.repeat ? nextReminder(target.reminder, action.now ? new Date(action.now) : undefined) : null;
+      const group = [item, ...children];
+      const next = item.reminder?.repeat ? nextReminder(item.reminder, action.now ? new Date(action.now) : undefined) : null;
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
-      if (next) addNextOccurrence(list, target, children, next, action.nextId);
+      if (next) addNextOccurrence(list, item, children, next, action.nextId);
       break;
     }
     case 'task.reminder': {

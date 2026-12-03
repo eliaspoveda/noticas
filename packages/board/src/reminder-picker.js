@@ -3,6 +3,7 @@ import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
 import { weekStart as chosenWeekStart } from './week-start.js';
+import { timeFormatChoice } from './time-format.js';
 import { phoneLayout } from './platform.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -25,8 +26,8 @@ function parseTime(text) {
   return `${pad(hours)}:${pad(minutes)}`;
 }
 
-// Quarter hours, like most calendars. Any other minute can be typed.
-const timeOptions = Array.from({ length: 96 }, (_, i) => `${pad(Math.floor(i / 4))}:${pad(i % 4 * 15)}`);
+// The time is picked in two taps: an hour, then a quarter hour. Any other minute can be typed.
+const MINUTES = [0, 15, 30, 45];
 let openPicker = null;
 
 export const reminderPickerOpen = () => Boolean(openPicker);
@@ -72,10 +73,11 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       <div class="reminder-row reminder-time-row">
         ${icon('clock')}
         <div class="reminder-time-field">
-          <input type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${ids}-times"
-            aria-label="Time" placeholder="Set time" autocomplete="off" spellcheck="false" enterkeyhint="done" inputmode="text">
+          <input type="text" role="combobox" aria-haspopup="dialog" aria-expanded="false" aria-controls="${ids}-times"
+            aria-label="Time" aria-describedby="${ids}-time-help" placeholder="Set time" autocomplete="off" spellcheck="false" enterkeyhint="done" inputmode="text">
+          <span id="${ids}-time-help" class="sr-only">Type a time, or press Down to choose an hour and minutes.</span>
           <button type="button" class="icon-button reminder-field-clear" data-reminder="clear-time" aria-label="Remove time" hidden>${icon('close')}</button>
-          <ul id="${ids}-times" class="reminder-times" role="listbox" aria-label="Times" hidden></ul>
+          <div id="${ids}-times" class="reminder-clock" role="group" aria-label="Choose a time" hidden></div>
         </div>
       </div>
       <div class="reminder-row reminder-repeat-row">
@@ -128,7 +130,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   const monthTitle = dialog.querySelector(`#${ids}-month`);
   const days = dialog.querySelector('tbody');
   const timeInput = dialog.querySelector('[role="combobox"]');
-  const times = dialog.querySelector('.reminder-times');
+  const times = dialog.querySelector('.reminder-clock');
   const clearTime = dialog.querySelector('[data-reminder="clear-time"]');
   const repeatButton = dialog.querySelector('[data-reminder="repeat"]');
   const clearRepeat = dialog.querySelector('[data-reminder="clear-repeat"]');
@@ -178,37 +180,90 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     error.textContent = message;
   }
 
-  // Time suggestions
-  let activeOption = -1;
+  // The hour and minute grids. The hour shown is the chosen time's, or a suggestion until one is chosen: the next
+  // hour today, the usual reminder time on other days.
+  const twelveHour = () => timeFormatChoice() === '12h';
+  function suggestedTime() {
+    if (draft.date !== today) return DEFAULT_REMINDER_TIME;
+    const next = Math.min(23, new Date().getHours() + 1);
+    return `${pad(next)}:00`;
+  }
+  let shownTime = '';
+  let pickedHour = false;
+  function clockButton(kind, value, label, checked, text = label) {
+    return `<button type="button" role="radio" data-clock="${kind}" data-value="${value}" aria-checked="${checked}"
+      aria-label="${e(label)}" tabindex="${checked ? 0 : -1}">${e(text)}</button>`;
+  }
+  function renderClock() {
+    const [hours, minutes] = shownTime.split(':').map(Number);
+    const chosen = Boolean(draft.time) || pickedHour;
+    const twelve = twelveHour();
+    const hourValues = twelve ? Array.from({ length: 12 }, (_, i) => (hours >= 12 ? 12 : 0) + i) : Array.from({ length: 24 }, (_, i) => i);
+    const hourButtons = hourValues.map(hour => {
+      const text = twelve ? String(hour % 12 || 12) : pad(hour);
+      return clockButton('hour', hour, formatTime(`${pad(hour)}:00`).replace(':00', ''), chosen && hour === hours, text);
+    }).join('');
+    const meridiem = twelve ? `<div class="reminder-clock-meridiem" role="radiogroup" aria-label="Morning or afternoon">
+      ${clockButton('meridiem', 'am', 'AM', hours < 12)}${clockButton('meridiem', 'pm', 'PM', hours >= 12)}</div>` : '';
+    const minuteButtons = MINUTES.map(minute => clockButton('minute', minute, `${pad(minute)} minutes`,
+      Boolean(draft.time) && minute === minutes, `:${pad(minute)}`)).join('');
+    times.innerHTML = `${meridiem}
+      <div class="reminder-clock-hours${twelve ? '' : ' is-24h'}" role="radiogroup" aria-label="Hour">${hourButtons}</div>
+      <div class="reminder-clock-minutes" role="radiogroup" aria-label="Minutes">${minuteButtons}</div>`;
+    // Each group keeps one stop for Tab: its chosen button, or its first.
+    for (const group of times.querySelectorAll('[role="radiogroup"]')) {
+      if (!group.querySelector('[tabindex="0"]')) group.querySelector('button').tabIndex = 0;
+    }
+  }
   function openTimes() {
-    const typed = parseTime(timeInput.value) || draft.time || (draft.date === today ? null : DEFAULT_REMINDER_TIME);
-    // Today the list starts at the next quarter hour.
-    const now = new Date();
-    const quarter = Math.min(95, Math.floor((now.getHours() * 60 + now.getMinutes()) / 15) + 1);
-    const next = typed ?? timeOptions[quarter];
-    times.innerHTML = timeOptions.map((time, i) => `<li role="option" id="${ids}-time-${i}" data-time="${time}"
-      aria-selected="${time === draft.time}">${e(formatTime(time))}</li>`).join('');
+    shownTime = parseTime(timeInput.value) || draft.time || suggestedTime();
+    pickedHour = false;
+    renderClock();
     times.hidden = false;
     timeInput.setAttribute('aria-expanded', 'true');
-    const index = Math.max(0, timeOptions.findIndex(time => time >= next));
-    setActiveOption(index, 'start');
   }
   function closeTimes() {
     times.hidden = true;
     timeInput.setAttribute('aria-expanded', 'false');
     if (matchMedia('(pointer: coarse)').matches) timeInput.inputMode = 'none';
-    timeInput.removeAttribute('aria-activedescendant');
-    activeOption = -1;
   }
-  function setActiveOption(index, block = 'nearest') {
-    const options = times.children;
-    options[activeOption]?.classList.remove('is-active');
-    activeOption = Math.max(0, Math.min(options.length - 1, index));
-    const option = options[activeOption];
-    option.classList.add('is-active');
-    timeInput.setAttribute('aria-activedescendant', option.id);
-    times.scrollTop = block === 'start' ? option.offsetTop - 4
-      : Math.min(Math.max(times.scrollTop, option.offsetTop + option.offsetHeight - times.clientHeight), option.offsetTop);
+  // A tap on an hour sets it and waits for the minutes; a tap on the minutes finishes the time.
+  function pickClock(button) {
+    const [hours, minutes] = shownTime.split(':').map(Number);
+    const value = button.dataset.value;
+    const keepFocus = times.contains(document.activeElement);
+    if (button.dataset.clock === 'meridiem') {
+      shownTime = `${pad(value === 'pm' ? hours % 12 + 12 : hours % 12)}:${pad(minutes)}`;
+      if (draft.time) setTime(shownTime);
+    } else if (button.dataset.clock === 'hour') {
+      // A typed minute that isn't a quarter hour stays; otherwise the hour starts on the hour until minutes are picked.
+      shownTime = `${pad(Number(value))}:${pad(draft.time ? minutes : 0)}`;
+      pickedHour = true;
+      setTime(shownTime);
+    } else {
+      setTime(`${pad(hours)}:${pad(Number(value))}`);
+      closeTimes();
+      if (keepFocus) focusInputQuietly();
+      return;
+    }
+    renderClock();
+    // From the keyboard, an hour moves on to the minutes; with a pointer, focus stays in the field.
+    if (keepFocus) {
+      times.querySelector(button.dataset.clock === 'hour' ? '[data-clock="minute"][tabindex="0"]' : `[data-clock="meridiem"][data-value="${value}"]`)?.focus();
+    }
+  }
+  function setTime(time) {
+    draft.time = time;
+    timeInput.value = formatTime(time);
+    showError(dateView, '');
+    clearTime.hidden = false;
+  }
+  // Back in the field after the grids, without opening them again.
+  let quietFocus = false;
+  function focusInputQuietly() {
+    quietFocus = true;
+    timeInput.focus();
+    quietFocus = false;
   }
   function chooseTime(time) {
     draft.time = time;
@@ -321,8 +376,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   dialog.addEventListener('click', event => {
     const control = event.target.closest('[data-reminder]');
     if (!control) {
-      const option = event.target.closest('[role="option"]');
-      if (option) chooseTime(option.dataset.time);
+      const clock = event.target.closest('[data-clock]');
+      if (clock) pickClock(clock);
       return;
     }
     switch (control.dataset.reminder) {
@@ -369,13 +424,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     days.querySelector(`[data-date="${next}"]`)?.focus();
   }, { signal });
 
-  // On touch screens the keyboard would cover the time list, so the first tap only opens the
-  // list. Tapping the field again while the list is open brings up the keyboard to type a time.
+  // On touch screens the keyboard would cover the grids, so the first tap only opens them. Tapping the field again
+  // while they are open brings up the keyboard to type a time.
   const touch = matchMedia('(pointer: coarse)').matches;
   if (touch) timeInput.inputMode = 'none';
   let listWasOpen = false;
   timeInput.addEventListener('pointerdown', () => { listWasOpen = !times.hidden; }, { signal });
-  timeInput.addEventListener('focus', () => { if (times.hidden) openTimes(); }, { signal });
+  timeInput.addEventListener('focus', () => { if (times.hidden && !quietFocus) openTimes(); }, { signal });
   timeInput.addEventListener('click', () => {
     if (times.hidden) openTimes();
     else if (touch && listWasOpen && timeInput.inputMode === 'none') {
@@ -389,40 +444,80 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   timeInput.addEventListener('input', () => {
     showError(dateView, '');
     if (times.hidden) openTimes();
+    // The grids follow a typed time, which counts once it is saved with Enter, Tab or Done.
     const typed = parseTime(timeInput.value);
-    if (typed) setActiveOption(timeOptions.findIndex(time => time >= typed), 'start');
+    if (typed) {
+      shownTime = typed;
+      renderClock();
+    }
   }, { signal });
   timeInput.addEventListener('keydown', event => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (times.hidden) openTimes();
-      else setActiveOption(activeOption + (event.key === 'ArrowDown' ? 1 : -1));
+      times.querySelector('[data-clock="hour"][tabindex="0"]')?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const typed = parseTime(timeInput.value);
-      // A typed time wins over the highlighted suggestion unless the text is untouched.
-      if (!times.hidden && activeOption >= 0 && (typed === null || typed === '' || typed === draft.time)) {
-        chooseTime(times.children[activeOption].dataset.time);
-      } else commitTypedTime();
+      if (typed === '' && !times.hidden && !draft.time) closeTimes();
+      else commitTypedTime();
     } else if (event.key === 'Escape' && !times.hidden) {
       event.preventDefault();
       event.stopPropagation();
       closeTimes();
       renderTime();
+    } else if (event.key === 'Tab' && !times.hidden && !event.shiftKey) {
+      // Tab from the field goes into the grids while they are open.
+      const typed = parseTime(timeInput.value);
+      if (typed === null) { event.preventDefault(); commitTypedTime(); return; }
+      if (typed && typed !== draft.time) { setTime(typed); shownTime = typed; renderClock(); }
+      event.preventDefault();
+      times.querySelector('[data-clock="hour"][tabindex="0"]')?.focus();
     } else if (event.key === 'Tab' && !times.hidden) {
       if (!commitTypedTime()) event.preventDefault();
     }
   }, { signal });
   timeInput.addEventListener('blur', event => {
     if (times.contains(event.relatedTarget)) return;
-    // Choosing an option with the pointer happens before blur finishes.
     setTimeout(() => {
-      if (closed || document.activeElement === timeInput || times.hidden) return;
+      if (closed || document.activeElement === timeInput || times.contains(document.activeElement) || times.hidden) return;
       if (parseTime(timeInput.value) === null) { showError(dateView, 'Enter a time like 9:30 or 6pm.'); closeTimes(); }
       else commitTypedTime();
     }, 150);
   }, { signal });
+  // A press on the grids keeps focus in the field, so a phone's keyboard stays away.
   times.addEventListener('pointerdown', event => event.preventDefault(), { signal });
+  // In the grids, the arrow keys move within a group, Tab moves between groups and Escape returns to the field.
+  times.addEventListener('keydown', event => {
+    const button = event.target.closest('[data-clock]');
+    if (!button) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTimes();
+      focusInputQuietly();
+      return;
+    }
+    const group = button.parentElement;
+    const buttons = [...group.children];
+    const columns = getComputedStyle(group).gridTemplateColumns.split(' ').length || buttons.length;
+    const rtl = getComputedStyle(group).direction === 'rtl' ? -1 : 1;
+    const steps = { ArrowRight: rtl, ArrowLeft: -rtl, ArrowDown: columns, ArrowUp: -columns };
+    let index = buttons.indexOf(button);
+    if (event.key in steps) index = Math.max(0, Math.min(buttons.length - 1, index + steps[event.key]));
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    for (const other of buttons) other.tabIndex = -1;
+    buttons[index].tabIndex = 0;
+    buttons[index].focus();
+  }, { signal });
+  // Leaving the grids for anything but the field saves what they show.
+  times.addEventListener('focusout', event => {
+    if (times.contains(event.relatedTarget) || event.relatedTarget === timeInput) return;
+    setTimeout(() => { if (!closed && !times.contains(document.activeElement)) closeTimes(); }, 0);
+  }, { signal });
 
   form.addEventListener('input', updateRepeatFields, { signal });
   form.addEventListener('change', event => {

@@ -1,0 +1,76 @@
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
+import { isNotesList, itemName, TRASH_LIMIT } from './core.js';
+import { categoryIconHTML, compactDialogHTML } from './view.js';
+import { icon } from './icons.js';
+
+// Recently deleted shows what the undo history keeps, newest first, so a deletion whose toast is gone can still be
+// brought back. It is the same history Undo uses: restoring here is an undo of that one deletion.
+
+// Every list and category an entry may name: those in the workspace, then those waiting in the trash, deleted
+// lists inside deleted categories included.
+function allCategories(state) {
+  return [...state.categories, ...state.trash.filter(entry => entry.kind === 'category').map(entry => entry.entity)];
+}
+function allLists(state) {
+  return [...allCategories(state).flatMap(category => category.lists),
+    ...state.trash.filter(entry => entry.kind === 'list').map(entry => entry.entity)];
+}
+
+// Why an entry can't come back yet: what holds it is deleted too, and comes back first, or is gone for good.
+function blockedReason(state, entry) {
+  if (entry.kind === 'category') return '';
+  const category = state.categories.find(cat => cat.id === entry.categoryId);
+  const list = entry.kind === 'task' ? category?.lists.find(list => list.id === entry.listId) : null;
+  if (category && (entry.kind === 'list' || list)) return '';
+  const container = state.trash.find(other => other !== entry && (other.kind === 'category'
+    ? other.entity.id === entry.categoryId : other.kind === 'list' && other.entity.id === entry.listId));
+  return container ? p.restoreFirst(container.entity.name) : t.trashContainerGone;
+}
+
+export function trashEntryDetails(state, entry) {
+  const blocked = blockedReason(state, entry);
+  const categoryName = allCategories(state).find(category => category.id === entry.categoryId)?.name;
+  if (entry.kind === 'category') {
+    return { kind: t.trashCategory, name: entry.entity.name, where: p.listCount(entry.entity.lists.length), blocked, category: entry.entity };
+  }
+  if (entry.kind === 'list') {
+    const count = entry.entity.tasks.length;
+    const notes = isNotesList(entry.entity);
+    return {
+      kind: notes ? t.trashNotesList : t.trashList, name: entry.entity.name, blocked,
+      where: [categoryName, notes ? p.noteCount(count) : p.taskCount(count)].filter(Boolean).join(' · '),
+    };
+  }
+  const list = allLists(state).find(list => list.id === entry.listId);
+  const note = isNotesList(list) || (!entry.entity.title && Boolean(entry.entity.details));
+  const subtasks = entry.children?.length ? p.subtaskCount(entry.children.length) : '';
+  return {
+    kind: note ? t.trashNote : t.trashTask, name: itemName(entry.entity), blocked,
+    where: [[categoryName, list?.name].filter(Boolean).join(' › '), subtasks].filter(Boolean).join(' · '),
+  };
+}
+
+export function trashHTML(state) {
+  const entries = [...state.trash].reverse();
+  const rows = entries.map(entry => {
+    const { kind, name, where, blocked, category } = trashEntryDetails(state, entry);
+    const id = e(entry.entity.id);
+    const glyph = category ? categoryIconHTML(category) : icon(entry.kind === 'list' ? 'notes' : kind === t.trashNote ? 'file' : 'check');
+    return `<li class="trash-entry" data-trash-entry="${id}">
+      <span class="trash-entry-icon" aria-hidden="true">${glyph}</span>
+      <span class="trash-entry-text" id="trash-entry-${id}">
+        <strong>${e(name)}</strong>
+        <small>${e(kind)}${where ? ` · ${e(where)}` : ''}</small>
+        ${blocked ? `<small class="trash-entry-blocked" id="trash-entry-blocked-${id}">${e(blocked)}</small>` : ''}
+      </span>
+      <button type="button" class="secondary-button trash-restore" data-action="trash.restore" data-id="${id}"
+        aria-label="${e(p.restoreItem(name))}"${blocked ? ` disabled aria-describedby="trash-entry-blocked-${id}"` : ''}>${t.restore}</button>
+    </li>`;
+  }).join('');
+  const content = `<div class="settings-page trash-page">
+    <p class="dialog-description">${p.trashDetail(TRASH_LIMIT)}</p>
+    ${entries.length ? `<ul class="trash-entries" role="list">${rows}</ul>` : `<p class="trash-empty">${t.trashEmpty}</p>`}
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>`;
+  return compactDialogHTML(t.recentlyDeleted, content, null, { headerBack: true });
+}

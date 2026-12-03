@@ -1,6 +1,6 @@
 import { account } from './account.js';
 import { isAndroid } from './platform.js';
-import { copy as t, escapeHTML as e } from './text.js';
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { weekdayName } from './reminder-format.js';
@@ -32,7 +32,7 @@ export function accountMenuHTML() {
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-export function settingsHTML({ haptics }) {
+export function settingsHTML({ haptics, trashCount = 0 }) {
   const content = `<div class="settings-page">
     ${account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
@@ -97,6 +97,9 @@ export function settingsHTML({ haptics }) {
       </label>` : ''}
     </section>
     <section class="settings-actions">
+      <button type="button" data-action="settings.trash" aria-haspopup="dialog">
+        <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
+      </button>
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
     <footer class="settings-actions">

@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialState, transition as act } from '../src/core.js';
+import { trashEntryDetails, trashHTML } from '../src/trash.js';
+import { showBullets } from '../src/bullets.js';
+import { copy as t } from '../src/text.js';
+import { CATEGORY_ICONS } from '../src/category-icons.js';
+
+function workspace() {
+  let state = initialState();
+  const category = state.categories[0];
+  const list = category.lists[0];
+  state = act(state, { type: 'task.add', categoryId: category.id, listId: list.id, id: 'task-1', title: 'Buy milk',
+    subtasks: [{ id: 'task-2', title: 'Oat' }] });
+  return { state, category, list };
+}
+
+test('Recently deleted names each deletion, where it was and how much it held, newest first', () => {
+  let { state, category, list } = workspace();
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
+  state = act(state, { type: 'list.delete', categoryId: category.id, listId: category.lists[1].id });
+  const [task, deletedList] = state.trash;
+  assert.deepEqual(trashEntryDetails(state, task), {
+    kind: t.trashTask, name: 'Buy milk', where: 'Personal › To-Do · 1 subtask', blocked: '',
+  });
+  assert.deepEqual(trashEntryDetails(state, deletedList), {
+    kind: t.trashList, name: 'Shopping', where: 'Personal · 0 tasks', blocked: '',
+  });
+  const html = trashHTML(state);
+  assert.ok(html.indexOf('Shopping') < html.indexOf('Buy milk'));
+});
+
+test('a deletion whose list is deleted too waits for that list to come back', () => {
+  let { state, category, list } = workspace();
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
+  state = act(state, { type: 'list.delete', categoryId: category.id, listId: list.id });
+  const task = state.trash[0];
+  assert.equal(trashEntryDetails(state, task).blocked, 'Restore “To-Do” first');
+  assert.match(trashHTML(state), /data-id="task-1"[^>]*disabled/);
+  state = act(state, { type: 'undo', deletedId: list.id });
+  assert.equal(trashEntryDetails(state, state.trash[0]).blocked, '');
+  state = act(state, { type: 'undo', deletedId: 'task-1' });
+  assert.deepEqual(state.categories[0].lists[0].tasks.map(item => item.id), ['task-1', 'task-2']);
+  assert.match(trashHTML(state), new RegExp(t.trashEmpty));
+});
+
+test('a note shows Markdown list lines with the same bullet the editor writes', () => {
+  assert.equal(showBullets('Pack\n- Boots\n  * Socks\n• Hat\n-not a bullet'), 'Pack\n• Boots\n  • Socks\n• Hat\n-not a bullet');
+});
+
+test('every word that suggests an icon points at one in the set', () => {
+  for (const name of Object.keys(t.categoryIconWords)) assert.ok(CATEGORY_ICONS.includes(name), name);
+});

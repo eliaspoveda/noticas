@@ -2494,14 +2494,16 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .task-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { transition:var(--drag-shadow-transition) }
 .list.drag-ghost { transform-origin:top left; transition:--list-preview-progress var(--duration-medium) var(--ease),var(--drag-shadow-transition) }
 /* A list is clear between its header and its cards, so a dragged one carries the page with it: the gaps between its
-   cards would otherwise show the lists it passes over. Only the header, the cards and the gaps take it, not the list's
-   own box, which also holds a scrollbar's gutter and room below the cards, and the shadow follows what is painted. */
-.list.drag-ghost {
-  --drag-shadow-transition:filter var(--duration-fast) var(--ease);
-  box-shadow:none; filter:drop-shadow(0 16px 35px var(--drag-shadow-color,#0006))
+   cards would otherwise show the lists it passes over. Instead of a shadow it has an accent stroke, as a focused
+   window has. Both cover only its header and visible cards, not the list's own box, which also holds a scrollbar's
+   gutter and room below the cards (drag-input.js measures where they end). The stroke fades as the list lands. */
+.list.drag-ghost { box-shadow:none }
+.list.drag-ghost::before,.list.drag-ghost::after {
+  content:''; position:absolute; inset:0 var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0; pointer-events:none
 }
-.list.drag-ghost :is(.list-head,.list-content) { background:var(--paper) }
-.list.drag-ghost .list-head { box-shadow:0 var(--space-2) 0 var(--paper) }
+.list.drag-ghost::before { z-index:-1; background:var(--paper) }
+.list.drag-ghost::after { z-index:2; border:2px solid var(--accent); transition:opacity var(--duration-fast) var(--ease) }
+.list.drag-ghost.drag-ghost-settling::after { opacity:0 }
 @property --drag-lift-scale {
   syntax:"<number>";
   inherits:false;

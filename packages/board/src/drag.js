@@ -1,4 +1,4 @@
-import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
 import {
   categoryIdOf, categoryTargetAt, copyForStack, openCategoryTabAt, createCategoryHover, fadeStack, flyStackInto, followStack, landStack,
   liftStack, removeStack, returnStack,
@@ -190,8 +190,7 @@ function attachReorderDrag({
     const boardRect = board.getBoundingClientRect();
     const scroller = lists && categoryStrip && (drag.y < boardRect.top || drag.x < boardRect.left) ? categoryStrip : board;
     // Tabs in the sidebar scroll down the page, tabs in a row across it, whatever the order being dragged.
-    const stripRect = scroller === board ? null : scroller.getBoundingClientRect();
-    const down = stripRect ? stripRect.height > stripRect.width : column;
+    const down = scroller === board ? column : stripRunsDown(scroller);
     const rect = scroller === board ? boardRect : scroller.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time || time));
     drag.time = time;
@@ -267,7 +266,9 @@ function attachReorderDrag({
     }
     const strip = lists && categoryStrip?.getBoundingClientRect();
     if (strip) {
-      const preview = categoryPreviewTransform({ x, y, offsetX, offsetY, width: drag.size, strip, target: drag.hover.tab });
+      const preview = categoryPreviewTransform({
+        x, y, offsetX, offsetY, width: drag.size, strip, beside: stripRunsDown(categoryStrip), target: drag.hover.tab,
+      });
       ghost.style.setProperty('--list-preview-progress', preview.progress);
       ghost.style.transform = preview.transform;
       followStack(drag.followers, ghost);

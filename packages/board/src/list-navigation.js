@@ -405,9 +405,11 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   let swipe;
   let swipeFrom = null;
   let suppressClick = false;
-  const listPositions = () => {
+  // Reordering the tabs moves them in place without a new render, so read their order at each swipe.
+  const orderedTabs = () => [...strip.querySelectorAll('.list-tab')];
+  const listPositions = (order = orderedTabs()) => {
     const limit = scrollLimit();
-    return tabs.map(tab => Math.min(offset(tab), limit));
+    return order.map(tab => Math.min(offset(tab), limit));
   };
   const nearestIndex = (positions, scroll) => positions.reduce((best, position, index) =>
     Math.abs(position - scroll) < Math.abs(positions[best] - scroll) ? index : best, 0);
@@ -416,11 +418,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     swipe = null;
     if (!phone.matches || event.pointerType === 'mouse' || !event.isPrimary || tabs.length < 2
         || strip.inert || board.classList.contains('drag-active')) return;
-    const positions = listPositions();
+    const order = orderedTabs();
+    const positions = listPositions(order);
     // A swipe that catches a gliding board still counts from the list it left.
     const caught = swipeFrom !== null;
     const from = swipeFrom ?? nearestIndex(positions, board.scrollLeft);
-    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, from, positions, caught, active: false, samples: [] };
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, from, order, positions, caught, active: false, samples: [] };
     // Keep scroll snapping from pulling a caught board to a list while the finger rests on it.
     if (caught) board.classList.add('list-swiping');
   }
@@ -451,14 +454,14 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     swipe = null;
     if (!ended.active) {
       // A board caught mid-glide and let go without a swipe settles on the nearest list.
-      if (ended.caught) glide(ended.from, nearestIndex(ended.positions, board.scrollLeft), 0);
+      if (ended.caught) glide(ended.order, ended.from, nearestIndex(ended.positions, board.scrollLeft), 0);
       return;
     }
     if (event.type === 'pointerup') {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
-    const { positions, from, samples } = ended;
+    const { order, positions, from, samples } = ended;
     const first = samples[0];
     const last = samples.at(-1);
     const elapsed = last && last.time - first.time;
@@ -472,24 +475,24 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       target = from + Math.sign(moved);
     }
     target = Math.max(0, Math.min(positions.length - 1, target));
-    glide(from, target, velocity);
+    glide(order, from, target, velocity);
   }
 
-  function land(from, target) {
+  function land(order, from, target) {
     swipeFrom = null;
     cancel();
     board.classList.remove('list-swiping');
     sync();
-    if (tabs[target] !== tabs[from]) onStep();
+    if (order[target] !== order[from]) onStep();
   }
 
-  function glide(from, target, velocity) {
-    const end = listPositions()[target];
+  function glide(order, from, target, velocity) {
+    const end = listPositions(order)[target];
     const start = board.scrollLeft;
     const distance = end - start;
     if (!distance || reducedMotion()) {
       board.scrollLeft = end;
-      return land(from, target);
+      return land(order, from, target);
     }
     // Carry on at the release speed when it heads the same way: an ease-out cubic starts at 3 × distance / duration.
     const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
@@ -502,7 +505,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     function step(now) {
       const time = Math.min(1, Math.max(0, (now - started) / duration));
       board.scrollLeft = mix(start, end, 1 - (1 - time) ** 3);
-      if (time === 1) return land(from, target);
+      if (time === 1) return land(order, from, target);
       syncPosition(board.scrollLeft, scrollLimit());
       motion.frame = requestAnimationFrame(step);
     }

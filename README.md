@@ -73,6 +73,8 @@ noticas help                  # every command
 - The key and the session are kept in the desktop keyring on Linux when there is one, and otherwise in a file only the user can read. The workspace copy and the backups are files in the CLI's folder, readable as they are, like the browser's copy. `noticas logout` removes all of it. `noticas status` shows the folder; `NOTICAS_HOME` moves it.
 - Account changes (email, password, recovery code, deleting the account) stay in the apps.
 
+`npm run pack` in `apps/cli` assembles the `noticas` npm package in `apps/cli/dist/noticas`: the command line with the shared workspace code it imports from `packages/`, copied at the same relative paths, and [its own README](apps/cli/README.md). It is not published yet. To publish, run `npm publish` in that folder.
+
 ### AI apps
 
 `noticas mcp` serves the same commands over the [Model Context Protocol](https://modelcontextprotocol.io), for AI apps that can't run a terminal command themselves, such as Claude Desktop and Cursor. Sign in with `noticas login` first, then add the server to the app's MCP settings:

@@ -44,7 +44,7 @@ import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-remin
 import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
-import { isAndroid } from './platform.js';
+import { isAndroid, phoneLayout } from './platform.js';
 import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { count, createBackups } from './backups.js';
@@ -120,9 +120,7 @@ let activeTaskScreen = null;
 let historyBackPending = false;
 let overlayHistoryTimer;
 const expandedCompleted = new Set();
-const narrow = matchMedia('(max-width: 720px)');
-// Phones turned sideways are wider than the mobile layout but still add tasks in the sheet.
-const phoneLandscape = matchMedia('(pointer: coarse) and (max-height: 540px)');
+const narrow = matchMedia(phoneLayout);
 // Phones add tasks from one floating button for the list on screen instead of each list's header.
 const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
 // Phones also show List options beside the list tabs, for the list on screen, instead of a header row in each list.
@@ -3056,7 +3054,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
 }
 
 // On desktop a note is edited in place on its list, like a task; elsewhere it opens in its own editor.
-const inlineNotes = () => !isAndroid && !narrow.matches && !phoneLandscape.matches;
+const inlineNotes = () => !isAndroid && !narrow.matches;
 function openNote(options) {
   return inlineNotes() ? editNoteInline(options) : openNoteScreen(options);
 }
@@ -3494,7 +3492,7 @@ document.addEventListener('click', event => {
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
       toasts.dismissUndo();
-      if (isAndroid || narrow.matches || phoneLandscape.matches) openTaskScreen(null, { addButton: target });
+      if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else if (id && isNotesList(current()?.lists.find(list => list.id === id))) editNoteInline({ listId: id });
       else if (id) addTask(id);
       break;

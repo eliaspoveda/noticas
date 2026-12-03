@@ -1,3 +1,5 @@
+import { phoneLayout } from './platform.js';
+
 const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
 const mix = (start, end, progress) => start + (end - start) * progress;
@@ -400,7 +402,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   // On phones a touch swipe moves the board itself instead of native scroll snapping, which settles
   // slowly. The board follows the finger, then glides to the next list, and onStep runs as it lands.
-  const phone = matchMedia('(max-width:720px)');
+  const phone = matchMedia(phoneLayout);
   const flickSpeed = .3;
   let swipe;
   let swipeFrom = null;

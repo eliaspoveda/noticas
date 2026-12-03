@@ -20,13 +20,26 @@ await copyBoard(output);
 if (hosted) {
   const installAssets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
   for (const file of installAssets) await cp(file, `${output}/${file}`);
+  // Android keeps an app icon it has fetched under the same address, so a new logo could install with the old one.
+  // The manifest and the home screen link name each icon after its content; the plain names stay for notifications.
+  const icons = {};
+  await mkdir(`${output}/icons`, { recursive: true });
+  for (const file of installAssets.filter(name => name.endsWith('.png'))) {
+    const named = `icons/${file.replace('.png', `-${createHash('sha256').update(await readFile(file)).digest('hex').slice(0, 12)}.png`)}`;
+    await cp(file, `${output}/${named}`);
+    icons[file] = named;
+  }
+  let manifest = await readFile('manifest.webmanifest', 'utf8');
+  for (const [file, named] of Object.entries(icons)) manifest = manifest.replaceAll(`"./${file}"`, `"./${named}"`);
+  await writeFile(`${output}/manifest.webmanifest`, manifest);
   await copyAuthAssets(output, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY });
   // The sign-in page's modules; the board's load after signing in, while the service worker stores them.
   const signInModules = await staticImports(`${output}/src`, ['recovery.js', 'theme.js', 'list-width.js', 'auth.js']);
-  const html = preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules);
+  const html = preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules)
+    .replace('href="./apple-touch-icon.png"', `href="./${icons['apple-touch-icon.png']}"`);
   const worker = await readFile('scripts/sw.js', 'utf8');
   const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
-  const staticAssets = ['favicon.svg', ...installAssets];
+  const staticAssets = ['favicon.svg', ...installAssets, ...Object.values(icons)];
   const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
   const hash = createHash('sha256').update(worker).update(html);
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
@@ -64,7 +77,7 @@ if (hosted) {
   ].join('\n'));
   // X-Robots-Tag: noindex keeps the hosted site out of search results until the public launch. Remove it then.
   // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
+  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());
 }

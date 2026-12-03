@@ -1,6 +1,6 @@
 # Noticas
 
-A task board for web and Android with an end-to-end encrypted workspace that syncs across devices and works offline after the first sign-in.
+A board for tasks and notes, for web and Android with an end-to-end encrypted workspace that syncs across devices and works offline after the first sign-in.
 
 Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK (Android 11+, up-to-date Android System WebView).
 

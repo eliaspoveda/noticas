@@ -299,11 +299,10 @@ a { color:inherit; text-underline-offset:3px }
   .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
   .signin-brand img { width:24px; height:24px }
 }
-/* Shrinks to keep the headline on one line with its longest word and the cursor, A beautiful▌ task board.: 24
+/* Two lines, A beautiful▌ board and for tasks and notes., which shrink to keep each on one line: the longer is 20
    monospace characters, each 0.6em wide. */
-.landing-headline { margin:0; font-size:min(46px,100cqi / 14.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
+.landing-headline { margin:0; font-size:min(46px,100cqi / 12.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
 /* The key word sits on an accent bar, like a selection in the terminal. */
-.landing-headline-break { display:none }
 .landing-headline em {
   font-style:normal; color:var(--accent-text);
   background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
@@ -545,6 +544,14 @@ a { color:inherit; text-underline-offset:3px }
 /* The demo's own typing shows a block cursor, as in a terminal. */
 .landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
 @keyframes landing-caret { 50% { opacity:0 } }
+/* A notes list sits on the paper, as on the board, with each note a card of its own: its title heavier than the
+   start of its text, which is cut after a few lines. */
+.landing-demo-list.landing-demo-notes { background:none; border-color:transparent }
+.landing-demo-notes .landing-demo-add { margin-block-end:var(--space-2); background:var(--surface); border:1px solid var(--panel-line) }
+.landing-demo-notes ul { display:grid; gap:var(--space-2) }
+.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); border:1px solid var(--panel-line); color:var(--task-ink); font-size:var(--text-md) }
+.landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
+.landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0 }
 .landing-demo-completed { margin:var(--space-2) 0 0; color:var(--muted); transform-origin:left center }
 .landing-demo-completed[hidden] { display:none }
 .landing-demo-completed svg { width:16px; height:16px }
@@ -571,12 +578,11 @@ a { color:inherit; text-underline-offset:3px }
   .landing-shot { height:clamp(420px,52vh,500px) }
 }
 /* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
-   list. The headline grows onto two lines; the points get larger type. */
+   list. The headline grows; the points get larger type. */
 @media (width > 1440px) {
   .signin-landing { --landing-width:min(100%,1520px) }
   .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
-  .landing-headline { font-size:clamp(46px,3.6vw,68px); white-space:normal }
-  .landing-headline-break { display:inline }
+  .landing-headline { font-size:min(clamp(46px,3.6vw,68px),100cqi / 12.4) }
   /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
   .landing-shot { height:clamp(480px,54vh,600px) }
   .landing-shot>* { zoom:1.15 }

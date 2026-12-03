@@ -114,7 +114,7 @@ function taskEditInput(task, field) {
   input.maxLength = field === 'title' ? 300 : 10000;
   input.required = field === 'title';
   input.value = task[field];
-  input.placeholder = field === 'details' ? t.details : t.titlePlaceholder;
+  input.placeholder = field === 'details' ? t.addDescription : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
   input.setAttribute('aria-keyshortcuts', 'Enter Escape');

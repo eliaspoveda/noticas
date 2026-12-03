@@ -54,11 +54,11 @@ export function showTaskScreen({
     : button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
         <div class="task-screen-title">
           ${noteDraft ? '' : taskCheckHTML(isDraft ? null : task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ' placeholder="Title" autofocus' : ''}></textarea>
+          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
         </div>
         <label class="task-screen-details">
           ${noteDraft ? '' : icon('notes')}
-          <textarea name="details" aria-label="${noteDraft ? t.noteText : t.details}" placeholder="${noteDraft ? t.noteText : t.addDetails}" rows="1" maxlength="10000"></textarea>
+          <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${noteDraft ? ' autofocus' : ''}></textarea>
         </label>
         ${isDraft ? '' : reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
@@ -314,7 +314,8 @@ export function showTaskScreen({
     updateSaveButton();
     if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
     updateUnloadGuard?.();
-    title.focus({ preventScroll: true });
+    // A new note starts in its text, which is all most notes need; a new task starts at its title.
+    (noteDraft ? details : title).focus({ preventScroll: true });
   }
 
   function draftFields() {

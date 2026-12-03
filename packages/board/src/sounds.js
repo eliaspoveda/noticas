@@ -2,6 +2,12 @@
 // The choice is kept per device, like the week start: sound can suit a laptop and not a phone.
 const key = 'noticas.sounds.v1';
 const volume = 0.35;
+// The Android app lowers this (window.noticasSoundLevel, from 0 to 1) when media volume is turned up past its
+// ceiling, so the sounds never get louder than they are there, even at full volume.
+const soundLevel = () => {
+  const level = Number(/** @type {any} */ (window).noticasSoundLevel);
+  return level > 0 && level < 1 ? level : 1;
+};
 // The moment a completing task's box springs back from its press, when its tick, ripple and sparks start.
 // Keep in step with --check-release in styles.css.
 const CHECK_RELEASE = 0.034;
@@ -77,9 +83,9 @@ function audio() {
     } catch { /* Older browsers have no audio session. */ }
     context = new Context();
     output = context.createGain();
-    output.gain.value = volume;
     output.connect(context.destination);
   }
+  output.gain.value = volume * soundLevel();
   // Browsers start audio suspended until a tap or key press; every sound here follows one.
   if (context.state !== 'running') context.resume().catch(() => {});
   clearTimeout(idleTimer);

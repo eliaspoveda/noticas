@@ -299,11 +299,10 @@ a { color:inherit; text-underline-offset:3px }
   .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
   .signin-brand img { width:24px; height:24px }
 }
-/* Shrinks to keep the headline on one line with its longest word and the cursor, A beautiful▌ task board.: 24
+/* Two lines, A beautiful▌ board and for tasks and notes., which shrink to keep each on one line: the longer is 20
    monospace characters, each 0.6em wide. */
-.landing-headline { margin:0; font-size:min(46px,100cqi / 14.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
+.landing-headline { margin:0; font-size:min(46px,100cqi / 12.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
 /* The key word sits on an accent bar, like a selection in the terminal. */
-.landing-headline-break { display:none }
 .landing-headline em {
   font-style:normal; color:var(--accent-text);
   background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
@@ -436,44 +435,52 @@ a { color:inherit; text-underline-offset:3px }
   .landing-demo-controls svg { width:16px; height:16px }
 }
 .landing-shot {
-  --demo-list-width:288px;
-  position:relative; display:flex; flex-direction:column; height:420px; overflow:hidden; padding:var(--space-3) var(--space-3) 0;
+  --demo-list-width:240px;
+  position:relative; display:flex; height:420px; overflow:hidden;
   background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
 }
-.landing-demo-tabs { display:flex; flex:none; align-items:center; gap:var(--space-1); margin-block-end:var(--space-3) }
-.landing-demo-tab {
-  display:grid; place-items:center; min-height:36px; padding:0 var(--space-3-5); border:1px solid transparent; color:var(--muted); font-size:var(--text-md); font-weight:600
+/* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
+   colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
+.landing-demo-sidebar {
+  display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
+  background:var(--surface)
 }
-/* The current category takes the theme's selection colour, and a tab a task is held over the hover tint, so it never
-   reads as the open category; once that category opens, its tab blinks the tint twice, as on the real board. */
+.landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5); padding-block-start:var(--space-2-5) }
+.landing-demo-tab,.landing-demo-tool {
+  display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
+  min-height:40px; padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
+}
+.landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
+.landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
+.landing-demo-tool { color:var(--muted) }
+/* The open category takes the theme's selection colour, and a row a task is held over the hover tint, so it never
+   reads as the open category; once that category opens, its row blinks the tint twice, as on the real board. */
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
-.landing-demo-tab[data-current] { background:var(--selected); color:var(--ink) }
-.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight); color:var(--ink) }
-.landing-demo-tab.landing-demo-opened { color:var(--ink); animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
+.landing-demo-tab[data-current] { background:var(--selected); font-weight:700 }
+.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight) }
+.landing-demo-tab.landing-demo-opened { animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
 @keyframes landing-demo-opened { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
-.landing-demo-more { display:grid; place-items:center; width:36px; color:var(--muted) }
-.landing-demo-more svg { width:18px; height:18px }
-.landing-demo-board { display:flex; align-items:flex-start; gap:var(--space-2); min-height:0 }
-.landing-demo-list {
-  position:relative; overflow:hidden;
-  flex:0 0 var(--demo-list-width); padding:0 var(--space-2) var(--space-2); background:var(--surface); border:1px solid var(--panel-line)
-}
-/* A cleared list: the board's band of light crossing it and the glow of its edge (.list-cleared .cleared-card). */
-.landing-demo-list.cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
-.landing-demo-list.cleared::after {
+.landing-demo-board { display:flex; flex:1; align-items:flex-start; gap:var(--space-3-5); min-width:0; padding-inline:var(--space-3-5) }
+/* A list is a header over its cards, which stand apart on the page: Add task, the open tasks, and Completed. */
+.landing-demo-list { position:relative; display:grid; gap:var(--space-2); flex:0 0 var(--demo-list-width) }
+/* A cleared list: the board's band of light crossing its tasks' card and the glow of its edge (.list-cleared .cleared-card). */
+.landing-demo-list.cleared ul { position:relative; overflow:hidden; animation:list-cleared-glow 700ms 244ms ease-out both }
+.landing-demo-list.cleared ul::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
   background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
   animation:list-cleared-sweep 210ms 34ms linear both
 }
-.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:48px; padding-inline:var(--space-2) var(--space-1) }
-.landing-demo-list h3 { margin:0; font-size:var(--text-md); font-weight:700 }
+.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:var(--space-2) var(--space-1) 0 var(--space-2) }
+.landing-demo-list h3 { margin:0; font-size:var(--text-lg); font-weight:700 }
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
+.landing-demo-list:not(.landing-demo-notes) ul:has(li) { padding-block:var(--space-2); background:var(--surface) }
+.landing-demo-add,.landing-demo-completed { background:var(--surface) }
 .landing-demo-add,.landing-demo-task,.landing-demo-completed {
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
 }
-.landing-demo-add { margin:0; color:var(--highlight) }
+.landing-demo-add { min-height:40px; margin:0; color:var(--highlight) }
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
@@ -545,7 +552,13 @@ a { color:inherit; text-underline-offset:3px }
 /* The demo's own typing shows a block cursor, as in a terminal. */
 .landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
 @keyframes landing-caret { 50% { opacity:0 } }
-.landing-demo-completed { margin:var(--space-2) 0 0; color:var(--muted); transform-origin:left center }
+/* In a notes list each note is a card of its own: its title heavier than the start of its text, which is cut after a
+   few lines. */
+.landing-demo-notes ul { display:grid; gap:var(--space-2) }
+.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
+.landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
+.landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0 }
+.landing-demo-completed { min-height:40px; margin:0; color:var(--muted); transform-origin:left center }
 .landing-demo-completed[hidden] { display:none }
 .landing-demo-completed svg { width:16px; height:16px }
 @media (width <= 600px) {
@@ -559,6 +572,8 @@ a { color:inherit; text-underline-offset:3px }
     flex:1 1 0; min-height:0; height:auto;
     mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
   }
+  .landing-demo-sidebar { width:60px }
+  .landing-demo-tab>span,.landing-demo-tool>span { visibility:hidden }
 }
 @media (600px < width <= 960px) {
   .signin-landing { --landing-width:min(100%,640px) }
@@ -571,12 +586,11 @@ a { color:inherit; text-underline-offset:3px }
   .landing-shot { height:clamp(420px,52vh,500px) }
 }
 /* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
-   list. The headline grows onto two lines; the points get larger type. */
+   list. The headline grows; the points get larger type. */
 @media (width > 1440px) {
   .signin-landing { --landing-width:min(100%,1520px) }
   .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
-  .landing-headline { font-size:clamp(46px,3.6vw,68px); white-space:normal }
-  .landing-headline-break { display:inline }
+  .landing-headline { font-size:min(clamp(46px,3.6vw,68px),100cqi / 12.4) }
   /* The board is drawn a little larger, so it reads at the distance big monitors are viewed from and its lists fill it. */
   .landing-shot { height:clamp(480px,54vh,600px) }
   .landing-shot>* { zoom:1.15 }
@@ -902,19 +916,36 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-icon { flex:none; width:18px; height:18px }
 .category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
 .category-picker-control:focus-visible { outline-offset:-2px }
-#desktop-category-picker { flex:none; min-width:44px; border-radius:0 }
-.category-tab-actions>[data-action="category.picker"] { color:var(--subtle); transition:color var(--duration-medium) ease }
-#desktop-category-picker[aria-expanded="true"],
-body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker { color:var(--ink) }
-#desktop-category-picker > svg { width:20px; height:20px }
-#app:has(.board.drag-active) #desktop-category-picker { visibility:hidden }
+/* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
+   (Android tablets), and in the desktop sidebar a row like the categories' own, with the pencil over its end. */
+.category-tab-actions { position:relative }
+.category-add-row {
+  flex:none; min-width:44px; padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
+  white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
+}
+.category-add-row::after { display:none }
+.category-add-row .category-tab-content { display:flex; justify-content:center; padding-inline:var(--space-2-5) }
+.category-add-row .category-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.category-add-row svg { width:18px; height:18px }
+.mouse-hover .category-add-row:hover,.category-add-row:active,body.category-editor-picker #desktop-category-add {
+  --hover-highlight-opacity:1; color:var(--ink)
+}
+body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
+.category-add-row:focus-visible { outline:none }
+:where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:2px solid var(--focus) }
+#desktop-category-manage { flex:none; color:var(--subtle) }
+/* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
+   it centres optically with the plus and the name. */
+#desktop-category-manage svg { width:18px; height:18px; translate:0 1px }
+#app:has(.board.drag-active) .category-tab-actions { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
   .category-tab-actions { transition:opacity var(--duration-medium) ease }
-  .mouse-hover #desktop-category-picker:hover { color:var(--ink) }
   body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
-  #desktop-category-picker { position:relative }
-  :where(body.has-category-tab-drag-ghost) #desktop-category-picker { transition:none }
-  #desktop-category-picker::before { content:''; position:absolute; inset:-8px }
+  /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
+     categories leaves the sidebar quiet; a category's own menu also has Manage categories. */
+  #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
+  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
+  body.category-manager-open #desktop-category-manage { opacity:1 }
 }
 .category-panel {
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
@@ -1221,8 +1252,9 @@ input.list-title-input[type="text"] {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
 .list-tabs>.list-tab::after { width:auto }
-:is(#desktop-category-picker,#active-category)[aria-expanded="true"],
-body:is(.category-manager-open,.category-editor-picker) :is(#desktop-category-picker,#active-category),
+#active-category[aria-expanded="true"],
+body:is(.category-manager-open,.category-editor-picker) #active-category,
+body.category-manager-open #desktop-category-manage,
 .category-tab[aria-expanded="true"],
 #category-bar-more[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
@@ -1770,8 +1802,6 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
 .list-sort-menu [role="menuitemradio"][aria-checked="false"]>svg { visibility:hidden }
-.category-options-menu { max-width:min(240px,calc(100vw - 16px)) }
-.category-options-menu button { font-size:var(--text-lg) }
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
@@ -3200,7 +3230,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
   }
-  :root:not([data-platform="android"]) main { flex-direction:row }
+  /* Only the board: the sign-in, startup and recovery pages stay a column. */
+  :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
   /* Above the board, so the search field and its results can open over the lists. */
   :where(:root:not([data-platform="android"])) .topbar { position:relative; z-index:3 }
   :root:not([data-platform="android"]) .topbar {
@@ -3261,15 +3292,35 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     flex-direction:column; flex:0 1 auto; align-self:stretch; min-height:0; margin:0; padding:0;
     gap:var(--space-0-5); overflow:hidden auto; scrollbar-width:thin
   }
-  :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-1) 0 0 }
+  :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:var(--space-0-5) 0 0 }
   :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
   :root:not([data-platform="android"]) .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
+  /* Names start where Search's, Collapse's and Settings' do, one control's width in from the row's edge: the icon's
+     column runs to there from inside the tab's 1px edge and its padding. */
+  :root:not([data-platform="android"]) .category-tab-content {
+    grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr); column-gap:0
+  }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
-  :root:not([data-platform="android"]) #desktop-category-picker { width:var(--sidebar-control-size); min-width:0 }
+  :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
+  :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
+  /* The name keeps clear of the pencil. The room is the name's, which narrows away as the sidebar collapses, so the
+     row never outgrows the collapsed column and the plus stays where the categories' icons are. */
+  :root:not([data-platform="android"]) .category-add-row .category-name {
+    position:static; width:auto; height:auto; clip-path:none;
+    padding-inline-end:calc(var(--sidebar-control-size) - var(--space-2-5))
+  }
+  /* The pencil covers the row's height, not the gap above it, so it centres on the row's plus and name. */
+  :root:not([data-platform="android"]) #desktop-category-manage {
+    position:absolute; inset-block-end:0; inset-inline-end:0; height:var(--sidebar-control-size)
+  }
+  /* Collapsed, New category is its plus alone, lined up with the categories' icons, and names itself in a tooltip;
+     the pencil goes, and Manage categories stays in each category's menu. */
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] #desktop-category-manage { display:none }
 
   /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it. Below the button
      sit the toggle and the account; the results open upward from there. */
@@ -3289,10 +3340,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease)
   }
   :root:not([data-platform="android"]) .task-search .search-field { clip-path:inset(0 100% 0 0); translate:-8px 0 }

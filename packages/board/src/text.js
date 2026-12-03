@@ -90,7 +90,7 @@ export const copy = {
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
-  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', addDetails: 'Add details',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', description: 'Description', addDescription: 'Add description',
   inlineHelp: 'Edit in place. Press Enter or Escape, or click away, to save.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel. Press F2 to rename it.',
@@ -196,14 +196,14 @@ export const copy = {
   accountDeleted: 'Your Noticas account was deleted.',
   accountDeletedLocalError: 'Your Noticas account was deleted. Clear Noticas app or site data on this device to remove any remaining local copy.',
   // The middle part is highlighted. On the web landing page it is typed out in turn as each of landingWords, and
-  // landingHeadlineText is what screen readers hear in its place.
-  landingHeadline: ['A ', 'private', ' task board.'],
+  // landingHeadlineText is what screen readers hear in its place. The web page breaks the line at \n.
+  landingHeadline: ['A ', 'private', ' board\nfor tasks and notes.'],
   landingWords: ['private', 'beautiful', 'fun'],
-  landingHeadlineText: 'A private, beautiful and fun task board.',
-  createAccountIntro: 'Your password encrypts your tasks, so not even Noticas can read them.',
+  landingHeadlineText: 'A private, beautiful and fun board for tasks and notes.',
+  createAccountIntro: 'Your password encrypts your tasks and notes, so not even Noticas can read them.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {
-    label: 'A Noticas board with lists of tasks.',
+    label: 'A Noticas board with lists of tasks and notes.',
     // A button under the board for turning its sounds off and on again. Sound starts on.
     // Shown beside the speaker icon, which says what is turned on or off; screen readers hear the full name.
     soundOn: 'Turn on', soundOff: 'Turn off', soundOnName: 'Turn on sound', soundOffName: 'Turn off sound',
@@ -213,24 +213,33 @@ export const copy = {
     // ticked, which completes its two open subtasks with it, Renew passport and Buy travel insurance are
     // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a
     // quick run. A task with subtasks lists the open ones; `done` counts every completed task in the list, subtasks
-    // included, such as the birthday's Book a table.
+    // included, such as the birthday's Book a table. A list with `notes` is a notes list, which shows that Noticas keeps
+    // notes and ideas as well as tasks; the board only looks at its notes.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
-      { name: 'Home', lists: [
+      { name: 'Home', icon: 'home', lists: [
         { name: 'This week', done: 2, tasks: [
           'Renew passport',
           { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'] },
           'Buy travel insurance',
         ] },
+        { name: 'Ideas', notes: [
+          { title: 'Gift ideas for Ana', text: 'She mentioned a pottery class. Or the blue scarf from the market.' },
+          { title: 'Garden plan', text: 'Tomatoes along the south wall, herbs by the kitchen door.' },
+          { title: 'Story idea', text: 'A lighthouse keeper starts getting letters meant for someone who lived there a century ago.' },
+        ] },
         { name: 'Errands', tasks: ['Return library books', 'Call Grandma', 'Drop off parcel', 'Fix the leaky tap'] },
-        { name: 'Groceries', tasks: ['Oat milk', 'Coffee beans', 'Lemons', 'Sourdough', 'Spinach'] },
       ] },
-      { name: 'Work', lists: [
+      { name: 'Work', icon: 'briefcase', lists: [
         { name: 'Today', done: 2, tasks: ['Reply to Marta', 'Review Q3 budget', 'Draft slides for Monday', 'Prep 1:1 notes'] },
         { name: 'Later', tasks: ['Book flights for offsite', 'Update team wiki', 'Plan Q4 roadmap', 'Renew software licences'] },
-        { name: 'Ideas', tasks: ['Weekly demo day', 'Shorter standups', 'Shared reading list'] },
+        { name: 'Ideas', notes: [
+          { title: 'Weekly demo day', text: 'Friday afternoons, ten minutes each. Half-finished work welcome.' },
+          { title: 'Shorter standups', text: 'Blockers only. Updates go in the chat.' },
+          { title: 'Shared reading list', text: 'One article a week, picked in turn.' },
+        ] },
       ] },
-      { name: 'Trip', lists: [
+      { name: 'Trip', icon: 'plane', lists: [
         { name: 'Before we go', tasks: ['Hold the mail', 'Print boarding passes', 'Ask Leo to feed the cat', 'Exchange some euros'] },
         { name: 'Packing', tasks: ['Phone charger', 'Sunscreen', 'Sunglasses', 'Walking shoes', 'Travel adapter'] },
         { name: 'In Lisbon', tasks: ['Tram 28', 'Pastéis de nata', 'Sunset at Miradouro', 'Day trip to Sintra'] },

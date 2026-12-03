@@ -3537,7 +3537,7 @@ document.addEventListener('click', event => {
     case 'category.manage-close': categoryManager.close(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
-    case 'list.select': showList(id, { animate: true }); break;
+    case 'list.select': showList(id, { animate: true, step: true }); break;
     case 'list.add':
       toasts.dismissUndo();
       addList(target);

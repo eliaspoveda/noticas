@@ -175,7 +175,8 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
   return { cancel, dispose, reveal, sync, handleClick, handleKey };
 }
 
-// onStep runs when a swipe lands on another list, or carrying a task across the board brings another list into view.
+// onStep runs when a swipe lands on another list, a tapped tab's list comes into view (show with step), or carrying a
+// task across the board brings another list into view.
 export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}) {
   const tabs = [...strip.querySelectorAll('.list-tab')];
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
@@ -349,7 +350,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     sync();
   }
 
-  function show(tab, { animate = false, reveal = true, remember = true, scroll = true } = {}) {
+  function show(tab, { animate = false, reveal = true, remember = true, scroll = true, step = false } = {}) {
     const width = strip.clientWidth;
     const center = reveal || width !== stripWidth;
     stripWidth = width;
@@ -369,6 +370,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       board.scrollTo({ left: offset(tab), behavior: 'instant' });
       markCurrent(tab, remember);
       if (center) strip.scrollLeft = centeredTabPosition(tab);
+      if (step && previous && previous !== tab) onStep();
       return;
     }
 
@@ -394,8 +396,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const shift = mix(from.left - to.left, 0, progress);
       const scale = mix(from.width / to.width, 1, progress);
       transformIndicator(indicator, shift, scale);
-      if (time === 1) cancel();
-      else motion.frame = requestAnimationFrame(move);
+      if (time < 1) {
+        motion.frame = requestAnimationFrame(move);
+        return;
+      }
+      cancel();
+      // A tapped tab's list lands with the same pulse as a swipe.
+      if (step) onStep();
     }
     move(started);
   }

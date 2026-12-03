@@ -408,8 +408,8 @@ a { color:inherit; text-underline-offset:3px }
   min-height:44px; padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
 }
 /* The sample board. Wide windows show it beside the text, and medium ones below it. Phones show its corner at a legible
-   size, the first list with the next one peeking in, filling the space under the text so the page stays one screen
-   tall, and fading out at the bottom. It is framed in the accent like Omarchy's active window, with a soft glow. */
+   size, the first list with the next one peeking in, filling the space under the text (past the fold on short
+   screens), and fading out at the bottom. It is framed in the accent like Omarchy's active window, with a soft glow. */
 /* A picture of the board, not one to use: it ignores the pointer and shows no hover. */
 .landing-demo { position:relative; display:grid; min-width:0; pointer-events:none; user-select:none }
 .landing-demo::before {
@@ -551,15 +551,15 @@ a { color:inherit; text-underline-offset:3px }
 @media (width <= 600px) {
   .landing-layout { display:flex; flex:1 0 auto; flex-direction:column; align-items:stretch; justify-content:center; gap:var(--space-8); margin-block:0 }
   .landing-copy { flex:none }
-  .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:144px; max-height:440px }
+  /* Never less than a tab row, a list's header and a few tasks: on a short screen the board runs below the fold,
+     which invites a scroll, instead of shrinking to a faded strip. */
+  .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:340px; max-height:440px }
   .landing-demo::before { inset:-10% 0 }
   .landing-shot {
     flex:1 1 0; min-height:0; height:auto;
     mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
   }
 }
-/* Too short to fit a useful piece of the board under the text. */
-@media (width <= 600px) and (height <= 640px) { .landing-demo { display:none } }
 @media (600px < width <= 960px) {
   .signin-landing { --landing-width:min(100%,640px) }
   .landing-layout { gap:var(--space-10) }

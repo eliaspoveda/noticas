@@ -4,7 +4,7 @@ import globals from 'globals';
 export default [
   {
     ignores: [
-      '**/node_modules/', 'apps/web/dist/', 'apps/web/dist-hosted/', 'apps/android/app/build/',
+      '**/node_modules/', 'apps/web/dist/', 'apps/web/dist-hosted/', 'apps/android/app/build/', 'apps/cli/dist/',
       // ESLint has no TypeScript parser here. The Deno function's logic is covered by unit tests.
       'supabase/',
     ],

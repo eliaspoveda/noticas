@@ -120,10 +120,14 @@
      such as section labels, fades a little further but keeps 4.5:1 on panels in every theme, Rosé Pine being the closest. */
   --muted:color-mix(in srgb,var(--theme-foreground) 90%,var(--theme-background));
   --subtle:color-mix(in srgb,var(--theme-foreground) 85%,var(--theme-background));
+  /* Quiet icons, such as List options, fade further still, to the least that keeps 3:1 against the page. A theme's text
+     contrast sets how far that is, so themes whose text is stronger or softer than most set --theme-quiet-strength. */
+  --quiet-icon:color-mix(in srgb,var(--theme-foreground) var(--theme-quiet-strength,52%),var(--theme-background));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
+  --theme-quiet-strength:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -154,7 +158,7 @@
   --theme-foreground:#4c4f69; --theme-dark-foreground:#9ca0b0;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
   --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
-  --theme-detail-strength:90%
+  --theme-detail-strength:90%; --theme-quiet-strength:66%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
@@ -162,14 +166,14 @@
   --theme-foreground:#575279; --theme-dark-foreground:#9893a5;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
   --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
-  --theme-detail-strength:90%
+  --theme-detail-strength:90%; --theme-quiet-strength:68%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
   --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
   --theme-foreground:#100f0f; --theme-dark-foreground:#878580;
   --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
-  --theme-red-text:#b02d25; --theme-green-text:#566506
+  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:46%
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
@@ -190,7 +194,7 @@
   --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
   --theme-foreground:#dcd7ba; --theme-dark-foreground:#727169;
   --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
-  --theme-red-text:#ed6766; --theme-green-text:#83a277
+  --theme-red-text:#ed6766; --theme-green-text:#83a277; --theme-quiet-strength:42%
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
@@ -980,7 +984,8 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
 .board {
   --board-side-padding:var(--space-2);
-  display:flex; align-items:flex-start; gap:var(--board-gap,var(--space-2)); overflow:auto hidden;
+  /* Columns sit further apart than a header sits from its cards, so each header and its cards read as one list. */
+  display:flex; align-items:flex-start; gap:var(--board-gap,var(--space-6)); overflow:auto hidden;
   padding:0 var(--board-side-padding) var(--board-bottom-inset);
   flex:1; min-height:0; scroll-padding:var(--board-gutter) var(--board-side-padding); overscroll-behavior-x:contain;
   scrollbar-width:none
@@ -1060,15 +1065,10 @@ body:is(.category-manager-open,.category-editor-picker) #desktop-category-picker
 .list-head {
   --list-head-gap:var(--space-0-5);
   position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
-  flex-shrink:0; min-height:60px; padding:var(--space-1-5) var(--list-inset); column-gap:var(--list-head-gap);
+  /* No space under the title row: the cards' own gap below is all that parts a header from its list. */
+  flex-shrink:0; padding:var(--space-2-5) var(--list-inset) 0; column-gap:var(--list-head-gap);
   /* It ends where the cards below it do, beside the scrollbar's gutter (list-scroll.js measures it). */
   margin-inline:calc(-1 * var(--list-inset)) calc(var(--list-menu-gutter,0px) - var(--list-inset))
-}
-/* A header sits on the page over a hairline the list's width, like the phone's list tabs, so it reads as the list's
-   heading and not as one more row or note card below it. */
-.list-head::after {
-  content:''; position:absolute; z-index:1; inset:auto 0 0;
-  border-block-end:1px solid var(--panel-line); pointer-events:none
 }
 .list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
 @property --list-scrollbar-opacity {
@@ -1183,6 +1183,9 @@ input.list-title-input[type="text"] {
   margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
+/* List options is a quiet icon, so the list's name leads its header; it never hides, as it is where a list is renamed,
+   sorted and deleted. Its own hover and its open state still light it fully. */
+.list-head>[data-action="list.menu"] { color:var(--quiet-icon) }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip.beside { padding:0 0 0 var(--space-3) }
@@ -2604,20 +2607,18 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
 }
 @media(width > 720px) {
-  /* On wider screens, Android tablets included, each list names itself in its header,
-     and Add task is a plus beside List options at the top of the list. */
+  /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note)
+     is a labelled row of its own under the name, so new users read what it does instead of guessing at a plus.
+     It is a card of its own, as wide as the cards below it, so even an empty list stands on the page as a column.
+     The name sits further from it than the cards do from each other, so it reads as the heading of all of them. */
   .list-head h2:has(>.list-title-drag) { display:block }
-  .list-head:not(:has(.list-title-input)) { grid-template-columns:minmax(0,1fr) auto auto }
-  .list-head:not(:has(.list-title-input))>.task-add-button {
-    grid-area:1 / 2; display:flex; align-items:center; justify-content:center; width:var(--list-action-width); min-height:36px;
-    margin:0; padding:0; border-radius:0
+  .list-head { row-gap:var(--space-3) }
+  .list-head>.task-add-button {
+    display:grid; grid-area:2 / 1 / auto / -1;
+    margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
+    background:var(--surface)
   }
-  .list-head>.task-add-button>span {
-    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
-  }
-  .list-head>.task-add-button svg { width:22px; height:22px; scale:none }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
-  .list-head>[data-action="list.menu"] { grid-area:1 / 3 }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {

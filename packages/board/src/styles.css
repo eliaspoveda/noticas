@@ -2903,15 +2903,28 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-field-clear[hidden],.task-screen-reminder>[hidden] { display:none }
 .reminder-field-clear { width:40px; height:40px; border-radius:0; color:var(--muted) }
 .reminder-time-field .reminder-field-clear { position:absolute; inset-block-start:4px; inset-inline-end:2px }
-.reminder-times {
+.reminder-clock {
   position:absolute; z-index:1; inset-inline:0; inset-block-start:calc(100% + 2px);
-  max-height:250px; margin:0; padding:var(--space-1) 0; overflow:auto; overscroll-behavior:contain; list-style:none;
-  background:var(--panel); border-radius:0; box-shadow:var(--panel-shadow)
+  display:grid; gap:var(--space-2-5); padding:var(--space-3); background:var(--panel); box-shadow:var(--panel-shadow)
 }
-.reminder-times li { padding:var(--space-3-5) var(--space-6); font-size:var(--text-lg); cursor:pointer }
-.reminder-times li:hover { background:var(--hover) }
-.reminder-times li.is-active { background:var(--control-hover) }
-.reminder-times li[aria-selected="true"] { font-weight:700 }
+.reminder-clock[hidden] { display:none }
+.reminder-clock-meridiem,.reminder-clock-minutes { display:grid; grid-template-columns:repeat(2,1fr); gap:var(--space-1) }
+.reminder-clock-minutes { grid-template-columns:repeat(4,1fr); padding-block-start:var(--space-2-5); border-block-start:1px solid var(--panel-line) }
+.reminder-clock-hours { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--space-1) }
+.reminder-clock-hours.is-24h { grid-template-columns:repeat(6,1fr) }
+.reminder-clock button {
+  min-height:40px; padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
+}
+.reminder-clock-meridiem button { min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock button::after { border-radius:0 }
+.mouse-hover .reminder-clock button:not([aria-checked="true"]):hover { background:var(--hover) }
+.reminder-clock-meridiem button[aria-checked="true"] {
+  border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
+}
+.reminder-clock :is(.reminder-clock-hours,.reminder-clock-minutes) button[aria-checked="true"] {
+  background:var(--primary-fill); color:var(--primary-ink)
+}
+:where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 .reminder-repeat-button {
   flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
 }

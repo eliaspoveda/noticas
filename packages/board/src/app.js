@@ -3307,7 +3307,7 @@ function findTask(listId, taskId) {
 function reminderHint() {
   if (android) return '';
   if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks.';
-  if (notificationsBlocked()) return 'Notifications are blocked for Noticas. Allow them in your browser’s site settings to get reminders.';
+  if (notificationsBlocked()) return 'This browser blocks notifications from Noticas. Allow them in its site settings to get reminders here.';
   if (reminderPush?.available) return '';
   return 'Reminders arrive while Noticas is open.';
 }

@@ -1876,15 +1876,17 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:44px; font-size:var(--text-2xl); line-height:1.3;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
-/* Details and reminder icons share the check column, centered under the task circle. */
+/* Details and the reminder sit one step in, like the subtasks: their icons under the subtask circles and their text
+   in line with the subtasks' titles. */
 .task-screen-details {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start;
-  column-gap:var(--task-screen-title-gap); margin-top:var(--space-2); color:var(--task-placeholder)
+  column-gap:var(--space-2-5); margin-top:var(--space-2); margin-inline-start:var(--task-screen-indent); color:var(--task-placeholder)
 }
 .task-screen-details:has(textarea:not(:placeholder-shown)) { color:var(--ink) }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
 /* A new note has no circle or icons, so its title and description share one column. */
 .task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
+.task-sheet-note .task-screen-details { margin-inline-start:0 }
 .task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
 #task-screen textarea[name="details"] {
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
@@ -2110,7 +2112,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet .task-screen-footer {
   display:flex; flex:none; align-items:center; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)
 }
-.task-screen-footer .task-screen-reminder { flex:1; min-width:0; margin:0 }
+.task-screen-footer .task-screen-reminder { flex:1; min-width:0; margin:0 0 0 var(--task-screen-indent) }
 /* A new note has no reminder; its empty place keeps Save on the right. */
 .task-screen-footer .task-screen-reminder[hidden] { display:flex; visibility:hidden }
 .task-screen-footer .task-screen-reminder-button { min-width:0 }
@@ -2855,10 +2857,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 /* With a mouse the X shows only while the task is hovered or focused, keeping the board calm. */
 .mouse-hover .task:not(:hover,:focus-within) .reminder-chip-clear { opacity:0 }
 .task-screen-reminder {
-  display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2-5) 0 var(--space-2)
+  display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2-5) 0 var(--space-2) var(--task-screen-indent)
 }
 .task-screen-reminder-button {
-  justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:44px; padding:0 var(--space-3) 0 0; border-radius:0;
+  justify-content:flex-start; gap:calc(var(--task-screen-check-column) - 20px + var(--space-2-5)); min-height:44px; padding:0 var(--space-3) 0 0; border-radius:0;
   color:var(--task-placeholder); font-size:var(--text-lg); text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }

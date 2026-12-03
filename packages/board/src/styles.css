@@ -127,10 +127,7 @@
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
-  --theme-quiet-strength:initial; --theme-bar-edge:initial;
-  /* The phone's category bar is a shade darker than the board. On light themes that shade alone barely shows, so they
-     also draw the line that runs under the list tabs along its top edge. */
-  --bar-edge:var(--theme-bar-edge,transparent);
+  --theme-quiet-strength:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -161,7 +158,7 @@
   --theme-foreground:#4c4f69; --theme-dark-foreground:#9ca0b0;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
   --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
-  --theme-detail-strength:90%; --theme-quiet-strength:66%; --theme-bar-edge:var(--theme-selection)
+  --theme-detail-strength:90%; --theme-quiet-strength:66%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
@@ -169,14 +166,14 @@
   --theme-foreground:#575279; --theme-dark-foreground:#9893a5;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
   --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
-  --theme-detail-strength:90%; --theme-quiet-strength:68%; --theme-bar-edge:var(--theme-selection)
+  --theme-detail-strength:90%; --theme-quiet-strength:68%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
   --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
   --theme-foreground:#100f0f; --theme-dark-foreground:#878580;
   --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
-  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:46%; --theme-bar-edge:var(--theme-selection)
+  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:46%
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
@@ -2766,7 +2763,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --category-bar-slot:56px;
     position:relative; isolation:isolate; display:flex; flex:none; align-items:stretch;
     padding:0 max(var(--space-1),env(safe-area-inset-right)) var(--safe-area-bottom) max(var(--space-1),env(safe-area-inset-left));
-    background:var(--surface); box-shadow:inset 0 1px var(--bar-edge)
+    /* The page's colour, like the bar across the top, so the two frame the lists instead of reading as more of them.
+       The line that runs under the list tabs marks its top edge. */
+    background:var(--paper); box-shadow:inset 0 1px var(--panel-line)
   }
   .category-bar>[hidden] { display:none }
   .category-bar-tab {

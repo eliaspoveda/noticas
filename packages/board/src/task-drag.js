@@ -11,6 +11,9 @@ const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
 const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
+// Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
+const ROW_REACHES_START = '.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))';
+const ROW_REACHES_END = '.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -223,6 +226,13 @@ export function attachTaskDrag({
       else delete ghost.dataset.parentTask;
     }
     return rect;
+  }
+  // A row first or last in its card has a highlight that reaches the card's edge, so the landing card grows the same
+  // reach on its way down instead of the row showing it all at once.
+  function reachLikeRow(ghost, element, rect) {
+    if (rect.closed) return;
+    if (element.matches?.(ROW_REACHES_START)) ghost.classList.add('task-drag-reach-start');
+    if (element.matches?.(ROW_REACHES_END)) ghost.classList.add('task-drag-reach-end');
   }
   function restoreChildPreviews() {
     for (const { element, preview, anchor } of drag.children) {
@@ -587,6 +597,7 @@ export function attachTaskDrag({
     const intoTab = placed && !reducedMotion() && droppedOnTab && offBoard(previous.element) ? droppedOnTab : null;
     const childLandings = reducedMotion() || intoTab ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
+    if (!intoTab) reachLikeRow(previous.ghost, previous.element, rect);
     if (ghostShape && (previous.element.dataset.parentTask ?? null) !== previous.parentId) {
       const destinationStyle = getComputedStyle(previous.ghost);
       const destinationShape = Object.fromEntries(Object.keys(ghostShape).map(property => [property, destinationStyle[property]]));
@@ -806,6 +817,7 @@ export function attachTaskDrag({
     // The new board drew its tabs again, so find the one the task was released on by its list.
     const tab = droppedOnTab && [...document.querySelectorAll('.list-tab')].find(peer => peer.dataset.id === droppedOnTab.dataset.id);
     const intoTab = !reducedMotion() && tab && offBoard(element) ? tab : null;
+    if (!intoTab) reachLikeRow(previous.ghost, element, rect);
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;

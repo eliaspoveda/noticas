@@ -133,7 +133,7 @@ function listNavigationHTML(lists) {
 
 export function taskFieldHTML(task, field) {
   if (field === 'details' && !task.details) {
-    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.details)}</div></div>`;
+    return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.addDescription, t.description)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
@@ -279,7 +279,7 @@ export function taskDraftHTML() {
       <span class="task-highlight" aria-hidden="true"></span>
       ${taskCheckHTML()}
       <div class="task-text">
-        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.details)}
+        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-reminder-row">
           <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
           <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>

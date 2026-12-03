@@ -25,7 +25,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
       </header>
       <div class="note-screen-body">
         <textarea name="title" rows="1" maxlength="300" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
-        <textarea name="details" rows="1" maxlength="10000" placeholder="${t.noteText}" aria-label="${t.noteText}"></textarea>
+        <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
       </div>
       ${workspaceLimitHTML}
     </div>`;

@@ -454,7 +454,7 @@ a { color:inherit; text-underline-offset:3px }
   position:relative; overflow:hidden;
   flex:0 0 var(--demo-list-width); padding:0 var(--space-2) var(--space-2); background:var(--surface); border:1px solid var(--panel-line)
 }
-/* A cleared list: the board's band of light crossing it and the glow of its edge (.list.list-cleared). */
+/* A cleared list: the board's band of light crossing it and the glow of its edge (.list-cleared .cleared-card). */
 .landing-demo-list.cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
 .landing-demo-list.cleared::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
@@ -1194,7 +1194,7 @@ input.list-title-input[type="text"] {
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 /* A task list's open tasks and its completed ones are two cards, with the page showing between them as between a
    notes list's cards. The first task starts as far below its card's top as a note's title does. */
-.list:not([data-kind="notes"]) .task-list:has(>:is([data-task]:not([hidden]),.task-draft,.task-drop-child)) {
+.list:not([data-kind="notes"]) .task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) {
   padding-block:var(--space-2); background:var(--surface)
 }
 .task-draft {
@@ -1301,7 +1301,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); background:var(--surface) }
 .completed-section-container.is-moving { overflow:clip }
-.task-list:has(>:is([data-task]:not([hidden]),.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }
+.task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }
 .completed-toggle {
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
@@ -1555,17 +1555,24 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   0% { opacity:0 }
   18% { opacity:1; background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)) }
 }
-/* The last open task in a list is done. From --check-release a band of accent light crosses the list, in step
-   with the rising notes of the cleared sound, then fades at the far edge as the list's border and surface glow
-   on the last note (34ms + 3 × 70ms). Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */
-.list.list-cleared { animation:list-cleared-glow 700ms 244ms ease-out both }
-.list.list-cleared::after {
+/* The last open task in a list is done. From --check-release a band of accent light crosses the list's cards, in
+   step with the rising notes of the cleared sound, then fades at their far edge as each card's border and surface
+   glow on the last note (34ms + 3 × 70ms). The cards are its open tasks, while the last one waits to move, and its
+   completed ones, whichever show as it is cleared: celebrateClearedList in app.js marks them .cleared-card. The
+   header and the page between the cards stay as they are. Keep in step with CLEARED_NOTES and CLEARED_STEP in
+   sounds.js. */
+.list-cleared .cleared-card { position:relative; overflow:clip; animation:list-cleared-surface 700ms 244ms ease-out both }
+.list-cleared .cleared-card::before {
+  content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
+  animation:list-cleared-edge 700ms 244ms ease-out both
+}
+.list-cleared .cleared-card::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
   background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
   animation:list-cleared-sweep 210ms 34ms linear both
 }
 @keyframes list-cleared-sweep {
-  /* The band's centre starts at the list's left edge and reaches the right edge on the last note. */
+  /* The band's centre starts at the cards' left edge and reaches the right edge on the last note. */
   0% { translate:-50% 0; opacity:1 }
   80% { opacity:1 }
   100% { translate:50% 0; opacity:0 }
@@ -1574,10 +1581,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   0%,100% { box-shadow:inset 0 0 0 1px transparent; background-color:var(--surface) }
   12% { box-shadow:inset 0 0 0 1px var(--accent); background-color:color-mix(in srgb,var(--accent) 7%,var(--surface)) }
 }
-/* A board list is clear between its header and its cards, so its edge glows and the card left, its completed tasks,
-   takes the surface glow. */
-.list.list-cleared { animation-name:list-cleared-edge }
-.list.list-cleared .completed-section-container { animation:list-cleared-surface 700ms 244ms ease-out both }
+/* The edge is drawn above the rows, so a row's own highlight doesn't hide it. */
 @keyframes list-cleared-edge {
   0%,100% { box-shadow:inset 0 0 0 1px transparent }
   12% { box-shadow:inset 0 0 0 1px var(--accent) }

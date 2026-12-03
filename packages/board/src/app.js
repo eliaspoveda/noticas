@@ -2668,9 +2668,24 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays 
   const moveAt = now + delay;
   const outgoing = [...rows, ...relocating].map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
+  // The open tasks' card shrinks away with its last rows, and grows back with the first reopened ones, along with
+  // the gap between it and Completed.
+  const showsOpen = () => [...activeList.children].some(card => card.matches('[data-task]:not([hidden]),.task-draft'));
+  const emptying = completed && !showsOpen();
+  const filling = !completed && !showsOpen();
+  const cardFrames = () => [
+    { paddingBlock: '0px' }, { paddingBlock: getComputedStyle(activeList).paddingBlock },
+  ];
+  if (emptying) {
+    animations.push(activeList.animate(cardFrames().toReversed(), { ...taskMoveTiming, delay }));
+    if (!firstCompletion) {
+      animations.push(container.animate([{ marginTop: getComputedStyle(container).marginTop }, { marginTop: '0px' }],
+        { ...taskMoveTiming, delay }));
+    }
+  }
   if (firstCompletion || lastReopening) {
     container.classList.add('is-moving');
-    const expanded = { gridTemplateRows: 'minmax(0,1fr)', marginTop: getComputedStyle(container).marginTop };
+    const expanded = { gridTemplateRows: 'minmax(0,1fr)', marginTop: emptying ? '0px' : getComputedStyle(container).marginTop };
     const collapsed = { gridTemplateRows: 'minmax(0,0fr)', marginTop: '0px' };
     animations.push(container.animate(firstCompletion ? [collapsed, expanded] : [expanded, collapsed], {
       ...taskMoveTiming, delay,
@@ -2706,6 +2721,13 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays 
     placeDestinations();
     if ((!completed || section.open) && !firstCompletion && !reduce.matches) {
       const arriving = animateTaskRows(destinations, true);
+      if (filling) {
+        arriving.push(activeList.animate(cardFrames(), taskMoveTiming));
+        if (!lastReopening) {
+          arriving.push(container.animate([{ marginTop: '0px' }, { marginTop: getComputedStyle(container).marginTop }],
+            taskMoveTiming));
+        }
+      }
       animations.push(...arriving);
       await Promise.allSettled(arriving.map(animation => animation.finished));
     }
@@ -2795,12 +2817,13 @@ function toggleTask(task, completed) {
   const lastTick = Math.max(0, ...delays.values());
   const celebrateAt = afterRun ? lastTick + CLEARED_PAUSE : 0;
   if (afterRun) playSound('clearedRun', celebrateAt);
-  if (cleared && animate) {
+  if (!animate) return;
+  animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays, run: Boolean(holding), relocating });
+  // After the ticked rows are held back in place, so the cards that light up are the ones on screen.
+  if (cleared) {
     if (celebrateAt) setTimeout(() => celebrateClearedList(listId), celebrateAt);
     else celebrateClearedList(listId);
   }
-  if (!animate) return;
-  animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays, run: Boolean(holding), relocating });
   if (finishing) cheerFamily(rows, relocating, others, finishing.id, familyStep);
 }
 
@@ -2835,15 +2858,23 @@ function isListCleared(listId) {
   const list = current()?.lists.find(item => item.id === listId);
   return Boolean(list?.tasks.length) && !list.tasks.some(item => !item.done);
 }
+// The list's cards that show as it is cleared light up: its open tasks while the last one waits to move, and its
+// completed ones unless they are still to appear.
 function celebrateClearedList(listId) {
   const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
   if (!list) return;
+  const cards = [...list.querySelectorAll('.task-list, .completed-section-container')];
   list.classList.remove('list-cleared');
+  for (const card of cards) card.classList.remove('cleared-card');
   void list.offsetWidth; // Restart the animation when another list was cleared just before.
+  const showing = cards.filter(card => card.offsetHeight > 0);
+  if (!showing.length) return;
+  for (const card of showing) card.classList.add('cleared-card');
   list.classList.add('list-cleared');
   list.addEventListener('animationend', function done(event) {
-    if (event.target !== list || event.animationName !== 'list-cleared-edge') return;
+    if (event.animationName !== 'list-cleared-surface' || !event.target.classList.contains('cleared-card')) return;
     list.classList.remove('list-cleared');
+    for (const card of showing) card.classList.remove('cleared-card');
     list.removeEventListener('animationend', done);
   });
 }

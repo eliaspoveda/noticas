@@ -18,7 +18,9 @@ const PULSE_SETTLE = 'cubic-bezier(.4,0,.2,1)';
 const HOLD_DELAY = 500;
 const HOLD_SLOP = 10;
 
-export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {} }) {
+// Opening the More menu gives the same pulse as a newly opened category: one haptic tick (onMore) as its highlight
+// swells in and its icon grows, both peaking together, then settling.
+export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, onMore = () => {} }) {
   const tabs = [...bar.querySelectorAll('.category-bar-tab')];
   const more = bar.querySelector('#category-bar-more');
   const indicator = bar.querySelector('.category-bar-indicator');
@@ -92,15 +94,32 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {} }
         { transform: `${at} scale(1)`, opacity: 1 },
       ], { duration: PULSE_DURATION });
     }
-    current.querySelector('.category-icon')?.animate([
-      { transform: 'scale(1)', easing: PULSE_OUT },
-      { transform: 'scale(1.16)', offset: PULSE_PEAK, easing: PULSE_SETTLE },
-      { transform: 'scale(1)' },
-    ], { duration: PULSE_DURATION });
+    pulseIcon(current.querySelector('.category-icon'));
     for (const tab of tabs) {
       if (!tab.hidden && !wasShown.has(tab)) tab.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
     }
   }
+
+  function pulseIcon(icon) {
+    icon?.animate([
+      { transform: 'scale(1)', easing: PULSE_OUT },
+      { transform: 'scale(1.16)', offset: PULSE_PEAK, easing: PULSE_SETTLE },
+      { transform: 'scale(1)' },
+    ], { duration: PULSE_DURATION });
+  }
+
+  // Runs before the menu opens, so aria-expanded still says whether this tap opens it or closes it.
+  const moreClick = () => {
+    if (more.getAttribute('aria-expanded') === 'true') return;
+    onMore();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    more.animate([
+      { transform: 'scale(.6)', opacity: 0, easing: PULSE_OUT },
+      { transform: 'scale(1.08)', opacity: 1, offset: PULSE_PEAK, easing: PULSE_SETTLE },
+      { transform: 'scale(1)', opacity: 1 },
+    ], { duration: PULSE_DURATION, pseudoElement: '::after' });
+    pulseIcon(more.querySelector('svg'));
+  };
 
   let press = null;
   let suppressClick = false;
@@ -142,6 +161,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {} }
   bar.addEventListener('pointercancel', endPress);
   bar.addEventListener('click', click, true);
   bar.addEventListener('contextmenu', contextMenu);
+  more.addEventListener('click', moreClick);
 
   let connected = true;
   const observer = new ResizeObserver(fit);
@@ -165,6 +185,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {} }
       bar.removeEventListener('pointercancel', endPress);
       bar.removeEventListener('click', click, true);
       bar.removeEventListener('contextmenu', contextMenu);
+      more.removeEventListener('click', moreClick);
     },
   };
 }

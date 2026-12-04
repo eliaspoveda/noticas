@@ -26,7 +26,8 @@ function parseTime(text) {
   return `${pad(hours)}:${pad(minutes)}`;
 }
 
-// The time is picked in two taps: an hour, then a quarter hour. Any other minute can be typed.
+// The time is picked in two taps: an hour, then a quarter hour. Any other minute can be typed. Set time closes the grids
+// on the time they show, for when the minutes wanted are the ones already marked.
 const MINUTES = [0, 15, 30, 45];
 let openPicker = null;
 
@@ -215,7 +216,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       Boolean(draft.time) && minute === minutes, `:${pad(minute)}`)).join('');
     times.innerHTML = `${meridiem}
       <div class="reminder-clock-hours${twelve ? '' : ' is-24h'}" role="radiogroup" aria-label="Hour">${hourButtons}</div>
-      <div class="reminder-clock-minutes" role="radiogroup" aria-label="Minutes">${minuteButtons}</div>`;
+      <div class="reminder-clock-minutes" role="radiogroup" aria-label="Minutes">${minuteButtons}</div>
+      <button type="button" class="primary-button reminder-clock-set" data-reminder="set-time"${chosen ? '' : ' disabled'}>Set time</button>`;
     // Each group keeps one stop for Tab: its chosen button, or its first.
     for (const group of times.querySelectorAll('[role="radiogroup"]')) {
       if (!group.querySelector('[tabindex="0"]')) group.querySelector('button').tabIndex = 0;
@@ -404,6 +406,14 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         days.querySelector(`[data-date="${draft.date}"]`)?.focus();
         break;
       case 'clear-time': chooseTime(''); timeInput.focus(); break;
+      case 'set-time': {
+        const keepFocus = times.contains(document.activeElement);
+        tick();
+        setTime(shownTime);
+        closeTimes();
+        if (keepFocus) focusInputQuietly();
+        break;
+      }
       case 'repeat': showRepeatView(); break;
       case 'clear-repeat': draft.repeat = null; renderRepeat(); repeatButton.focus(); break;
       case 'weekday': control.setAttribute('aria-pressed', String(control.getAttribute('aria-pressed') !== 'true')); break;
@@ -496,8 +506,6 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   times.addEventListener('pointerdown', event => event.preventDefault(), { signal });
   // In the grids, the arrow keys move within a group, Tab moves between groups and Escape returns to the field.
   times.addEventListener('keydown', event => {
-    const button = event.target.closest('[data-clock]');
-    if (!button) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -505,6 +513,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       focusInputQuietly();
       return;
     }
+    const button = event.target.closest('[data-clock]');
+    if (!button) return;
     const group = button.parentElement;
     const buttons = [...group.children];
     const columns = getComputedStyle(group).gridTemplateColumns.split(' ').length || buttons.length;

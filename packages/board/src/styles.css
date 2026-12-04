@@ -2963,6 +2963,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   background:var(--primary-fill); color:var(--primary-ink)
 }
 :where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+/* After the more specific grid button rules, so Set time keeps the look of the dialog's Done; it spans the panel, under the grids. */
+.reminder-clock .reminder-clock-set { min-height:44px; padding:var(--space-2-5) var(--space-5); font-weight:700 }
 .reminder-repeat-button {
   flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
 }

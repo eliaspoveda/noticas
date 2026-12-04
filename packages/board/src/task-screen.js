@@ -33,8 +33,7 @@ export function showTaskScreen({
   dialog.classList.toggle('task-sheet-full', !isDraft);
   dialog.classList.toggle('task-sheet-note', noteDraft);
   dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
-  // A new task's sheet keeps its reminder and Save on one row along the bottom, by the keyboard,
-  // so the button doesn't take a row of its own from the fields being typed into.
+  // The reminder sits under the description, on a new task's sheet as on a saved task's page; a new note has none.
   const reminderHTML = `
         <div class="task-screen-reminder"${noteDraft ? ' hidden' : ''}>
           <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
@@ -60,7 +59,7 @@ export function showTaskScreen({
           ${noteDraft ? '' : icon('notes')}
           <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${noteDraft ? ' autofocus' : ''}></textarea>
         </label>
-        ${isDraft ? '' : reminderHTML}
+        ${reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
@@ -76,7 +75,6 @@ export function showTaskScreen({
       </div>
       ${storageWarningHTML('task-screen-warning')}
       ${isDraft ? `<div class="task-screen-footer">
-        ${reminderHTML}
         ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
       </div>` : ''}
     </div>

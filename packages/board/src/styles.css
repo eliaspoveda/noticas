@@ -3304,6 +3304,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     opacity:0
   }
 
+  /* The avatar keeps close to the weight of the icons above it, a little larger so it still reads as the person. */
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] .account-avatar { --avatar-size:24px }
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] .account-avatar svg { width:13px; height:13px }
   :root:not([data-platform="android"]) .desktop-category-navigation {
     grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0; margin-block-end:var(--space-3)
   }

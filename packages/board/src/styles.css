@@ -444,7 +444,7 @@ a { color:inherit; text-underline-offset:3px }
    colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
 .landing-demo-sidebar {
   display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
-  background:var(--surface)
+  background:var(--paper); box-shadow:inset -1px 0 var(--panel-line)
 }
 .landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5); padding-block-start:var(--space-2-5) }
 .landing-demo-tab,.landing-demo-tool {
@@ -682,7 +682,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 /* Search comes before the categories in the page, as the sidebar shows it, but where the tabs or the picker run across
    the top, it stays after them, beside the account. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
-.search-shortcut { display:none }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:44px; min-width:44px; height:44px }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
    rather than riding high on the font's ascender space. */
@@ -3256,6 +3255,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     padding:var(--sidebar-padding); gap:0; overflow:visible
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar { width:var(--sidebar-collapsed-width) }
+  /* The sidebar takes the page's colour, as the phone's category bar does, so it frames the lists instead of reading
+     as one more of them, and the same line marks its edge, where lists scrolled sideways pass under it. The line is
+     drawn inside the edge, so nothing in the sidebar moves. */
+  :root:not([data-platform="android"]) .topbar { background:var(--paper); box-shadow:inset -1px 0 var(--panel-line) }
   /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
   :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
   /* Search heads the sidebar, as it looks through every category. The categories follow it, and the toggle and the
@@ -3272,13 +3275,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
     grid-area:search; justify-self:start; width:40px; min-width:40px; height:40px;
     margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--space-3)
-  }
-  /* Its row names the shortcut at its end, faintly, where a mouse is in use. */
-  :root:not([data-platform="android"]) .category-actions>[data-action="search"]>span:last-child { display:flex; justify-self:stretch; gap:var(--space-2) }
-  @media (hover:hover) {
-    :root:not([data-platform="android"]) .search-shortcut {
-      display:block; margin-inline-start:auto; color:var(--subtle); font:inherit; font-size:var(--text-xs)
-    }
   }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
@@ -3308,6 +3304,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     opacity:0
   }
 
+  /* The avatar keeps close to the weight of the icons above it, a little larger so it still reads as the person. */
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] .account-avatar { --avatar-size:24px }
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] .account-avatar svg { width:13px; height:13px }
   :root:not([data-platform="android"]) .desktop-category-navigation {
     grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0; margin-block-end:var(--space-3)
   }
@@ -3349,13 +3348,24 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
      downward from there. */
   :root:not([data-platform="android"]) .task-search {
     position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
-    inset-block-start:calc(var(--sidebar-padding) + (60px - var(--sidebar-control-size)) / 2
-      + (var(--sidebar-control-size) - var(--toolbar-highlight-size)) / 2)
+    --search-field-height:44px;
+    inset-block-start:calc(var(--sidebar-padding) + (60px - var(--search-field-height)) / 2)
   }
+  /* Search opens as one window over the lists: the field on top and, once there are recent searches or results,
+     those right below it, inside one accent ring, as the app's other floating panels have. The field is a little taller than the
+     Search row it opens from and centred on it, on the open category's selection colour, and what it found sits below on the cards' colour, with a
+     thin line between. Left to the page's colour, the field would vanish on it. */
   :root:not([data-platform="android"]) .category-actions .search-field input {
-    width:100%; background:var(--panel); box-shadow:0 0 0 1px var(--panel-line)
+    width:100%; height:var(--search-field-height); padding-inline:var(--space-3);
+    background:var(--selected); box-shadow:inset 0 0 0 2px var(--accent)
   }
-  :root:not([data-platform="android"]) .search-panel:not([hidden]) { inset:calc(100% + 6px) auto auto 0 }
+  :root:not([data-platform="android"]) .task-search:has(>.search-panel:not([hidden])) .search-field input {
+    box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 2px var(--accent),inset 0 -1px var(--panel-line)
+  }
+  :root:not([data-platform="android"]) .category-actions .search-field input:focus-visible { outline:none }
+  :root:not([data-platform="android"]) .search-panel:not([hidden]) {
+    inset:100% auto auto 0; border:2px solid var(--accent); border-block-start:0; background:var(--surface); box-shadow:none
+  }
 
   /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }
@@ -3369,8 +3379,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  :root:not([data-platform="android"]) .task-search .search-field { clip-path:inset(0 100% 0 0); translate:-8px 0 }
-  :root:not([data-platform="android"]) .task-search:not([inert]) .search-field { clip-path:inset(0); translate:none }
+  /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so
+     typing can start at once and nothing moves while it does. */
+  :root:not([data-platform="android"]) .task-search,:root:not([data-platform="android"]) .task-search.search-closing { transition:none }
+  :root:not([data-platform="android"]) .task-search .search-field { clip-path:none; translate:none; transition:none }
+  :root:not([data-platform="android"]) .task-search:not([inert]) .search-panel:not([hidden]) { animation:none }
 }
 /* Recently deleted: one row per deletion, newest first, each with its own Restore. */
 .trash-entries { display:grid; margin:0; padding:0; list-style:none }

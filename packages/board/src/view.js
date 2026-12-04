@@ -11,9 +11,6 @@ export const categoryIconHTML = category => icon(categoryIcon(category)).replace
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
-// Ctrl+K, or ⌘K on Apple's computers, opens search; the sidebar's Search row shows which.
-const searchShortcut = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
-
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
@@ -79,8 +76,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       </span></button>
     </div>
     <div class="category-actions">
-      <button type="button" data-action="search" class="icon-button" aria-label="${t.searchTasks}" aria-controls="task-search"
-        aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}>${icon('search')}<span>${e(t.searchPlaceholder)}<kbd class="search-shortcut" aria-hidden="true">${searchShortcut()}</kbd></span></button>
+      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}

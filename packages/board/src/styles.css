@@ -3340,14 +3340,16 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
      downward from there. */
   :root:not([data-platform="android"]) .task-search {
     position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
-    inset-block-start:calc(var(--sidebar-padding) + (60px - var(--sidebar-control-size)) / 2
-      + (var(--sidebar-control-size) - var(--toolbar-highlight-size)) / 2)
+    --search-field-height:44px;
+    inset-block-start:calc(var(--sidebar-padding) + (60px - var(--search-field-height)) / 2)
   }
   /* Search opens as one window over the lists: the field on top and, once there are recent searches or results,
-     those right below it, in the cards' colour inside one accent ring, as the app's other floating panels have. Left
-     to the page's colour, the field would vanish on it. A thin line parts the field from what it found. */
+     those right below it, inside one accent ring, as the app's other floating panels have. The field is a little taller than the
+     Search row it opens from and centred on it, on the lighter hover colour, and what it found sits below on the cards' colour, with a
+     thin line between. Left to the page's colour, the field would vanish on it. */
   :root:not([data-platform="android"]) .category-actions .search-field input {
-    width:100%; background:var(--surface); box-shadow:inset 0 0 0 2px var(--accent)
+    width:100%; height:var(--search-field-height); padding-inline:var(--space-3);
+    background:var(--hover); box-shadow:inset 0 0 0 2px var(--accent)
   }
   :root:not([data-platform="android"]) .task-search:has(>.search-panel:not([hidden])) .search-field input {
     box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 2px var(--accent),inset 0 -1px var(--panel-line)

@@ -3231,6 +3231,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     --sidebar-width:200px;
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
+    /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
+    --sidebar-control-size:40px;
   }
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
   :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
@@ -3246,7 +3248,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   /* The categories fill the sidebar from the top. Below them sit search, the toggle and, at the very bottom, the
      account. Collapsed, the same column shows only icons. */
   :root:not([data-platform="android"]) .category-navigation {
-    --sidebar-control-size:40px;
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
     grid-template:"tabs" minmax(0,1fr) "search" auto "toggle" auto "settings" auto / minmax(0,1fr)
   }

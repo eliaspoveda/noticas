@@ -1011,10 +1011,10 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
 .board {
   --board-side-padding:var(--space-2);
-  /* Columns sit further apart than a header sits from its cards, so each header and its cards read as one list.
-     Where a list always keeps its scrollbar's gutter, that gutter is part of the space between columns, so the
-     gap gives it back and the cards stay 24px apart. */
-  display:flex; align-items:flex-start; gap:var(--board-gap,calc(var(--space-6) - var(--list-gutter,0px))); overflow:auto hidden;
+  /* Columns sit a little further apart than a list's cards do (8px), enough to part the lists while the board
+     still reads as one surface. Where a list always keeps its scrollbar's gutter, that gutter is part of
+     the space between columns, so the gap gives it back and the cards stay 12px apart. */
+  display:flex; align-items:flex-start; gap:var(--board-gap,calc(var(--space-3) - var(--list-gutter,0px))); overflow:auto hidden;
   padding:0 var(--board-side-padding) var(--board-bottom-inset);
   flex:1; min-height:0; scroll-padding:var(--board-gutter) var(--board-side-padding); overscroll-behavior-x:contain;
   scrollbar-width:none

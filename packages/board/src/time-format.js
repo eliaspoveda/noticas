@@ -1,7 +1,23 @@
-// Whether reminder times read as 12-hour (9:30 PM) or 24-hour (21:30). Until someone picks one, the device's language and
-// region decide, the way the week start follows the region. The choice is kept per device, like the week start.
+// Whether reminder times read as 12-hour (9:30 PM) or 24-hour (21:30). Until someone picks one, the region of the device's
+// time zone decides, then its language, the way the week start does. The choice is kept per device, like the week start.
+// The time zone is read on the device to pick a clock and is never stored or sent anywhere.
+import { zoneTwelveHour } from './time-format-zones.js';
+import { regionalZone } from './regional-zone.js';
+
 const key = 'noticas.time-format.v1';
-export const timeFormatChoices = ['12h', '24h'];
+// 24 hours comes first: it sits under Monday in Settings, the week start most 24-hour regions use.
+export const timeFormatChoices = ['24h', '12h'];
+
+/** @type {Set<string> | null} */
+let twelveHourZones = null;
+
+/** The clock of the time zone's country, or null when the zone does not name one. @param {string} [timeZone] */
+export function zoneTimeFormat(timeZone) {
+  if (!timeZone) return null;
+  twelveHourZones ??= new Set(zoneTwelveHour.join(' ').split(' '));
+  if (twelveHourZones.has(timeZone)) return '12h';
+  return regionalZone.test(timeZone) ? '24h' : null;
+}
 
 /** The clock the language's region uses, or null when the browser cannot tell. @param {string} [language] */
 export function languageTimeFormat(language) {
@@ -12,6 +28,13 @@ export function languageTimeFormat(language) {
   return null;
 }
 
+// The time zone comes first because many devices keep a US English language wherever they are.
+function regionTimeFormat() {
+  let timeZone;
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* Fall back to the language. */ }
+  return zoneTimeFormat(timeZone) ?? languageTimeFormat(globalThis.navigator?.language) ?? '24h';
+}
+
 /** @type {string | null} */
 let session = null;
 
@@ -20,7 +43,7 @@ export function timeFormatChoice() {
   let value = session;
   try { value = window.localStorage.getItem(key) ?? session; } catch { /* Use this session's choice. */ }
   if (value && timeFormatChoices.includes(value)) return value;
-  return languageTimeFormat(globalThis.navigator?.language) ?? '24h';
+  return regionTimeFormat();
 }
 
 /** Saves the choice and reports whether it was stored beyond this session. @param {string} choice */

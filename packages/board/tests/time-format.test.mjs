@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTime, languageTimeFormat } from '../src/time-format.js';
+import { clockTime, languageTimeFormat, timeFormatChoices, zoneTimeFormat } from '../src/time-format.js';
 
 test('reminder times read on a 12-hour or 24-hour clock', () => {
   assert.equal(clockTime('00:05', '12h'), '12:05 AM');
@@ -15,4 +15,24 @@ test('the clock follows the language region until someone picks one', () => {
   assert.equal(languageTimeFormat('en-US'), '12h');
   assert.equal(languageTimeFormat('en-GB'), '24h');
   assert.equal(languageTimeFormat('de-DE'), '24h');
+});
+
+test('the time zone picks the clock, so US English in London still reads 24 hours', () => {
+  assert.equal(zoneTimeFormat('Europe/London'), '24h');
+  assert.equal(zoneTimeFormat('Europe/Madrid'), '24h');
+  assert.equal(zoneTimeFormat('America/Sao_Paulo'), '24h');
+  assert.equal(zoneTimeFormat('America/New_York'), '12h');
+  assert.equal(zoneTimeFormat('Australia/Sydney'), '12h');
+  assert.equal(zoneTimeFormat('Asia/Kolkata'), '12h');
+  assert.equal(zoneTimeFormat('Asia/Calcutta'), '12h');
+  assert.equal(zoneTimeFormat('US/Pacific'), '12h');
+});
+
+test('zones that name no country leave the clock to the language', () => {
+  for (const zone of [undefined, '', 'UTC', 'Etc/GMT+5']) assert.equal(zoneTimeFormat(zone), null, zone);
+  assert.equal(languageTimeFormat('not a tag'), null);
+});
+
+test('24 hours comes first, under Monday in Settings', () => {
+  assert.deepEqual(timeFormatChoices, ['24h', '12h']);
 });

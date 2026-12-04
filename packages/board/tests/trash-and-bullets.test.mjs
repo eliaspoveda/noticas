@@ -51,3 +51,11 @@ test('a note shows Markdown list lines with the same bullet the editor writes', 
 test('every word that suggests an icon points at one in the set', () => {
   for (const name of Object.keys(t.categoryIconWords)) assert.ok(CATEGORY_ICONS.includes(name), name);
 });
+
+test('a note on the board shows its blank lines as gaps between paragraphs, not as lines', async () => {
+  const { noteTextHTML } = await import('../src/view.js');
+  assert.equal(
+    noteTextHTML('\nPensions\n- Nest\n\n- Widows\n \n\n- Plan <b>\n\n'),
+    '<span class="note-paragraph">Pensions\n• Nest</span><span class="note-paragraph">• Widows</span><span class="note-paragraph">• Plan &lt;b&gt;</span>'
+  );
+});

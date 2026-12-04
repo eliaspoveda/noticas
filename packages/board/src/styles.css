@@ -3184,6 +3184,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   position:relative; z-index:1; pointer-events:none
 }
 .note-text-lines a { pointer-events:auto }
+/* Blank lines show as this gap, not as lines of their own that would use up the lines a note shows. */
+.note-paragraph { display:block }
+.note-paragraph+.note-paragraph { margin-block-start:var(--space-1-5) }
 
 /* The note editor is a dialog on wide screens and a full page on phones. */
 #note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden }

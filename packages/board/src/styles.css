@@ -678,6 +678,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
+/* Search comes before the categories in the page, as the sidebar shows it, but where the tabs or the picker run across
+   the top, it stays after them, beside the account. */
+.category-actions,.category-navigation>[data-action="settings"] { order:1 }
+.search-shortcut { display:none }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:44px; min-width:44px; height:44px }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
    rather than riding high on the font's ascender space. */
@@ -3236,6 +3240,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     --sidebar-width:200px;
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
+    /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
+    --sidebar-control-size:40px;
   }
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
   :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
@@ -3248,19 +3254,27 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar { width:var(--sidebar-collapsed-width) }
   /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
   :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
-  /* The categories fill the sidebar from the top. Below them sit search, the toggle and, at the very bottom, the
-     account. Collapsed, the same column shows only icons. */
+  /* Search heads the sidebar, as it looks through every category. The categories follow it, and the toggle and the
+     account sit at the bottom. Collapsed, the same column shows only icons. */
   :root:not([data-platform="android"]) .category-navigation {
-    --sidebar-control-size:40px;
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
-    grid-template:"tabs" minmax(0,1fr) "search" auto "toggle" auto "settings" auto / minmax(0,1fr)
+    grid-template:"search" auto "tabs" minmax(0,1fr) "toggle" auto "settings" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"]) .category-actions { display:contents }
   :root:not([data-platform="android"]) .category-navigation>[data-action="sidebar.toggle"] {
     display:flex; grid-area:toggle; justify-self:start; width:40px; min-width:40px; height:40px
   }
+  /* Search sits level with the lists' titles: a 40px row centred in their 60px header. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
-    grid-area:search; justify-self:start; width:40px; min-width:40px; height:40px
+    grid-area:search; justify-self:start; width:40px; min-width:40px; height:40px;
+    margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--space-3)
+  }
+  /* Its row names the shortcut at its end, faintly, where a mouse is in use. */
+  :root:not([data-platform="android"]) .category-actions>[data-action="search"]>span:last-child { display:flex; justify-self:stretch; gap:var(--space-2) }
+  @media (hover:hover) {
+    :root:not([data-platform="android"]) .search-shortcut {
+      display:block; margin-inline-start:auto; color:var(--subtle); font:inherit; font-size:var(--text-xs)
+    }
   }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
@@ -3290,10 +3304,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     opacity:0
   }
 
-  /* The first category sits level with the lists' titles: a 40px row centred in their 60px header. */
   :root:not([data-platform="android"]) .desktop-category-navigation {
-    grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0;
-    padding-block-start:calc((60px - var(--sidebar-control-size)) / 2); margin-block-end:var(--space-3)
+    grid-area:tabs; align-self:stretch; flex-direction:column; align-items:stretch; min-height:0; margin-block-end:var(--space-3)
   }
   :root:not([data-platform="android"]) .category-tabs {
     flex-direction:column; flex:0 1 auto; align-self:stretch; min-height:0; margin:0; padding:0;
@@ -3329,17 +3341,17 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] #desktop-category-manage { display:none }
 
-  /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it. Below the button
-     sit the toggle and the account; the results open upward from there. */
+  /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it; the results open
+     downward from there. */
   :root:not([data-platform="android"]) .task-search {
     position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
-    inset-block-end:calc(var(--sidebar-padding) + 2 * (var(--sidebar-control-size) + var(--space-1))
+    inset-block-start:calc(var(--sidebar-padding) + (60px - var(--sidebar-control-size)) / 2
       + (var(--sidebar-control-size) - var(--toolbar-highlight-size)) / 2)
   }
   :root:not([data-platform="android"]) .category-actions .search-field input {
     width:100%; background:var(--panel); box-shadow:0 0 0 1px var(--panel-line)
   }
-  :root:not([data-platform="android"]) .search-panel:not([hidden]) { inset:auto auto calc(100% + 6px) 0 }
+  :root:not([data-platform="android"]) .search-panel:not([hidden]) { inset:calc(100% + 6px) auto auto 0 }
 
   /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }

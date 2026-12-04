@@ -99,10 +99,10 @@ export const androidLandingHTML = () => {
 export const landingDemoHTML = () => `<div class="landing-demo">
   <div class="landing-shot" role="img" aria-label="${t.landingDemo.label}">
     <div class="landing-demo-sidebar">
+      <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
       <div class="landing-demo-tabs">${t.landingDemo.categories.map(({ name, icon: symbol }, index) =>
         `<span class="landing-demo-tab" data-demo-category="${index}"${index ? '' : ' data-current'}>${icon(symbol)}<span>${e(name)}</span></span>`).join('')}
       </div>
-      <span class="landing-demo-tool">${icon('search')}<span>${t.searchPlaceholder}</span></span>
       <span class="landing-demo-tool">${icon('gear')}<span>${t.settings}</span></span>
     </div>
     <div class="landing-demo-board"></div>

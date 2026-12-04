@@ -1479,9 +1479,9 @@ function syncSidebar() {
     const label = collapsed ? t.expandSidebar : t.collapseSidebar;
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.setAttribute('aria-label', label);
+    // The name and tooltip say what a click will do. The short name beside the icon shows only while the sidebar is
+    // open, so it stays Collapse: changed, it would flash Expand as the sidebar narrows, where nobody can use it.
     toggle.dataset.tooltip = label;
-    // The expanded sidebar shows the short name beside the icon.
-    toggle.querySelector('span').textContent = collapsed ? t.expand : t.collapse;
   }
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;

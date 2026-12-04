@@ -11,6 +11,9 @@ export const categoryIconHTML = category => icon(categoryIcon(category)).replace
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
 
+// Ctrl+K, or ⌘K on Apple's computers, opens search; the sidebar's Search row shows which.
+const searchShortcut = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
+
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
@@ -75,16 +78,9 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
         ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
     </div>
-    <div class="desktop-category-navigation"${waiting}>
-      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
-      <div class="category-tab-actions">
-        <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name">${t.newCategory}</span></span></button>
-        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
-      </div>
-    </div>
     <div class="category-actions">
-      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
+      <button type="button" data-action="search" class="icon-button" aria-label="${t.searchTasks}" aria-controls="task-search"
+        aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}>${icon('search')}<span>${e(t.searchPlaceholder)}<kbd class="search-shortcut" aria-hidden="true">${searchShortcut()}</kbd></span></button>
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -99,6 +95,14 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
           </div>
         </div>
       </form>
+    </div>
+    <div class="desktop-category-navigation"${waiting}>
+      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
+      <div class="category-tab-actions">
+        <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
+          aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name">${t.newCategory}</span></span></button>
+        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
+      </div>
     </div>
     ${button('sidebar.toggle', t.collapse, 'sidebar', 'icon-button', `aria-label="${t.collapseSidebar}" data-tooltip="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"`)}
     ${settingsButtonHTML(dialogAttrs)}

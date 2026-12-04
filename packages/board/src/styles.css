@@ -3251,6 +3251,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     padding:var(--sidebar-padding); gap:0; overflow:visible
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar { width:var(--sidebar-collapsed-width) }
+  /* The sidebar and the lists' cards share a colour, so a line marks the sidebar's edge: scrolled sideways, the cards
+     pass under it and would otherwise run into it. It is drawn inside the edge, so nothing in the sidebar moves. */
+  :root:not([data-platform="android"]) .topbar { box-shadow:inset -1px 0 var(--panel-line) }
   /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
   :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
   /* Search heads the sidebar, as it looks through every category. The categories follow it, and the toggle and the

@@ -3371,20 +3371,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>:is([data-action="sidebar.toggle"],[data-action="settings"]))>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* The field and what it found are one window, so they unfold out of the Search row together and fold back into it
-     together, instead of the field first and the results after it. The clip reaches below the field to take in the
-     results, which hang under it. */
+  /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so
+     typing can start at once and nothing moves while it does. */
+  :root:not([data-platform="android"]) .task-search,:root:not([data-platform="android"]) .task-search.search-closing { transition:none }
   :root:not([data-platform="android"]) .task-search .search-field { clip-path:none; translate:none; transition:none }
   :root:not([data-platform="android"]) .task-search:not([inert]) .search-panel:not([hidden]) { animation:none }
-  :root:not([data-platform="android"]) .task-search { clip-path:inset(0 100% -100vh 0); translate:-8px 0 }
-  :root:not([data-platform="android"]) .task-search:not([inert]) {
-    clip-path:inset(0 0 -100vh 0); translate:none;
-    transition:opacity var(--duration-fast) var(--ease),clip-path var(--duration-quick) var(--ease),translate var(--duration-quick) var(--ease)
-  }
-  :root:not([data-platform="android"]) .task-search.search-closing {
-    transition:opacity var(--duration-fast) cubic-bezier(.4,0,1,1),clip-path var(--duration-fast) cubic-bezier(.4,0,1,1),
-      translate var(--duration-fast) cubic-bezier(.4,0,1,1)
-  }
 }
 /* Recently deleted: one row per deletion, newest first, each with its own Restore. */
 .trash-entries { display:grid; margin:0; padding:0; list-style:none }

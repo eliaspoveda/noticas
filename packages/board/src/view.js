@@ -237,11 +237,19 @@ export function taskHTML(task, listId, parentId) {
   </article>`;
 }
 
+// On the board a note's blank lines become a small gap between paragraphs instead of a whole line each, so the
+// lines the card shows go to text; the editor still shows the note as written.
+export function noteTextHTML(details) {
+  return details.split(/\n(?:[ \t]*\n)+/).filter((paragraph) => paragraph.trim())
+    .map((paragraph) => paragraph.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, ''))
+    .map((paragraph) => `<span class="note-paragraph">${linkify(showBullets(paragraph))}</span>`).join('');
+}
+
 // A note shows its title, if it has one, and the start of its text. The whole card opens the note.
 export function noteHTML(note, listId) {
   const name = itemName(note);
   const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
-  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${linkify(showBullets(note.details))}</span>${note.title ? '' : open}</p>` : '';
+  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${note.title ? '' : open}</p>` : '';
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">
     <span class="task-highlight" aria-hidden="true"></span>

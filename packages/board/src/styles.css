@@ -80,6 +80,7 @@
   --category-tab-min-height:32px;
   --toolbar-highlight-size:36px;
   --list-inset:var(--space-2);
+  --list-scrollbar-width:10px;
   --list-action-width:36px;
   --list-menu-overhang:0px;
   font-family:var(--font);
@@ -1010,8 +1011,10 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
 .board {
   --board-side-padding:var(--space-2);
-  /* Columns sit further apart than a header sits from its cards, so each header and its cards read as one list. */
-  display:flex; align-items:flex-start; gap:var(--board-gap,var(--space-6)); overflow:auto hidden;
+  /* Columns sit further apart than a header sits from its cards, so each header and its cards read as one list.
+     Where a list always keeps its scrollbar's gutter, that gutter is part of the space between columns, so the
+     gap gives it back and the cards stay 24px apart. */
+  display:flex; align-items:flex-start; gap:var(--board-gap,calc(var(--space-6) - var(--list-gutter,0px))); overflow:auto hidden;
   padding:0 var(--board-side-padding) var(--board-bottom-inset);
   flex:1; min-height:0; scroll-padding:var(--board-gutter) var(--board-side-padding); overscroll-behavior-x:contain;
   scrollbar-width:none
@@ -1103,7 +1106,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   initial-value:1
 }
 .list-body {
-  --list-scrollbar-width:10px;
   --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
   min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
   /* A stable gutter keeps Chrome from laying out every task again whenever one row changes,
@@ -1163,6 +1165,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 }
 :root[data-platform="android"] .list-body.scrolling { --list-scrollbar-opacity:1; transition-delay:0s }
 @supports selector(::-webkit-scrollbar-thumb) {
+  .board { --list-gutter:var(--list-scrollbar-width) }
   .list-body { scrollbar-width:auto; scrollbar-color:auto }
   .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   .list-body::-webkit-scrollbar-thumb {

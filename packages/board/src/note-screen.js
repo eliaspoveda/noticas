@@ -2,7 +2,7 @@
 // optional. There is no Save button: the note is saved when the editor closes, and an empty one is discarded.
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { attachBullets } from './bullets.js';
+import { attachBullets, showBullets } from './bullets.js';
 import { resizeTaskInput, workspaceLimitHTML } from './view.js';
 
 /**
@@ -37,9 +37,10 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   const { signal } = events;
   const autoSize = CSS.supports('field-sizing: content');
   title.value = note.title;
-  details.value = note.details;
+  // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
+  details.value = showBullets(note.details);
   // What is stored now, or null while a new note has not been saved yet.
-  let stored = isNew ? null : { title: note.title, details: note.details };
+  let stored = isNew ? null : { title: note.title, details: details.value.trim() };
   let edited = false;
   let closed = false;
 

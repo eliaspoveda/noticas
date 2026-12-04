@@ -48,7 +48,7 @@ import { isAndroid, phoneLayout } from './platform.js';
 import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
-import { attachBullets } from './bullets.js';
+import { attachBullets, showBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, setReminderPickerHaptics, showReminderPicker } from './reminder-picker.js';
@@ -3150,7 +3150,9 @@ function editNoteInline({ card, listId: newListId }) {
     card = draft.firstElementChild;
   }
   const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, 300);
-  const detailsInput = noteInput('details', existing?.details ?? '', t.addDescription, 10000);
+  // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
+  const shownDetails = showBullets(existing?.details ?? '');
+  const detailsInput = noteInput('details', shownDetails, t.addDescription, 10000);
   detailsInput.setAttribute('aria-label', t.description);
   detailsInput.setAttribute('data-multiline', '');
   const titleField = document.createElement('h3');
@@ -3168,7 +3170,7 @@ function editNoteInline({ card, listId: newListId }) {
     const latest = findList()?.tasks.find(item => item.id === id);
     if (!empty && !existing) {
       if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) return false;
-    } else if (!empty && latest && (title !== latest.title || details !== latest.details)) {
+    } else if (!empty && latest && (title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)))) {
       if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
         { render: false, message: t.noteSaved })) return false;
     }

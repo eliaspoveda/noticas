@@ -3345,11 +3345,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   }
   /* Search opens as one window over the lists: the field on top and, once there are recent searches or results,
      those right below it, inside one accent ring, as the app's other floating panels have. The field is a little taller than the
-     Search row it opens from and centred on it, on the lighter hover colour, and what it found sits below on the cards' colour, with a
+     Search row it opens from and centred on it, on the open category's selection colour, and what it found sits below on the cards' colour, with a
      thin line between. Left to the page's colour, the field would vanish on it. */
   :root:not([data-platform="android"]) .category-actions .search-field input {
     width:100%; height:var(--search-field-height); padding-inline:var(--space-3);
-    background:var(--hover); box-shadow:inset 0 0 0 2px var(--accent)
+    background:var(--selected); box-shadow:inset 0 0 0 2px var(--accent)
   }
   :root:not([data-platform="android"]) .task-search:has(>.search-panel:not([hidden])) .search-field input {
     box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 2px var(--accent),inset 0 -1px var(--panel-line)

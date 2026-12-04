@@ -2650,7 +2650,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
-  :root:not([data-platform="android"]) .board { --board-side-padding:var(--board-gutter) }
+  /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
+  .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note)

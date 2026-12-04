@@ -2950,6 +2950,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   display:grid; gap:var(--space-2-5); padding:var(--space-3); background:var(--panel); box-shadow:var(--panel-shadow)
 }
 .reminder-clock[hidden] { display:none }
+.reminder-clock.opens-up { inset-block:auto calc(100% + 2px) }
 .reminder-clock-meridiem,.reminder-clock-minutes { display:grid; grid-template-columns:repeat(2,1fr); gap:var(--space-1) }
 .reminder-clock-minutes { grid-template-columns:repeat(4,1fr); padding-block-start:var(--space-2-5); border-block-start:1px solid var(--panel-line) }
 .reminder-clock-hours { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--space-1) }

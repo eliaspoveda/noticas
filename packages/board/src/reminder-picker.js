@@ -228,7 +228,16 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     pickedHour = false;
     renderClock();
     times.hidden = false;
+    placeTimes();
     timeInput.setAttribute('aria-expanded', 'true');
+  }
+  // The grids open under the time field, or over the calendar above it when the screen has no room below, as when
+  // the panel sits low or the screen is short.
+  function placeTimes() {
+    times.classList.remove('opens-up');
+    const field = timeInput.getBoundingClientRect();
+    const roomBelow = innerHeight - 8 - field.bottom, roomAbove = field.top - 8;
+    if (times.offsetHeight + 2 > roomBelow && roomAbove > roomBelow) times.classList.add('opens-up');
   }
   function closeTimes() {
     times.hidden = true;
@@ -589,7 +598,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     dialog.style.left = `${left}px`;
     dialog.style.top = `${top}px`;
   }
-  window.addEventListener('resize', position, { signal });
+  window.addEventListener('resize', () => { position(); if (!times.hidden) placeTimes(); }, { signal });
 
   const picker = { close, dialog };
   openPicker = picker;

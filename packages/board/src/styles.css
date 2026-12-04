@@ -2670,7 +2670,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media (min-width:721px) {
   :root { --list-width:316px }
   :root[data-list-width="normal"] { --list-width:420px }
-  :root[data-list-width="wide"] { --list-width:540px }
 }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .list-width-setting { display:none }

@@ -127,7 +127,7 @@ export const copy = {
   timeFormat: 'Time format', timeFormats: { '12h': '12h', '24h': '24h' },
   timeFormatNames: { '12h': '12-hour clock', '24h': '24-hour clock' }, timeFormatExamples: { '12h': '9:30 PM', '24h': '21:30' },
   timeFormatSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
-  listWidth: 'List width', listWidths: { small: 'Small', normal: 'Normal', wide: 'Wide' },
+  listWidth: 'List width', listWidths: { small: 'Standard', normal: 'Wide' },
   listWidthSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',

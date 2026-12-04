@@ -1655,10 +1655,11 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .task-title-text a { pointer-events:auto }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) .task-title-text,
+    .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) :is(.task-title-text,.task-title>.note-text>.note-text-lines),
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:focus-within .task-title-text,
-  :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child) .task-title-text {
+    .task:focus-within :is(.task-title-text,.task-title>.note-text>.note-text-lines),
+  :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child)
+    :is(.task-title-text,.task-title>.note-text>.note-text-lines) {
     --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size) * var(--task-title-buttons));
     /* Fade the first line beside the button and leave wrapped lines fully visible. */
     mask:linear-gradient(var(--task-title-fade-direction,to right),#000 calc(var(--task-title-fade-end) - 18px),
@@ -1666,6 +1667,9 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
       linear-gradient(#000,#000) bottom / 100% calc(100% - var(--task-title-line-height)) no-repeat
   }
   .task-title:dir(rtl) { --task-title-fade-direction:to left }
+  /* A note with no title shows its text beside the button, so its first line fades the same way, at the text's own
+     line height. */
+  .task-title>.note-text>.note-text-lines { --task-title-line-height:var(--task-detail-line-height) }
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   .task:not(.task-drag-ghost,.task-drag-group>.task:first-child,.task-drop-placeholder) .task-title>[data-action="task.menu"] {

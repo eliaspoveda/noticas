@@ -1,14 +1,13 @@
 // Which day calendars start their weeks on: Monday (1) or Sunday (0). Until someone picks one, the day follows the region of the device's time zone.
 // The time zone is read on the device to pick a day and is never stored or sent anywhere.
 import { zoneWeekStarts } from './week-start-zones.js';
+import { regionalZone } from './regional-zone.js';
 
 const key = 'noticas.week-start.v1';
 export const weekStartChoices = ['monday', 'sunday'];
 const days = { monday: 1, sunday: 0 };
 
 let zoneDays = null;
-// Zones under these areas belong to a country; anything else (UTC, Etc/GMT+5, Antarctica) says nothing about the region.
-const regionalZone = /^(Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific|Brazil|Canada|Chile|Mexico|US)\//;
 
 /** The first day of the week in the time zone's country, or null when the zone does not name one. */
 export function zoneWeekStart(timeZone) {

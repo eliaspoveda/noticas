@@ -3519,10 +3519,28 @@ let imageDropGap = null;
 /** @type {ImageDropPlace | null} */
 let imageDropGapPlace = null;
 
+// The gap opens and closes at the pace cards make room for one being moved, so the list is never seen to jump.
+const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
+function imageDropGapShape(gap) {
+  const style = getComputedStyle(gap);
+  const between = parseFloat(getComputedStyle(/** @type {Element} */ (gap.parentElement)).rowGap) || 0;
+  return {
+    closed: { height: '0px', marginTop: '0px', marginBottom: `${-between}px`, opacity: 0 },
+    open: { height: style.height, marginTop: style.marginTop, marginBottom: style.marginBottom, opacity: 1 },
+  };
+}
+
 function clearImageDropGap() {
-  imageDropGap?.remove();
+  const gap = imageDropGap;
   imageDropGap = null;
   imageDropGapPlace = null;
+  if (!gap?.isConnected || reduce.matches) return gap?.remove();
+  const { closed, open } = imageDropGapShape(gap);
+  gap.getAnimations().forEach(animation => animation.cancel());
+  gap.classList.add('closing');
+  gap.animate([open, closed], { ...IMAGE_DROP_GAP_MOTION, fill: 'forwards' });
+  // A timer, not the animation's end: animations stand still in a window that isn't showing.
+  setTimeout(() => gap.remove(), IMAGE_DROP_GAP_MOTION.duration);
 }
 
 /** @returns {ImageDropPlace | null} */
@@ -3542,7 +3560,7 @@ function imageDropPlace(event) {
   const canAdd = list && !activeInlineEdit;
   // Only a list in its own order has a place to choose; a sorted one puts the new one where it belongs.
   const ordered = canAdd && (list.dataset.sortOrder || 'manual') === 'manual';
-  const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.children ?? []].filter(element => element !== imageDropGap));
+  const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.children ?? []].filter(element => !element.classList.contains('image-drop-gap')));
   // A subtask stays with its task: nothing goes between them.
   const slot = index => {
     while (cards[index]?.dataset.parentTask) index += 1;
@@ -3579,14 +3597,19 @@ function showImageDropPlace(place) {
   markImageDrop(null);
   const container = place.list.querySelector('.task-list');
   if (!container) return;
-  if (!imageDropGap?.isConnected) {
-    imageDropGap = document.createElement('div');
-    imageDropGap.setAttribute('aria-hidden', 'true');
-  }
-  imageDropGap.className = `image-drop-gap${notes ? ' note' : ''}`;
-  imageDropGap.textContent = label;
-  if (imageDropGap.parentElement !== container || imageDropGap.nextElementSibling !== place.before) container.insertBefore(imageDropGap, place.before);
+  const current = imageDropGap?.isConnected ? imageDropGapPlace : null;
+  if (current && !('card' in current) && current.list === place.list && current.before === place.before) return;
+  // The gap in the old place closes while this one opens.
+  clearImageDropGap();
+  const gap = imageDropGap = document.createElement('div');
+  gap.setAttribute('aria-hidden', 'true');
+  gap.className = `image-drop-gap${notes ? ' note' : ''}`;
+  gap.textContent = label;
+  container.insertBefore(gap, place.before);
   imageDropGapPlace = place;
+  if (reduce.matches) return;
+  const { closed, open } = imageDropGapShape(gap);
+  gap.animate([closed, open], IMAGE_DROP_GAP_MOTION);
 }
 
 document.addEventListener('dragover', event => {

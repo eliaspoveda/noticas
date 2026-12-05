@@ -25,6 +25,11 @@ export function attachListReorderDrag({ list, dialog, ...options }) {
   return attachReorderDrag({ ...options, board: list, ghostHost: dialog }, 'managed-list');
 }
 
+// A task page's subtasks, picked up by their handles. `scroller` is the page that scrolls them.
+export function attachSubtaskDrag({ list, dialog, ...options }) {
+  return attachReorderDrag({ ...options, board: list, ghostHost: dialog }, 'subtask');
+}
+
 function transformAtCategory(ghost, target) {
   const tab = target.getBoundingClientRect();
   const strip = target.parentElement.getBoundingClientRect();
@@ -85,6 +90,8 @@ function attachReorderDrag({
   onCategoryOpen = null, onCarriedDrop = () => null,
   // List tabs on a touch screen: a long press that never moves calls onTabHold(tab) instead of dragging.
   onTabHold = () => {},
+  // Subtasks: the element that scrolls while one is held near its top or bottom edge.
+  scroller: itemScroller = board,
 }, type) {
   let drag = null;
   let settlePrevious = null;
@@ -94,20 +101,21 @@ function attachReorderDrag({
   const lists = type === 'list';
   const category = type === 'category';
   const managedList = type === 'managed-list';
-  const vertical = category || managedList;
+  const subtask = type === 'subtask';
+  const vertical = category || managedList || subtask;
   // The order runs down the page for the dialogs' rows and the sidebar's category tabs, and across for lists.
   const column = vertical || tabs;
   // A list lands with a heavier sound than the click of a task or category tab, as a bigger thing set down.
   const dropSound = lists || listTabs || managedList ? 'listDrop' : 'drop';
-  const idKey = managedList ? 'managedList' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
-  const itemSelector = managedList ? '[data-managed-list]' : vertical ? '[data-managed-category]'
+  const idKey = managedList ? 'managedList' : subtask ? 'subtaskRow' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
+  const itemSelector = managedList ? '[data-managed-list]' : subtask ? '[data-subtask-row]' : vertical ? '[data-managed-category]'
     : tabs ? '.category-tab' : listTabs ? '.list-tab' : '.list';
-  const kind = category ? 'Category' : tabs ? 'Tab' : 'List';
+  const kind = category ? 'Category' : tabs ? 'Tab' : subtask ? 'Subtask' : 'List';
   const placeholder = category ? 'category-drop-placeholder' : 'drop-placeholder';
-  const ghostClass = lists ? 'list-drag-ghost' : vertical ? 'category-drag-ghost' : '';
+  const ghostClass = lists ? 'list-drag-ghost' : subtask ? 'subtask-drag-ghost' : vertical ? 'category-drag-ghost' : '';
   // Names the <body> class that styles use while this kind of ghost exists.
   const ghostMarker = lists ? 'list-drag-ghost' : tabs ? 'category-tab-drag-ghost' : category ? 'category-drag-ghost'
-    : managedList ? 'list-reorder-drag-ghost' : '';
+    : managedList ? 'list-reorder-drag-ghost' : subtask ? 'subtask-drag-ghost' : '';
   const liftOffset = tabs ? 5 : 0;
   const previousKey = column ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = column ? 'ArrowDown' : 'ArrowRight';
@@ -116,7 +124,7 @@ function attachReorderDrag({
   // the category icons.
   const carries = (lists || listTabs) && Boolean(categoryStrip);
   const input = attachDragInput(board, {
-    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList,
+    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList || subtask,
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   const positions = (excluded = drag?.element) => new Map(
@@ -188,9 +196,9 @@ function attachReorderDrag({
     if (!drag?.active) return;
     if (drag.keyboard) return;
     const boardRect = board.getBoundingClientRect();
-    const scroller = lists && categoryStrip && (drag.y < boardRect.top || drag.x < boardRect.left) ? categoryStrip : board;
+    const scroller = lists && categoryStrip && (drag.y < boardRect.top || drag.x < boardRect.left) ? categoryStrip : itemScroller;
     // Tabs in the sidebar scroll down the page, tabs in a row across it, whatever the order being dragged.
-    const down = scroller === board ? column : stripRunsDown(scroller);
+    const down = scroller === itemScroller ? column : stripRunsDown(scroller);
     const rect = scroller === board ? boardRect : scroller.getBoundingClientRect();
     const delta = Math.min(32, time - (drag.time || time));
     drag.time = time;
@@ -202,7 +210,7 @@ function attachReorderDrag({
     if (point < start + edge) speed = -Math.min(1, (start + edge - point) / edge);
     else if (point > end - edge) speed = Math.min(1, (point - end + edge) / edge);
     const overScroller = listTabs ? drag.y >= rect.top && drag.y <= rect.bottom
-      : scroller === board || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
+      : scroller === itemScroller || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
     if (speed && overScroller) {
       scroller[down ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
       move();
@@ -548,6 +556,7 @@ function attachReorderDrag({
     if (!lift || event.repeat || !handle || handle.disabled || drag || !canStart()) return;
     event.preventDefault();
     const element = handle.closest(itemSelector);
+    if (!element) return;
     const rect = dragRect(element);
     const original = items();
     drag = { handle, element, keyboard: true, startX: rect.left + 20, startY: rect.top + 20, original, index: original.indexOf(element) };
@@ -566,6 +575,8 @@ function attachReorderDrag({
     const original = items();
     if (listTabs && original.length < 2) return;
     const element = handle.closest(itemSelector);
+    // A subtask line still being typed has no place in the order yet.
+    if (!element) return;
     handle.focus({ preventScroll: true });
     const touch = event.pointerType === 'touch' && (tabs || listTabs || (managedList && !directHandle)
       || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));

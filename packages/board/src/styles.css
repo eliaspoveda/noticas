@@ -1971,9 +1971,14 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the titles keep their width. */
 .task-screen-subtask { grid-template-columns:var(--task-screen-check-column) minmax(0,1fr) auto }
 .task-screen-subtask-handle {
-  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3)); color:var(--muted);
+  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3));
+  /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
+  color:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
   cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
 }
+.task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }
+/* Kept in the layout, so a title doesn't rewrap when a second subtask brings the handles in. */
+.task-screen-subtasks.is-single .task-screen-subtask-handle { visibility:hidden }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:44px; height:48px }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle svg { width:20px; height:20px }
 .task-screen-subtask-handle:focus-visible { outline-offset:-4px }

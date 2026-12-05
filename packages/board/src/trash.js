@@ -1,6 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { isNotesList, itemName, TRASH_DAYS, TRASH_LIMIT } from './core.js';
-import { categoryIconHTML, compactDialogHTML } from './view.js';
+import { button, categoryIconHTML, compactDialogHTML, iconButton } from './view.js';
 import { icon } from './icons.js';
 
 // Recently deleted shows what the undo history keeps, newest first, so a deletion whose toast is gone can still be
@@ -65,11 +65,14 @@ export function trashHTML(state) {
       </span>
       <button type="button" class="secondary-button trash-restore" data-action="trash.restore" data-id="${id}"
         aria-label="${e(p.restoreItem(name))}"${blocked ? ` disabled aria-describedby="trash-entry-blocked-${id}"` : ''}>${t.restore}</button>
+      ${iconButton('trash.purge', p.deleteForeverItem(name), 'trash', `data-id="${id}"`, t.deleteForever).replace('class="icon-button"', 'class="icon-button trash-purge"')}
     </li>`;
   }).join('');
   const content = `<div class="settings-page trash-page">
     <p class="dialog-description">${p.trashDetail(TRASH_DAYS, TRASH_LIMIT)}</p>
-    ${entries.length ? `<ul class="trash-entries" role="list">${rows}</ul>` : `<p class="trash-empty">${t.trashEmpty}</p>`}
+    ${entries.length ? `<div class="trash-header">${button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"')}</div>
+    <ul class="trash-entries" role="list">${rows}</ul>`
+    : `<p class="trash-empty">${t.trashEmpty}</p>`}
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>`;
   return compactDialogHTML(t.recentlyDeleted, content, null, { headerBack: true });

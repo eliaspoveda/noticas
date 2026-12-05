@@ -147,7 +147,8 @@ export const copy = {
   haptics: 'Haptic feedback',
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',
-  recentlyDeleted: 'Recently deleted', restore: 'Restore', trashEmpty: 'Nothing deleted recently.',
+  recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever',
+  trashEmptied: 'Recently deleted is empty.', trashEmpty: 'Nothing deleted recently.',
   trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
   trashContainerGone: 'Its list is no longer kept, so it can’t come back.',
   backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.',
@@ -165,6 +166,12 @@ export const copy = {
   restoreFailed: `The backup could not be saved ${isAndroid ? 'on this device' : 'in this browser'}. Your current workspace is still open.`,
   backupDownloaded: 'Backup download started.', backupRestored: 'Workspace restored.',
   googleTasks: 'Import from Google Tasks',
+  exportMarkdown: 'Export as Markdown', exportMarkdownButton: 'Export',
+  markdownDetail: 'Saves your tasks and notes as Markdown files, with their images, in a .zip that Obsidian, Notion, Bear and other apps can import.',
+  markdownNotBackup: 'Noticas can’t restore from it. For a copy you can bring back, export a backup.',
+  markdownDownloaded: 'Markdown download started.',
+  markdownFailed: 'The Markdown files couldn’t be made. Try again.',
+  markdownUnavailable: 'The saved workspace is unavailable. Nothing was exported.',
   googleTasksDetail: 'Adds your Google Tasks lists to a new category. Nothing in your workspace is replaced.',
   googleTasksTakeout: 'Google Takeout', googleTasksStep1: 'Open', googleTasksStep1End: ', select only Tasks and create an export.',
   googleTasksStep2: 'Download the .zip file when it’s ready and choose it here. You don’t need to unzip it.',
@@ -305,11 +312,21 @@ export const copy = {
   imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
   imageUnreadable: 'Noticas couldn’t read that file as a picture.', imageFailed: 'The image couldn’t be added. Try again.',
   imageLimit: 'A note or task can have up to 10 images.',
-  imagesFull: 'Image storage is full. New images stay on this device until you delete others.',
+  imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
+  imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online',
 };
+// Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
+const megabytes = bytes => {
+  const value = bytes / (1024 * 1024);
+  if (value === 0) return '0 MB';
+  if (value < 0.1) return '0.1 MB';
+  return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} MB`;
+};
+
 export const phrases = {
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  markdownImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
   openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
   removeImage: (index, total) => total > 1 ? `Remove image ${index} of ${total}` : 'Remove image',
@@ -332,8 +349,16 @@ export const phrases = {
   restoreFirst: name => `Restore “${name}” first`,
   restoreItem: name => `Restore “${name}”`,
   restored: name => `“${name}” restored.`,
+  deleteForeverItem: name => `Delete “${name}” forever`,
+  deleteForeverTitle: name => `Delete “${name}” forever?`,
+  deleteAllForeverTitle: count => count === 1 ? 'Delete 1 item forever?' : `Delete ${count} items forever?`,
+  deleteForeverBody: images => `It can’t be restored afterwards, on any of your devices.${images ? ' Its images stop counting toward your image storage.' : ''}`,
+  deleteAllForeverBody: images => `They can’t be restored afterwards, on any of your devices.${images ? ' Their images stop counting toward your image storage.' : ''}`,
+  deletedForever: name => `“${name}” deleted forever.`,
   trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good.`,
   trashCount: n => n ? String(n) : '',
+  imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
+  imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
   completed: n => `Completed (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,

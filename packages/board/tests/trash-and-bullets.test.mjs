@@ -59,3 +59,29 @@ test('a note on the board shows its blank lines as gaps between paragraphs, not 
     '<span class="note-paragraph">Pensions\n• Nest</span><span class="note-paragraph">• Widows</span><span class="note-paragraph">• Plan &lt;b&gt;</span>'
   );
 });
+
+test('a deletion can be deleted forever, with what could only come back into it, or the whole trash at once', () => {
+  let { state, category, list } = workspace();
+  const other = category.lists[1];
+  state = act(state, { type: 'task.add', categoryId: category.id, listId: other.id, id: 'task-3', title: 'Bread' });
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: other.id, taskId: 'task-3' });
+  state = act(state, { type: 'list.delete', categoryId: category.id, listId: list.id });
+  // Deleting the list forever takes the task that was waiting for it; the other list's task stays.
+  state = act(state, { type: 'trash.purge', deletedId: list.id });
+  assert.deepEqual(state.trash.map(entry => entry.entity.id), ['task-3']);
+  assert.ok(!state.categories[0].lists.some(item => item.id === list.id));
+  state = act(state, { type: 'category.delete', categoryId: category.id });
+  state = act(state, { type: 'trash.purge' });
+  assert.deepEqual(state.trash, []);
+});
+
+test('deleting a category forever takes the deletions inside it', () => {
+  let { state, category, list } = workspace();
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
+  state = act(state, { type: 'list.delete', categoryId: category.id, listId: category.lists[1].id });
+  const kept = act(state, { type: 'task.add', categoryId: category.id, listId: list.id, id: 'kept', title: 'Kept' });
+  state = act(kept, { type: 'category.delete', categoryId: category.id });
+  state = act(state, { type: 'trash.purge', deletedId: category.id });
+  assert.deepEqual(state.trash, []);
+});

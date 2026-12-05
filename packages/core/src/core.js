@@ -7,3 +7,4 @@ export * from './images.js';
 export * from './backup-archive.js';
 export * from './reminder-schedule.js';
 export * from './google-tasks.js';
+export * from './markdown-export.js';

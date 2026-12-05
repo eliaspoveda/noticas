@@ -1,7 +1,8 @@
 import {
-  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_WORKSPACE_BYTES, createBackupFile, isZip, parseGoogleTasks, readBackupFile,
-  readGoogleTasksFile, serializeBackup, workspaceImages,
+  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_WORKSPACE_BYTES, createBackupFile, createMarkdownExport, isZip, parseGoogleTasks,
+  readBackupFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
+import { describeRepeat } from './reminder-format.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
@@ -42,10 +43,11 @@ export function createBackups({
 
   // onSaved runs once the file is saved, or, in a browser, once its download starts.
   // `backup` is the backup's text, or the bytes of a .zip that holds it with its pictures.
-  function download(backup, suffix = '', onSaved, saved = t.backupDownloaded) {
+  // `name` is what the file is called before its date; a backup by default.
+  function download(backup, suffix = '', onSaved, saved = t.backupDownloaded, name = 'noticas-backup') {
     const zip = typeof backup !== 'string';
     const date = new Date().toISOString().slice(0, 10);
-    const filename = `noticas-backup-${date}${suffix ? '-' + suffix : ''}.${zip ? 'zip' : 'json'}`;
+    const filename = `${name}-${date}${suffix ? '-' + suffix : ''}.${zip ? 'zip' : 'json'}`;
     if (exportToFiles?.(backup, filename, onSaved)) return;
     const url = URL.createObjectURL(new Blob([backup], { type: zip ? 'application/zip' : 'application/json' }));
     const link = document.createElement('a');
@@ -96,6 +98,56 @@ export function createBackups({
     } finally {
       exporting = false;
       if (button?.isConnected) button.disabled = false;
+    }
+  }
+
+  // Tasks and notes as Markdown files, for other apps. Pictures come along, downloaded first where needed.
+  function showMarkdown(workspace) {
+    const content = `
+      <div class="backups-export">
+        <p class="dialog-description">${t.markdownDetail}</p>
+        <p class="dialog-description">${t.markdownNotBackup}</p>
+        <small id="markdown-status" class="backup-last-export" role="status"></small>
+        <small id="markdown-error" class="danger-text" role="alert" hidden></small>
+      </div>`;
+    const actions = `<button type="button" id="confirm-markdown" class="primary-button">${t.exportMarkdownButton}</button>`;
+    openPanel('backup.markdown', compactDialogHTML(t.exportMarkdown, content, actions, { wide: true, headerBack: true }));
+    const confirm = dialog.querySelector('#confirm-markdown');
+    confirm.focus();
+    confirm.onclick = () => void exportMarkdown(workspace(), confirm);
+  }
+
+  async function exportMarkdown(workspace, button) {
+    const status = dialog.querySelector('#markdown-status');
+    const error = dialog.querySelector('#markdown-error');
+    error.hidden = true;
+    if (!canExport()) {
+      error.textContent = t.markdownUnavailable;
+      error.hidden = false;
+      return;
+    }
+    if (exporting) return;
+    exporting = button.disabled = true;
+    try {
+      const file = await createMarkdownExport(workspace, picture, {
+        describeReminder: reminderText,
+        progress: (done, total) => { if (status.isConnected) status.textContent = p.backupGathering(done, total); },
+      });
+      if (status.isConnected) status.textContent = '';
+      if (file.missing && error.isConnected) {
+        error.textContent = p.markdownImagesMissing(file.missing);
+        error.hidden = false;
+      }
+      download(file.bytes, '', undefined, t.markdownDownloaded, 'noticas-markdown');
+    } catch {
+      if (status.isConnected) status.textContent = '';
+      if (error.isConnected) {
+        error.textContent = t.markdownFailed;
+        error.hidden = false;
+      }
+    } finally {
+      exporting = false;
+      if (button.isConnected) button.disabled = false;
     }
   }
 
@@ -238,7 +290,13 @@ export function createBackups({
     };
   }
 
-  return { download, exportWorkspace, showRestore, showGoogleTasks, lastExport };
+  return { download, exportWorkspace, showMarkdown, showRestore, showGoogleTasks, lastExport };
+}
+
+// A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.
+export function reminderText({ date, time, repeat }) {
+  const until = repeat?.until ? `, until ${repeat.until}` : repeat?.count ? `, ${count(repeat.count, 'time')}` : '';
+  return [date, time].filter(Boolean).join(' ') + (repeat ? ` (${describeRepeat(repeat)}${until})` : '');
 }
 
 const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';

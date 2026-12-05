@@ -249,7 +249,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const undone = action.type === 'undo' ? state.trash.find(entry => entry.entity.id === action.deletedId) : null;
   const undoKind = undone?.kind;
   const addingList = action.type === 'list.add';
-  const deletingList = action.type === 'list.delete';
+  const deletingList = action.type === 'list.delete' || action.type === 'list.discard';
   const compact = compactCategories();
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
@@ -2257,6 +2257,17 @@ function editListTitle(listId, { added = false } = {}) {
   function finish({ cancel = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
+    // Like an empty new task, a new list left without a name isn't kept.
+    if (added && !name) {
+      activeInlineEdit = null;
+      events.abort();
+      kindPicker?.remove();
+      dispatch({ type: 'list.discard', categoryId, listId }, { message: t.inlineCancelled });
+      const addButton = [...document.querySelectorAll('[data-action="list.add"]')].find(button => button.checkVisibility());
+      if (escape) focusQuietly(addButton);
+      else if (submit) addButton?.focus({ preventScroll: true });
+      return;
+    }
     if (!cancel && name && name !== original) {
       if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
       title.textContent = name;

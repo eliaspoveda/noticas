@@ -1,4 +1,5 @@
 import { isAndroid } from './platform.js';
+import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
@@ -417,7 +418,7 @@ export function linkify(value) {
       const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
       if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
       const label = linkLabel(parsed);
-      output += `<a href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${escapeHTML(label)}</a>`;
+      output += `<a href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
     } catch { output += escapeHTML(url); }
     cursor = match.index + url.length;
   }

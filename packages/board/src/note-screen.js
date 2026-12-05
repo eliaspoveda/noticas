@@ -6,6 +6,43 @@ import { attachBullets, showBullets } from './bullets.js';
 import { iconButton, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
+import { reduce } from './board-motion.js';
+
+// The page grows out of the note's card, as if the card opened up, and shrinks back into it when it closes. A note
+// with no card on screen, a new one or one being deleted, rises into place and sinks away instead. Closing plays the
+// same motion backwards, a little quicker, and so it starts gently and speeds away.
+const openTiming = { duration: 320, easing: 'cubic-bezier(.2,0,0,1)' };
+const closeTiming = { duration: 240, easing: 'cubic-bezier(.2,0,0,1)', direction: /** @type {const} */ ('reverse') };
+
+/** @param {HTMLDialogElement} dialog @param {Element | null | undefined} card @param {boolean} closing */
+function moveNoteScreen(dialog, card, closing) {
+  if (reduce.matches) return [];
+  const timing = closing ? closeTiming : openTiming;
+  const surface = /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-surface'));
+  const to = dialog.getBoundingClientRect();
+  const from = card?.isConnected ? card.getBoundingClientRect() : null;
+  const backdrop = dialog.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, pseudoElement: '::backdrop' });
+  const onScreen = from && from.width && from.height && from.bottom > to.top && from.top < to.bottom;
+  if (!card || !onScreen) {
+    return [backdrop, dialog.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], timing)];
+  }
+  // The page is cut down to the card's box and takes the card's colour, so at first it is the card. As the cut opens
+  // out to the whole page, the page's own header and text come in, carried along from where the card's top was.
+  const px = value => `${Math.max(0, value)}px`;
+  const inset = `inset(${px(from.top - to.top)} ${px(to.right - from.right)} ${px(to.bottom - from.bottom)} ${px(from.left - to.left)})`;
+  return [
+    backdrop,
+    dialog.animate([
+      { clipPath: inset, backgroundColor: getComputedStyle(card).backgroundColor },
+      { clipPath: 'inset(0px)', backgroundColor: getComputedStyle(dialog).backgroundColor },
+    ], timing),
+    surface.animate([
+      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: 0 },
+      { opacity: 0, offset: 0.2 },
+      { transform: 'none', opacity: 1 },
+    ], timing),
+  ];
+}
 
 /**
  * @param {{
@@ -13,13 +50,15 @@ import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from '
  *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
  *   saveImages: (images: any[]) => boolean, library: any,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
+ *   card?: () => Element | null,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
  * created with the images added so far. `saveImages` stores the images of a note that exists. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
- * (`remove`): it was emptied, or Delete was pressed.
+ * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
+ * out of and shrinks back into.
  */
-export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose }) {
+export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose, card }) {
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
@@ -96,9 +135,26 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     const next = fields();
     closed = true;
     events.abort();
-    dialog.close();
-    dialog.replaceChildren();
-    onClose({ saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) });
+    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      dialog.close();
+      dialog.replaceChildren();
+      onClose(result);
+    };
+    // The page stays up until it has gone back into its card. A note about to be deleted has its own way out.
+    const animations = moveNoteScreen(dialog, result.remove ? null : card?.(), true);
+    if (!animations.length) {
+      finish();
+      return true;
+    }
+    /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-surface')).inert = true;
+    /** @type {HTMLElement | null} */ (document.activeElement)?.blur?.();
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
+    // Motion that never gets a frame, such as in a hidden page, still closes the page.
+    setTimeout(finish, closeTiming.duration + 200);
     return true;
   }
 
@@ -125,6 +181,10 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   }
 
   dialog.showModal();
+  // Measured once the opener has fitted the page to the screen, still before its first frame.
+  queueMicrotask(() => {
+    if (!closed) moveNoteScreen(dialog, card?.(), false);
+  });
   if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
   if (focusText) {
     details.focus({ preventScroll: true });

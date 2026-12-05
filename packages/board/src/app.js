@@ -3670,6 +3670,7 @@ function openNoteScreen({ card, listId: newListId }) {
     // On a phone a saved note opens for reading; the keyboard comes up when its text is tapped.
     focusText: !existing || !(isAndroid || narrow.matches),
     library: images,
+    card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null),
     save: (fields, { create }) => dispatch(create ? { type: 'task.add', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
     saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),

@@ -1,5 +1,6 @@
+import { TITLE_LIMIT } from './core.js';
+
 const LINK = /https?:\/\/[^\s<>"]+/gi;
-const TITLE_LIMIT = 300;
 const DETAILS_LIMIT = 10000;
 
 // A link ends before punctuation that follows it in a sentence, like "see https://example.org."

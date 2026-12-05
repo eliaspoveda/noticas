@@ -84,11 +84,11 @@ test('a note moved to a task list becomes a task, taking its first line as the t
 });
 
 test('a very long first line is cut at a word for the title and the rest stays in the text', () => {
-  const line = Array.from({ length: 80 }, (_, index) => `word${index}`).join(' ');
+  const line = Array.from({ length: 200 }, (_, index) => `word${index}`).join(' ');
   let state = act(withNotes(), { type: 'task.add', listId: 'ideas', id: 'long', details: line });
   state = act(state, { type: 'task.move', listId: 'ideas', taskId: 'long', toListId: 'later', index: 0, done: false });
   const [task] = list(state, 'later').tasks;
-  assert.ok(task.title.length <= 300);
+  assert.ok(task.title.length <= 1024);
   assert.equal(`${task.title} ${task.details}`, line);
 });
 

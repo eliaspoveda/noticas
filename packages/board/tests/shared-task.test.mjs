@@ -7,7 +7,7 @@ test('shared text fills a new task without treating it as markup', () => {
     title: '<b>Read later</b>', details: 'Second line',
   });
   const text = 'a'.repeat(12000);
-  assert.deepEqual(sharedTask(text), { title: text.slice(0, 300), details: text.slice(0, 10000) });
+  assert.deepEqual(sharedTask(text), { title: text.slice(0, 1024), details: text.slice(0, 10000) });
 });
 
 test('shared links go on the details line and their text becomes the title', () => {

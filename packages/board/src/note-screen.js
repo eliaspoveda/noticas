@@ -4,6 +4,7 @@ import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { TITLE_LIMIT } from './core.js';
 
 /**
  * @param {{
@@ -24,7 +25,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
         <button type="button" class="icon-button" data-note-delete aria-label="${t.deleteNote}">${icon('trash')}</button>
       </header>
       <div class="note-screen-body">
-        <textarea name="title" rows="1" maxlength="300" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
+        <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
       </div>
       ${workspaceLimitHTML}

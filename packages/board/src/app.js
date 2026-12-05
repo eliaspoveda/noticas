@@ -1,6 +1,6 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -3204,7 +3204,7 @@ function editNoteInline({ card, listId: newListId }) {
     draft = notes.firstElementChild;
     card = draft.firstElementChild;
   }
-  const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, 300);
+  const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, TITLE_LIMIT);
   // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
   const shownDetails = showBullets(existing?.details ?? '');
   const detailsInput = noteInput('details', shownDetails, t.addDescription, 10000);

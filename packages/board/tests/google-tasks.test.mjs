@@ -76,11 +76,11 @@ test('Google Tasks lists arrive in a new category, in Google’s order, with sub
 });
 
 test('Long titles keep their full text in the details, and links from Gmail are added to them', () => {
-  const long = 'A'.repeat(400);
+  const long = 'A'.repeat(1100);
   const [task] = importOf([['Inbox', [open(long, { notes: 'Note', links: [
     { type: 'email', description: 'Re: invoice', link: 'https://mail.google.com/mail/#all/1' }, { link: 'javascript:alert(1)' },
   ] })]]]).categories[0].lists[0].tasks;
-  assert.equal(task.title.length, 300);
+  assert.equal(task.title.length, 1024);
   assert.equal(task.details, `${long}\n\nNote\n\nRe: invoice: https://mail.google.com/mail/#all/1`);
 });
 

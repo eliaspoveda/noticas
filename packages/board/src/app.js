@@ -1,7 +1,7 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
-  createImageFiles, MAX_IMAGES_PER_ITEM,
+  createImageFiles, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -46,7 +46,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -103,6 +103,11 @@ let state = sync?.workspace || loaded.state;
 const images = createImageLibrary({
   owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
   workspace: () => state, storage, full: () => showActionError(t.imagesFull),
+  nearlyFull: used => {
+    const message = p.imagesNearlyFull(used, IMAGE_QUOTA_BYTES);
+    toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
+    announce(message);
+  },
   // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
   waitingChanged: () => {
     waitingImages = images.waiting();
@@ -2705,8 +2710,10 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function settings(returnAction) {
-  openSettingsSurface(settingsHTML({ haptics: state.haptics, trashCount: state.trash.length }),
-    returnAction ? 'back' : undefined);
+  openSettingsSurface(settingsHTML({
+    haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined,
+  }), returnAction ? 'back' : undefined);
+  if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
   attachWeekStartPicker(dialog);
@@ -2723,6 +2730,16 @@ function settings(returnAction) {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse('confirm');
   };
+}
+// Settings opens with the usage this device last learned and shows the server's figure once it arrives.
+function showImageUsage() {
+  const row = dialog.querySelector('.image-usage');
+  void images.usage().then(used => {
+    const value = row?.isConnected && row.querySelector('.settings-value');
+    if (!value || used === null) return;
+    value.textContent = imageUsageText(used);
+    value.toggleAttribute('data-nearly-full', used >= IMAGE_NEARLY_FULL_BYTES);
+  });
 }
 function showAccountMenu(returnAction) {
   openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');

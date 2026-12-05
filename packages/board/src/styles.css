@@ -214,7 +214,9 @@
 * { box-sizing:border-box }
 body { margin:0 }
 button,input,textarea { font:inherit }
-button,a,input,textarea { -webkit-tap-highlight-color:transparent }
+/* Labels too: a tap on a Settings switch or choice is a tap on its label, which Android's WebView would otherwise flash
+   with its own tint. */
+button,a,input,textarea,label { -webkit-tap-highlight-color:transparent }
 button {
   display:inline-flex;
   align-items:center;

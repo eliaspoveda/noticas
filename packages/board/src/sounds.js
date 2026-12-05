@@ -326,16 +326,6 @@ const sounds = {
     tone(ac, { from: 2300, to: 2100, length: 0.016, gain: 0.2, attack: 0.001 });
     whoosh(ac, { from: 5000, to: 4400, length: 0.01, gain: 0.12, q: 1.6, attack: 0.001 });
   },
-  // A row in Settings that opens a page: a soft, rounded tap leaning forward, with a breath of air rising.
-  pageOpen(ac) {
-    tone(ac, { from: 700, to: 920, glide: 0.03, length: 0.045, gain: 0.18, attack: 0.002 });
-    whoosh(ac, { from: 1200, to: 2400, length: 0.05, gain: 0.08, q: 0.9, attack: 0.01 });
-  },
-  // Back, or closing Settings: the same tap leaning back.
-  pageBack(ac) {
-    tone(ac, { from: 920, to: 700, glide: 0.03, length: 0.045, gain: 0.16, attack: 0.002 });
-    whoosh(ac, { from: 2400, to: 1200, length: 0.05, gain: 0.07, q: 0.9, attack: 0.01 });
-  },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {
     tone(ac, { from: 1200, to: 480, length: 0.13, gain: 0.4, attack: 0.006 });

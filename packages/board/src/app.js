@@ -4239,15 +4239,7 @@ function toggleSidebar() {
   syncSidebar();
   playSound(collapsing ? 'sidebarCollapse' : 'sidebarExpand');
 }
-// Settings sounds as it is used: a pick among choices ticks, a row that opens a page taps forward, and Back, or
-// closing Settings, taps back. Heard before the click changes the page. Its switches have their own sounds.
-document.addEventListener('click', event => {
-  const control = event.target.closest('button');
-  const page = control?.closest('dialog')?.querySelector('.settings-page');
-  if (!page || control.disabled) return;
-  if (control.matches('[data-dialog-control]')) playSound('pageBack');
-  else if (page.contains(control) && control.matches('[aria-haspopup="dialog"],[data-action="backup.export"]')) playSound('pageOpen');
-}, true);
+// A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds.
 document.addEventListener('change', event => {
   if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');
 });

@@ -191,13 +191,16 @@ function announce(text) {
 }
 
 async function refreshAndroidWorkspace() {
+  // Felt as the pull lets go and the refresh starts, like crossing a threshold.
+  pulse('threshold');
   if (!sync || !canApplySync()) return;
   announce(t.refreshingLists);
   await sync.refresh();
   announce(sync.status.mode === 'synced' ? t.listsRefreshed : sync.status.detail || sync.status.label);
 }
 // kind: 'confirm' for a finished action, 'pickup' when a held item lifts, 'step' when a drag or swipe
-// crosses into another list or group, 'slot' each time dragging makes the other items move aside, 'reject' when an action is refused, and 'tick' for anything lighter.
+// crosses into another list or group, 'slot' each time dragging makes the other items move aside, 'reject' when an action is refused,
+// 'threshold' when a pull to refresh lets go, and 'tick' for anything lighter.
 function pulse(kind = 'tick') {
   if (android && state.haptics && document.visibilityState === 'visible') {
     try { android.androidHaptic(kind); } catch { /* Haptics are never required for an interaction. */ }

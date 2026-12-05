@@ -2125,7 +2125,8 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
-    height:auto; max-height:var(--compact-dialog-height); padding:0;
+    /* One height for every page, so moving between pages never grows or shrinks the panel; longer pages scroll. */
+    height:min(var(--compact-dialog-height),720px); max-height:var(--compact-dialog-height); padding:0;
     border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
@@ -2138,9 +2139,6 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog>.compact-dialog {
-    height:auto; max-height:var(--compact-dialog-height)
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
     padding-block:var(--space-5)

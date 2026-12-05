@@ -34,6 +34,7 @@ import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
+import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField } from './note-motion.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
@@ -3497,6 +3498,12 @@ function editNoteInline({ card, listId: newListId }) {
   activeInlineEdit?.();
   if (activeInlineEdit) return false;
   closeMenu(false);
+  // A click on this note that also ended the edit of another has redrawn the list under it: open the card that
+  // took its place.
+  if (card && !card.isConnected) {
+    card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
+    if (!card) return false;
+  }
   const categoryId = state.selectedId;
   const listId = card?.dataset.listId ?? newListId;
   const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
@@ -3512,6 +3519,7 @@ function editNoteInline({ card, listId: newListId }) {
     draft = notes.firstElementChild;
     card = draft.firstElementChild;
   }
+  const cardText = existing ? captureNoteCard(card) : null;
   const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, TITLE_LIMIT);
   // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
   const shownDetails = showBullets(existing?.details ?? '');
@@ -3523,9 +3531,17 @@ function editNoteInline({ card, listId: newListId }) {
   titleField.className = detailsField.className = 'task-field is-editing';
   titleField.append(titleInput);
   detailsField.append(detailsInput);
-  // The note's images stay under its fields.
+  // The note's images stay under its fields. A saved note keeps its menu in the corner, as a task being edited does;
+  // a new one has nothing in it yet.
   const strip = card.querySelector('.task-images');
-  card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
+  const menuButton = existing ? card.querySelector('.task-title>[data-action="task.menu"]') : null;
+  let titleRow = titleField;
+  if (menuButton) {
+    titleRow = document.createElement('div');
+    titleRow.className = 'task-title';
+    titleRow.append(titleField, menuButton);
+  }
+  card.querySelector('.task-text').replaceChildren(titleRow, detailsField, ...(strip ? [strip] : []));
   card.classList.add('task-editing', 'note-editing');
   if (existing?.images?.length) refreshCardImages(id, existing);
   // Add image takes the menu's place in the card's corner while the note is edited.
@@ -3555,6 +3571,7 @@ function editNoteInline({ card, listId: newListId }) {
     events.abort();
     imageButton.remove();
     if (categoryId !== state.selectedId) return;
+    const fieldText = existing && !empty ? captureNoteField(card, detailsField, detailsInput) : null;
     // A new note left empty folds away, and the notes below move back up.
     if (draft && empty) {
       card.classList.remove('task-editing');
@@ -3564,6 +3581,7 @@ function editNoteInline({ card, listId: newListId }) {
     }
     renderApp(null, { listIds: [listId] });
     const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    glideNoteIntoCard(restored, fieldText);
     if (latest && empty) deleteTask(restored);
     else if (restored && !existing) {
       revealTask(restored);
@@ -3582,6 +3600,14 @@ function editNoteInline({ card, listId: newListId }) {
   });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
+  // The menu acts on the saved note, so opening it saves the note first, as a click anywhere else would, and opens on
+  // the card that shows it.
+  menuButton?.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (finish() === false) return;
+    app.querySelector(`[data-task="${CSS.escape(id)}"] .task-title>[data-action="task.menu"]`)?.click();
+  }, { signal: events.signal });
   card.addEventListener('click', event => {
     const removeButton = event.target.closest('[data-remove-image]');
     if (!removeButton) return;
@@ -3615,7 +3641,10 @@ function editNoteInline({ card, listId: newListId }) {
     if (!reduce.matches) draft.getBoundingClientRect();
     draft.inert = false;
     card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  } else revealTask(card);
+  } else {
+    revealTask(card);
+    glideNoteIntoField(card, titleField, detailsField, detailsInput, cardText);
+  }
   // A note picks up where its text ends, and a new one starts in its text, which is all most notes need. One with
   // only a title opens at its title.
   const input = existing && existing.title && !existing.details ? titleInput : detailsInput;

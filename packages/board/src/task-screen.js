@@ -195,6 +195,11 @@ export function showTaskScreen({
   window.visualViewport?.addEventListener('resize', () => revealSubtaskLine(), { signal });
   signal.addEventListener('abort', () => subtaskResize.disconnect(), { once: true });
 
+  // A lone subtask has nothing to be put in order with, so its handle stays out of sight until there's a second.
+  function updateOrderable() {
+    subtasks.classList.toggle('is-single', subtasks.querySelectorAll(':scope > [data-subtask-row]').length < 2);
+  }
+
   function addSubtaskRow(subtask, { animate = false } = {}) {
     const row = document.createElement('li');
     row.className = spareSubtask ? 'task-screen-subtask task-screen-subtask-prompt' : 'task-screen-subtask';
@@ -213,6 +218,7 @@ export function showTaskScreen({
       else delete row.dataset.subtaskRow;
       handle.hidden = !named;
       handle.setAttribute('aria-label', p.drag(field.value.trim() || t.subtaskTitle));
+      updateOrderable();
     };
     field.value = subtask.title;
     const saved = { ...subtask };

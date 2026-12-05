@@ -2268,6 +2268,13 @@ function editListTitle(listId, { added = false } = {}) {
     activeInlineEdit = null;
     events.abort();
     input.replaceWith(title);
+    kindPicker?.remove();
+    // A new list chosen to hold notes becomes a notes list once it's named.
+    const kind = !cancel && kindPicker?.querySelector('input:checked')?.value;
+    if (kind === 'notes' && dispatch({ type: 'list.kind', categoryId, listId, kind }, { message: p.created(name || original) })) {
+      if (escape) focusQuietly(document.querySelector(`[data-list="${listId}"] .list-title-drag`));
+      return;
+    }
     if (cancel || escape || (submit && compactCategories())) {
       const focus = compactCategories() ? menuButton : title;
       if (escape) focusQuietly(focus);
@@ -2278,6 +2285,9 @@ function editListTitle(listId, { added = false } = {}) {
   activeInlineEdit = finish;
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
+  // On a board, Add list makes a task list at once and names it in place, so while a new list is named it also offers
+  // to hold notes instead: phones choose on their New list page.
+  const kindPicker = added && !compactCategories() ? newListKindPicker(list, events, finish) : null;
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
@@ -2285,6 +2295,32 @@ function editListTitle(listId, { added = false } = {}) {
   } else list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function newListKindPicker(list, events, finish) {
+  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<fieldset class="list-kind-picker new-list-kind">
+    <legend class="sr-only">${t.listKind}</legend>
+    <div class="theme-picker">
+      ${[['tasks', t.listKindTasks], ['notes', t.listKindNotes]].map(([kind, label]) => `<label class="theme-option week-start-option">
+        <input class="sr-only" type="radio" name="new-list-kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
+      </label>`).join('')}
+    </div>
+  </fieldset>`);
+  const picker = list.querySelector('.new-list-kind');
+  // Pressing an option or moving focus to it keeps the name being edited.
+  events.addControl(picker);
+  for (const radio of picker.querySelectorAll('input')) {
+    events.addControl(radio);
+    radio.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      finish(event.key === 'Escape' ? { escape: true } : { submit: true });
+    }, { signal: events.signal });
+    radio.addEventListener('blur', event => {
+      if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
+    }, { signal: events.signal });
+  }
+  return picker;
 }
 
 function addTask(listId) {

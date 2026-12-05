@@ -90,6 +90,20 @@ export function imageFiles(data) {
   return [...data?.files ?? []].filter(file => file.type.startsWith('image/'));
 }
 
+/** Whether files are being dragged in from outside, such as from a file manager. @param {DragEvent} event */
+export const draggingFiles = event => Boolean(event.dataTransfer?.types.includes('Files'));
+
+const dropClass = 'image-drop';
+/** @type {Element | null} */
+let dropMark = null;
+/** Marks where dragged pictures would land; null clears the mark. @param {Element | null} target */
+export function markImageDrop(target) {
+  if (dropMark === target) return;
+  dropMark?.classList.remove(dropClass);
+  dropMark = target;
+  dropMark?.classList.add(dropClass);
+}
+
 /**
  * Adds pictures to a note's or task's images. Returns the new list and how many were added, with a message when
  * some could not be.
@@ -221,7 +235,7 @@ export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${image
 
 /**
  * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
- * an Add image button, both found inside `field`. A paste of a picture anywhere in `scope` adds it too.
+ * an Add image button, both found inside `field`. A picture pasted or dropped anywhere in `scope` is added too.
  * @param {{
  *   field: HTMLElement, scope: HTMLElement, library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
  *   images?: import('./core.js').ImageRef[], change: (images: import('./core.js').ImageRef[]) => boolean, signal: AbortSignal,
@@ -276,6 +290,27 @@ export function attachImageField({ field, scope, library, images = [], change, s
     event.preventDefault();
     void add(files);
   }, { signal });
+  // Pictures dragged in from a file manager land here, wherever in the editor they are dropped.
+  const surface = field.closest('dialog') === scope ? /** @type {Element} */ (scope.firstElementChild ?? scope) : field;
+  scope.addEventListener('dragover', event => {
+    if (!draggingFiles(event)) return;
+    event.preventDefault();
+    const full = current.length >= MAX_IMAGES_PER_ITEM;
+    /** @type {DataTransfer} */ (event.dataTransfer).dropEffect = full ? 'none' : 'copy';
+    markImageDrop(full ? null : surface);
+  }, { signal });
+  scope.addEventListener('drop', event => {
+    if (!draggingFiles(event)) return;
+    event.preventDefault();
+    markImageDrop(null);
+    const files = imageFiles(event.dataTransfer);
+    if (files.length) void add(files);
+    else {
+      error.textContent = t.imageUnreadable;
+      error.hidden = false;
+    }
+  }, { signal });
+  signal.addEventListener('abort', () => markImageDrop(null));
   render();
   return { images: () => current, add };
 }

@@ -3510,7 +3510,7 @@ document.addEventListener('paste', event => {
 });
 
 // Pictures dragged in from a file manager are added to the note or task they are dropped on; dropped elsewhere on a
-// notes list, they make a new note. The task and note editors take their own drops. A drop anywhere else does
+// list, they make a new note or task there. A task needs a title, so it is named after the first file. The task and note editors take their own drops. A drop anywhere else does
 // nothing, instead of the browser opening the file in place of Noticas.
 function imageDropTarget(event) {
   const target = event.target instanceof Element ? event.target : null;
@@ -3518,7 +3518,12 @@ function imageDropTarget(event) {
   const card = target.closest('[data-task]:not([data-parent-task])');
   if (card) return card.closest('.task-draft') ? null : card;
   // A new note redraws its list, which would end an edit open on the board.
-  return activeInlineEdit ? null : target.closest('.list[data-kind="notes"]');
+  if (activeInlineEdit) return null;
+  // Below a short list is still that list's column.
+  return target.closest('.list[data-list]') ?? [...app.querySelectorAll('.list[data-list]')].find(list => {
+    const { left, right, top, width } = list.getBoundingClientRect();
+    return width > 0 && event.clientX >= left && event.clientX <= right && event.clientY >= top;
+  }) ?? null;
 }
 
 document.addEventListener('dragover', event => {
@@ -3541,16 +3546,18 @@ document.addEventListener('drop', event => {
   if (!target) return;
   const files = imageFiles(event.dataTransfer);
   if (!files.length) showActionError(t.imageUnreadable);
-  else if (target.matches('.list')) void addImageNote(target.dataset.list, files);
+  else if (target.matches('.list')) void addImageItem(target.dataset.list, target.dataset.kind === 'notes', files);
   else void addImagesTo(state.selectedId, target.dataset.listId, target.dataset.task, files);
 });
 
-async function addImageNote(listId, files) {
+async function addImageItem(listId, notes, files) {
   const categoryId = state.selectedId;
   const result = await addImageFiles(images, files);
   if (result.error) showActionError(result.error);
   if (!result.added) return;
-  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title: '', details: '', images: result.images }, { message: t.noteAdded })) sync?.wake();
+  const title = notes ? '' : files[0].name.replace(/\.[^.]*$/, '').trim().slice(0, TITLE_LIMIT) || t.imageViewer;
+  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title, details: '', images: result.images },
+    { message: notes ? t.noteAdded : 'Task added.' })) sync?.wake();
 }
 
 async function addImagesToNewNote(card, files) {

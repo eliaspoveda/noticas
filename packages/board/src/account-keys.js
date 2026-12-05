@@ -1,6 +1,6 @@
 import {
-  deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newWorkspaceKey, normalizeAccountEmail,
-  openAccountPrivateKey, openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
+  deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newSigningKeyPair, newWorkspaceKey,
+  normalizeAccountEmail, openAccountPrivateKey, openSigningPrivateKey, openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
 } from './core.js';
 
 const passwordEnvelopeField = 'noticas_password_key';
@@ -10,6 +10,10 @@ const passwordEmailField = 'noticas_password_email';
 // The account's key pair, made once with the account. Later changes to the password or email leave it as it is.
 const publicKeyField = 'noticas_public_key';
 const privateKeyField = 'noticas_private_key';
+// The pair the account signs with, such as the grants that hand out the key of a list it shares. Sign-up doesn't
+// make it yet: ensureAccountKeyPairs adds it.
+const signingPublicKeyField = 'noticas_signing_public_key';
+const signingPrivateKeyField = 'noticas_signing_private_key';
 const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
 const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
 
@@ -45,6 +49,60 @@ export function accountPublicKey(user) {
 /** Opens the account's private key with its workspace key. */
 export function unlockAccountPrivateKey(user, key) {
   return openAccountPrivateKey(key, user.user_metadata[publicKeyField], user.user_metadata[privateKeyField]);
+}
+
+/** The key others check this account's signatures with, or null for an account without a signing pair. */
+export function accountSigningPublicKey(user) {
+  const key = user?.user_metadata?.[signingPublicKeyField];
+  return isAccountPublicKey(key) ? key : null;
+}
+
+/** Opens the account's signing key with its workspace key. */
+export function unlockAccountSigningKey(user, key) {
+  return openSigningPrivateKey(key, user.user_metadata[signingPublicKeyField], user.user_metadata[signingPrivateKeyField]);
+}
+
+// A pair is there when both halves are: a public key alone can't be used by anyone.
+const sealedKeyPattern = /^v1\.[\w-]{16}\.[\w-]+$/;
+const hasKeyPair = (user, publicField, privateField) => isAccountPublicKey(user?.user_metadata?.[publicField])
+  && sealedKeyPattern.test(user.user_metadata[privateField] ?? '');
+const hasKeyPairs = user => hasKeyPair(user, publicKeyField, privateKeyField)
+  && hasKeyPair(user, signingPublicKeyField, signingPrivateKeyField);
+
+/**
+ * Gives an unlocked account whichever of its two key pairs it lacks, and opens both. An account that has both, as
+ * `user` shows it, is opened without asking the server anything.
+ *
+ * Others pin an account's public keys the first time they see them, so a pair is never replaced, and every device
+ * of the account has to end up with the same one. Saving through auth can't promise that: `user` can be older than
+ * the account, as a saved session is, and of two devices saving at the same moment auth keeps the later, after the
+ * first has begun using its own. So the device offers new pairs to the server, which keeps them only where the
+ * account has none and answers with the pairs the account holds. Those are the ones used.
+ * @param {{ rpc: (name: string, args: Record<string, string>) => PromiseLike<{ data: any, error: any }> }} client the signed-in client
+ * @param {any} user the account as this device last saw it
+ * @param {CryptoKey} key the workspace key
+ */
+export async function ensureAccountKeyPairs(client, user, key) {
+  if (!hasKeyPairs(user)) {
+    const [exchange, signing] = await Promise.all([newAccountKeyPair(key), newSigningKeyPair(key)]);
+    const { data, error } = await client.rpc('noticas_save_account_key_pairs', {
+      p_public_key: exchange.publicKey, p_private_key: exchange.privateKey,
+      p_signing_public_key: signing.publicKey, p_signing_private_key: signing.privateKey,
+    });
+    if (error) throw error;
+    const stored = Object.fromEntries([publicKeyField, privateKeyField, signingPublicKeyField, signingPrivateKeyField]
+      .map(field => [field, data?.[field]]));
+    user = { ...user, user_metadata: { ...user?.user_metadata, ...stored } };
+    if (!hasKeyPairs(user)) throw new Error('The account key pairs could not be saved.');
+  }
+  const [privateKey, signingKey] = await Promise.all([unlockAccountPrivateKey(user, key), unlockAccountSigningKey(user, key)]);
+  return {
+    user,
+    publicKey: /** @type {string} */ (accountPublicKey(user)),
+    privateKey,
+    signingPublicKey: /** @type {string} */ (accountSigningPublicKey(user)),
+    signingKey,
+  };
 }
 
 // Given the account, a password change also gives it a key pair if it was created before accounts had one.

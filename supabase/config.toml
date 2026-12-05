@@ -61,5 +61,9 @@ verify_jwt = true
 [functions.send-reminders]
 verify_jwt = false
 
+# Called by pg_cron with a shared secret.
+[functions.clear-orphan-images]
+verify_jwt = false
+
 [analytics]
 enabled = false

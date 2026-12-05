@@ -2161,6 +2161,11 @@ dialog.account-panel-dialog[open].dialog-closing {
   position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--panel)
 }
 #task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
+#task-screen.task-sheet-full .task-screen-panel header { align-items:center; gap:var(--space-1) }
+#task-screen.task-sheet-full header>.task-screen-list { flex:0 1 auto; min-width:0; margin:0 auto 0 0; padding-inline:var(--space-2) }
+#task-screen.task-sheet-full header>.task-screen-list>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+/* With the list in the header, the title starts a little below it. */
+#task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
 #task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-screen-reminder,.task-screen-subtask-group) {
   display:none
 }

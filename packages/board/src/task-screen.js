@@ -41,16 +41,21 @@ export function showTaskScreen({
           </button>
           ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
         </div>`;
+  // A saved task's page has its list beside Back, saving a row above the title; a new task's sheet has no header, so
+  // its list sits above the title. A subtask's page links to its parent there instead, as its title may be long.
+  const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
+    'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"');
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
         ${isDraft ? '' : `<header>
           ${iconButton('task.screen-back', t.back, 'back', '', null)}
+          ${parent ? '' : listPicker}
           ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>`}
         ${parent
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
-    : button('task.pick-list', list.name, 'chevron-down', 'task-screen-list', 'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')}
+    : isDraft ? listPicker : ''}
         <div class="task-screen-title">
           ${noteDraft ? '' : taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>

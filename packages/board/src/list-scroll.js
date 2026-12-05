@@ -1,5 +1,5 @@
 // List scrolling: the custom scrollbar where the browser has no thin one,
-// and the space that keeps the last tasks clear of the storage warning.
+// and the space that keeps the last tasks clear of the floating notice.
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
 export const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
@@ -33,13 +33,13 @@ export function restoreListScroll(board, offsets) {
   updateListScrolls(bodies);
 }
 
-// Keeps each list clear of the storage warning and in step with its scrollbar while the board resizes. `narrow` is the
-// phone layout's media query. The warning's height goes on the page, so the toast and the phone's add-task button can sit
+// Keeps each list clear of the floating notice and in step with its scrollbar while the board resizes. `narrow` is the
+// phone layout's media query. The notice's height goes on the page, so the toast and the phone's add-task button can sit
 // above it.
 export function observeListPadding(board, { onResize, narrow }) {
-  const warning = document.querySelector('#storage-warning');
-  if (!warning) return;
-  const storageWarning = warning;
+  const notices = document.querySelector('#board-notices');
+  if (!notices) return;
+  const floatingNotices = notices;
   const contents = [...board.querySelectorAll('.list-content')];
   const events = new AbortController();
   const { signal } = events;
@@ -58,10 +58,10 @@ export function observeListPadding(board, { onResize, narrow }) {
     return { body, content, control };
   }) : [];
   function updatePadding() {
-    const warningBounds = storageWarning.getBoundingClientRect();
+    const warningBounds = floatingNotices.getBoundingClientRect();
     const mobile = narrow.matches;
     const floatingWarning = warningBounds.height > 0;
-    document.body.style.setProperty('--storage-warning-height', `${floatingWarning ? warningBounds.height : 0}px`);
+    document.body.style.setProperty('--notice-height', `${floatingWarning ? warningBounds.height : 0}px`);
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
@@ -115,7 +115,7 @@ export function observeListPadding(board, { onResize, narrow }) {
   for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {
     observer.observe(element);
   }
-  observer.observe(warning);
+  observer.observe(notices);
   updatePadding();
   return {
     board,

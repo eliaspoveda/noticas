@@ -356,28 +356,31 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }
   const panelAttrs = cat ? '' : 'role="group" aria-label="Your space"';
+  // Notices float in one corner over the board, one at a time: the first shown in this order is the one on screen.
   return `<div id="category-panel" class="category-panel" ${panelAttrs}>
-      <div id="sync-notice" hidden>
-        <span></span>
-        ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
-        ${button('release.reload', t.reload, null, '', 'hidden')}
+      <div id="board-notices">
+        ${storageWarningHTML('storage-warning')}
+        <div id="sync-notice" hidden>
+          <span></span>
+          ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
+          ${button('release.reload', t.reload, null, '', 'hidden')}
+        </div>
+        <div id="recovery-reminder" role="note" hidden>
+          <span id="recovery-reminder-text">${t.recoveryReminder}</span>
+          ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
+          ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
+        </div>
+        <div id="release-notice" role="note" hidden>
+          <span id="release-notice-text">${t.releaseReady}</span>
+          ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
+          ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
+        </div>
+        <div id="notification-prompt" role="note" hidden>
+          <span id="notification-prompt-text">${t.notificationPrompt}</span>
+          ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
+          ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
+        </div>
       </div>
-      <div id="release-notice" role="note" hidden>
-        <span id="release-notice-text">${t.releaseReady}</span>
-        ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
-        ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
-      </div>
-      <div id="recovery-reminder" role="note" hidden>
-        <span id="recovery-reminder-text">${t.recoveryReminder}</span>
-        ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
-        ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
-      </div>
-      <div id="notification-prompt" role="note" hidden>
-        <span id="notification-prompt-text">${t.notificationPrompt}</span>
-        ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
-        ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
-      </div>
-      ${storageWarningHTML('storage-warning')}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>

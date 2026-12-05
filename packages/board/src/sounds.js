@@ -272,6 +272,33 @@ const sounds = {
     tone(ac, { type: 'triangle', at: 0.06, from: 1318, length: 0.16, gain: 0.2, attack: 0.003 });
     whoosh(ac, { at: 0.08, from: 3200, to: 1100, length: 0.09, gain: 0.22, q: 1, attack: 0.01 });
   },
+  // The desktop sidebar opening: a dry, papery shuffle that brightens over the 200ms its width slides
+  // (--duration-medium in styles.css), ending in a small wooden tap as its edge comes to rest. No musical note,
+  // so it never clashes with the rings, and kept quiet, as it's often used.
+  sidebarExpand(ac) {
+    whoosh(ac, { from: 900, to: 2600, length: 0.18, gain: 0.24, q: 0.55, attack: 0.05 });
+    whoosh(ac, { from: 4200, to: 5200, length: 0.15, gain: 0.05, q: 0.7, attack: 0.04 });
+    tone(ac, { at: 0.19, from: 1250, to: 1000, length: 0.025, gain: 0.26, attack: 0.001 });
+    whoosh(ac, { at: 0.19, from: 2800, to: 2200, length: 0.014, gain: 0.22, q: 1.4, attack: 0.001 });
+  },
+  // The sidebar closing: the shuffle darkening, and a lower, softer tap, like a drawer pushed shut.
+  sidebarCollapse(ac) {
+    whoosh(ac, { from: 2600, to: 800, length: 0.18, gain: 0.24, q: 0.55, attack: 0.04 });
+    whoosh(ac, { from: 5200, to: 3800, length: 0.12, gain: 0.04, q: 0.7, attack: 0.03 });
+    tone(ac, { at: 0.19, from: 820, to: 640, length: 0.03, gain: 0.24, attack: 0.001 });
+    whoosh(ac, { at: 0.19, from: 1900, to: 1500, length: 0.016, gain: 0.2, q: 1.4, attack: 0.001 });
+  },
+  // A list's Completed section opening: a quiet tick as it starts and a brighter one as it settles, which its 300ms
+  // ease-out reaches by about 220ms (--completed-open in styles.css).
+  completedOpen(ac) {
+    tone(ac, { from: 1900, length: 0.014, gain: 0.16, attack: 0.001 });
+    tone(ac, { at: 0.22, from: 2500, length: 0.018, gain: 0.18, attack: 0.001 });
+  },
+  // Closing: the same ticks falling, a little softer, over its quicker 240ms fold (--completed-close).
+  completedClose(ac) {
+    tone(ac, { from: 2500, length: 0.014, gain: 0.14, attack: 0.001 });
+    tone(ac, { at: 0.19, from: 1900, length: 0.018, gain: 0.16, attack: 0.001 });
+  },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {
     tone(ac, { from: 1200, to: 480, length: 0.13, gain: 0.4, attack: 0.006 });

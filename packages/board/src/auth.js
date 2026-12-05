@@ -1,5 +1,6 @@
 import { aboutHTML } from './about.js';
 import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
+import { createImageStore } from './image-store.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
   deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
@@ -122,6 +123,7 @@ async function clearAccountData(id) {
   let notice = 'deleted';
   try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
   try { await removeDeviceKey(id); } catch { notice = 'local-data-remains'; }
+  try { await createImageStore(id).clear(); } catch { notice = 'local-data-remains'; }
   return notice;
 }
 

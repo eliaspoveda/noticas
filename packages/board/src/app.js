@@ -1,6 +1,7 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
+  createImageFiles, MAX_IMAGES_PER_ITEM,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -56,6 +57,8 @@ import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
+import { createImageLibrary } from './image-library.js';
+import { addImageFiles, closeImageViewer, imageFiles, imagesHTML, pickImages, showImageViewer, showImages } from './image-views.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -79,11 +82,23 @@ const sync = account.client ? createSync({
     reminderPush?.synced(sync.syncedRevision, sync.workspace);
   },
   uploaded: change => reminderPush?.uploaded(change),
+  // With the cloud's workspace in hand, files no note or task refers to any more can go.
+  // An upload that failed earlier is tried again first, and images this device could not fetch are tried again.
+  settled: workspace => {
+    void images.upload().then(() => images.collect(workspace)).catch(() => { /* Checked again at the next sync. */ });
+    imageViews.refresh();
+  },
 }) : null;
 // Every signed-in device publishes reminders for web push. Android shows its own, so only browsers receive them.
 const reminderPush = sync ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
 const loaded = sync ? null : load(storage);
 let state = sync?.workspace || loaded.state;
+// Images are files beside the workspace: kept on this device, and uploaded encrypted when there is an account.
+const images = createImageLibrary({
+  owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
+  workspace: () => state, storage, full: () => showActionError(t.imagesFull),
+});
+const imageViews = showImages(images);
 let storageError = sync?.error || loaded?.error || '';
 // When another tab saves, this tab takes up that save in place. These track a save it couldn't read,
 // a board drawn from an older copy while an edit was open, and the pending check.
@@ -223,6 +238,8 @@ function persist(preferenceOnly = false) {
   if (preferenceOnly) return;
   updateReminderAlerts(state);
   updateShareTargets(state);
+  // An image added here is uploaded once its note or task is saved.
+  void images.upload();
 }
 function workspaceLimitAlert() {
   return document.querySelector('dialog[open] dialog[open] [data-workspace-limit]')
@@ -1731,10 +1748,12 @@ function showMenu(kind, id, trigger, point) {
     const card = taskMenuCard(trigger);
     const note = trigger.closest('.note');
     const item = card && findTask(card.dataset.listId, card.dataset.task);
-    const itemActions = !item ? '' : note ? button('task.menu-open', t.openNote, null, '', 'role="menuitem" aria-haspopup="dialog"')
+    const addImage = button('task.menu-image', t.addImage, null, '', 'role="menuitem"');
+    const itemActions = !item ? '' : note ? button('task.menu-open', t.openNote, null, '', 'role="menuitem" aria-haspopup="dialog"') + addImage
       : button('task.menu-open', t.editTask, null, '', 'role="menuitem"')
         + button('task.menu-toggle', item.done ? t.markNotDone : t.markDone, null, '', 'role="menuitem"')
-        + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, null, '', 'role="menuitem" aria-haspopup="dialog"');
+        + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, null, '', 'role="menuitem" aria-haspopup="dialog"')
+        + addImage;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, null, 'danger-text', 'role="menuitem"');
   } else if (id) {
@@ -3035,12 +3054,12 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images,
     create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
-      const added = noteDraft ? { title: fields.title, details: fields.details } : fields;
+      const added = noteDraft ? { title: fields.title, details: fields.details, images: fields.images } : fields;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
       // The task sounds once the board is back and it pops, in onClose.
@@ -3215,15 +3234,18 @@ function editNoteInline({ card, listId: newListId }) {
   titleField.className = detailsField.className = 'task-field is-editing';
   titleField.append(titleInput);
   detailsField.append(detailsInput);
-  card.querySelector('.task-text').replaceChildren(titleField, detailsField);
+  // The note's images stay under its fields.
+  const strip = card.querySelector('.task-images');
+  card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
   card.classList.add('task-editing', 'note-editing');
 
   function finish({ escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
-    const empty = !title && !details;
+    // A picture pasted into a new note has already saved it. A note with images is kept without words.
     const latest = findList()?.tasks.find(item => item.id === id);
-    if (!empty && !existing) {
+    const empty = !title && !details && !latest?.images?.length;
+    if (!empty && !latest) {
       if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) return false;
     } else if (!empty && latest && (title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)))) {
       if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
@@ -3241,7 +3263,7 @@ function editNoteInline({ card, listId: newListId }) {
     }
     renderApp(null, { listIds: [listId] });
     const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
-    if (existing && empty) deleteTask(restored);
+    if (latest && empty) deleteTask(restored);
     else if (restored && !existing) {
       revealTask(restored);
       markAddedTasks([id], { saved: true });
@@ -3294,8 +3316,10 @@ function openNoteScreen({ card, listId: newListId }) {
     dialog: noteScreen, listName: list.name, note: existing ?? { title: '', details: '' }, isNew: !existing,
     // On a phone a saved note opens for reading; the keyboard comes up when its text is tapped.
     focusText: !existing || !(isAndroid || narrow.matches),
+    library: images,
     save: (fields, { create }) => dispatch(create ? { type: 'task.add', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
+    saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
     onClose({ saved, edited, remove }) {
       activeNote = null;
       if (edited && categoryId === state.selectedId) renderApp(null, { listIds: [listId] });
@@ -3371,6 +3395,86 @@ function restoreScreenFromHistory() {
   }
   restoreTaskScreen();
   if (hasBoardOverlay()) trackOverlayHistory();
+}
+
+// Images are added to and removed from a saved note or task without redrawing its list, so an edit open on the
+// card carries on.
+function refreshCardImages(taskId, item) {
+  const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
+  const text = card?.querySelector('.task-text');
+  if (!text) return;
+  text.querySelector(':scope > .task-images')?.remove();
+  const chip = text.querySelector(':scope > .reminder-chip-row');
+  if (chip) chip.insertAdjacentHTML('beforebegin', imagesHTML(item?.images));
+  else text.insertAdjacentHTML('beforeend', imagesHTML(item?.images));
+}
+
+async function addImagesTo(categoryId, listId, taskId, files) {
+  if (!files.length) return;
+  const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const result = await addImageFiles(images, files, locate()?.images ?? []);
+  // The note or task may have changed while the pictures were being shrunk.
+  const item = locate();
+  if (item && result.added) {
+    const next = [...item.images ?? [], ...result.images.slice(-result.added)].slice(0, MAX_IMAGES_PER_ITEM);
+    if (dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: p.imagesAdded(result.added) })) {
+      refreshCardImages(taskId, locate());
+      sync?.wake();
+    }
+  }
+  if (result.error) showActionError(result.error);
+}
+
+function openCardImage(card, imageId) {
+  if (!card) return;
+  const categoryId = state.selectedId;
+  const { listId, task: taskId } = card.dataset;
+  const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const item = locate();
+  if (!item?.images) return;
+  showImageViewer({
+    library: images, images: item.images, index: Math.max(0, item.images.findIndex(image => image.id === imageId)), returnTo: card,
+    remove(image) {
+      const latest = locate();
+      if (!latest) return false;
+      const next = (latest.images ?? []).filter(kept => kept.id !== image.id);
+      // A note that was only this image goes with it, and Undo brings both back.
+      if (!next.length && !latest.title && !latest.details) {
+        closeImageViewer();
+        deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
+        return false;
+      }
+      if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: t.imageRemoved })) return false;
+      refreshCardImages(taskId, locate());
+      sync?.wake();
+      return true;
+    },
+  });
+}
+
+// A picture pasted while a card has focus, or one of its fields is being edited, is added to that note or task.
+// The task and note editors take their own pastes.
+document.addEventListener('paste', event => {
+  const files = imageFiles(event.clipboardData);
+  const card = files.length && event.target instanceof Element ? event.target.closest('#app [data-task]') : null;
+  if (!card) return;
+  const draft = card.closest('.task-draft');
+  // A new note can start with a picture; a new task needs its title first.
+  if (draft && !card.classList.contains('note-editing')) return;
+  event.preventDefault();
+  if (draft) void addImagesToNewNote(card, files);
+  else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
+});
+
+async function addImagesToNewNote(card, files) {
+  const categoryId = state.selectedId;
+  const { listId, task: id } = card.dataset;
+  const result = await addImageFiles(images, files);
+  if (result.error) showActionError(result.error);
+  if (!result.added || !card.isConnected || !activeInlineEdit) return;
+  const field = name => card.querySelector(`[name="${name}"]`)?.value.trim() ?? '';
+  if (dispatch({ type: 'task.add', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
+    { render: false, message: t.noteAdded })) refreshCardImages(id, findTask(listId, id));
 }
 
 function findTask(listId, taskId) {
@@ -3660,6 +3764,13 @@ document.addEventListener('click', event => {
       else editTaskField(card.querySelector('[data-field="title"]'));
       break;
     }
+    case 'task.menu-image': {
+      const card = menu && taskMenuCard(menu.trigger);
+      closeMenu();
+      if (card?.isConnected) void pickImages().then(files => addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files));
+      break;
+    }
+    case 'image.open': openCardImage(task, target.dataset.imageId); break;
     case 'task.open': openTaskScreen(task); break;
     case 'note.open': openNote({ card: task }); break;
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
@@ -3982,6 +4093,12 @@ if (sync) {
     refreshSyncStatus();
     sync.wake();
   });
+  // Back online, images added here go up and those not yet on this device come down.
+  window.addEventListener('online', () => {
+    void images.upload();
+    imageViews.refresh();
+  });
+  void images.upload();
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
@@ -4000,6 +4117,7 @@ if (sync) {
 }
 
 if (android) window.noticasBack = () => {
+  if (closeImageViewer()) return true;
   if (reminderPickerOpen()) closeReminderPicker();
   else if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();

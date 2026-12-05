@@ -35,8 +35,10 @@ function parseRecord(raw) {
 
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced. `online` says whether the device has a network; outside a browser the caller supplies it.
-/** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, online?: () => boolean } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine }) {
+// `settled` runs with the workspace after a check that found this device and the cloud holding the same one, with
+// nothing waiting to upload: the moment to act on what the whole account holds, such as clearing unused files.
+/** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, settled?: (workspace: any) => void, online?: () => boolean } & Record<string, any>} options */
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -333,6 +335,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const request = refreshRequest;
     refreshRequest = null;
     busy = true;
+    let checked = false;
     try {
       if (blocked || !current() || conflict) return;
       if (!online()) {
@@ -343,6 +346,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       checking(true);
       cloud = await remoteRevision();
       if (blocked || !current()) return;
+      checked = true;
       if (!cloud && record.revision) {
         setStatus(attention, 'error', 'The synced workspace is missing from the cloud. Export this device’s copy to keep it safe.');
         return;
@@ -393,6 +397,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       if (!stopped) report(error);
     } finally {
       checking(false);
+      if (checked && !stopped && !readOnly && !blocked && !conflict && cloud && cloud === record.revision && !record.pending && !record.sent
+        && status.mode === 'synced') {
+        try { settled(record.workspace); } catch { /* The workspace is synced either way. */ }
+      }
       releaseSync();
       request?.finish();
     }

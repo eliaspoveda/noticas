@@ -11,6 +11,24 @@ const headers = {
   'Cache-Control': 'no-store',
 };
 
+// Removes every file in the account's folder of the images bucket.
+async function removeImages(owner: string) {
+  const bucket = admin.storage.from('noticas-images');
+  for (;;) {
+    const { data, error } = await bucket.list(owner, { limit: 1000 });
+    if (error) {
+      console.error('Listing the account images failed', error.message);
+      return false;
+    }
+    if (!data.length) return true;
+    const { error: removeError } = await bucket.remove(data.map(file => `${owner}/${file.name}`));
+    if (removeError) {
+      console.error('Removing the account images failed', removeError.message);
+      return false;
+    }
+  }
+}
+
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
@@ -31,6 +49,12 @@ Deno.serve(async request => {
   if (!signedInRecently(token)) {
     return Response.json({ error: 'Sign in again to delete the account', code: 'reauthentication_needed' },
       { status: 403, headers });
+  }
+
+  // The account's encrypted images are files, which no cascade reaches, so they go first. If the account's
+  // deletion then fails, the retry finds whatever is left.
+  if (!await removeImages(user.id)) {
+    return Response.json({ error: 'Could not delete the account' }, { status: 500, headers });
   }
 
   // A hard delete cascades to the encrypted workspace, recovery envelope, and Auth sessions.

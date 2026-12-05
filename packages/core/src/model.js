@@ -1,6 +1,7 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { isReminder, nextReminder, reminderValue } from './reminders.js';
+import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -140,9 +141,12 @@ function addSubtasks(tasks, parent, subtasks) {
 // with fresh copies of its subtasks. The completed task remembers the copy so reopening it
 // straight away puts the series back on the original task.
 function addNextOccurrence(list, item, children, reminder, id = uid()) {
-  const copy = { id, title: item.title, details: item.details, done: false, reminder };
+  // The copies refer to the same images as the tasks they repeat; an image's file stays while anything refers to it.
+  const images = task => task.images ? { images: structuredClone(task.images) } : {};
+  /** @type {Record<string, any>} */
+  const copy = { id, title: item.title, details: item.details, done: false, reminder, ...images(item) };
   if (item.parentId) copy.parentId = item.parentId;
-  const copies = children.map(child => ({ id: uid(), title: child.title, details: child.details, done: false, parentId: id }));
+  const copies = children.map(child => ({ id: uid(), title: child.title, details: child.details, done: false, parentId: id, ...images(child) }));
   list.tasks.splice(list.tasks.indexOf(item), 0, copy, ...copies);
   item.reminder = { ...item.reminder, next: id };
 }
@@ -177,9 +181,9 @@ export const isNotesList = list => list?.kind === 'notes';
 const listKinds = ['tasks', 'notes'];
 const createNotesList = name => ({ ...createList(name, []), kind: 'notes' });
 
-// A note without a title is named by the first line of its text.
+// A note without a title is named by the first line of its text, and one that is only images is called Image.
 export function itemName(item) {
-  return item.title || item.details.trim().split('\n', 1)[0].trim();
+  return item.title || item.details.trim().split('\n', 1)[0].trim() || (item.images?.length ? IMAGE_NAME : '');
 }
 
 // A task that becomes a note counts as made at that moment. A note coming back from Undo keeps its own times.
@@ -205,7 +209,8 @@ function toTask(item) {
     overflow = title.slice(cut > 0 ? cut : TITLE_LIMIT).trim();
     title = title.slice(0, cut > 0 ? cut : TITLE_LIMIT).trim();
   }
-  item.title = title;
+  // A note that is only images has no words to give.
+  item.title = title || IMAGE_NAME;
   item.details = [overflow, ...rest].join('\n').trim();
 }
 
@@ -290,11 +295,22 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
   }
 }
 
-// The version of the workspace's shape. See NewerWorkspaceError for when it has to rise.
-export const WORKSPACE_VERSION = 1;
+// The newest version of the workspace's shape this Noticas reads. See NewerWorkspaceError for when it has to rise.
+//
+// Version 2 added images. A version that came before them would refuse a note that is only an image as damaged, and
+// would show the others without their images, so a workspace says it is version 2 while it holds any image and
+// version 1 otherwise: only a workspace with images asks an older Noticas to update. Nothing saved needs converting.
+export const WORKSPACE_VERSION = 2;
+const versionOf = workspace => hasImages(workspace) ? 2 : 1;
+
+/** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
+export function stampVersion(workspace) {
+  workspace.version = versionOf(workspace);
+  return workspace;
+}
 
 export function emptyState() {
-  return { version: WORKSPACE_VERSION, categories: [], selectedId: null, haptics: true, trash: [] };
+  return { version: 1, categories: [], selectedId: null, haptics: true, trash: [] };
 }
 
 export function initialState() {
@@ -320,12 +336,14 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
-const noteValue = ({ title = '', details = '' }) => {
+// A note needs a title, some text or an image.
+const noteValue = ({ title = '', details = '' }, hasImage = false) => {
   title = String(title ?? '').trim();
   details = String(details).trim();
-  if ((!title && !details) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
+  if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
+const withImages = images => images.length ? { images } : {};
 const taskValue = ({ title, details = '' }) => {
   title = String(title ?? '').trim();
   details = String(details).trim();
@@ -466,13 +484,14 @@ export function transition(current, action) {
     }
     case 'task.add': {
       if (!list) break;
+      const images = imagesValue(action.images);
       if (isNotesList(list)) {
-        list.tasks.unshift({ id: action.id || uid(), ...noteValue(action), done: false, created: now, edited: now });
+        list.tasks.unshift({ id: action.id || uid(), ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
         break;
       }
       const task = {
         id: action.id || uid(), ...taskValue(action), done: false,
-        ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}),
+        ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}), ...withImages(images),
       };
       const children = (action.subtasks ?? []).map(subtask => ({
         id: subtask.id || uid(), ...taskValue(subtask), done: Boolean(subtask.done), parentId: task.id,
@@ -486,7 +505,7 @@ export function transition(current, action) {
     case 'task.edit': {
       if (!item) break;
       if (isNotesList(list)) {
-        const note = noteValue(action);
+        const note = noteValue(action, Boolean(item.images?.length));
         if (note.title !== item.title || note.details !== item.details) Object.assign(item, note, { edited: now });
         break;
       }
@@ -529,6 +548,17 @@ export function transition(current, action) {
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
       if (next) addNextOccurrence(list, item, children, next, action.nextId);
+      break;
+    }
+    // Sets the images of a note or task, in the order given. A note left with no words and no images is not kept:
+    // whoever removes its last image deletes the note instead.
+    case 'task.images': {
+      if (!item) break;
+      const images = imagesValue(action.images);
+      if (!images.length && !item.title && !item.details) throw new Error('A note needs some text or an image.');
+      if (images.length) item.images = images;
+      else delete item.images;
+      if (isNotesList(list)) item.edited = now;
       break;
     }
     case 'task.reminder': {
@@ -626,7 +656,7 @@ export function transition(current, action) {
     default: throw new Error(`Unknown action: ${action.type}`);
   }
   fitWorkspaceLimits(state, now);
-  return state;
+  return stampVersion(state);
 }
 // Validate stored content before it can reach the interface.
 export function validateState(s) {
@@ -636,14 +666,15 @@ export function validateState(s) {
   const stamp = value => value === undefined || (Number.isSafeInteger(value) && value > 0);
   // A note may have no title, as long as it has text; a task always has one. `untitled` says which is being checked.
   const taskOk = (t, untitled = false) => t && id(t.id) && typeof t.title === 'string' && t.title.length <= TITLE_LIMIT && typeof t.details === 'string' && t.details.length <= 10000
-    && (t.title.trim().length > 0 || (untitled && t.details.trim().length > 0)) && typeof t.done === 'boolean'
+    && areImages(t.images)
+    && (t.title.trim().length > 0 || (untitled && (t.details.trim().length > 0 || t.images !== undefined))) && typeof t.done === 'boolean'
     && stamp(t.created) && stamp(t.edited)
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
     && (t.reminder === undefined || isReminder(t.reminder));
   const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
-  if (!s || s.version !== WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
+  if (!s || ![1, WORKSPACE_VERSION].includes(s.version) || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0 || !stamp(t.deleted)) return false;

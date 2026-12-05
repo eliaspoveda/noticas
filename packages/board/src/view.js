@@ -360,6 +360,12 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
       <div id="sync-notice" hidden>
         <span></span>
         ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
+        ${button('release.reload', t.reload, null, '', 'hidden')}
+      </div>
+      <div id="release-notice" role="note" hidden>
+        <span id="release-notice-text">${t.releaseReady}</span>
+        ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
+        ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
       </div>
       <div id="recovery-reminder" role="note" hidden>
         <span id="recovery-reminder-text">${t.recoveryReminder}</span>

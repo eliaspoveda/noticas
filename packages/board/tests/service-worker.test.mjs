@@ -42,7 +42,8 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     await done;
     return added.map(request => [new URL(request.url).pathname, request.cache]);
   }
-  return { open, text, install, fetches, shell: `https://noticas.test/releases/${version}/` };
+  const message = (data, ports) => listeners.message({ data, ports });
+  return { open, text, install, message, fetches, shell: `https://noticas.test/releases/${version}/` };
 }
 
 test('opening Noticas shows the stored release without waiting for the network', async () => {
@@ -73,4 +74,14 @@ test('installing reuses the release files the page already downloaded and fetche
     [`/${release}/`, 'default'], [`/${release}/src/app.js`, 'default'],
     ['/favicon.svg', 'reload'], ['/manifest.webmanifest', 'reload'],
   ]);
+});
+
+test('an open window asking which release the worker serves gets its version, and other messages get nothing', async () => {
+  const worker = await loadWorker();
+  const answers = [];
+  const port = { postMessage: data => answers.push(data) };
+  worker.message('release', [port]);
+  worker.message('something else', [port]);
+  worker.message('release', []);
+  assert.deepEqual(answers, ['a'.repeat(24)]);
 });

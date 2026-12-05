@@ -59,7 +59,7 @@ import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked,
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
 import {
-  addImageFiles, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
+  addImageFiles, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
@@ -3256,12 +3256,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
-  // Add note opens the sheet for a new note; shared text goes to the category's first task list.
-  const noteDraft = Boolean(addButton) && isNotesList(list);
-  if (isNotesList(list) && !noteDraft) {
-    if (!prefill) return false;
-    list = category.lists.find(item => !isNotesList(item));
-  }
+  // Add note opens the sheet for a new note, and something shared to a notes list becomes a note in it.
+  const noteDraft = Boolean(addButton || prefill) && isNotesList(list);
+  if (isNotesList(list) && !noteDraft) return false;
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
   const listId = list.id;
@@ -3292,7 +3289,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
@@ -4241,9 +4238,10 @@ document.addEventListener('click', event => {
       break;
     }
     case 'task.menu-image': {
-      const card = menu && taskMenuCard(menu.trigger);
+      const trigger = menu?.trigger;
+      const card = trigger && taskMenuCard(trigger);
       closeMenu();
-      if (card?.isConnected) void pickImages().then(files => addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files));
+      if (card?.isConnected) void pickImages(trigger).then(files => addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files));
       break;
     }
     case 'image.open': openCardImage(task, target.dataset.imageId); break;
@@ -4602,7 +4600,7 @@ if (sync) {
 }
 
 if (android) window.noticasBack = () => {
-  if (closeImageViewer()) return true;
+  if (closeImageSourceMenu() || closeImageViewer()) return true;
   if (reminderPickerOpen()) closeReminderPicker();
   else if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();
@@ -4633,11 +4631,12 @@ if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   receiveShare();
 }
 
-// Android passes the list a share was sent to when it is picked from the share sheet's list shortcuts.
-function showSharedTask(text, finishShare, { listId } = {}) {
+// Android passes the list a share was sent to when it is picked from the share sheet's list shortcuts, and the
+// pictures shared, which the new task or note holds.
+function showSharedTask(text, finishShare, { listId, images: files = [] } = {}) {
   const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
   if (activeDialog) {
-    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare, { listId }), { once: true });
+    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare, { listId, images: files }), { once: true });
     return;
   }
   activeInlineEdit?.();
@@ -4645,7 +4644,7 @@ function showSharedTask(text, finishShare, { listId } = {}) {
   const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
     ?? (current()?.lists.length ? current() : state.categories.find(category => category.lists.length));
   if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
-  const prefill = { ...sharedTask(text), listId };
+  const prefill = { ...sharedTask(text), listId, images: files };
   if (!openTaskScreen(null, {
     prefill,
     onClosed(added) {

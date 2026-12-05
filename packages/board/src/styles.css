@@ -1892,6 +1892,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
+.image-source-menu svg { flex:none; width:20px; height:20px }
 .menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
 .danger-text { color:var(--danger) }
 dialog {

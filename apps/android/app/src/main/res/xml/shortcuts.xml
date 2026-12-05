@@ -3,6 +3,7 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <share-target android:targetClass="com.grupico.noticas.MainActivity">
         <data android:mimeType="text/plain"/>
+        <data android:mimeType="image/*"/>
         <category android:name="com.grupico.noticas.category.LIST"/>
     </share-target>
 </shortcuts>

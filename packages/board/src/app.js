@@ -4227,13 +4227,25 @@ document.addEventListener('dblclick', event => {
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
   if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search')) return;
   window.getSelection()?.removeAllRanges();
-  setSidebarCollapsed(!sidebarCollapsed());
-  syncSidebar();
+  toggleSidebar();
 });
+// The sidebar's width slides over --duration-medium; its sound slides with it, falling as it closes and rising as
+// it opens.
+function toggleSidebar() {
+  const collapsing = !sidebarCollapsed();
+  setSidebarCollapsed(collapsing);
+  syncSidebar();
+  playSound(collapsing ? 'sidebarCollapse' : 'sidebarExpand');
+}
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
-  // Opening or closing a list's completed tasks is felt as a light tick. The keyboard's Enter and Space click it too.
-  if (event.target.closest('.completed-toggle') && !(event.ctrlKey || event.metaKey)) pulse();
+  // Opening or closing a list's completed tasks is felt as a light tick, and heard as two quiet ticks, rising as it
+  // opens and falling as it closes. The keyboard's Enter and Space click it too.
+  const completedToggle = event.target.closest('.completed-toggle');
+  if (completedToggle && !(event.ctrlKey || event.metaKey)) {
+    pulse();
+    playSound(completedToggle.closest('.completed-section')?.open ? 'completedClose' : 'completedOpen');
+  }
   if (dialog.open) trackOverlayHistory();
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
@@ -4267,10 +4279,7 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
-    case 'sidebar.toggle':
-      setSidebarCollapsed(!sidebarCollapsed());
-      syncSidebar();
-      break;
+    case 'sidebar.toggle': toggleSidebar(); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':

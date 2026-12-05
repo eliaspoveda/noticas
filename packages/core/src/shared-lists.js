@@ -9,8 +9,30 @@
 // What is pinned for a list, its owner, the owner's signing key and the epoch floor, is this module's to keep:
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
 import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid } from './model.js';
-import { mergeSharedList, stampSharedList } from './shared-list.js';
+import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
+import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
+import { isAccountPublicKey } from './workspace-crypto.js';
+
+/**
+ * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
+ * 'list-limit', 'not-owner', 'no-account', 'already', 'full', 'invite-limit', 'key-changed', 'joined-limit',
+ * 'category-full', 'closed', 'not-saved' and 'failed'.
+ */
+export class SharedListError extends Error {
+  /** @param {string} code @param {any} [cause] */
+  constructor(code, cause) {
+    super(`Sharing failed: ${code}`);
+    this.name = 'SharedListError';
+    this.code = code;
+    this.cause = cause;
+  }
+}
+const refusals = { NL001: 'list-limit', NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', 23505: 'already', 42501: 'not-owner' };
+// A refusal from the server has a code; anything else is a request that didn't get through.
+const sharedListError = error => error instanceof SharedListError ? error
+  : new SharedListError(error?.code ? refusals[error.code] ?? 'failed' : 'offline', error);
+const MAX_LISTS_PER_CATEGORY = 30;
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -23,6 +45,13 @@ function sameWorkspace(a, b) {
   return keys.length === Object.keys(b).filter(key => b[key] !== undefined).length && keys.every(key => sameWorkspace(a[key], b[key]));
 }
 
+const listsOf = workspace => workspace.categories.flatMap(category => category.lists);
+const changeListById = (workspace, id, change) => ({
+  ...workspace,
+  categories: workspace.categories.map(category => !category.lists.some(list => list.id === id) ? category
+    : { ...category, lists: category.lists.map(list => list.id === id ? change(list) : list) }),
+});
+const ownReminders = tasks => Object.fromEntries(tasks.filter(item => item.reminder && !item.done).map(item => [item.id, ownReminder(item.reminder)]));
 const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList).map(list => ({ category, list })));
 const pointerOf = (workspace, sharedId) => pointersOf(workspace).find(({ list }) => list.sharedId === sharedId)?.list ?? null;
 const changeList = (workspace, sharedId, change) => ({
@@ -31,6 +60,7 @@ const changeList = (workspace, sharedId, change) => ({
     : { ...category, lists: category.lists.flatMap(list => list.sharedId === sharedId ? change(list) ?? [] : [list]) }),
 });
 const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
+/** @param {Record<string, any>} item */
 const withoutReminder = ({ reminder, ...item }) => item;
 
 /** A workspace that holds one list, for a recovery copy of a shared list. */
@@ -118,23 +148,33 @@ function mergeTrash(groups) {
  *   sync: any, client: any, owner: string, store: import('./record-store.js').RecordStore,
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
+ *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void> } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
  * were merged, a list became available or unavailable, or something pinned was saved in the workspace. The app
- * then takes `board()` again. `notice` hands over what the person should be told.
+ * then takes `board()` again. `notice` hands over what the person should be told. `images`, where pictures are kept
+ * as files, copies a list's pictures into the list's folder (`copy(items, sharedId)`) and empties that folder
+ * (`empty(sharedId)`).
  */
-export function createSharedLists({ sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {} }) {
+export function createSharedLists({ sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null }) {
   /**
    * Each shared list on the board. `shown` is the contents the app's board was last made from, or null when the
    * list was shown as unavailable; `behind` says the list has moved on since.
-   * @type {Map<string, { container: any, shown: any, opened: number }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
   const floors = new Map();
   /** Lists being set up, which have no pointer in the workspace yet. */
   const held = new Set();
+  /** Lists whose pointer is on its way in a workspace that is being merged. */
+  const awaited = new Set();
+  /** Lists that are being shared, by the workspace list's ID. @type {Map<string, Promise<string>>} */
+  const sharing = new Map();
+  /** Edits already carried into a shared list, so a merge that runs again doesn't carry them twice. */
+  const carried = new Set();
+  let resumed = false;
   /** The rows fetched for one round of checks. */
   const rounds = new WeakMap();
   let fetches = 0;
@@ -156,9 +196,10 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   }
 
   function pins(sharedId) {
-    const pointer = pointerOf(sync.workspace, sharedId);
-    if (!pointer) return null;
-    return { owner: pointer.shared.owner, signingKey: pointer.shared.signingKey, epoch: Math.max(pointer.shared.epoch, floors.get(sharedId) ?? 1) };
+    // A list that is being shared has what will be pinned on its note until it becomes a pointer.
+    const pinned = pointerOf(sync.workspace, sharedId)?.shared ?? listsOf(sync.workspace).find(list => list.sharing?.id === sharedId)?.sharing.shared;
+    if (!pinned) return null;
+    return { owner: pinned.owner, signingKey: pinned.signingKey, epoch: Math.max(pinned.epoch, floors.get(sharedId) ?? 1) };
   }
 
   /** Changes the workspace from here, not from the app's board. Returns whether it was saved. */
@@ -205,8 +246,8 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number }} */
-    const entry = { container: null, shown: null, opened: ++fetches };
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null }} */
+    const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading' };
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       pins: () => pins(sharedId),
@@ -216,7 +257,10 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
       changed: () => {
         if (lists.get(sharedId) !== entry) return;
         if (entry.container.status.mode === 'gone') gone(sharedId);
-        tell();
+        // Only what changes the board is passed on: an upload that finished changes nothing the app shows.
+        const reason = unavailable(entry);
+        if (reason !== entry.reason) tell();
+        entry.reason = reason;
       },
       applied: change => {
         if (lists.get(sharedId) !== entry) return;
@@ -246,8 +290,16 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
 
   function track(workspace) {
     const wanted = new Set(pointersOf(workspace).map(({ list }) => list.sharedId));
-    for (const id of wanted) open(id);
-    for (const id of [...lists.keys()]) if (!wanted.has(id) && !held.has(id)) close(id);
+    for (const id of wanted) {
+      open(id);
+      awaited.delete(id);
+    }
+    for (const id of [...lists.keys()]) if (!wanted.has(id) && !held.has(id) && !awaited.has(id)) close(id);
+    // Sharing that was interrupted is finished, once.
+    if (!resumed && !stopped) {
+      resumed = true;
+      for (const list of listsOf(workspace)) if (list.sharing && !isSharedList(list)) finishSharing(list.id).catch(() => {});
+    }
   }
 
   function keepRecovery(name, content) {
@@ -284,7 +336,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   function gone(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
-    if (!entry || !pointer || held.has(sharedId)) return;
+    if (!entry || !pointer || held.has(sharedId) || awaited.has(sharedId)) return;
     const content = entry.container.content;
     const kept = content ? keepRecovery(content.name ?? pointer.name, content) : false;
     if (content && !kept) return;
@@ -305,6 +357,14 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
    * trash. A workspace without shared lists is its own board.
    */
   function board(workspace = sync.workspace) {
+    // A list accepted on two devices at once has two pointers once their workspaces meet. The first stays.
+    const seen = new Set();
+    if (pointersOf(workspace).some(({ list }) => seen.has(list.sharedId) || !seen.add(list.sharedId))) {
+      seen.clear();
+      const once = { ...workspace, categories: workspace.categories.map(category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list) || (!seen.has(list.sharedId) && seen.add(list.sharedId))) })) };
+      if (workspace === sync.workspace) edit(() => once);
+      workspace = once;
+    }
     track(workspace);
     const pointers = pointersOf(workspace);
     if (!pointers.length) {
@@ -323,6 +383,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
       if (!reason && (new Set(ids).size !== ids.length || ids.some(id => used.has(id)))) reason = 'clash';
       if (!reason) for (const id of ids) used.add(id);
       entry.shown = reason ? null : content;
+      entry.reason = reason === 'clash' ? unavailable(entry) : reason;
       shown.set(list.sharedId, reason ? { reason } : { content });
     }
     const sharedIds = new Set([...shown.values()].flatMap(({ content }) => content ? idsOf(content) : []));
@@ -398,11 +459,14 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
    * Applies edits made to a list's items in the workspace to the shared list those items have since moved into,
    * by item ID. `started` are the items as they were before the edits and `items` as they are after.
    */
-  function carry(sharedId, started, items) {
+  /** @param {string} sharedId @param {any[]} started @param {any[]} items @param {{ name?: string, kind?: string }} [list] */
+  function carry(sharedId, started, items, { name, kind } = {}) {
     const pointer = pointerOf(sync.workspace, sharedId);
     const entry = open(sharedId);
-    const reminders = Object.fromEntries(items.filter(item => item.reminder && !item.done).map(item => [item.id, ownReminder(item.reminder)]));
-    const as = tasks => ({ version: 1, name: pointer?.name ?? 'List', ...(pointer?.kind ? { kind: pointer.kind } : {}), tasks: tasks.map(withoutReminder), trash: [] });
+    if (!pointer) awaited.add(sharedId);
+    const reminders = ownReminders(items);
+    const listKind = kind ?? pointer?.kind;
+    const as = tasks => ({ version: 1, name: name ?? pointer?.name ?? 'List', ...(listKind ? { kind: listKind } : {}), tasks: tasks.map(withoutReminder), trash: [] });
     const base = as(started);
     const edited = stampSharedList(base, as(items), now());
     const latest = entry.container.content;
@@ -418,8 +482,285 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
     tell();
   }
 
+  /**
+   * For the workspace's merge: a list that one side holds as its own and the other as a pointer has been shared
+   * since the two parted. The edits made to its items on the side that still holds them go into the shared list
+   * by item ID, instead of meeting the pointer as edits to deleted items.
+   */
+  function beforeMerge(base, device, cloud) {
+    const index = workspace => new Map(listsOf(workspace).map(list => [list.id, list]));
+    const [before, mine, theirs] = [base, device, cloud].map(index);
+    const moves = [];
+    const sides = { device, cloud };
+    for (const [id, list] of mine) {
+      const other = theirs.get(id);
+      if (!other || isSharedList(list) === isSharedList(other)) continue;
+      const [pointer, plain, side] = isSharedList(list) ? [list, other, 'cloud'] : [other, list, 'device'];
+      const started = before.get(id);
+      moves.push({ sharedId: pointer.sharedId, started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name, kind: pointer.kind });
+      sides[side] = changeListById(sides[side], id, () => ({ ...pointer }));
+    }
+    if (!moves.length) return null;
+    return {
+      ...sides,
+      merged() {
+        for (const { sharedId, started, items, ...list } of moves) {
+          const key = JSON.stringify([sharedId, started, items]);
+          if (carried.has(key)) continue;
+          carried.add(key);
+          carry(sharedId, started, items, list);
+        }
+      },
+    };
+  }
+
+  // The contents a list of the workspace has as a shared list.
+  const contentOf = list => stampSharedList(null, { version: 1, name: list.name, ...(list.kind ? { kind: list.kind } : {}), tasks: list.tasks.map(withoutReminder), trash: [] }, now());
+
+  /**
+   * Shares a list of the workspace: its items move into a new shared list, and the list stays where it is as a
+   * pointer to it. Returns the shared list's ID. A list that is shared already is left as it is.
+   */
+  async function share(listId) {
+    const list = listsOf(sync.workspace).find(each => each.id === listId);
+    if (!list) throw new SharedListError('missing');
+    if (isSharedList(list)) return list.sharedId;
+    if (!list.sharing) {
+      // Said before anything changes: a list too large to be shared stays as it is.
+      if (!sharedListFits(contentOf(list))) throw new SharedListError('too-large');
+      let keys;
+      try { keys = await accountKeys(); } catch (error) { throw sharedListError(error); }
+      // The workspace notes what is being done first, so a device that stops in the middle finishes it later.
+      const note = { id: uid(), shared: { owner, signingKey: keys.signingPublicKey, epoch: 1 } };
+      if (!edit(workspace => changeListById(workspace, listId, each => each.sharing || isSharedList(each) ? each : { ...each, sharing: note }))) throw new SharedListError('not-saved');
+    }
+    return finishSharing(listId);
+  }
+
+  function finishSharing(listId) {
+    const running = sharing.get(listId);
+    if (running) return running;
+    const work = (async () => {
+      const noted = listsOf(sync.workspace).find(each => each.id === listId);
+      if (!noted?.sharing) throw new SharedListError('missing');
+      const { id, shared } = noted.sharing;
+      const forget = () => edit(workspace => changeListById(workspace, listId, ({ sharing: _, ...each }) => each));
+      held.add(id);
+      try {
+        const { container } = open(id);
+        await container.load();
+        let started = null;
+        if (!container.known) {
+          const { rows } = await fetchHeads();
+          if (rows.has(id)) {
+            // An earlier attempt made the list. It is read back like any other.
+            await container.check({ round: {} });
+            if (!container.known) throw container.status.error ?? new SharedListError('offline');
+          } else {
+            const current = listsOf(sync.workspace).find(each => each.id === listId);
+            const content = contentOf(current);
+            if (!sharedListFits(content)) { forget(); throw new SharedListError('too-large'); }
+            const keys = await accountKeys();
+            const { key, epoch } = await newListKey();
+            const revision = uid();
+            const grant = await makeListGrant({
+              listKey: key, signingKey: keys.signingKey, listId: id, epoch, ownerId: owner, recipientId: owner, recipientPublicKey: keys.publicKey, role: 'owner',
+            });
+            const { error } = await client.rpc('noticas_create_shared_list', {
+              p_id: id, p_revision: revision, p_ciphertext: await encryptSharedList(key, { listId: id, revision, generation: 1, epoch }, content),
+              p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
+            });
+            if (error) {
+              // Refused for good, as at the limit on shared lists: the list stays the person's own.
+              if (error.code) forget();
+              throw error;
+            }
+            container.seed({ content, revision, generation: 1 });
+            started = current.tasks;
+          }
+        }
+        // The list exists, so its folder takes the pictures. Only then does the workspace let go of the items.
+        if (images) await images.copy(container.content.tasks, id);
+        const current = listsOf(sync.workspace).find(each => each.id === listId);
+        if (!current || isSharedList(current)) return id;
+        const { sharing: _, tasks, ...rest } = current;
+        const reminders = ownReminders(tasks);
+        const pointer = { ...rest, tasks: [], sharedId: id, shared, ...(Object.keys(reminders).length ? { reminders } : {}) };
+        if (!edit(workspace => changeListById(workspace, listId, () => pointer))) throw new SharedListError('not-saved');
+        // What changed in the list while it was being shared goes into the shared list too.
+        const before = started ?? container.content.tasks;
+        if (!same(tasks.map(withoutReminder), before.map(({ at, ...item }) => withoutReminder(item)))) carry(id, before.map(({ at, ...item }) => item), tasks);
+        return id;
+      } catch (error) {
+        throw sharedListError(error);
+      } finally {
+        held.delete(id);
+        sharing.delete(listId);
+        track(sync.workspace);
+        tell();
+      }
+    })();
+    sharing.set(listId, work);
+    return work;
+  }
+
+  const owned = sharedId => {
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!pointer || pointer.shared.owner !== owner) throw new SharedListError('not-owner');
+    return pointer;
+  };
+  const ask = async request => {
+    let answer;
+    try { answer = await request; } catch (error) { throw sharedListError(error); }
+    if (answer.error) throw sharedListError(answer.error);
+    return answer.data;
+  };
+
+  /**
+   * Gives someone with an account a shared list this account owns. The key the server names for them is trusted
+   * the first time and kept in the owner's record of the people on the list; a different key later is refused.
+   */
+  async function invite(sharedId, email, role = 'editor') {
+    const pointer = owned(sharedId);
+    const address = String(email).trim().toLowerCase();
+    const record = pointer.shared.members ?? [];
+    let found;
+    try {
+      [found] = await ask(client.rpc('noticas_invite_to_list', { p_list_id: sharedId, p_email: address, p_role: role })) ?? [];
+    } catch (error) {
+      // Asked a second time after the grant was stored.
+      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return;
+      throw error;
+    }
+    const cancel = () => client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: address }).then(() => {}, () => {});
+    if (!found?.user_id || !isAccountPublicKey(found.public_key)) {
+      await cancel();
+      throw new SharedListError('no-account');
+    }
+    const known = pointersOf(sync.workspace).flatMap(({ list }) => list.shared.members ?? []).find(member => member.id === found.user_id || member.email === address);
+    if (known && known.publicKey !== found.public_key) {
+      await cancel();
+      throw new SharedListError('key-changed');
+    }
+    let keys, granted;
+    try {
+      keys = await accountKeys();
+      granted = await lists.get(sharedId)?.container.grant({ round: {} });
+    } catch (error) { throw sharedListError(error); }
+    if (granted?.role !== 'owner') throw new SharedListError('not-owner');
+    // The owner's record says who is on the list; the grant on the server follows it.
+    const member = { id: found.user_id, email: address, role, publicKey: found.public_key };
+    if (!edit(workspace => changeList(workspace, sharedId, list => ({
+      ...list, shared: { ...list.shared, members: [...(list.shared.members ?? []).filter(each => each.id !== member.id), member] },
+    })))) throw new SharedListError('not-saved');
+    let grant;
+    try {
+      grant = await makeListGrant({
+        listKey: granted.key, signingKey: keys.signingKey, listId: sharedId, epoch: granted.epoch, ownerId: owner, recipientId: member.id,
+        recipientPublicKey: member.publicKey, role,
+      });
+    } catch (error) { throw sharedListError(error); }
+    await ask(client.rpc('noticas_add_list_member', {
+      p_list_id: sharedId, p_user_id: member.id, p_epoch: granted.epoch, p_role: role, p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
+    }));
+  }
+
+  /** The people an owned list is shared with, from the owner's record, and whether each has accepted. */
+  async function people(sharedId) {
+    const record = owned(sharedId).shared.members ?? [];
+    /** @type {any[] | null} */
+    let rows = null;
+    try { rows = await ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)); } catch { /* Shown without it. */ }
+    return record.map(({ id, email, role }) => {
+      const row = rows?.find(each => each.user_id === id);
+      return { id, email, role, state: !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
+    });
+  }
+
+  /**
+   * The lists others have shared with this account that it has not answered. Each is opened with its grant to
+   * name it; what will be pinned for it is what the server names now, trusted this first time.
+   */
+  async function invites() {
+    const grants = await ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner).is('accepted_at', null));
+    const known = new Set(listsOf(sync.workspace).map(list => list.sharedId ?? list.sharing?.id));
+    const offers = [];
+    for (const grant of grants ?? []) {
+      const sharedId = grant.list_id;
+      if (known.has(sharedId) || grant.role === 'owner') continue;
+      try {
+        const [row, signingKey, email, keys] = await Promise.all([
+          ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()),
+          ask(client.rpc('noticas_list_owner_signing_key', { p_list_id: sharedId })),
+          ask(client.rpc('noticas_list_owner_email', { p_list_id: sharedId })).catch(() => null),
+          accountKeys(),
+        ]);
+        if (!row || row.epoch !== grant.epoch || !isAccountPublicKey(signingKey)) continue;
+        const opened = await openListGrant({
+          privateKey: keys.privateKey, listId: sharedId, ownerId: row.owner_id, ownerSigningKey: signingKey, recipientId: owner,
+          recipientPublicKey: keys.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key, signature: grant.signature,
+        });
+        const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
+        const content = readSharedList(list, now());
+        offers.push({
+          sharedId, name: content.name, kind: content.kind, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
+          shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}) },
+        });
+      } catch { /* An invite this device can't open is not offered. */ }
+    }
+    return offers;
+  }
+
+  /** Puts a list from `invites()` on the board, in a category, and tells the server it was accepted. */
+  async function accept(offer, categoryId) {
+    const existing = pointerOf(sync.workspace, offer.sharedId);
+    if (existing) return existing.id;
+    const category = sync.workspace.categories.find(each => each.id === categoryId);
+    if (!category) throw new SharedListError('missing');
+    if (category.lists.length >= MAX_LISTS_PER_CATEGORY) throw new SharedListError('category-full');
+    const pointer = { id: uid(), name: offer.name, ...(offer.kind ? { kind: offer.kind } : {}), tasks: [], sharedId: offer.sharedId, shared: offer.shared };
+    // The pointer comes first: an accepted list always has a board to be on.
+    if (!edit(workspace => ({
+      ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),
+    }))) throw new SharedListError('not-saved');
+    track(sync.workspace);
+    const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, failure => ({ error: failure }));
+    if (error?.code) {
+      edit(workspace => changeList(workspace, offer.sharedId, () => null));
+      track(sync.workspace);
+      throw sharedListError(error.code === '22023' ? new SharedListError('closed') : error);
+    }
+    sync.wake();
+    return pointer.id;
+  }
+
+  /** Turns down a list from `invites()`. */
+  async function decline(offer) {
+    await ask(client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: false }));
+  }
+
+  /** Deletes a shared list this account owns, for everyone on it. */
+  async function deleteForEveryone(sharedId) {
+    owned(sharedId);
+    held.add(sharedId);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        // The list stays while its folder holds a file, so the folder is emptied first.
+        try { if (images) await images.empty(sharedId); } catch (error) { throw sharedListError(error); }
+        const { error } = await client.rpc('noticas_delete_shared_list', { p_id: sharedId }).then(answer => answer, failure => ({ error: failure }));
+        if (!error) break;
+        if (error.code !== 'NS002' || attempt >= 2) throw sharedListError(error);
+      }
+      if (!edit(workspace => changeList(workspace, sharedId, () => null))) throw new SharedListError('not-saved');
+    } finally {
+      held.delete(sharedId);
+      track(sync.workspace);
+      tell();
+    }
+  }
+
   return {
-    board, save, carry, pins,
+    board, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,
     /** The shared lists whose contents changed since the app last took the board. */

@@ -5,7 +5,7 @@ import { compactDialogHTML } from './view.js';
 export function aboutHTML(dialogOptions) {
   const version = document.querySelector('meta[name="noticas-version"]').content;
   const details = `<dl class="about-details">
-    <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>
+    <div><dt>${t.version}</dt><dd data-action="about.version">${e(version)}</dd></div>
     <div><dt>${t.madeBy}</dt><dd>Grupico</dd></div>
     <div><dt>${t.price}</dt><dd>${t.priceNow}</dd></div>
     <div><dt>${t.license}</dt><dd>

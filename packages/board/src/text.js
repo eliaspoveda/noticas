@@ -10,7 +10,7 @@ export const copy = {
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', noteOptions: 'Note options',
-  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveTaskTo: 'Move task to', addTaskTo: 'Add task to', addNoteTo: 'Add note to',
+  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveTaskTo: 'Move task to', moveTo: 'Move to…', addTaskTo: 'Add task to', addNoteTo: 'Add note to',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed',

@@ -2048,8 +2048,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-subtask-handle[hidden],.task-screen-subtasks.is-sorted .task-screen-subtask-handle { display:none }
 /* Hidden by opacity, not visibility, so a subtask being typed in keeps its focus, and a phone its keyboard, while it is lifted. */
 .task-screen-subtask.drop-placeholder { visibility:visible; opacity:0 }
+/* The lifted subtask's stroke stands clear of its checkbox and text: the ghost grows past the row on every side but
+   the handle's, which has room of its own, and is shifted back by as much, so its content stays over the row. */
 .subtask-drag-ghost {
   display:grid; align-items:start; column-gap:var(--space-2-5); list-style:none;
+  box-sizing:content-box; padding:var(--space-1) 0 var(--space-1) var(--space-3);
+  translate:calc(-1 * var(--space-3)) calc(-1 * var(--space-1));
   background:var(--panel); outline:2px solid var(--accent); outline-offset:-2px
 }
 .task-screen-add-subtask:not([hidden]) {
@@ -3584,12 +3588,17 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* An image this device doesn't have yet shows as an empty frame. */
 :is(.task-image,.image-tile).is-missing { outline:1px dashed var(--line); outline-offset:-1px }
-/* A picture still being prepared on this device holds its place, pulsing until it shows. */
-:is(.task-image,.image-tile).is-preparing { display:block; --image-ratio:4/3; background:var(--line); cursor:progress }
-@media(prefers-reduced-motion:no-preference) {
-  :is(.task-image,.image-tile).is-preparing { animation:image-preparing 1.1s ease-in-out infinite alternate }
+/* A picture still being prepared on this device holds its place with a spinning ring, so a large photo that takes a
+   few seconds to shrink reads as work under way, not a frozen app. */
+:is(.task-image,.image-tile).is-preparing { position:relative; display:block; --image-ratio:4/3; background:var(--hover); cursor:progress }
+:is(.task-image,.image-tile).is-preparing::after {
+  content:""; position:absolute; inset:0; width:22px; height:22px; margin:auto; box-sizing:border-box;
+  border:2px solid var(--line); border-top-color:var(--muted); border-radius:50%
 }
-@keyframes image-preparing { from { opacity:.45 } to { opacity:1 } }
+@media(prefers-reduced-motion:no-preference) {
+  :is(.task-image,.image-tile).is-preparing::after { animation:image-preparing .8s linear infinite }
+}
+@keyframes image-preparing { to { transform:rotate(1turn) } }
 .task-editing .task-images, .task-draft .task-images { pointer-events:none }
 /* A new task's pictures open whole, where Remove takes one off before it's saved. */
 .task-draft-images .task-images { pointer-events:auto }

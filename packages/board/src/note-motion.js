@@ -45,11 +45,33 @@ const topsFrom = (elements, origin) => elements.map(element => element.getBoundi
 const cardText = card => card?.querySelector('.task-text>.note-text, .task-title>.note-text');
 const offset = (element, card) => element.getBoundingClientRect().top - card.getBoundingClientRect().top;
 
+// Where the note's images start, or its fields end when it has none: what is above may change height as the note
+// opens or closes, and this is where the difference shows.
+function contentEnd(card) {
+  const text = card.querySelector('.task-text');
+  const strip = text.querySelector(':scope>.task-images');
+  return (strip ? strip.getBoundingClientRect().top : text.getBoundingClientRect().bottom) - card.getBoundingClientRect().top;
+}
+
+// Space that went at once, such as a field left empty, stays for a moment above the images and closes up, so they
+// and the card's edge move instead of jumping. Measured after the other animations have started.
+function closeGap(card, before) {
+  const gap = before - contentEnd(card);
+  if (gap < .5) return;
+  const text = card.querySelector('.task-text');
+  const spacer = document.createElement('div');
+  spacer.setAttribute('aria-hidden', 'true');
+  text.insertBefore(spacer, text.querySelector(':scope>.task-images'));
+  const remove = () => spacer.remove();
+  spacer.animate({ blockSize: [`${gap}px`, '0px'] }, inlineEditTiming).finished.then(remove, remove);
+}
+
 // Where a note's card shows its title and paragraphs, before it becomes fields.
 export function captureNoteCard(card) {
   if (reduce.matches) return null;
   const text = cardText(card);
   return {
+    end: contentEnd(card),
     hadTitle: !!card.querySelector('.task-title>h3'),
     text: text && text.querySelector('.note-paragraph') ? {
       top: offset(text, card), height: text.getBoundingClientRect().height,
@@ -62,7 +84,7 @@ export function captureNoteCard(card) {
 // Where the fields show the note, before it goes back to its card.
 export function captureNoteField(card, field, input) {
   if (reduce.matches) return null;
-  const before = { height: card.getBoundingClientRect().height, text: null };
+  const before = { end: contentEnd(card), text: null };
   if (input.value.trim()) {
     const { copy, paragraphs } = layOutLikeField(field, input);
     before.text = {
@@ -107,6 +129,7 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
   if (!before.hadTitle) animations.push(openField(titleField));
   if (!before.text) {
     animations.push(openField(field));
+    closeGap(card, before.end);
     return;
   }
   const margin = parseFloat(getComputedStyle(field).marginBlockStart);
@@ -119,6 +142,7 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
     && paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditTiming)).filter(Boolean);
   const grow = growField(field, before.text.height, inlineEditTiming);
   if (grow) glides.push(grow);
+  closeGap(card, before.end);
   if (!glides.length) {
     copy.remove();
     return;
@@ -135,7 +159,8 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
 }
 
 // The fields have gone back to the card: its paragraphs glide together from where the field showed them, the text
-// shrinks to the lines the card shows, and the space of a field left empty, a title or a description, closes up.
+// shrinks to the lines the card shows, and the space of a field left empty, a title or a description, closes up
+// above the note's images.
 export function glideNoteIntoCard(card, before) {
   if (!card || !before || reduce.matches) return;
   const text = cardText(card);
@@ -155,10 +180,5 @@ export function glideNoteIntoCard(card, before) {
       lines.animate({ overflow: ['visible', 'visible'] }, inlineEditTiming);
     }
   }
-  // An empty description's space closes up under the card's last line.
-  const left = before.height - card.getBoundingClientRect().height;
-  if (left >= .5) {
-    const padding = parseFloat(getComputedStyle(card).paddingBlockEnd);
-    card.animate({ paddingBlockEnd: [`${padding + left}px`, `${padding}px`] }, inlineEditTiming);
-  }
+  closeGap(card, before.end);
 }

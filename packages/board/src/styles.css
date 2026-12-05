@@ -2550,27 +2550,27 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   background:var(--warning); color:var(--warning-ink); font-size:var(--text-sm); line-height:1.4
 }
 /* Board banners fit their message, so the action sits right after the text. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt):not([hidden]) {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
   inline-size:fit-content; max-inline-size:calc(100% - 2 * var(--board-gutter)); box-sizing:border-box
 }
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:var(--space-2) var(--space-3); background:var(--hover); color:var(--muted) }
 /* Banner actions are small outlined pills, like secondary buttons. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button) {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>button:not(.icon-button) {
   min-height:32px; margin-block:var(--space-1-5); padding:var(--space-1) var(--space-3-5); flex-shrink:0; border-radius:0;
   border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
   color:inherit; font-weight:600; white-space:nowrap
 }
-:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button):hover {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>button:not(.icon-button):hover {
   background:color-mix(in srgb, currentColor 10%, transparent)
 }
 #sync-notice button[hidden] { display:none }
-:is(#recovery-reminder,#notification-prompt):not([hidden]) {
+:is(#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
   display:flex; align-items:center; flex-shrink:0; gap:var(--space-1) var(--space-2-5);
   margin:0 var(--board-gutter) var(--space-2); padding-inline:var(--space-3) 0; border-radius:0;
   background:var(--hover); color:var(--ink); font-size:var(--text-sm); line-height:1.4
 }
-:is(#recovery-reminder,#notification-prompt)>span { flex:0 1 auto; padding-block:var(--space-2) }
-:is(#recovery-reminder,#notification-prompt)>.icon-button { flex-shrink:0 }
+:is(#recovery-reminder,#notification-prompt,#release-notice)>span { flex:0 1 auto; padding-block:var(--space-2) }
+:is(#recovery-reminder,#notification-prompt,#release-notice)>.icon-button { flex-shrink:0 }
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 /* After the workspace's first task, an empty list on a wider screen already shows its header with Add task. */
 .list-empty-hint:not([data-first-task]) { display:none }

@@ -648,6 +648,29 @@ export function transition(current, action) {
       trash.splice(entryIndex, 1);
       break;
     }
+    case 'trash.purge': {
+      // Deletes for good: one deletion with what was deleted inside it, or with no deletedId the whole trash.
+      // Deletions that could only come back into a purged list or category go with it.
+      if (action.deletedId === undefined) {
+        trash.length = 0;
+        break;
+      }
+      const purged = new Set();
+      const gone = new Set([action.deletedId]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const entry of trash) {
+          if (purged.has(entry) || !(gone.has(entry.entity.id) || (entry.kind === 'list' && gone.has(entry.categoryId))
+            || (entry.kind === 'task' && gone.has(entry.listId)))) continue;
+          purged.add(entry);
+          gone.add(entry.entity.id);
+          if (entry.kind === 'category') for (const inner of entry.entity.lists) gone.add(inner.id);
+          grew = true;
+        }
+      }
+      state.trash = trash.filter(entry => !purged.has(entry));
+      break;
+    }
     case 'task.restore': {
       // Undo for a move that changed an item's form puts the saved copies back where they were.
       if (!list || !Array.isArray(action.items) || !Number.isInteger(action.index)) break;

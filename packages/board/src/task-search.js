@@ -3,6 +3,7 @@
 import { normalizeSearchQuery, searchTasks } from './core.js';
 import { recentSearchesHTML, searchResultsHTML } from './view.js';
 import { reduce } from './board-motion.js';
+import { playSound } from './sounds.js';
 
 const searchHistoryLimit = 10;
 
@@ -117,6 +118,7 @@ export function createTaskSearch({
       next.focus({ preventScroll: true });
       if (next !== input) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
+    playSound('searchOpen');
     form.reset();
     recentSearches = readRecentSearches();
     renderTaskSearch(form);
@@ -138,6 +140,7 @@ export function createTaskSearch({
     }
     const form = active();
     if (!form) return false;
+    playSound('searchClose');
     const surface = searchScreen.open ? searchScreen : form;
     const animateClose = animate && !reduce.matches;
     if (animateClose) surface.classList.add('search-closing');

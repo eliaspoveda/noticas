@@ -170,6 +170,15 @@ function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length *
   source.stop(start + length + 0.02);
 }
 
+// Two quiet ticks, `gap` seconds apart, as something opens or closes: rising from a lower to a brighter one as it
+// opens, falling and a little softer as it closes.
+function ticks(ac, opening, gap) {
+  const [first, second] = opening ? [1900, 2500] : [2500, 1900];
+  const softer = opening ? 0 : 0.02;
+  tone(ac, { from: first, length: 0.014, gain: 0.16 - softer, attack: 0.001 });
+  tone(ac, { at: gap, from: second, length: 0.018, gain: 0.18 - softer, attack: 0.001 });
+}
+
 function tap(ac) {
   tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
 }
@@ -290,15 +299,14 @@ const sounds = {
   },
   // A list's Completed section opening: a quiet tick as it starts and a brighter one as it settles, which its 300ms
   // ease-out reaches by about 220ms (--completed-open in styles.css).
-  completedOpen(ac) {
-    tone(ac, { from: 1900, length: 0.014, gain: 0.16, attack: 0.001 });
-    tone(ac, { at: 0.22, from: 2500, length: 0.018, gain: 0.18, attack: 0.001 });
-  },
+  completedOpen(ac) { ticks(ac, true, 0.22); },
   // Closing: the same ticks falling, a little softer, over its quicker 240ms fold (--completed-close).
-  completedClose(ac) {
-    tone(ac, { from: 2500, length: 0.014, gain: 0.14, attack: 0.001 });
-    tone(ac, { at: 0.19, from: 1900, length: 0.018, gain: 0.16, attack: 0.001 });
-  },
+  completedClose(ac) { ticks(ac, false, 0.19); },
+  // Search opening: the same two ticks rising as its field opens out of the lens, which takes 120ms beside the
+  // category tabs (--duration-quick) and a little longer as the phone's search screen fades in.
+  searchOpen(ac) { ticks(ac, true, 0.13); },
+  // Search closing: falling, over the 150ms its field folds back (--duration-fast).
+  searchClose(ac) { ticks(ac, false, 0.14); },
   // A switch in Settings turned on: the quick double click of a toggle latching, its two edges 18ms apart,
   // the second brighter, with a crisp edge of noise. Its knob jumps at once, so the sound is all at the press.
   switchOn(ac) {

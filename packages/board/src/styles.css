@@ -2251,15 +2251,16 @@ dialog.account-panel-dialog[open].dialog-closing {
   position:absolute; inset:6px 4px auto auto; margin:0; padding:0; background:none
 }
 #task-screen.task-sheet .task-screen-panel:has(>header) .task-screen-list { max-width:calc(100% - 40px) }
-/* A saved task opens as a full-screen page, with Back and its options across the top. */
+/* A saved task opens as a full-screen page, with Back and its options across the top. It takes the colour its row
+   has on the board, as a note's page takes its card's. */
 #task-screen.task-sheet-full[open] { background:transparent }
 #task-screen.task-sheet-full > .task-screen-surface {
-  width:100%; height:100%; max-height:100%; border-radius:0;
+  width:100%; height:100%; max-height:100%; border-radius:0; background:var(--surface);
   padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
 }
 #task-screen.task-sheet-full .task-screen-panel { flex:1; padding-block-end:var(--space-8); border-radius:0 }
 #task-screen.task-sheet-full .task-screen-panel header {
-  position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--panel)
+  position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--surface)
 }
 #task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
 #task-screen.task-sheet-full .task-screen-panel header { align-items:center; gap:var(--space-1) }
@@ -3353,8 +3354,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .note-paragraph { display:block }
 .note-paragraph+.note-paragraph { margin-block-start:var(--space-1-5) }
 
-/* The note editor is a dialog on wide screens and a full page on phones. */
-#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden }
+/* The note editor is a dialog on wide screens and a full page on phones. Either way it is the note's card opened up,
+   so it takes the card's colour. */
+#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden; background:var(--surface) }
 /* It moves in from its card, or rises into place, as it opens (note-screen.js), in place of the usual dialog motion. */
 #note-screen[open] { display:flex; flex-direction:column; animation:none }
 .note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
@@ -3378,7 +3380,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   #note-screen {
     position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
     width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
-    max-width:none; max-height:none; margin:0; border:0; background:var(--paper); box-shadow:none
+    max-width:none; max-height:none; margin:0; border:0; box-shadow:none
   }
   .note-screen-surface { max-height:none; padding-block-start:env(safe-area-inset-top) }
   .note-screen-surface>header .icon-button { width:48px; height:48px; flex:none }

@@ -82,5 +82,11 @@ const paths = {
   key: '<circle cx="7.5" cy="16" r="4"/><path d="M10.5 13 19 4.5M16 7.5l2.5 2.5M13.5 10l2 2"/>',
   cloud: '<path d="M7 19a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.7-1.5A4.75 4.75 0 0 1 17 19z"/>',
   folder: '<path d="M3.5 6h6.5l2 2.5h8.5v11h-17z"/>',
+  download: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
+  // Platform marks for the download page, drawn in the same line style as the other icons.
+  android: '<path d="M4.5 17a7.5 7.5 0 0 1 15 0zM7.5 9.5 5.5 6.5M16.5 9.5l2-3M9 13.5h.01M15 13.5h.01"/>',
+  apple: '<path d="M12 8.2c-1.4-1-4.6-1.2-5.7 1.8-1 2.7.3 6.6 2.4 8.8 1 1 2.1.7 3.3.3 1.2.4 2.3.7 3.3-.3 1.1-1.1 1.9-2.4 2.4-3.7-1.5-.7-2.4-2-2.3-3.6.1-1.3.8-2.3 1.8-2.8-1.4-1.6-3.6-1.5-5.2-.5zM12 7.5c-.1-2.1 1.2-3.7 3-4.2.1 2.1-1.2 3.7-3 4.2z"/>',
+  windows: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  linux: '<path d="M12 3c-2.4 0-3.4 2-3.4 4.4 0 2.1-2.6 4-3.1 7-.4 2.4.8 4.5 2.4 5.6h8.2c1.6-1.1 2.8-3.2 2.4-5.6-.5-3-3.1-4.9-3.1-7C15.4 5 14.4 3 12 3zM9.6 12.5c0 3.2 1 5.5 2.4 5.5s2.4-2.3 2.4-5.5M10.6 6.6h.01M13.4 6.6h.01M11 8.8h2"/>',
 };
 export const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${paths[name]}</svg>`;

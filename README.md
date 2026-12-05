@@ -53,6 +53,8 @@ noticasReleaseStorePassword=…
 
 The alias defaults to `noticas`; set `noticasReleaseKeyAlias` and `noticasReleaseKeyPassword` if yours differ. Without these properties, release builds are unsigned.
 
+The site's download page ([/download](https://noticas.grupico.com/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+
 ## Command line
 
 `noticas` reads and changes a workspace from a terminal, so a script or an AI agent can work with the same tasks and notes as the apps. It is one more device: it signs in with the account's email and password, keeps the workspace key on the computer and syncs the encrypted workspace, so the server still sees nothing readable.

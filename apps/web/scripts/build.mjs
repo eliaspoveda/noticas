@@ -1,7 +1,8 @@
-import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, cp, rm, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
+import { androidApk, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
 const hosted = process.argv.includes('--hosted');
@@ -35,7 +36,10 @@ if (hosted) {
   await copyAuthAssets(output, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY });
   // The sign-in page's modules; the board's load after signing in, while the service worker stores them.
   const signInModules = await staticImports(`${output}/src`, ['recovery.js', 'theme.js', 'list-width.js', 'auth.js']);
-  const html = preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules)
+  // The download page offers the Android app when an APK is kept in downloads/; the page learns its size from the shell.
+  const apk = await stat(androidApk).then(file => file.size, () => null);
+  if (apk) await cp(androidApk, `${output}/noticas.apk`);
+  const html = withApk(preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules), apk)
     .replace('href="./apple-touch-icon.png"', `href="./${icons['apple-touch-icon.png']}"`);
   const worker = await readFile('scripts/sw.js', 'utf8');
   const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
@@ -52,6 +56,8 @@ if (hosted) {
   await cp(`${output}/favicon.svg`, `${output}/${releaseFavicon}`);
   await rename(`${output}/src`, `${output}/${release}/src`);
   await writeFile(`${output}/index.html`, hostedHtml);
+  // The same shell at /download opens the download page.
+  await writeFile(`${output}/download.html`, hostedHtml);
   await writeFile(`${output}/${release}/index.html`, hostedHtml);
   // The Android personal build reads the public configuration at this path.
   await mkdir(`${output}/src`);
@@ -77,7 +83,7 @@ if (hosted) {
   ].join('\n'));
   // X-Robots-Tag: noindex keeps the hosted site out of search results until the public launch. Remove it then.
   // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
+  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/noticas.apk\n  Cache-Control: no-cache\n  Content-Type: application/vnd.android.package-archive\n  Content-Disposition: attachment\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());
 }

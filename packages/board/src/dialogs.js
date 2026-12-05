@@ -79,25 +79,41 @@ export function animateAccountPanelNavigation(dialog, from, direction, outgoing)
   const to = dialog.getBoundingClientRect();
   const content = dialog.firstElementChild;
   const width = `${content.getBoundingClientRect().width}px`;
-  const slide = direction === 'back' ? -24 : 24;
-  const timing = { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' };
+  const slide = direction === 'back' ? -30 : 30;
+  const timing = { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' };
+  // The old page slides away and is gone before the new one slides in, so the two pages never show through each other:
+  // this is the share of the motion the old page takes to leave, and the new page waits.
+  const handoff = .35;
+  const enter = `${slide}px 0`;
   // Resize the panel while the new content keeps its final line wrapping and text size.
-  const motion = [content.animate({
-    width: [width, width], opacity: [outgoing ? 1 - outgoing.opacity : .55, 1], translate: [`${slide}px 0`, 'none'],
-  }, timing)];
+  const motion = [content.animate(outgoing ? [
+    { width, opacity: 0, translate: enter },
+    { width, opacity: 0, translate: enter, offset: handoff, easing: 'cubic-bezier(.2,.75,.25,1)' },
+    { width, opacity: 1, translate: 'none' },
+  ] : { width: [width, width], opacity: [.55, 1], translate: [enter, 'none'] }, outgoing ? { ...timing, easing: 'linear' } : timing)];
   if (outgoing) {
     const { layer, opacity, scrollTop, scrollLeft } = outgoing;
     dialog.append(layer);
     layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
-    const fade = layer.animate({ opacity: [opacity, 0], translate: ['none', `${-slide}px 0`] }, { ...timing, fill: 'forwards' });
+    const exit = `${-slide}px 0`;
+    const fade = layer.animate([
+      { opacity, translate: 'none', easing: 'cubic-bezier(.4,0,1,1)' },
+      { opacity: 0, translate: exit, offset: handoff },
+      { opacity: 0, translate: exit },
+    ], { ...timing, easing: 'linear', fill: 'forwards' });
     fade.onfinish = () => layer.remove();
     motion.push(fade);
   }
-  if (from.width === to.width && from.height === to.height && from.right === to.right && from.top === to.top) return motion;
+  if (from.width === to.width && from.height === to.height && from.left === to.left && from.top === to.top) return motion;
+  // Resizing moves the edges the panel isn't pinned to, so only the pinned edges need carrying from where they were:
+  // the popover under the topbar keeps its top right corner, the one beside the sidebar its bottom left.
+  const beside = dialog.classList.contains('beside');
+  const x = beside ? from.left - to.left : from.right - to.right;
+  const y = beside ? from.bottom - to.bottom : from.top - to.top;
   motion.push(dialog.animate({
     width: [`${from.width}px`, `${to.width}px`],
     height: [`${from.height}px`, `${to.height}px`],
-    translate: [`${from.right - to.right}px ${from.top - to.top}px`, 'none'],
+    translate: [`${x}px ${y}px`, 'none'],
   }, timing));
   return motion;
 }

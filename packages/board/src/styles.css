@@ -2705,6 +2705,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      reach as far right as they do left. The board's gutter is wider than the scrollbar's. */
   .list-body { margin-inline-end:calc(-1 * var(--list-inset) - var(--list-menu-gutter,0px)) }
   .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
+  /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
+     the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
+  main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
+  main:has(.add-task-fab) .list-body { margin-block-start:0 }
+  main:has(.add-task-fab) .list-content { padding-block-start:var(--space-4) }
+  /* While a list is renamed its header shows above the cards, with the usual gaps around it. */
+  main:has(.add-task-fab) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
+  main:has(.add-task-fab) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
   /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
   .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }

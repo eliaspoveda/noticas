@@ -278,7 +278,7 @@ export const copy = {
   accountKeyStorageFailed: 'Noticas couldn’t save your encryption key on this device. Check that app or site storage is available and try again.',
   recoveryCode: 'Recovery code',
   recoveryReminder: 'Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.',
-  recoveryReminderAction: 'Create code', dismissRecoveryReminder: 'Dismiss recovery code reminder',
+  recoveryReminderAction: 'Create recovery code', dismissRecoveryReminder: 'Dismiss recovery code reminder',
   notificationPrompt: 'Your tasks have reminders. Turn on notifications to get them in this browser.',
   notificationPromptAction: 'Turn on', dismissNotificationPrompt: 'Dismiss notifications prompt',
   recoveryCodeRejected: 'That recovery code couldn’t unlock your notes. Check the code and try again.',

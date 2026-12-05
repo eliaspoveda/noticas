@@ -3476,3 +3476,72 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .trash-entry-text .trash-entry-blocked { color:var(--subtle); font-style:italic }
 .trash-restore { flex:none; min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 .trash-empty { margin:0; color:var(--muted) }
+
+/* Images on a note or task. On its card an image is cropped to three lines of a task's title or six lines of a note's
+   text, as long text is cut; a click shows it whole. */
+.task-images {
+  --task-image-height:calc(3 * var(--task-title-line-height));
+  display:flex; gap:var(--space-1); margin-block-start:var(--space-1-5,6px); position:relative; z-index:1
+}
+.note .task-images { --task-image-height:calc(6 * var(--task-detail-line-height)) }
+.task-image {
+  position:relative; flex:1 1 0; min-width:0; height:var(--task-image-height); padding:0; border:0; border-radius:0;
+  overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:zoom-in
+}
+/* One image keeps its own shape until it would be taller than the crop. */
+.task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }
+:is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
+:is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
+.task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.task.completed .task-image img { opacity:.6 }
+.task-image-more {
+  position:absolute; inset:0; display:grid; place-items:center; background:rgb(0 0 0 / 50%); color:#fff;
+  font-size:var(--text-lg); font-weight:600
+}
+/* An image this device doesn't have yet shows as an empty frame. */
+:is(.task-image,.image-tile).is-missing { outline:1px dashed var(--line); outline-offset:-1px }
+.task-editing .task-images, .task-draft .task-images { pointer-events:none }
+
+.image-field { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); margin-block:var(--space-2) }
+.image-field-images { display:flex; flex-wrap:wrap; gap:var(--space-2) }
+.image-field-images[hidden] { display:none }
+.image-tile {
+  width:88px; height:88px; padding:0; border:0; border-radius:0; overflow:hidden; background:var(--hover); cursor:zoom-in
+}
+.image-field-add {
+  display:inline-flex; align-items:center; gap:var(--space-3); min-height:44px; padding:0 var(--space-3) 0 0; border:0;
+  border-radius:0; background:transparent; color:var(--task-placeholder); font:inherit; font-size:var(--text-lg); cursor:pointer
+}
+.image-field-add:hover { color:var(--ink) }
+.image-field-add>svg { width:20px; height:20px }
+.image-field-error { margin:0 }
+.task-screen-panel .image-field-add { gap:calc(var(--task-screen-indent) - var(--space-5)) }
+.note-screen-surface>.image-field { margin:0 var(--space-6) var(--space-4) }
+
+.image-viewer {
+  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:rgb(0 0 0 / 97%);
+  color:#fff; box-shadow:none
+}
+.image-viewer[open] { display:flex; flex-direction:column }
+.image-viewer::backdrop { background:transparent }
+.image-viewer>header {
+  display:flex; align-items:center; gap:var(--space-2); padding:calc(var(--space-2) + env(safe-area-inset-top)) var(--space-3) var(--space-2)
+}
+.image-viewer-count { flex:1; text-align:center; font-size:var(--text-md) }
+.image-viewer .icon-button { flex:none; width:44px; height:44px; color:#fff }
+.image-viewer .icon-button:disabled { opacity:.35 }
+.image-viewer [data-viewer="remove"] { margin-inline-start:auto }
+.image-viewer-stage {
+  position:relative; display:flex; flex:1; align-items:center; justify-content:center; gap:var(--space-2); min-height:0;
+  padding:0 var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); cursor:zoom-out
+}
+.image-viewer-stage>img { flex:0 1 auto; min-width:0; max-width:100%; max-height:100%; object-fit:contain; cursor:default; background:#fff }
+.image-viewer-stage>img[hidden] { display:none }
+.image-viewer-status { flex:0 1 32ch; margin:0; text-align:center; color:#fff; font-size:var(--text-lg) }
+.image-viewer-status:empty { display:none }
+.image-viewer [hidden] { display:none }
+.task-screen-panel .image-field-images { margin-inline-start:var(--task-screen-indent) }
+/* A note that is only images keeps one empty line above them, which opens the note as its text would. */
+.note .task-title>.note-text:has(>.note-text-lines:empty) { flex:1; min-block-size:var(--task-title-line-height) }
+.note-screen-body>.image-field-images { flex:none; margin-block-end:var(--space-4); cursor:default }
+.note-screen-body>.image-field-images .image-tile { width:120px; height:120px }

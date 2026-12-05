@@ -1,0 +1,281 @@
+// How images look and are handled on the board and in the editors: the strip on a card, the tiles in an editor,
+// the full-size viewer and the file picker. image-library.js keeps the images themselves.
+import { MAX_IMAGES_PER_ITEM } from './core.js';
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
+import { icon } from './icons.js';
+import { UnreadableImageError } from './image-shrink.js';
+
+// A card shows this many images; the last one says how many more there are.
+const CARD_IMAGES = 3;
+
+/** The strip of images on a card, cropped to the card's height for images; a click opens the whole image. */
+export function imagesHTML(images) {
+  if (!images?.length) return '';
+  const shown = images.slice(0, CARD_IMAGES);
+  const more = images.length - shown.length;
+  return `<div class="task-images" data-count="${shown.length}">${shown.map((image, index) => `<button type="button"
+    class="task-image" data-action="image.open" data-image-id="${e(image.id)}" aria-haspopup="dialog"
+    aria-label="${e(p.openImage(index + 1, images.length))}" style="--image-ratio:${Number(image.width)}/${Number(image.height)}"><img
+    data-image="${e(image.id)}" alt="" draggable="false">${more && index === shown.length - 1
+    ? `<span class="task-image-more" aria-hidden="true">+${more}</span>` : ''}</button>`).join('')}</div>`;
+}
+
+/**
+ * Fills every `<img data-image="id">` on the page with its picture, now and as the page changes.
+ * @param {ReturnType<typeof import('./image-library.js').createImageLibrary>} library
+ */
+export function showImages(library, root = document.body) {
+  function fill() {
+    scheduled = false;
+    for (const img of /** @type {NodeListOf<HTMLImageElement>} */ (root.querySelectorAll('img[data-image]:not([src]):not([data-loading])'))) {
+      const id = img.dataset.image;
+      const holder = img.parentElement;
+      const shown = library.shown(id);
+      if (shown) {
+        img.src = shown;
+        holder?.classList.remove('is-missing');
+        continue;
+      }
+      const image = library.find(id);
+      if (!image) {
+        holder?.classList.add('is-missing');
+        continue;
+      }
+      img.dataset.loading = '';
+      void library.url(image).then(url => {
+        delete img.dataset.loading;
+        if (url) img.src = url;
+        holder?.classList.toggle('is-missing', !url);
+      });
+    }
+  }
+  let scheduled = false;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(fill);
+  };
+  new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
+  schedule();
+  return {
+    /** Tries again the images that could not be shown, as when the connection returns. */
+    refresh() {
+      library.retry();
+      schedule();
+    },
+  };
+}
+
+/** Lets the person choose pictures. Resolves with none when the picker is dismissed. @returns {Promise<File[]>} */
+export function pickImages() {
+  return new Promise(resolve => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.hidden = true;
+    const finish = () => {
+      input.remove();
+      resolve([...input.files ?? []]);
+    };
+    input.addEventListener('change', finish, { once: true });
+    input.addEventListener('cancel', finish, { once: true });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+/** The pictures in a paste or a drop, if it holds any. @param {DataTransfer | null} data */
+export function imageFiles(data) {
+  return [...data?.files ?? []].filter(file => file.type.startsWith('image/'));
+}
+
+/**
+ * Adds pictures to a note's or task's images. Returns the new list and how many were added, with a message when
+ * some could not be.
+ * @param {ReturnType<typeof import('./image-library.js').createImageLibrary>} library
+ * @param {Blob[]} files
+ * @param {import('./core.js').ImageRef[]} current
+ */
+export async function addImageFiles(library, files, current = []) {
+  const images = [...current];
+  let error = '';
+  for (const file of files) {
+    if (images.length >= MAX_IMAGES_PER_ITEM) {
+      error = t.imageLimit;
+      break;
+    }
+    try { images.push(await library.add(file)); }
+    catch (failure) { error = failure instanceof UnreadableImageError ? t.imageUnreadable : t.imageFailed; }
+  }
+  return { images, added: images.length - current.length, error };
+}
+
+/** @type {{ close: () => void } | null} */
+let viewer = null;
+
+/** Closes the image viewer if it is open, and says whether it was. */
+export function closeImageViewer() {
+  if (!viewer) return false;
+  viewer.close();
+  return true;
+}
+
+/**
+ * Shows images whole, one at a time, over whatever is open.
+ * @param {{
+ *   library: ReturnType<typeof import('./image-library.js').createImageLibrary>, images: import('./core.js').ImageRef[],
+ *   index?: number, remove?: ((image: import('./core.js').ImageRef) => boolean) | null, returnTo?: HTMLElement | null,
+ * }} options
+ * `remove` takes the shown image off its note or task and says whether it could; without it the viewer only shows.
+ */
+export function showImageViewer({ library, images, index = 0, remove = null, returnTo = null }) {
+  closeImageViewer();
+  images = [...images];
+  const dialog = document.createElement('dialog');
+  dialog.className = 'image-viewer';
+  dialog.setAttribute('aria-label', t.imageViewer);
+  dialog.innerHTML = `
+    <header>
+      <button type="button" class="icon-button" data-viewer="close" aria-label="${t.close}">${icon('close')}</button>
+      <span class="image-viewer-count" aria-live="polite"></span>
+      ${remove ? `<button type="button" class="icon-button" data-viewer="remove" aria-label="${t.removeImage}">${icon('trash')}</button>` : ''}
+    </header>
+    <div class="image-viewer-stage">
+      <button type="button" class="icon-button" data-viewer="previous" aria-label="${t.previousImage}">${icon('chevron-left')}</button>
+      <img alt="" draggable="false">
+      <p class="image-viewer-status" role="status"></p>
+      <button type="button" class="icon-button" data-viewer="next" aria-label="${t.nextImage}">${icon('chevron-right')}</button>
+    </div>`;
+  const img = /** @type {HTMLImageElement} */ (dialog.querySelector('img'));
+  const status = /** @type {HTMLElement} */ (dialog.querySelector('.image-viewer-status'));
+  const count = /** @type {HTMLElement} */ (dialog.querySelector('.image-viewer-count'));
+  const previous = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="previous"]'));
+  const next = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="next"]'));
+
+  function show(position) {
+    index = Math.max(0, Math.min(images.length - 1, position));
+    const image = images[index];
+    count.textContent = images.length > 1 ? p.imageCount(index + 1, images.length) : '';
+    previous.hidden = next.hidden = images.length < 2;
+    previous.disabled = index === 0;
+    next.disabled = index === images.length - 1;
+    img.removeAttribute('src');
+    img.hidden = true;
+    status.textContent = t.imageLoading;
+    void library.url(image).then(url => {
+      if (images[index] !== image || !dialog.open) return;
+      status.textContent = url ? '' : t.imageUnavailable;
+      if (!url) return;
+      img.src = url;
+      img.hidden = false;
+    });
+  }
+
+  function close() {
+    if (viewer !== handle) return;
+    viewer = null;
+    dialog.close();
+    dialog.remove();
+    if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+  }
+  const handle = { close };
+
+  dialog.addEventListener('click', event => {
+    const control = /** @type {HTMLElement} */ (event.target).closest('[data-viewer]');
+    // A click beside the image closes the viewer, as the dimmed page around a dialog does.
+    if (!control) {
+      if (event.target !== img) close();
+      return;
+    }
+    const action = /** @type {HTMLElement} */ (control).dataset.viewer;
+    if (action === 'close') close();
+    else if (action === 'previous') show(index - 1);
+    else if (action === 'next') show(index + 1);
+    else if (action === 'remove' && remove?.(images[index])) {
+      images.splice(index, 1);
+      if (images.length) show(index);
+      else close();
+    }
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft') show(index - 1);
+    else if (event.key === 'ArrowRight') show(index + 1);
+  });
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    close();
+  });
+  document.body.append(dialog);
+  viewer = handle;
+  dialog.showModal();
+  show(index);
+  return handle;
+}
+
+// The two parts of an editor's images: the tiles, and the button that adds one. An editor may place them apart.
+export const imageTilesHTML = '<div class="image-field-images"></div>';
+export const imageAddHTML = `<button type="button" class="image-field-add">${icon('image')}<span>${t.addImage}</span></button>
+  <p class="danger-text image-field-error" role="alert" hidden></p>`;
+export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${imageAddHTML}</div>`;
+
+/**
+ * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
+ * an Add image button, both found inside `field`. A paste of a picture anywhere in `scope` adds it too.
+ * @param {{
+ *   field: HTMLElement, scope: HTMLElement, library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
+ *   images?: import('./core.js').ImageRef[], change: (images: import('./core.js').ImageRef[]) => boolean, signal: AbortSignal,
+ * }} options
+ * `change` stores the new list of images and says whether it could.
+ */
+export function attachImageField({ field, scope, library, images = [], change, signal }) {
+  let current = [...images];
+  const tiles = /** @type {HTMLElement} */ (field.querySelector('.image-field-images'));
+  const addButton = /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
+  const error = /** @type {HTMLElement} */ (field.querySelector('.image-field-error'));
+
+  function render() {
+    tiles.innerHTML = current.map((image, index) => `<button type="button" class="image-tile"
+      data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(index + 1, current.length))}"><img
+      data-image="${e(image.id)}" alt="" draggable="false"></button>`).join('');
+    tiles.hidden = !current.length;
+    addButton.hidden = current.length >= MAX_IMAGES_PER_ITEM;
+  }
+
+  function set(next) {
+    if (!change(next)) return false;
+    current = next;
+    render();
+    return true;
+  }
+
+  async function add(files) {
+    if (!files.length) return;
+    error.hidden = true;
+    addButton.disabled = true;
+    const result = await addImageFiles(library, files, current);
+    addButton.disabled = false;
+    if (signal.aborted) return;
+    if (result.added && !set(result.images)) result.error = t.imageFailed;
+    error.textContent = result.error;
+    error.hidden = !result.error;
+  }
+
+  addButton.addEventListener('click', async () => add(await pickImages()), { signal });
+  tiles.addEventListener('click', event => {
+    const tile = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('.image-tile'));
+    if (!tile) return;
+    showImageViewer({
+      library, images: current, index: current.findIndex(image => image.id === tile.dataset.imageId), returnTo: addButton,
+      remove: image => set(current.filter(item => item.id !== image.id)),
+    });
+  }, { signal });
+  scope.addEventListener('paste', event => {
+    const files = imageFiles(event.clipboardData);
+    if (!files.length) return;
+    event.preventDefault();
+    void add(files);
+  }, { signal });
+  render();
+  return { images: () => current, add };
+}

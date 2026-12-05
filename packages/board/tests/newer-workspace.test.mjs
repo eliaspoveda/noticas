@@ -29,14 +29,14 @@ async function newerRow(key, workspace, generation, version = 2) {
 
 test('a workspace, a backup and a snapshot from a newer version are each recognised as such', async () => {
   const workspace = exampleWorkspace();
-  assert.throws(() => normalizeWorkspace({ ...workspace, version: 2 }), NewerWorkspaceError);
+  assert.throws(() => normalizeWorkspace({ ...workspace, version: 3 }), NewerWorkspaceError);
   // An older or malformed version number is plain invalid data, not a reason to update.
   for (const version of [0, 1.5, '2', undefined]) {
     assert.throws(() => normalizeWorkspace({ ...workspace, version }), error => !(error instanceof NewerWorkspaceError));
   }
   const backup = JSON.parse(serializeBackup(workspace));
   assert.throws(() => parseBackup(JSON.stringify({ ...backup, version: 2 })), NewerWorkspaceError);
-  assert.throws(() => parseBackup(JSON.stringify({ ...backup, workspace: { ...backup.workspace, version: 3 } })), NewerWorkspaceError);
+  assert.throws(() => parseBackup(JSON.stringify({ ...backup, workspace: { ...backup.workspace, version: 4 } })), NewerWorkspaceError);
 
   const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
@@ -58,7 +58,7 @@ function longTitle() {
 }
 
 test('a device without an account leaves newer saved data untouched and asks for an update', () => {
-  const raw = JSON.stringify({ ...exampleWorkspace(), version: 2 });
+  const raw = JSON.stringify({ ...exampleWorkspace(), version: 3 });
   const storage = { getItem: () => raw, setItem() { assert.fail('The newer data must not be replaced.'); } };
   const loaded = load(storage);
   assert.equal(loaded.readOnly, true);
@@ -190,7 +190,7 @@ test('once the cloud workspace can be read again, the edits made meanwhile are m
 
 test('a device whose own saved copy is newer than its Noticas opens nothing and changes nothing', async t => {
   const { storage, open } = await setup(t);
-  const saved = JSON.stringify({ workspace: { ...exampleWorkspace(), version: 2 }, revision: crypto.randomUUID(), generation: 3, pending: null, sent: null });
+  const saved = JSON.stringify({ workspace: { ...exampleWorkspace(), version: 3 }, revision: crypto.randomUUID(), generation: 3, pending: null, sent: null });
   storage.setItem(storageKey, saved);
   const device = await open();
   assert.equal(device.status.mode, 'update');

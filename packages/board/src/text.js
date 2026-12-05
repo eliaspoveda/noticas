@@ -286,8 +286,16 @@ export const copy = {
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
+  addImage: 'Add image', removeImage: 'Remove image', imageRemoved: 'Image removed.', imageAdded: 'Image added.', imageViewer: 'Image',
+  previousImage: 'Previous image', nextImage: 'Next image', imageLoading: 'Loading the image…',
+  imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
+  imageUnreadable: 'Noticas couldn’t read that file as a picture.', imageFailed: 'The image couldn’t be added. Try again.',
+  imageLimit: 'A note or task can have up to 10 images.',
+  imagesFull: 'Image storage is full. New images stay on this device until you delete others.',
 };
 export const phrases = {
+  openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
+  imageCount: (index, total) => `${index} / ${total}`, imagesAdded: count => count === 1 ? 'Image added.' : `${count} images added.`,
   passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`
     : count < minimum ? `${count} of ${minimum} characters` : 'Long enough',
   passwordTooShort: (count, minimum) => `Use at least ${minimum} characters. This one has ${count}.`,

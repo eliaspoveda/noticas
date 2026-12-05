@@ -80,8 +80,12 @@ function describeTask(task, id, brief) {
       date: task.reminder.date, ...(task.reminder.time && { time: task.reminder.time }),
       ...(task.reminder.repeat && { repeat: describeRepeat(task.reminder.repeat) }),
     } }),
+    ...imageCount(task),
   };
 }
+
+// Images are shown and added in the apps. Here an item says how many it has, and every change keeps them.
+const imageCount = item => item.images?.length ? { images: item.images.length } : {};
 
 const stamp = time => time ? new Date(time).toISOString() : undefined;
 
@@ -90,6 +94,7 @@ function describeNote(note, id, brief) {
     id: id(note.id), ...(note.title && { title: note.title }),
     ...(brief ? { name: itemName(note) } : { details: note.details }),
     ...(note.created && { created: stamp(note.created) }), ...(note.edited && { edited: stamp(note.edited) }),
+    ...imageCount(note),
   };
 }
 

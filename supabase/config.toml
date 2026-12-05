@@ -48,7 +48,8 @@ enabled = false
 enabled = false
 
 [storage]
-enabled = false
+enabled = true
+file_size_limit = "1MiB"
 
 [edge_runtime]
 enabled = true

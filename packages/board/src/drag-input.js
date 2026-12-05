@@ -2,7 +2,9 @@ import { pauseMouseHover } from './mouse-hover.js';
 
 // Own the temporary listeners and timers for a gesture. The controllers own
 // placement, preview, and the decision to commit a drop.
-export function attachDragInput(board, { begin, move, up, finish, arrowKeys, moveKeyboard, touch = false }) {
+// `vertical`: the items only move up and down, so a finger that sets off sideways, as an edge swipe for Back does,
+// never lifts one.
+export function attachDragInput(board, { begin, move, up, finish, arrowKeys, moveKeyboard, touch = false, vertical = false }) {
   let gesture;
   let hold;
   let suppressClick = false;
@@ -13,6 +15,8 @@ export function attachDragInput(board, { begin, move, up, finish, arrowKeys, mov
     gesture.y = event.clientY;
     if (!gesture.active && Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) > 6) {
       if (gesture.touch) return finish(true);
+      if (vertical && gesture.pointerType === 'touch'
+        && Math.abs(gesture.x - gesture.startX) > Math.abs(gesture.y - gesture.startY)) return finish(true);
       begin();
     }
     if (!gesture.active) return;

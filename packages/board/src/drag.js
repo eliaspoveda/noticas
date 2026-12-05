@@ -125,6 +125,7 @@ function attachReorderDrag({
   const carries = (lists || listTabs) && Boolean(categoryStrip);
   const input = attachDragInput(board, {
     begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList || subtask,
+    vertical,
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   // Moves an item without losing the focus inside it: a subtask being typed in keeps its field, and on a phone
@@ -593,7 +594,7 @@ function attachReorderDrag({
     else handle.focus({ preventScroll: true });
     const touch = event.pointerType === 'touch' && (tabs || listTabs || (managedList && !directHandle)
       || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));
-    drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
+    drag = { handle, element, touch, pointerType: event.pointerType, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);
   });
   return {

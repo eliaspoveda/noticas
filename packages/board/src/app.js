@@ -46,7 +46,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -661,7 +661,11 @@ function refreshSyncStatus() {
   // is updated from where it was installed.
   const pausedForRelease = needsAttention && mode === 'update' && releasesWatched();
   if (pausedForRelease) lookForRelease();
-  const offerReload = pausedForRelease && releaseReady();
+  // Reloading is offered wherever the banner asks for it: once the newer release is stored, or on a web page that
+  // can't watch for one. A watched page still waiting says it resumes by itself, and the Android app is updated or
+  // reopened, not reloaded. Details would only repeat the banner, so these show no Details.
+  const offerReload = !isAndroid && (pausedForRelease ? releaseReady() : mode === 'update' || mode === 'reload') && needsAttention;
+  const offerDetails = needsReview || (needsAttention && mode !== 'update' && !offerReload);
   const attentionNotice = pausedForRelease ? (offerReload ? t.syncPausedReload : t.syncPausedWaiting)
     : mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
     : mode === 'reload' ? `${detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : detail || label;
@@ -674,7 +678,7 @@ function refreshSyncStatus() {
     text.hidden = !message;
     notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
     notice.hidden = !message;
-    action.hidden = offerReload || (!needsReview && !needsAttention);
+    action.hidden = !offerDetails;
     reload.hidden = !offerReload;
     const actionLabel = needsReview ? t.reviewChanges : t.details;
     if (action.firstElementChild.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
@@ -1288,6 +1292,37 @@ function moveTaskToList(taskId, toCategoryId, toListId) {
     ...(crossing && { toCategoryId }),
   }, { banner })) announce(`${message} Undo is available.`);
 }
+// The selected tasks a right-click on one of them acts on, when it is one of two or more; otherwise none.
+function taskMenuBatch(card) {
+  const order = card && selection.kind === 'task' && selection.ids.has(card.dataset.task) ? selectedInOrder('task') : [];
+  return order.length > 1 ? order : null;
+}
+// Moves the selected tasks, each with its subtasks, to the top of another list in the order they had, with one Undo.
+function moveTasksToList(taskIds, toCategoryId, toListId) {
+  const target = state.categories.find(cat => cat.id === toCategoryId);
+  const destination = target?.lists.find(list => list.id === toListId);
+  if (!destination) return;
+  const moves = [];
+  // The last goes first, so each lands above the ones after it.
+  for (const taskId of [...taskIds].reverse()) {
+    const from = locateTask(taskId);
+    if (!from) continue;
+    const origin = taskOrigin(from.category, from.list, from.task);
+    if (dispatch({
+      type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
+      ...(from.category !== target && { toCategoryId }),
+    }, { render: false })) moves.push(origin);
+  }
+  clearSelection();
+  renderApp();
+  if (!moves.length) return;
+  const message = target.id === state.selectedId ? p.tasksMoved(moves.length, destination.name)
+    : p.tasksMovedToCategory(moves.length, destination.name, target.name);
+  const banner = { message, undoAction: 'task.undo-move', taskMoves: moves, wrap: true };
+  toasts.stage(banner);
+  toasts.reveal(banner);
+  announce(`${message} Undo is available.`);
+}
 function taskOrigin(category, list, task) {
   const done = Boolean(task.done);
   return { taskId: task.id, categoryId: category.id, listId: list.id, index: list.tasks.indexOf(task), done,
@@ -1795,6 +1830,10 @@ function showMenu(kind, id, trigger, point) {
   const fromBar = trigger.id === 'category-bar-more';
   const choosingCategory = kind === 'category-picker';
   if (!fromTab && menu?.trigger === trigger && menu.kind === kind) return closeMenu();
+  // With several tasks selected, a task's menu acts on all of them, and its Move to… keeps them.
+  const batch = kind === 'task' ? taskMenuBatch(taskMenuCard(trigger)) : kind === 'task-move' ? menu?.batch ?? null : null;
+  // A task outside the selection gets its own menu, and the selection goes, so it's clear what the menu acts on.
+  if (kind === 'task' && !batch && taskMenuCard(trigger)) clearSelection();
   closeMenu(false, { animate: false });
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
@@ -1822,6 +1861,17 @@ function showMenu(kind, id, trigger, point) {
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
       markOverdueMenuRows(el);
     }
+  } else if (kind === 'task' && batch) {
+    // Only what makes sense for many at once: moving them together, when they're all tasks of their own (a subtask
+    // stays with its parent, and notes don't move from here), and deleting them.
+    const items = batch.map(locateTask).filter(Boolean);
+    const notes = items.filter(({ list }) => isNotesList(list)).length;
+    const sources = new Set(items.map(({ list }) => list.id));
+    const movable = !notes && items.every(({ task }) => !task.parentId)
+      && taskMoveGroups(sources.size === 1 ? [...sources][0] : null).length;
+    el.setAttribute('aria-label', p.selectedItems(items.length, notes, items.length - notes));
+    el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length), 'move', '', 'role="menuitem" aria-haspopup="menu"') + divider : '')
+      + button('task.delete', p.deleteItems(items.length, notes, items.length - notes), 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task') {
     // A card on the board also offers what its own controls do, so a right-click on it has what its row has.
     const card = taskMenuCard(trigger);
@@ -1840,7 +1890,8 @@ function showMenu(kind, id, trigger, point) {
   } else if (kind === 'task-move') {
     // Lists in the open category come first; the others are grouped under their categories.
     const card = taskMenuCard(trigger);
-    const groups = card ? taskMoveGroups(card.dataset.listId) : [];
+    const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
+    const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null) : taskMoveGroups(card.dataset.listId);
     const choice = (category, list) => button('task.move-to', list.name, null, '',
       `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
     el.classList.add('task-move-menu');
@@ -1908,7 +1959,7 @@ function showMenu(kind, id, trigger, point) {
   const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
   el.style.transformOrigin = `${originX}px ${originY}px`;
   const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
-  menu = { element: el, backdrop, trigger, kind, point, collapsedTransform };
+  menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
   if (!reduce.matches) {
     el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
       duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
@@ -2747,6 +2798,7 @@ function focusSettingsRow(returnAction) {
 function settings(returnAction) {
   openSettingsSurface(settingsHTML({
     haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined,
+    accountLast: Boolean(sidebarOf(settingsTrigger())),
   }), returnAction ? 'back' : undefined);
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
@@ -4009,6 +4061,41 @@ function clearReminder(card) {
   });
 }
 
+// Deletes the selected tasks and notes, each with its subtasks, fading them out together, with one Undo.
+function deleteTasks(taskIds) {
+  const items = taskIds.map(locateTask).filter(Boolean);
+  if (!items.length) return;
+  const notes = items.filter(({ list }) => isNotesList(list)).length;
+  const message = p.itemsDeleted(items.length, notes, items.length - notes);
+  const banner = { message, undoAction: 'undo', deletedIds: items.map(({ task }) => task.id) };
+  const remove = () => {
+    let removed = 0;
+    for (const { list, task } of items) if (dispatch({ type: 'task.delete', listId: list.id, taskId: task.id }, { render: false })) removed++;
+    clearSelection();
+    renderApp();
+    if (!removed) return;
+    toasts.stage(banner);
+    toasts.reveal(banner);
+    announce(`${message} Undo is available.`);
+    app.querySelector('.toast-undo')?.focus({ preventScroll: true });
+  };
+  pulse();
+  playSound('delete');
+  closeMenu(false);
+  const cards = items.flatMap(({ list, task }) => [task, ...taskChildren(list.tasks, task.id)])
+    .map(task => app.querySelector(`#board [data-task="${CSS.escape(task.id)}"]`))
+    .filter(card => card?.getClientRects().length);
+  if (reduce.matches || !cards.length) return remove();
+  // Every row is swiped toward the end of the line as it fades, as one deleted task is.
+  const fades = cards.map(card => {
+    card.classList.add('task-deleting');
+    card.inert = true;
+    return card.animate({ opacity: [1, 0], translate: ['0 0', getComputedStyle(card).direction === 'rtl' ? '-28px 0' : '28px 0'] },
+      { ...taskDeleteFade, fill: 'forwards' });
+  });
+  fades[0].finished.then(remove, remove);
+}
+
 function deleteTask(card) {
   if (!card) return;
   const { task: taskId, listId } = card.dataset;
@@ -4068,6 +4155,20 @@ function deleteTask(card) {
 
 function undo(banner) {
   if (!banner) return;
+  if (banner.deletedIds) {
+    // Several deleted together come back last first, so each returns to its own place.
+    let restored = 0;
+    for (const deletedId of [...banner.deletedIds].reverse()) {
+      if (state.trash.some(entry => entry.entity.id === deletedId)
+        && dispatch({ type: 'undo', deletedId }, { render: false, dismissBanner: banner })) restored++;
+    }
+    if (!restored) return;
+    renderApp();
+    announce(p.itemsRestored(restored));
+    pulse('confirm');
+    playSound('undo');
+    return;
+  }
   const deleted = state.trash.find(entry => entry.entity.id === banner.deletedId);
   if (!deleted) return;
   if (!dispatch({ type: 'undo', deletedId: banner.deletedId }, { dismissBanner: banner })) return;
@@ -4131,6 +4232,8 @@ document.addEventListener('dblclick', event => {
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
+  // Opening or closing a list's completed tasks is felt as a light tick. The keyboard's Enter and Space click it too.
+  if (event.target.closest('.completed-toggle') && !(event.ctrlKey || event.metaKey)) pulse();
   if (dialog.open) trackOverlayHistory();
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
@@ -4221,13 +4324,16 @@ document.addEventListener('click', event => {
       } else if (menu?.trigger.closest('#note-screen')) {
         closeMenu(false);
         activeNote?.close({ remove: true });
-      } else deleteTask(menu?.trigger.closest('[data-task]'));
+      } else if (menu?.batch) deleteTasks(menu.batch);
+      else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.menu-move': showMenu('task-move', null, menu.trigger, menu.point); break;
     case 'task.move-to': {
       const card = menu && taskMenuCard(menu.trigger);
+      const batch = menu?.batch;
       closeMenu();
-      if (card?.isConnected) moveTaskToList(card.dataset.task, target.dataset.categoryId, id);
+      if (batch) moveTasksToList(batch, target.dataset.categoryId, id);
+      else if (card?.isConnected) moveTaskToList(card.dataset.task, target.dataset.categoryId, id);
       break;
     }
     case 'task.menu-reminder': {

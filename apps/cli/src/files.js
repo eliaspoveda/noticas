@@ -1,5 +1,6 @@
 // Where the CLI keeps its copy of the workspace on this computer, and the lock that lets one command run at a time.
 import { mkdirSync, openSync, closeSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -51,6 +52,33 @@ export function fileStorage(folder) {
       for (const file of readdirSync(folder)) {
         if (decodeURIComponent(file).startsWith(prefix)) rmSync(join(folder, file), { force: true });
       }
+    },
+  };
+}
+
+/**
+ * The command line's record store (see core's record-store.js): one file for each record, for the containers
+ * beside the workspace, such as shared lists. One command runs at a time, so a stamp only has to tell one saved
+ * record from the next.
+ * @returns {import('../../../packages/core/src/record-store.js').RecordStore}
+ */
+export function fileRecordStore(folder) {
+  privateFolder(folder);
+  const path = id => join(folder, `${encodeURIComponent(id)}.json`);
+  return {
+    async get(id) {
+      const saved = readJSON(path(id));
+      return saved ? { record: saved.record, stamp: saved.stamp } : null;
+    },
+    async put(id, record, expected) {
+      if ((readJSON(path(id))?.stamp ?? null) !== expected) return false;
+      const stamp = randomUUID();
+      writePrivateFile(path(id), JSON.stringify({ stamp, record }));
+      return stamp;
+    },
+    async remove(id) { rmSync(path(id), { force: true }); },
+    async ids() {
+      return readdirSync(folder).filter(file => file.endsWith('.json')).map(file => decodeURIComponent(file.slice(0, -5)));
     },
   };
 }

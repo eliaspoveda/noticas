@@ -1,0 +1,313 @@
+// A container beside the workspace: one encrypted row in the cloud that this device keeps a copy of, edits and
+// brings together with what others saved. The sync engine checks each attached container once a round (sync.js).
+//
+// A container's record is what the workspace's is: its contents, the cloud revision they match, the highest
+// generation seen, the revision of the changes waiting to upload (`pending`), the one being uploaded (`sent`) and
+// the cloud copy those changes started from (`base`). Where the record lives, how the row is read, opened and
+// saved, and how two versions combine are given by whoever makes the container:
+//
+// - `store` keeps records by ID (record-store.js): IndexedDB in the apps, files in the command line.
+// - `remote` is the cloud's row. `head()` describes it without its contents, as `{ revision, ... }`, or returns
+//   null when there is none this account can read. `open(head)` returns `{ content, generation }`, or null when
+//   the row has changed since. `save({ expected, revision, generation, content }, head)` resolves true once the
+//   contents are saved as `revision` over `expected`, and false when the cloud has moved on.
+// - `merge(base, device, cloud)` combines this device's changes with the cloud's without asking anyone. It returns
+//   `{ content, ...notes }`; a `content` of null means the two could not be combined, and the cloud's stands.
+//
+// A container never asks the person to choose: clashes are settled by `merge`, and what it leaves out is handed
+// to `applied` for the app to tell them about.
+
+/**
+ * @typedef {{ content: any, revision: string | null, generation: number, pending: string | null, sent: string | null,
+ *   base?: { revision: string, content: any }, gone?: boolean }} ContainerRecord
+ * @typedef {{ mode: 'waiting' | 'synced' | 'error' | 'gone', error?: any }} ContainerStatus
+ */
+
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * @param {{
+ *   id: string,
+ *   store: import('./record-store.js').RecordStore,
+ *   remote: {
+ *     head: (context: any) => Promise<{ revision: string } & Record<string, any> | null>,
+ *     open: (head: any, context: any) => Promise<{ content: any, generation: number } | null>,
+ *     save: (change: { expected: string | null, revision: string, generation: number, content: any }, head: any, context: any) => Promise<boolean>,
+ *   },
+ *   merge: (base: any, device: any, cloud: any) => { content: any } & Record<string, any>,
+ *   online?: () => boolean,
+ *   wake?: (delay?: number) => void,
+ *   changed?: () => void,
+ *   applied?: (change: { content: any, previous: any, notes?: Record<string, any>, lost?: any }) => void,
+ *   uploaded?: (change: { revision: string, previous: string | null, content: any }) => void,
+ *   canUpload?: () => boolean,
+ *   permanent?: (error: any) => boolean,
+ * }} options
+ * `changed` runs when the status changes. `applied` runs when the contents change other than through `save`: the
+ * cloud's copy arrived, was merged with this device's, or another tab's record was taken up. `lost` is this device's
+ * version when it could not be combined and gave way. `canUpload` can hold an upload back for now. `permanent` says
+ * whether an error from `remote` is one that trying again won't cure, such as a refusal from the server or contents
+ * that can't be read; any other error is taken for a connection that failed, and the container waits.
+ */
+export function createContainer({
+  id, store, remote, merge, online = () => navigator.onLine, wake = () => {}, changed = () => {}, applied = () => {},
+  uploaded = () => {}, canUpload = () => true, permanent = error => Boolean(error?.code || error?.status),
+}) {
+  /** The record, or null before this device holds one. @type {any} */
+  let record = null;
+  /** The store's stamp for the record this tab last read or wrote. @type {string | null} */
+  let stamp = null;
+  // The contents this tab and the store last agreed on, and whether this tab has saved over them since.
+  let settled = null, dirty = false;
+  /** @type {Promise<void> | null} */
+  let loading = null;
+  let stopped = false;
+  /** @type {ContainerStatus} */
+  let status = { mode: 'waiting' };
+  // Writes go to the store one at a time, in order.
+  let writes = Promise.resolve();
+  let storeFailed = false;
+
+  function setStatus(mode, error) {
+    if (status.mode === mode && status.error === error) return;
+    status = error === undefined ? { mode } : { mode, error };
+    try { changed(); } catch { /* The container carries on. */ }
+  }
+  const restStatus = () => setStatus(record?.gone ? 'gone' : record?.pending || !record?.revision ? 'waiting' : 'synced');
+  function tell(change) {
+    try { applied(change); } catch { /* The record is kept either way. */ }
+  }
+
+  function set(next) {
+    record = next;
+    persist();
+  }
+
+  function persist() {
+    const saving = record;
+    writes = writes.then(async () => {
+      // A later record is queued behind this one.
+      if (stopped || saving !== record || !record) return;
+      const next = await store.put(id, record, stamp);
+      if (next === false) return takeUp(true);
+      stamp = next;
+      storeFailed = false;
+      if (saving === record) { settled = record.content; dirty = false; }
+    }).catch(() => { storeFailed = true; });
+  }
+
+  // Another tab saved this container's record. Its record is taken up; what this tab changed meanwhile is
+  // combined with it the way another person's change would be.
+  async function takeUp(conflict = false) {
+    const stored = await store.get(id);
+    if (stopped) return;
+    if (!stored) {
+      stamp = null;
+      if (conflict && record) persist();
+      return;
+    }
+    if (stored.stamp === stamp) return;
+    stamp = stored.stamp;
+    const mine = record, theirs = stored.record;
+    if (!mine || !dirty) {
+      record = theirs;
+      settled = theirs.content;
+      dirty = false;
+      restStatus();
+      if (!mine || !same(mine.content, theirs.content)) tell({ content: theirs.content, previous: mine?.content ?? null });
+      return;
+    }
+    const result = merge(settled, mine.content, theirs.content);
+    const content = result.content ?? theirs.content;
+    const edited = !same(content, theirs.content);
+    const base = theirs.pending ? theirs.base
+      : theirs.revision ? { revision: theirs.revision, content: theirs.content } : undefined;
+    record = edited ? { ...theirs, content, pending: crypto.randomUUID(), base } : theirs;
+    settled = theirs.content;
+    dirty = edited;
+    if (edited) persist();
+    restStatus();
+    const { content: _, ...notes } = result;
+    if (!same(content, mine.content)) tell({ content, previous: mine.content, notes, ...(result.content ? {} : { lost: mine.content }) });
+    if (record.pending) wake(700);
+  }
+
+  /** Reads this device's record. Safe to call again; `check` and `save` wait for it. */
+  function load() {
+    loading ??= (async () => {
+      const stored = await store.get(id);
+      if (stored && !record) {
+        record = stored.record;
+        stamp = stored.stamp;
+        settled = record.content;
+        restStatus();
+      }
+    })().catch(() => { loading = null; storeFailed = true; });
+    return loading;
+  }
+
+  // The store tells every tab when another one has written.
+  const unsubscribe = store.subscribe?.(changedId => {
+    if (changedId !== id || stopped) return;
+    writes = writes.then(() => takeUp()).catch(() => {});
+  });
+
+  function acknowledge(revision, content, generation) {
+    const pending = record.pending === revision ? null : record.pending;
+    const previous = record.revision;
+    set({ ...record, revision, generation, sent: null, pending, base: pending ? { revision, content } : undefined });
+    try { uploaded({ revision, previous, content }); } catch { /* It is saved either way. */ }
+    if (pending) { setStatus('waiting'); wake(700); }
+    else setStatus('synced');
+  }
+
+  // The cloud holds a version this device has not seen.
+  function receive(revision, { content, generation }) {
+    const previous = record?.content ?? null;
+    if (!record || !record.revision) {
+      // The first copy this device holds. Anything saved here before it is kept as a change to upload.
+      if (record?.pending) return combine(revision, content, generation, null);
+      set({ content, revision, generation, pending: null, sent: null });
+      setStatus('synced');
+      tell({ content, previous });
+      return;
+    }
+    if (generation < record.generation) {
+      // An older copy than one this device has seen is not merged: what is newer here would look deleted. This
+      // device saves its own copy over it.
+      set({ ...record, revision, sent: null, pending: record.pending ?? crypto.randomUUID(), base: undefined });
+      setStatus('waiting');
+      wake();
+      return;
+    }
+    if (record.pending) return combine(revision, content, generation, record.base?.content ?? null);
+    set({ content, revision, generation, pending: null, sent: null });
+    setStatus('synced');
+    if (!same(content, previous)) tell({ content, previous });
+  }
+
+  function combine(revision, cloud, generation, base) {
+    const device = record.content;
+    const result = merge(base, device, cloud);
+    const { content: merged, ...notes } = result;
+    const content = merged ?? cloud;
+    const edited = !same(content, cloud);
+    set({
+      content, revision, generation: Math.max(generation, record.generation), sent: null,
+      pending: edited ? crypto.randomUUID() : null, base: edited ? { revision, content: cloud } : undefined,
+    });
+    if (edited) { setStatus('waiting'); wake(); }
+    else setStatus('synced');
+    if (!same(content, device) || !merged) tell({ content, previous: device, notes, ...(merged ? {} : { lost: device }) });
+  }
+
+  async function upload(head, context) {
+    const { content, revision, pending } = record;
+    const generation = record.generation + 1;
+    // Remember the attempted revision so a lost response can be acknowledged on the next check.
+    set({ ...record, sent: pending });
+    const saved = await remote.save({ expected: revision, revision: pending, generation, content }, head, context);
+    if (stopped) return;
+    if (saved) acknowledge(pending, content, generation);
+    else {
+      set({ ...record, sent: null });
+      wake();
+    }
+  }
+
+  // The row is gone, or this account may no longer read it. The record stays on this device as it is.
+  function lost() {
+    if (!record) return setStatus('gone');
+    if (!record.gone) set({ ...record, gone: true });
+    setStatus('gone');
+  }
+
+  /** One round against the cloud. @param {any} [context] passed on to `remote` */
+  async function check(context) {
+    await load();
+    await writes;
+    if (stopped || storeFailed) {
+      if (storeFailed) { storeFailed = false; if (record) persist(); }
+      return;
+    }
+    try {
+      const head = await remote.head(context);
+      if (stopped) return;
+      if (!head) return lost();
+      if (record?.gone) set({ ...record, gone: false });
+      if (record && head.revision === record.sent) {
+        const cloud = await remote.open(head, context);
+        if (cloud && !stopped) acknowledge(head.revision, cloud.content, cloud.generation);
+      } else if (record && head.revision === record.revision) {
+        if (record.pending && !record.base) {
+          // The copy the waiting changes started from was lost; the cloud still holds it.
+          const cloud = await remote.open(head, context);
+          if (!cloud || stopped) return;
+          if (record.revision === head.revision && record.pending && !record.base) {
+            set({ ...record, base: { revision: head.revision, content: cloud.content }, generation: Math.max(record.generation, cloud.generation) });
+          }
+        }
+        if (!record.pending) setStatus('synced');
+        else if (canUpload()) await upload(head, context);
+        else setStatus('waiting');
+      } else {
+        const cloud = await remote.open(head, context);
+        if (cloud && !stopped) receive(head.revision, cloud);
+        else if (!cloud) wake();
+      }
+    } catch (failure) {
+      if (stopped) return;
+      const error = /** @type {any} */ (failure);
+      // Without a connection, or with a server that can't answer, the container waits and is checked again.
+      if (!online() || error?.status >= 500 || !permanent(error)) setStatus('waiting');
+      else setStatus('error', error);
+    }
+  }
+
+  return {
+    id, check, load,
+    /** The contents as this device holds them, or null before it holds any. */
+    get content() { return record?.content ?? null; },
+    get hasRecord() { return Boolean(record); },
+    get hasPendingChanges() { return Boolean(record?.pending) && !record.gone; },
+    /** The cloud revision the contents match, or null while there are changes to upload. */
+    get syncedRevision() { return record && !record.pending ? record.revision : null; },
+    get generation() { return record?.generation ?? 0; },
+    get status() { return status; },
+    /**
+     * Saves changed contents on this device and uploads them at the next check.
+     * @param {any} content
+     */
+    save(content) {
+      if (stopped) return false;
+      const from = record ?? { content: null, revision: null, generation: 0, pending: null, sent: null };
+      const base = from.revision && !from.pending ? { revision: from.revision, content: from.content } : from.base;
+      dirty = true;
+      set({ ...from, content, pending: crypto.randomUUID(), base });
+      setStatus('waiting');
+      wake(700);
+      return true;
+    },
+    /**
+     * Starts the record from a row this device has just created or read: its contents are the cloud's.
+     * @param {{ content: any, revision: string, generation: number }} row
+     */
+    seed({ content, revision, generation }) {
+      set({ content, revision, generation, pending: null, sent: null });
+      setStatus('synced');
+    },
+    /** Resolves once every change made so far is in the store. */
+    flush: () => writes,
+    /** Forgets this device's record, as when the list has left the board. */
+    async remove() {
+      stopped = true;
+      unsubscribe?.();
+      await writes.catch(() => {});
+      await store.remove(id).catch(() => {});
+    },
+    stop() {
+      stopped = true;
+      unsubscribe?.();
+    },
+  };
+}

@@ -59,7 +59,15 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
   const [, iv, payload, extra] = parts;
   if (iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
   const plaintext = await crypto.subtle.decrypt(parameters(fromBase64url(iv), workspaceContext(owner, revision, generation)), key, fromBase64url(payload));
-  return { workspace: parseBackup(decoder.decode(plaintext)), generation };
+  // Once the key has opened the snapshot, a Noticas holding that key saved it. A workspace that fails this version's
+  // checks then comes from a later one, as when a limit was raised without a new format version: it is reported as
+  // newer, so the device asks for an update and leaves it alone, rather than taking the key for the wrong one.
+  try {
+    return { workspace: parseBackup(decoder.decode(plaintext)), generation };
+  } catch (error) {
+    if (error instanceof WorkspaceLimitError) throw error;
+    throw new NewerWorkspaceError();
+  }
 }
 
 export async function decryptWorkspace(key, owner, row) {

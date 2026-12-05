@@ -14,7 +14,7 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library,
+  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [],
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
@@ -144,6 +144,8 @@ export function showTaskScreen({
       return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded : t.imageRemoved);
     },
   });
+  // Pictures shared to Noticas start a new task or note holding them.
+  if (isDraft && addImages.length) void imageField.add(addImages);
 
   const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && (
     details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())

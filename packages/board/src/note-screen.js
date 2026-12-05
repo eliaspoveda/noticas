@@ -6,79 +6,7 @@ import { attachBullets, showBullets } from './bullets.js';
 import { iconButton, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
-import { reduce } from './board-motion.js';
-
-// The page grows out of the note's card and shrinks back into it, the card's face fading into the page's as they
-// change shape, so the two read as one thing (styles.css times it). A note with no card on screen, a new one or one
-// being deleted, rises into place and sinks away instead.
-const MOVING = 'note-page';
-// Tidies up after the motion under way, if there is one, so it can't undo a newer one as it ends.
-/** @type {(() => void) | null} */
-let endMoving = null;
-
-/** @param {Element | null | undefined} element */
-function onScreen(element) {
-  if (!element?.isConnected) return null;
-  const box = element.getBoundingClientRect();
-  return box.width && box.height && box.bottom > 0 && box.top < innerHeight ? element : null;
-}
-
-/**
- * Runs `update`, which opens or closes the page, as one motion from `from`, as it is now, to what `to` finds once
- * the update is done. Either may be missing, and then the other comes or goes on its own. `under` is the card left
- * under the page, hidden while the page moves so the board doesn't show a second copy of it fading in or out.
- * @param {() => void} update @param {Element | null} from @param {() => Element | null} to
- * @param {{ closing: boolean, under: () => Element | null }} options
- */
-function moveNoteScreen(update, from, to, { closing, under }) {
-  if (!document.startViewTransition || reduce.matches) {
-    update();
-    return;
-  }
-  endMoving?.();
-  const root = document.documentElement;
-  /** @type {Set<HTMLElement>} */
-  const touched = new Set();
-  let ended = false;
-  // A motion overtaken before its update ran still makes its change, but leaves nothing styled behind.
-  const style = (element, property, value) => {
-    if (!element || ended) return;
-    element.style[property] = value;
-    touched.add(element);
-  };
-  const fill = element => (element ? getComputedStyle(element).backgroundColor : 'transparent');
-  const fromFill = fill(from);
-  style(from, 'viewTransitionName', MOVING);
-  if (closing) style(under(), 'visibility', 'hidden');
-  root.classList.add('note-page-moving');
-  root.classList.toggle('note-page-closing', closing);
-  const transition = document.startViewTransition(() => {
-    style(from, 'viewTransitionName', '');
-    update();
-    const end = to();
-    style(end, 'viewTransitionName', MOVING);
-    // The card hidden under the page is the one it goes back into, unless the board drew the note afresh.
-    if (closing) style(end, 'visibility', '');
-    if (!closing) style(under(), 'visibility', 'hidden');
-    // Between the card's face going and the page's coming, the shape is filled with their colours, one turning into
-    // the other. A page with nothing to grow from has no fill.
-    if (ended) return;
-    root.style.setProperty('--note-page-from', from && end ? fromFill : 'transparent');
-    root.style.setProperty('--note-page-to', from && end ? fill(end) : 'transparent');
-  });
-  void transition.ready.catch(() => {});
-  const finish = () => {
-    if (ended) return;
-    ended = true;
-    if (endMoving === finish) endMoving = null;
-    for (const element of touched) element.style.viewTransitionName = element.style.visibility = '';
-    root.classList.remove('note-page-moving', 'note-page-closing');
-    root.style.removeProperty('--note-page-from');
-    root.style.removeProperty('--note-page-to');
-  };
-  endMoving = finish;
-  void transition.finished.then(finish, finish);
-}
+import { moveCardPage, onScreen } from './card-page-motion.js';
 
 /**
  * @param {{
@@ -173,7 +101,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     events.abort();
     const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
     // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
-    moveNoteScreen(() => {
+    moveCardPage(() => {
       dialog.close();
       dialog.replaceChildren();
       onClose(result);
@@ -204,7 +132,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   }
 
   // The page shows a frame later, once the card has been captured to open out of. Closed before then, it never shows.
-  moveNoteScreen(() => {
+  moveCardPage(() => {
     if (closed) return;
     dialog.showModal();
     place?.();

@@ -3299,7 +3299,8 @@ function trackTaskHistory(taskId) {
 
 // A new task opens from an Add task button, or prefilled from text shared to Noticas.
 function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
-  if ((!card && !addButton && !prefill) || taskScreen.open) return false;
+  // A saved task's page shows a frame after it is opened, so one being opened counts as open.
+  if ((!card && !addButton && !prefill) || taskScreen.open || activeTaskScreen) return false;
   activeInlineEdit?.();
   closeMenu(false);
   const category = current();
@@ -3345,6 +3346,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
+    card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
+    place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;

@@ -3,9 +3,9 @@
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { iconButton, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
-import { attachImageField, imageAddHTML, imageTilesHTML } from './image-views.js';
+import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
 
 /**
  * @param {{
@@ -25,14 +25,14 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
       <header>
         <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
         <span class="note-screen-list">${e(listName)}</span>
-        <button type="button" class="icon-button" data-note-delete aria-label="${t.deleteNote}">${icon('trash')}</button>
+        ${imageAddHTML}
+        ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
       <div class="note-screen-body">
-        ${imageTilesHTML}
+        ${imageTilesHTML}${imageErrorHTML}
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
       </div>
-      <div class="image-field">${imageAddHTML}</div>
       ${workspaceLimitHTML}
     </div>`;
   dialog.setAttribute('aria-label', isNew ? t.addNote : note.title || t.noteText);
@@ -103,7 +103,6 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   }
 
   dialog.querySelector('[data-note-close]')?.addEventListener('click', () => close(), { signal });
-  dialog.querySelector('[data-note-delete]')?.addEventListener('click', () => close({ remove: true }), { signal });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();

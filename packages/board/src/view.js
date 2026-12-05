@@ -5,7 +5,7 @@ import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from 
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
-import { imagesHTML } from './image-views.js';
+import { imageAddHTML, imagesHTML } from './image-views.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -294,12 +294,15 @@ export function taskDraftHTML() {
       ${taskCheckHTML()}
       <div class="task-text">
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
+        <div class="task-draft-images"></div>
+        <p class="danger-text image-field-error" role="alert" hidden></p>
         <div class="task-reminder-row">
           <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
           <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
         </div>
         <div class="task-subtask-inputs"></div>
       </div>
+      ${imageAddHTML}
     </article>
   </div>`;
 }

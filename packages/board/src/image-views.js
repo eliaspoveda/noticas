@@ -150,6 +150,9 @@ export async function addImageFiles(library, files, current = []) {
 /** @type {{ close: () => void } | null} */
 let viewer = null;
 
+/** Whether the image viewer is open. */
+export function imageViewerOpen() { return Boolean(viewer); }
+
 /** Closes the image viewer if it is open, and says whether it was. */
 export function closeImageViewer() {
   if (!viewer) return false;
@@ -249,25 +252,28 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
   return handle;
 }
 
-// The two parts of an editor's images: the tiles, and the button that adds one. An editor may place them apart.
+// The parts of an editor's images: the tiles with any error under them, and the icon button that adds one, which
+// sits in the editor's top corner as most notes and tasks have none.
 export const imageTilesHTML = '<div class="image-field-images"></div>';
-export const imageAddHTML = `<button type="button" class="image-field-add">${icon('image')}<span>${t.addImage}</span></button>
-  <p class="danger-text image-field-error" role="alert" hidden></p>`;
-export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${imageAddHTML}</div>`;
+export const imageErrorHTML = '<p class="danger-text image-field-error" role="alert" hidden></p>';
+export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${imageErrorHTML}</div>`;
+export const imageAddHTML = `<button type="button" class="icon-button image-field-add" aria-label="${t.addImage}"
+  data-tooltip="${t.addImage}">${icon('image')}</button>`;
 
 /**
  * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
- * an Add image button, both found inside `field`. A picture pasted or dropped anywhere in `scope` is added too.
+ * an Add image button. The tiles and error are found inside `field`, and the button there too unless `addButton` is
+ * given. A picture pasted or dropped anywhere in `scope` is added too.
  * @param {{
- *   field: HTMLElement, scope: HTMLElement, library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
+ *   field: HTMLElement, scope: HTMLElement, addButton?: HTMLButtonElement | null, library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
  *   images?: import('./core.js').ImageRef[], change: (images: import('./core.js').ImageRef[]) => boolean, signal: AbortSignal,
  * }} options
  * `change` stores the new list of images and says whether it could.
  */
-export function attachImageField({ field, scope, library, images = [], change, signal }) {
+export function attachImageField({ field, scope, addButton: given = null, library, images = [], change, signal }) {
   let current = [...images];
   const tiles = /** @type {HTMLElement} */ (field.querySelector('.image-field-images'));
-  const addButton = /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
+  const addButton = given ?? /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
   const error = /** @type {HTMLElement} */ (field.querySelector('.image-field-error'));
 
   function render() {

@@ -58,7 +58,9 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
-import { addImageFiles, closeImageViewer, draggingFiles, imageFiles, imagesHTML, markImageDrop, pickImages, showImageViewer, showImages } from './image-views.js';
+import {
+  addImageFiles, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
+} from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
 
@@ -1790,7 +1792,7 @@ function showMenu(kind, id, trigger, point) {
   } else if (kind === 'task') {
     // A card on the board also offers what its own controls do, so a right-click on it has what its row has.
     const card = taskMenuCard(trigger);
-    const note = trigger.closest('.note');
+    const note = trigger.closest('.note, #note-screen');
     const item = card && findTask(card.dataset.listId, card.dataset.task);
     const addImage = button('task.menu-image', t.addImage, null, '', 'role="menuitem"');
     const itemActions = !item ? '' : note ? button('task.menu-open', t.openNote, null, '', 'role="menuitem" aria-haspopup="dialog"') + addImage
@@ -2397,6 +2399,9 @@ function newListKindPicker(list, events, finish) {
   return picker;
 }
 
+// Adds pictures to the new task open on the board, while there is one.
+/** @type {((files: File[]) => void) | null} */
+let taskDraftImages = null;
 function addTask(listId) {
   const list = current()?.lists.find(c => c.id === listId);
   if (!list) return;
@@ -2415,26 +2420,33 @@ function addTask(listId) {
   const subtaskGroup = draft.querySelector('.task-subtask-inputs');
   const reminderButton = draft.querySelector('.task-inline-reminder');
   const reminderClear = draft.querySelector('.task-inline-reminder-clear');
+  const imageButton = draft.querySelector('.image-field-add');
+  const imageStrip = draft.querySelector('.task-draft-images');
+  const imageError = draft.querySelector('.image-field-error');
   let reminder = null;
+  // Images picked for the new task are kept on this device and saved with it.
+  let pictures = [];
+  let pickingImages = false;
   renderReminderButton(reminderButton, reminder, reminderClear);
   function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
-    // Choosing a reminder moves focus into its picker; the draft stays open until it closes.
-    if (reminderPickerOpen()) return;
+    // Choosing a reminder or images moves focus away; the draft stays open until that's done.
+    if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
     // left empty: that ends a run of tasks added one after another.
-    const empty = !title && !details && !subtasks.length && !reminder;
-    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
+    const empty = !title && !details && !subtasks.length && !reminder && !pictures.length;
+    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length || pictures.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
     const saveDraft = !cancel && Boolean(title);
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}) },
-      { render: false, message: 'Task added.' })) return;
+    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
+      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) return;
     if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
+    taskDraftImages = null;
     events.abort();
     if (saveDraft) {
       const { tasks } = current().lists.find(list => list.id === listId);
@@ -2518,7 +2530,57 @@ function addTask(listId) {
       if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
     }, 0), { signal: events.signal });
   }
-  watchUntitledDraftUnload(draft, titleInput, () => detailsInput.value.trim() || readSubtasks().length || reminder, events.signal);
+  function renderPictures() {
+    imageStrip.innerHTML = imagesHTML(pictures);
+    imageButton.hidden = pictures.length >= MAX_IMAGES_PER_ITEM;
+  }
+  async function addPictures(files) {
+    if (!files.length) return;
+    imageError.hidden = true;
+    const result = await addImageFiles(images, files, pictures);
+    if (activeInlineEdit !== finish) return;
+    pictures = result.images;
+    renderPictures();
+    imageError.textContent = result.error;
+    imageError.hidden = !result.error;
+    if (result.added) announce(p.imagesAdded(result.added));
+  }
+  taskDraftImages = files => void addPictures(files);
+  renderPictures();
+  imageButton.addEventListener('click', async () => {
+    pickingImages = true;
+    const files = await pickImages();
+    pickingImages = false;
+    if (activeInlineEdit !== finish) return;
+    await addPictures(files);
+    titleInput.focus({ preventScroll: true });
+  }, { signal: events.signal });
+  imageStrip.addEventListener('click', event => {
+    const tile = event.target.closest('.task-image');
+    if (!tile) return;
+    event.stopPropagation();
+    showImageViewer({
+      library: images, images: [...pictures], index: pictures.findIndex(image => image.id === tile.dataset.imageId), returnTo: imageButton,
+      remove(image) {
+        pictures = pictures.filter(kept => kept.id !== image.id);
+        renderPictures();
+        return true;
+      },
+    });
+  }, { signal: events.signal });
+  events.addControl(imageStrip);
+  events.addControl(imageButton);
+  imageButton.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    finish({ escape: true });
+  }, { signal: events.signal });
+  // Tabbing away from Add image finishes the draft like leaving its fields.
+  imageButton.addEventListener('blur', () => setTimeout(() => {
+    if (!pickingImages && !imageViewerOpen() && !draft.contains(document.activeElement)) finish();
+  }, 0), { signal: events.signal });
+  watchUntitledDraftUnload(draft, titleInput,
+    () => detailsInput.value.trim() || readSubtasks().length || reminder || pictures.length, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
@@ -3284,9 +3346,19 @@ function editNoteInline({ card, listId: newListId }) {
   const strip = card.querySelector('.task-images');
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
   card.classList.add('task-editing', 'note-editing');
+  // Add image takes the menu's place in the card's corner while the note is edited.
+  card.insertAdjacentHTML('beforeend', imageAddHTML);
+  const imageButton = /** @type {HTMLButtonElement} */ (card.lastElementChild);
+  const showImageButton = () => {
+    imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
+  };
+  showImageButton();
+  let pickingImages = false;
 
   function finish({ escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
+    // The file picker takes focus from the fields; the edit stays open until it closes.
+    if (pickingImages) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A picture pasted into a new note has already saved it. A note with images is kept without words.
     const latest = findList()?.tasks.find(item => item.id === id);
@@ -3299,6 +3371,7 @@ function editNoteInline({ card, listId: newListId }) {
     }
     activeInlineEdit = null;
     events.abort();
+    imageButton.remove();
     if (categoryId !== state.selectedId) return;
     // A new note left empty folds away, and the notes below move back up.
     if (draft && empty) {
@@ -3327,6 +3400,21 @@ function editNoteInline({ card, listId: newListId }) {
   });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
+  // A new note is saved with its first picture, as when one is pasted into it.
+  imageButton.addEventListener('click', async () => {
+    const focused = document.activeElement === titleInput ? titleInput : detailsInput;
+    pickingImages = true;
+    const files = await pickImages();
+    pickingImages = false;
+    if (activeInlineEdit !== finish) return;
+    if (files.length) {
+      if (findList()?.tasks.some(item => item.id === id)) await addImagesTo(categoryId, listId, id, files);
+      else await addImagesToNewNote(card, files);
+    }
+    if (activeInlineEdit !== finish) return;
+    showImageButton();
+    focused.focus({ preventScroll: true });
+  }, { signal: events.signal });
   attachBullets(detailsInput, events.signal);
   for (const input of [titleInput, detailsInput]) {
     resizeTaskInput(input);
@@ -3502,12 +3590,15 @@ function openCardImage(card, imageId) {
 // The task and note editors take their own pastes.
 document.addEventListener('paste', event => {
   const files = imageFiles(event.clipboardData);
-  const card = files.length && event.target instanceof Element ? event.target.closest('#app [data-task]') : null;
+  const card = files.length && event.target instanceof Element ? event.target.closest('#app :is([data-task],.task-draft>.task)') : null;
   if (!card) return;
   const draft = card.closest('.task-draft');
-  // A new note can start with a picture; a new task needs its title first.
-  if (draft && !card.classList.contains('note-editing')) return;
   event.preventDefault();
+  // A new task keeps its pictures until it's saved; a new note is saved with its first one.
+  if (draft && !card.classList.contains('note-editing')) {
+    taskDraftImages?.(files);
+    return;
+  }
   if (draft) void addImagesToNewNote(card, files);
   else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
 });
@@ -3932,12 +4023,17 @@ document.addEventListener('click', event => {
       else if (id) addTask(id);
       break;
     }
+    // The note and task pages keep Delete in their options menu, away from Add image beside it.
     case 'task.menu':
-    case 'task.screen-menu': showMenu('task', null, target); break;
+    case 'task.screen-menu':
+    case 'note.screen-menu': showMenu('task', null, target); break;
     case 'task.delete':
       if (menu?.trigger.closest('#task-screen')) {
         closeMenu();
         activeTaskScreen?.close('delete');
+      } else if (menu?.trigger.closest('#note-screen')) {
+        closeMenu(false);
+        activeNote?.close({ remove: true });
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
     case 'task.menu-open':

@@ -23,13 +23,15 @@ export const runningRelease = (url = import.meta.url) => /\/releases\/([a-f0-9]{
  *   target?: { addEventListener(type: string, listener: () => void): void },
  *   visible?: () => boolean,
  *   online?: () => boolean,
- *   serviceWorker?: { addEventListener(type: string, listener: () => void): void } | null,
+ *   serviceWorker?: { addEventListener(type: string, listener: () => void): void, controller?: any } | null,
+ *   controlled?: () => boolean,
  * }} options
  */
 export function watchReleases({
   registration, release, changed = () => {}, now = () => Date.now(),
   target = globalThis.document, visible = () => globalThis.document?.visibilityState === 'visible',
   online = () => globalThis.navigator?.onLine ?? true, serviceWorker = globalThis.navigator?.serviceWorker ?? null,
+  controlled = () => Boolean(serviceWorker?.controller),
 }) {
   let ready = false, lastCheck = now(), lastUrgent = -Infinity, comparing = null;
 
@@ -48,8 +50,11 @@ export function watchReleases({
   }
 
   // The active worker's release is the one a reload opens: it installs a release's files before it takes over.
+  // A window the worker doesn't control came from the server itself, as on a first visit or a reload that skips the
+  // worker, so it is at least as new as the worker until one takes it over; releases are hashes, with no order to
+  // tell an older worker from a newer one.
   async function compare() {
-    if (ready || !release || !registration.active) return;
+    if (ready || !release || !registration.active || !controlled()) return;
     const served = await ask(registration.active);
     if (!ready && served && served !== release) {
       ready = true;

@@ -192,3 +192,18 @@ test('sync says when this device and the cloud hold the same workspace, and only
   await until(() => settled.length > before);
   assert.deepEqual([...workspaceImages(settled.at(-1)).keys()], [a.id]);
 });
+
+test('a new task or note goes first unless it names the one it goes before or asks for the end', () => {
+  let state = exampleWorkspace();
+  const ids = () => state.categories.find(category => category.id === 'personal').lists.find(list => list.id === 'home').tasks.map(task => task.id);
+  const before = ids();
+  const add = (id, position = {}) => { state = act(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id, title: id, ...position }); };
+  add('first');
+  assert.deepEqual(ids(), ['first', ...before]);
+  add('last', { last: true });
+  assert.deepEqual(ids(), ['first', ...before, 'last']);
+  add('middle', { before: 'last' });
+  assert.deepEqual(ids(), ['first', ...before, 'middle', 'last']);
+  add('unknown', { before: 'no-such-task' });
+  assert.equal(ids()[0], 'unknown');
+});

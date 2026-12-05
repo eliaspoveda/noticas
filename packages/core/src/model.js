@@ -79,6 +79,12 @@ function setCompletedOrder(tasks) {
   tasks.forEach((task, index) => { task.completedOrder = tasks.length - index; });
 }
 
+// Where a new item goes: first, unless the action names the item it goes before or asks for the end.
+function addIndex(tasks, action) {
+  const before = typeof action.before === 'string' ? tasks.findIndex(task => task.id === action.before) : -1;
+  return before >= 0 ? before : action.last === true ? tasks.length : 0;
+}
+
 function prependCompletedTasks(tasks, group) {
   const completed = completedTasks(tasks).filter(task => !group.includes(task));
   const firstOrder = completed[0]?.completedOrder ?? 0;
@@ -486,7 +492,8 @@ export function transition(current, action) {
       if (!list) break;
       const images = imagesValue(action.images);
       if (isNotesList(list)) {
-        list.tasks.unshift({ id: action.id || uid(), ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
+        list.tasks.splice(addIndex(list.tasks, action), 0,
+          { id: action.id || uid(), ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
         break;
       }
       const task = {
@@ -498,7 +505,7 @@ export function transition(current, action) {
       }));
       const completed = children.filter(child => child.done);
       if (completed.length) prependCompletedTasks(list.tasks, completed);
-      list.tasks.unshift(task, ...children);
+      list.tasks.splice(addIndex(list.tasks, action), 0, task, ...children);
       break;
     }
     case 'task.subtask.add': if (item && !isNotesList(list)) addSubtasks(list.tasks, item, [action]); break;

@@ -113,6 +113,7 @@ A note or task can hold up to ten images. The device shrinks each one to a JPEG 
 - Storage rules let an account read, add and delete only its own files, refuse files over the size limit, and stop new files once the account holds 100 MiB. The migration sets all of this, and `packages/core/src/images.js` has the matching numbers.
 - An image added offline shows at once and uploads when the device is next online. Images a device has shown are kept on it for offline use.
 - Deleting a note or task keeps its images while it is in the trash. Once a day, after a sync, each device removes files that nothing in the workspace or its trash refers to and that are over a day old.
+- A backup of a workspace with images is a `.zip`: the backup as `noticas-backup.json` and each picture, decrypted, as `images/<image id>.jpg`, so any app can open them. Restoring one keeps its pictures on the device and uploads those the server no longer has. A workspace without images is still exported as the `.json` alone, and both can be restored. `noticas backup` does the same.
 - `delete-account` removes the account's files, so deploy it together with the migration.
 - A workspace that holds an image is saved as version 2, which makes builds from before images show Update Noticas instead of misreading it.
 

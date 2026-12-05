@@ -6,9 +6,12 @@
 import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, transition, uid } from './model.js';
 import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
+import { isZip, readZip } from './backup-archive.js';
 
 // A Takeout download is larger than a Noticas backup: Google adds links and IDs to every task.
 const MAX_GOOGLE_TASKS_FILE_BYTES = 32 * 1024 * 1024;
+// What the Tasks.json inside may inflate to.
+const MAX_GOOGLE_TASKS_JSON_BYTES = 256 * 1024 * 1024;
 const GOOGLE_TASKS_CATEGORY = 'Google Tasks';
 const LISTS_PER_CATEGORY = 30;
 const MAX_CATEGORIES = 25;
@@ -30,43 +33,19 @@ const timeOf = value => {
 export async function readGoogleTasksFile(file) {
   if (file.size > MAX_GOOGLE_TASKS_FILE_BYTES) throw new GoogleTasksFileError('Choose a file of 32 MB or smaller.');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-  return zip ? unzipTasksJson(bytes) : new TextDecoder().decode(bytes);
+  return isZip(bytes) ? unzipTasksJson(bytes) : new TextDecoder().decode(bytes);
 }
 
-// Reads the zip's central directory to find Tasks.json, then inflates just that entry.
+// Finds Tasks.json in the zip and inflates just that file.
 /** @param {Uint8Array<ArrayBuffer>} bytes */
 async function unzipTasksJson(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
-    if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
-  }
-  if (end < 0) throw notGoogleTasks();
-  const entries = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  const decoder = new TextDecoder();
-  for (let n = 0; n < entries && at + 46 <= bytes.length; n++) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
-    const method = view.getUint16(at + 10, true);
-    const size = view.getUint32(at + 20, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    const local = view.getUint32(at + 42, true);
-    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    at += 46 + nameLength + extraLength + commentLength;
-    if (!/(^|\/)Tasks\.json$/i.test(name) || local + 30 > bytes.length) continue;
-    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    const data = bytes.subarray(start, start + size);
-    if (method === 0) return decoder.decode(data);
-    if (method !== 8) throw notGoogleTasks();
-    try {
-      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      return await new Response(stream).text();
-    } catch { throw new GoogleTasksFileError('The Google Takeout file could not be opened. Download it again and try once more.'); }
-  }
-  throw new GoogleTasksFileError('This .zip has no Google Tasks in it. In Google Takeout, select Tasks and export again.');
+  let files;
+  try { files = readZip(bytes); }
+  catch { throw notGoogleTasks(); }
+  const file = files.find(entry => /(^|\/)Tasks\.json$/i.test(entry.name));
+  if (!file) throw new GoogleTasksFileError('This .zip has no Google Tasks in it. In Google Takeout, select Tasks and export again.');
+  try { return new TextDecoder().decode(await file.read(MAX_GOOGLE_TASKS_JSON_BYTES)); }
+  catch { throw new GoogleTasksFileError('The Google Takeout file could not be opened. Download it again and try once more.'); }
 }
 
 function reminderOf(task) {

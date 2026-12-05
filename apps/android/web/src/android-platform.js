@@ -84,10 +84,25 @@ async function refreshWorkspace() {
 }
 
 // onSaved runs only once Android has written the file, not when the save is cancelled.
+// `backup` is the backup's text, or the bytes of a .zip that holds it with its pictures. The bytes go across in
+// pieces, as base64: a message is text, and one message for a whole .zip would be too large.
 export function exportToFiles(backup, filename, onSaved) {
-  const sent = send({ type: 'exportBackup', backup, filename });
-  if (sent) backupSaved = onSaved;
-  return sent;
+  if (typeof backup === 'string') {
+    const sent = send({ type: 'exportBackup', backup, filename });
+    if (sent) backupSaved = onSaved;
+    return sent;
+  }
+  if (!send({ type: 'exportBackupStart', filename })) return false;
+  const PIECE = 384 * 1024;
+  for (let at = 0; at < backup.length; at += PIECE) {
+    let binary = '';
+    const piece = backup.subarray(at, at + PIECE);
+    for (let i = 0; i < piece.length; i += 0x8000) binary += String.fromCharCode(...piece.subarray(i, i + 0x8000));
+    send({ type: 'exportBackupPiece', data: btoa(binary) });
+  }
+  send({ type: 'exportBackupEnd' });
+  backupSaved = onSaved;
+  return true;
 }
 
 // While enabled, the keyboard covers the page instead of resizing it, and each keyboard slide arrives

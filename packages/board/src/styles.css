@@ -285,12 +285,61 @@ a { color:inherit; text-underline-offset:3px }
    the page's edge without making the page scroll sideways. */
 .signin-landing { --landing-width:min(100%,480px); background:var(--surface); overflow-x:hidden }
 .landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-4); width:var(--landing-width); margin:0 auto var(--space-6) }
-/* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot. */
+/* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot.
+   Get the app before it is a small outlined button with the download arrow, so the two never read as a pair. */
 .landing-header .landing-sign-in {
-  min-height:48px; padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
-  color:var(--ink); font-size:var(--text-lg); font-weight:600
+  display:inline-flex; align-items:center; min-height:48px; padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
+  color:var(--ink); font-size:var(--text-lg); font-weight:600; text-decoration:none
 }
 .mouse-hover .landing-header .landing-sign-in:hover { color:var(--accent-text) }
+.landing-nav { display:flex; align-items:center; gap:var(--space-2) }
+.landing-header .landing-get-app {
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:40px; padding-inline:var(--space-3) var(--space-4);
+  border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
+}
+.landing-header .landing-get-app svg { width:18px; height:18px; stroke-width:2 }
+.mouse-hover .landing-header .landing-get-app:hover { background:color-mix(in srgb,var(--accent) 12%,transparent) }
+/* Phones have no room for both, and their Sign in button beside Create account is already on the first screen. The
+   download page keeps its link to Noticas, which is all its header holds. */
+@media (width <= 600px) {
+  .landing-nav .landing-sign-in { display:none }
+  .landing-header .landing-sign-in { font-size:var(--text-md) }
+}
+@media(forced-colors:active) {
+  .landing-header .landing-get-app { border-color:ButtonText }
+}
+.landing-header a.signin-brand { text-decoration:none }
+@media(forced-colors:active) {
+  .landing-header .landing-sign-in { border-color:ButtonText }
+}
+/* The download page: the same header and footer as the landing page, over one column with a row per platform. */
+.download-page { width:var(--landing-width); margin:0 auto auto; padding-block:var(--space-6) var(--space-10) }
+.download-main { --landing-width:min(100%,560px) }
+.download-page h1 { margin:0 0 var(--space-10); font-size:clamp(30px,6vw,44px); line-height:1.1; letter-spacing:0; font-weight:700 }
+.download-page h1:focus { outline:none }
+.download-group+.download-group { margin-top:var(--space-10) }
+.download-group>h2 { margin:0 0 var(--space-3); color:var(--muted); font-size:var(--text-md); font-weight:600; letter-spacing:.06em; text-transform:uppercase }
+.download-platforms { display:grid; margin:0; padding:0; list-style:none; border-top:1px solid var(--line) }
+.download-platform {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3) var(--space-4);
+  min-height:72px; padding-block:var(--space-4); border-bottom:1px solid var(--line)
+}
+.download-platform h3 { display:flex; align-items:center; gap:var(--space-3); margin:0; font-size:var(--text-lg); line-height:1.3; font-weight:600 }
+.download-platform h3 svg { width:24px; height:24px; color:var(--accent-text) }
+.download-actions { display:grid; justify-items:end; gap:var(--space-1-5) }
+.download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; text-decoration:none }
+.download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
+.mouse-hover .download-actions .primary-button:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+.download-soon { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
+/* Phones put the download under the name, at full width, within reach of a thumb. */
+@media (width <= 600px) {
+  .download-platform:has(.download-action) { display:grid; grid-template-columns:1fr }
+  .download-actions:has(.download-action) { justify-items:stretch }
+  .download-actions .download-action { justify-content:center }
+}
+@media(forced-colors:active) {
+  .download-actions .primary-button { border-color:ButtonText }
+}
 .landing-layout { display:grid; gap:var(--space-14); align-items:center; width:var(--landing-width); margin:auto; isolation:isolate }
 .landing-copy { display:grid; gap:var(--space-8); container-type:inline-size }
 .signin-brand { display:flex; align-items:center; gap:var(--space-2-5); margin:0; font-size:var(--text-3xl); line-height:1.1; letter-spacing:0; font-weight:600 }
@@ -420,21 +469,22 @@ a { color:inherit; text-underline-offset:3px }
   filter:blur(28px)
 }
 /* Play and the sound button sit side by side, centred under the frame, outside the picture: the one part of the demo
-   that takes the pointer. */
+   that takes the pointer. They are an icon and a word each, without a border, so they don't compete with Create
+   account. */
 .landing-demo-controls {
   display:flex; flex:none; flex-wrap:wrap; justify-content:center; justify-self:center; align-self:center;
   gap:var(--space-3); margin-block-start:var(--space-4); pointer-events:auto
 }
-.landing-demo-controls button { border-color:var(--field-line); color:var(--ink); font-weight:600 }
+.landing-demo-controls button {
+  min-height:40px; padding:0 var(--space-3); border-color:transparent; background:none; color:var(--muted); font-weight:600
+}
 .landing-demo-controls svg { width:18px; height:18px }
-.mouse-hover .landing-demo-controls button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.mouse-hover .landing-demo-controls button:enabled:hover { color:var(--ink); background:none }
 .landing-demo-controls button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
-/* Phones have little height to spare: the buttons are small borderless lines of text close under the board. */
+/* Phones have little height to spare: the controls sit close under the board. */
 @media (width <= 600px) {
   .landing-demo-controls { gap:var(--space-1); margin-block-start:var(--space-1) }
-  .landing-demo-controls button {
-    min-height:32px; padding:0 var(--space-3); border-color:transparent; color:var(--muted); font-size:var(--text-sm)
-  }
+  .landing-demo-controls button { min-height:32px; font-size:var(--text-sm) }
   .landing-demo-controls svg { width:16px; height:16px }
 }
 .landing-shot {

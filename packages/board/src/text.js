@@ -256,6 +256,16 @@ export const copy = {
     ],
   },
   landingPoints: ['Encrypted', 'Open source', 'Cloud or self-hosted'],
+  // The download page at /download.
+  getTheApp: 'Get the app',
+  download: {
+    title: 'Get Noticas',
+    openNoticas: 'Open Noticas',
+    comingSoon: 'Coming soon',
+    downloadApk: 'Download APK',
+    groups: { mobile: 'Mobile', desktop: 'Desktop' },
+    platforms: { android: 'Android', ios: 'iPhone and iPad', windows: 'Windows', linux: 'Linux' },
+  },
   signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',
   showPassword: 'Show password', hidePassword: 'Hide password',

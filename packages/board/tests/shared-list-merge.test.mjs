@@ -1,0 +1,263 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  InvalidSharedListError, mergeSharedList, NewerWorkspaceError, readSharedList, sharedListFits, stampSharedList, TRASH_LIMIT,
+} from '../src/core.js';
+
+const T = 1_800_000_000_000;
+const DAY = 24 * 60 * 60 * 1000;
+const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
+const list = (tasks, fields = {}) => ({ version: 1, name: 'Groceries', tasks, trash: [], ...fields });
+const deletion = (entity, fields = {}) => ({ kind: 'task', entity, index: 0, deleted: T, ...fields });
+// What a device saves after changing `previous` into `next` at `now`.
+const edit = (previous, change, now) => stampSharedList(previous, change(structuredClone(previous)), now);
+const item = (content, id) => content.tasks.find(entry => entry.id === id);
+const ids = content => content.tasks.map(entry => entry.id);
+const merge = (base, device, cloud, now = T + DAY) => mergeSharedList(base, device, cloud, now);
+
+test('edits to different tasks and to different fields of one task combine', () => {
+  const base = list([task('milk'), task('eggs')]);
+  const device = edit(base, next => { item(next, 'milk').done = true; item(next, 'eggs').title = 'Six eggs'; return next; }, T + 10);
+  const cloud = edit(base, next => { item(next, 'eggs').details = 'Free range'; return next; }, T + 20);
+  const { content, replaced } = merge(base, device, cloud);
+  assert.equal(item(content, 'milk').done, true);
+  assert.equal(item(content, 'eggs').title, 'Six eggs');
+  assert.equal(item(content, 'eggs').details, 'Free range');
+  assert.equal(replaced, undefined);
+});
+
+test('when both changed the same field, the newer edit wins, not the later save', () => {
+  const base = list([task('milk')]);
+  const yesterday = edit(base, next => { item(next, 'milk').title = 'Oat milk'; return next; }, T + 5 * DAY);
+  const lastWeek = edit(base, next => { item(next, 'milk').title = 'Soy milk'; return next; }, T + 1);
+  // A phone that reconnects after a week doesn't overwrite yesterday's edit, and is shown the text it lost.
+  let result = merge(base, lastWeek, yesterday, T + 6 * DAY);
+  assert.equal(item(result.content, 'milk').title, 'Oat milk');
+  assert.deepEqual(result.replaced, [{ id: 'milk', field: 'title', value: 'Soy milk' }]);
+  // The other way round, the device's newer edit stands over the saved one, and nothing of its own was replaced.
+  result = merge(base, yesterday, lastWeek, T + 6 * DAY);
+  assert.equal(item(result.content, 'milk').title, 'Oat milk');
+  assert.equal(result.replaced, undefined);
+  assert.equal(item(result.content, 'milk').at.title, T + 5 * DAY);
+});
+
+test('equal times break the same way whichever device merges', () => {
+  const base = list([task('milk')]);
+  const a = edit(base, next => { item(next, 'milk').title = 'Almond'; return next; }, T + 7);
+  const b = edit(base, next => { item(next, 'milk').title = 'Barley'; return next; }, T + 7);
+  assert.equal(item(merge(base, a, b).content, 'milk').title, item(merge(base, b, a).content, 'milk').title);
+});
+
+test('an edit made on a clock that runs behind still replaces what this device had seen', () => {
+  const base = edit(list([task('milk')]), next => { item(next, 'milk').title = 'Oat milk'; return next; }, T + 1000);
+  // The device's clock is an hour behind the one that made the earlier edit; its edit is still the later one.
+  const device = edit(base, next => { item(next, 'milk').title = 'Soy milk'; return next; }, T - 3_600_000);
+  assert.equal(item(device, 'milk').at.title, T + 1001);
+  assert.equal(item(merge(base, device, base).content, 'milk').title, 'Soy milk');
+});
+
+test('when one deleted a task and the other edited it, the edit wins and the task stays', () => {
+  const base = list([task('milk'), task('eggs')]);
+  const deleted = { ...base, tasks: [task('eggs')], trash: [deletion(task('milk'))] };
+  const editedIt = edit(base, next => { item(next, 'milk').details = '2 litres'; return next; }, T + 5);
+  for (const [device, cloud] of [[deleted, editedIt], [editedIt, deleted]]) {
+    const { content } = merge(base, device, cloud);
+    assert.equal(item(content, 'milk').details, '2 litres');
+    // It is in the list, so it is not also kept as a deletion.
+    assert.deepEqual(content.trash, []);
+  }
+  // A task nobody edited stays deleted, whoever deleted it.
+  assert.deepEqual(ids(merge(base, deleted, base).content), ['eggs']);
+  assert.deepEqual(ids(merge(base, base, deleted).content), ['eggs']);
+  assert.equal(merge(base, base, deleted).content.trash.length, 1);
+});
+
+test('when a parent is deleted and one of its subtasks edited, the subtask stays as a task of its own', () => {
+  const base = list([task('trip'), task('tickets', { parentId: 'trip' }), task('hotel', { parentId: 'trip' }), task('other')]);
+  const deleted = { ...base, tasks: [task('other')], trash: [deletion(task('trip'), { children: [task('tickets', { parentId: 'trip' }), task('hotel', { parentId: 'trip' })] })] };
+  const editedChild = edit(base, next => { item(next, 'tickets').title = 'Train tickets'; return next; }, T + 5);
+  for (const [device, cloud] of [[deleted, editedChild], [editedChild, deleted]]) {
+    const { content } = merge(base, device, cloud);
+    assert.deepEqual(ids(content).sort(), ['other', 'tickets']);
+    assert.equal(item(content, 'tickets').title, 'Train tickets');
+    assert.equal(item(content, 'tickets').parentId, undefined);
+    // The parent is in the trash with its other subtask.
+    assert.equal(content.trash.length, 1);
+    assert.equal(content.trash[0].entity.id, 'trip');
+    assert.deepEqual(content.trash[0].children.map(child => child.id), ['hotel']);
+  }
+});
+
+test('when both moved or regrouped the same task, the newer move wins', () => {
+  const base = list([task('trip'), task('visit'), task('tickets')]);
+  const underTrip = edit(base, next => { next.tasks = [task('trip'), task('tickets', { parentId: 'trip' }), task('visit')]; return next; }, T + 10);
+  const underVisit = edit(base, next => { item(next, 'tickets').parentId = 'visit'; return next; }, T + 20);
+  assert.equal(item(merge(base, underTrip, underVisit).content, 'tickets').parentId, 'visit');
+  assert.equal(item(merge(base, underVisit, underTrip).content, 'tickets').parentId, 'visit');
+  // Completing and reopening is settled the same way.
+  const done = edit(base, next => { Object.assign(item(next, 'visit'), { done: true, completedOrder: 1 }); return next; }, T + 30);
+  const renamed = edit(base, next => { item(next, 'visit').done = false; item(next, 'visit').title = 'Visit Ana'; return next; }, T + 40);
+  const { content } = merge(base, done, renamed);
+  assert.equal(item(content, 'visit').done, true);
+  assert.equal(item(content, 'visit').title, 'Visit Ana');
+});
+
+test('when both reordered the list, the saved order stays and this device’s new tasks go beside their neighbours', () => {
+  const base = list([task('a'), task('b'), task('c'), task('d')]);
+  const device = edit(base, next => { next.tasks = [task('d'), task('new', { title: 'New' }), task('c'), task('b'), task('a')]; return next; }, T + 10);
+  const cloud = edit(base, next => { next.tasks = [task('b'), task('a'), task('d'), task('c')]; return next; }, T + 20);
+  assert.deepEqual(ids(merge(base, device, cloud).content), ['b', 'a', 'd', 'new', 'c']);
+  // A reorder on one side only is kept, with the other side's new task where it was put.
+  const added = edit(base, next => { next.tasks.splice(1, 0, task('x')); return next; }, T + 30);
+  assert.deepEqual(ids(merge(base, device, added).content), ['d', 'new', 'c', 'b', 'a', 'x']);
+  assert.deepEqual(ids(merge(base, added, cloud).content), ['b', 'a', 'x', 'd', 'c']);
+});
+
+test('every deletion from both is kept, and what either took out of the trash stays out', () => {
+  const base = list([task('a'), task('b'), task('keep')], { trash: [deletion(task('old'), { deleted: T - DAY }), deletion(task('purged'), { deleted: T - DAY })] });
+  const device = { ...base, tasks: [task('b'), task('keep'), task('old')], trash: [deletion(task('purged'), { deleted: T - DAY }), deletion(task('a'), { deleted: T + 5 })] };
+  const cloud = { ...base, tasks: [task('a'), task('keep')], trash: [deletion(task('old'), { deleted: T - DAY }), deletion(task('b'), { deleted: T + 3 })] };
+  const { content } = merge(base, stampSharedList(base, device, T + 5), cloud);
+  assert.deepEqual(ids(content).sort(), ['keep', 'old']);
+  // In the order they were deleted: 'purged' was deleted for good in the cloud, and 'old' was restored here.
+  assert.deepEqual(content.trash.map(entry => entry.entity.id), ['b', 'a']);
+});
+
+test('the merged trash is trimmed as the trash trims itself', () => {
+  const now = T + 40 * DAY;
+  const base = list([task('keep')]);
+  const cloud = { ...base, trash: [deletion(task('expired'), { deleted: T }), ...Array.from({ length: TRASH_LIMIT }, (_, index) => deletion(task(`c${index}`), { deleted: now - DAY + index }))] };
+  const device = { ...base, trash: [deletion(task('mine'), { deleted: now - 5 })] };
+  const { content } = merge(base, device, cloud, now);
+  assert.equal(content.trash.length, TRASH_LIMIT);
+  assert.equal(content.trash.at(-1).entity.id, 'mine');
+  assert.ok(!content.trash.some(entry => entry.entity.id === 'expired' || entry.entity.id === 'c0'));
+});
+
+test('a list that would pass its size gives up its oldest deletions first, then keeps the saved list and hands back what was added', () => {
+  const big = id => task(id, { details: 'x'.repeat(9_000) });
+  const base = list(Array.from({ length: 20 }, (_, index) => big(`a${index}`)));
+  const cloud = edit(base, next => { for (let index = 0; index < 23; index++) next.tasks.push(big(`c${index}`)); return next; }, T + 5);
+  const device = edit(base, next => {
+    next.tasks = next.tasks.slice(2);
+    next.trash = [deletion(big('a0'), { deleted: T + 1 }), deletion(big('a1'), { deleted: T + 2 })];
+    next.tasks.push(big('mine'));
+    return next;
+  }, T + 6);
+  let result = merge(base, device, cloud);
+  assert.ok(sharedListFits(result.content));
+  assert.ok(ids(result.content).includes('mine'));
+  assert.deepEqual(result.content.trash.map(entry => entry.entity.id), ['a1'], 'the oldest deletion gave way');
+  // With no trash left to give, the saved list stays as it is.
+  const many = edit(base, next => { for (let index = 0; index < 5; index++) next.tasks.push(big(`m${index}`)); return next; }, T + 6);
+  const full = edit(base, next => { for (let index = 0; index < 23; index++) next.tasks.push(big(`c${index}`)); return next; }, T + 5);
+  result = merge(base, many, full);
+  assert.equal(result.content, full);
+  assert.deepEqual(result.overflow.map(entry => entry.id), ['m0', 'm1', 'm2', 'm3', 'm4']);
+  // The same goes for the 500 items a list can hold.
+  const crowded = list(Array.from({ length: 499 }, (_, index) => task(`t${index}`)));
+  const two = edit(crowded, next => { next.tasks.push(task('one'), task('two')); return next; }, T + 6);
+  const one = edit(crowded, next => { next.tasks.push(task('theirs')); return next; }, T + 5);
+  result = merge(crowded, two, one);
+  assert.equal(result.content, one);
+  assert.deepEqual(result.overflow.map(entry => entry.id), ['one', 'two']);
+});
+
+test('an item that doesn’t fit the list’s kind takes the list’s form', () => {
+  const base = list([task('milk')]);
+  // A device that was behind adds an untitled note to what is a task list.
+  const device = { ...base, tasks: [...base.tasks, { id: 'note', title: '', details: 'Call the plumber\nabout the tap', done: false, created: T, edited: T, at: { _: T } }] };
+  const { content } = merge(base, device, base);
+  assert.equal(item(content, 'note').title, 'Call the plumber');
+  assert.equal(item(content, 'note').details, 'about the tap');
+  assert.equal(item(content, 'note').created, undefined);
+  // And in a notes list a task loses its completion and its parent.
+  const notes = list([{ id: 'n', title: '', details: 'A note', done: false, created: T, edited: T }], { kind: 'notes' });
+  const withTask = { ...notes, tasks: [...notes.tasks, task('t', { done: true, completedOrder: 1, parentId: 'n' })] };
+  const merged = merge(notes, withTask, notes).content;
+  assert.equal(item(merged, 't').done, false);
+  assert.equal(item(merged, 't').parentId, undefined);
+  assert.ok(item(merged, 't').created > 0);
+});
+
+test('a version that can’t be made into a valid list gives way to the saved one', () => {
+  const base = list([task('milk')]);
+  const device = { ...base, tasks: [...base.tasks, task('long', { details: 'x'.repeat(10_001) })] };
+  assert.deepEqual(merge(base, device, base), { content: null });
+});
+
+test('the list’s name follows the newer rename', () => {
+  const base = list([task('milk')]);
+  const early = edit(base, next => { next.name = 'Food'; return next; }, T + 1);
+  const late = edit(base, next => { next.name = 'Shopping'; return next; }, T + 9);
+  assert.equal(merge(base, early, late).content.name, 'Shopping');
+  assert.equal(merge(base, late, early).content.name, 'Shopping');
+  assert.equal(merge(base, early, base).content.name, 'Food');
+  assert.equal(merge(base, base, late).content.name, 'Shopping');
+});
+
+test('without the version both started from, nothing either side holds is dropped', () => {
+  const device = list([task('a', { at: { _: T + 5 } }), task('mine')]);
+  const cloud = list([task('a', { title: 'A!', at: { _: T + 9 } }), task('theirs')], { trash: [deletion(task('gone'))] });
+  const { content } = merge(null, device, cloud);
+  assert.deepEqual(ids(content).sort(), ['a', 'mine', 'theirs']);
+  assert.equal(item(content, 'a').title, 'A!');
+  assert.equal(content.trash.length, 1);
+});
+
+test('marking a change gives each changed field its time and counts a new or restored item as changed all over', () => {
+  const base = list([task('milk'), task('eggs')], { trash: [deletion(task('old', { at: { _: T - 50, title: T - 20 } }))] });
+  const next = edit(base, content => {
+    item(content, 'milk').title = 'Oat milk';
+    content.tasks.push(task('bread'), content.trash.pop().entity);
+    content.name = 'Food';
+    return content;
+  }, T + 100);
+  assert.deepEqual(item(next, 'milk').at, { title: T + 100 });
+  assert.equal(item(next, 'eggs').at, undefined);
+  assert.deepEqual(item(next, 'bread').at, { _: T + 100 });
+  // Undo is a new edit, not a copy put back.
+  assert.deepEqual(item(next, 'old').at, { _: T + 100 });
+  assert.deepEqual(next.at, { name: T + 100 });
+  // Times the board carried along are not trusted: they are worked out from the saved version.
+  const forged = stampSharedList(next, { ...next, tasks: next.tasks.map(entry => ({ ...entry, at: { _: T + 9e9 } })) }, T + 200);
+  assert.deepEqual(forged, next);
+});
+
+test('contents a later Noticas added to a shared list are carried through an edit and a merge', () => {
+  const base = { ...list([task('milk')]), people: { members: ['pat'] } };
+  const next = edit(base, content => { delete content.people; item(content, 'milk').done = true; return content; }, T + 5);
+  assert.deepEqual(next.people, { members: ['pat'] });
+  assert.deepEqual(readSharedList(structuredClone(base), T).people, { members: ['pat'] });
+  const cloud = { ...base, people: { members: ['pat', 'sam'] } };
+  assert.deepEqual(merge(base, next, cloud).content.people, { members: ['pat', 'sam'] });
+});
+
+test('a shared list is checked as other people’s input when it arrives', () => {
+  const good = list([task('milk', { reminder: { date: '2027-01-01' }, at: { title: T + 9 * DAY, _: T } })], {
+    trash: [deletion(task('gone')), deletion(task('expired'), { deleted: T - 40 * DAY })], at: { name: T + 9 * DAY },
+  });
+  const read = readSharedList(structuredClone(good), T + DAY);
+  // Reminders are personal and never come out of a shared list.
+  assert.equal(read.tasks[0].reminder, undefined);
+  // A time from a clock that runs ahead counts as the moment this device first saw it.
+  assert.deepEqual(read.tasks[0].at, { title: T + DAY, _: T });
+  assert.deepEqual(read.at, { name: T + DAY });
+  assert.deepEqual(read.trash.map(entry => entry.entity.id), ['gone']);
+
+  const invalid = [
+    null, [], 'list', { ...good, version: 0 }, { ...good, name: '' }, { ...good, name: 'x'.repeat(41) }, { ...good, kind: 'tasks' },
+    { ...good, tasks: 'none' }, { ...good, trash: undefined }, { ...good, tasks: [task('a'), task('a')] },
+    { ...good, tasks: [{ id: 'a', title: 5, details: '', done: false }] }, { ...good, tasks: [task('a', { done: 'yes' })] },
+    { ...good, tasks: [task('bad id!')] }, { ...good, tasks: [task('gone')] },
+    { ...good, trash: [{ kind: 'list', entity: { id: 'l', name: 'L', tasks: [] }, index: 0 }] },
+    { ...good, trash: [deletion(task('p'), { children: [task('c', { parentId: 'other' })] })] },
+    { ...good, tasks: Array.from({ length: 501 }, (_, index) => task(`t${index}`)) },
+    { ...good, tasks: Array.from({ length: 60 }, (_, index) => task(`t${index}`, { details: 'x'.repeat(10_000) })) },
+  ];
+  for (const value of invalid) assert.throws(() => readSharedList(structuredClone(value), T), InvalidSharedListError, JSON.stringify(value)?.slice(0, 80));
+  assert.throws(() => readSharedList({ ...good, version: 2 }, T), NewerWorkspaceError);
+  // An untitled note in a task list is given the list's form, so the list always passes.
+  const fitted = readSharedList(list([{ id: 'n', title: '', details: 'Buy stamps', done: false }]), T);
+  assert.equal(fitted.tasks[0].title, 'Buy stamps');
+});

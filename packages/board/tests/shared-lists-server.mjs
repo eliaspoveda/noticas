@@ -1,0 +1,303 @@
+// An in-memory stand-in for the Supabase project, as far as shared lists use it: the tables and functions of the
+// shared lists migrations with the rules that decide who reads and changes what, the workspace table and the
+// images bucket. It follows the SQL closely enough for the tests of the devices' side; the SQL itself is checked
+// against a real database.
+import {
+  newAccountKeyPair, newSigningKeyPair, newWorkspaceKey, openAccountPrivateKey, openSigningPrivateKey,
+} from '../../core/src/core.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+const refusal = (code, message, status) => ({ code, message, ...(status ? { status } : {}) });
+const NOT_ALLOWED = refusal('42501', 'Not allowed to change this list');
+
+export function sharedListsServer({ now = Date.now } = {}) {
+  /** @type {Map<string, any>} */
+  const users = new Map();
+  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [] };
+  /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
+  const files = new Map();
+  /** Every request, for tests that count them. */
+  const calls = [];
+  const server = {
+    users, tables, files, calls, now,
+    /** Set to a function of a request that returns an error to answer it with. */
+    failure: null,
+    schedules: new Map(),
+    limits: { owned: 20, people: 10, joined: 50 },
+  };
+
+  const list = id => tables.noticas_shared_lists.find(row => row.id === id);
+  const member = (listId, userId) => tables.noticas_list_members.find(row => row.list_id === listId && row.user_id === userId);
+  const isMember = (listId, caller) => {
+    const row = member(listId, caller);
+    return Boolean(row && (row.accepted_at || row.expires_at > now()));
+  };
+  const isEditor = (listId, caller) => {
+    const row = member(listId, caller);
+    return Boolean(row && ['owner', 'editor'].includes(row.role) && row.accepted_at);
+  };
+  const emailOf = id => users.get(id)?.email;
+  const generationOf = ciphertext => Number(/^v2\.([1-9][0-9]{0,14})\./.exec(ciphertext ?? '')?.[1]);
+  const folderHasFiles = folder => [...files.keys()].some(name => name.startsWith(`${folder}/`));
+  const removeMember = row => {
+    tables.noticas_list_members.splice(tables.noticas_list_members.indexOf(row), 1);
+    const shared = list(row.list_id);
+    if (shared) shared.rotation_due = true;
+  };
+
+  const readable = {
+    noticas_workspaces: (row, caller) => row.user_id === caller,
+    noticas_shared_lists: (row, caller) => isMember(row.id, caller),
+    noticas_list_members: (row, caller) => row.user_id === caller || list(row.list_id)?.owner_id === caller,
+    noticas_list_invites: (row, caller) => list(row.list_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
+  };
+
+  const functions = {
+    noticas_create_shared_list(caller, { p_id, p_revision, p_ciphertext, p_wrapped_key, p_signature }) {
+      const existing = list(p_id);
+      if (existing) {
+        if (existing.owner_id === caller) return null;
+        throw refusal('23505', 'Shared list already exists');
+      }
+      if (users.has(p_id) || folderHasFiles(p_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared list');
+      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
+      tables.noticas_shared_lists.push({
+        id: p_id, owner_id: caller, epoch: 1, revision: p_revision, generation: generationOf(p_ciphertext), ciphertext: p_ciphertext, rotation_due: false,
+      });
+      tables.noticas_list_members.push({
+        list_id: p_id, user_id: caller, epoch: 1, role: 'owner', wrapped_key: p_wrapped_key, signature: p_signature,
+        accepted_at: new Date(now()).toISOString(), expires_at: null,
+      });
+      return null;
+    },
+    noticas_save_shared_list(caller, { p_id, p_expected_revision, p_new_revision, p_epoch, p_ciphertext }) {
+      const saved = list(p_id);
+      if (!saved || !isEditor(p_id, caller)) throw NOT_ALLOWED;
+      if (saved.revision === p_new_revision) return [];
+      if (saved.revision !== p_expected_revision) return [{ ...saved }];
+      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
+      const generation = generationOf(p_ciphertext);
+      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext });
+      return [];
+    },
+    noticas_invite_to_list(caller, { p_list_id, p_email, p_role }) {
+      const address = String(p_email ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+$/.test(address) || !['editor', 'viewer'].includes(p_role)) throw refusal('22023', 'Invalid invite');
+      const saved = list(p_list_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (tables.noticas_list_members.some(row => row.list_id === p_list_id && emailOf(row.user_id) === address)) throw refusal('23505', 'Already on this list');
+      const open = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.email === address && row.expires_at > now());
+      if (open) open.role = p_role;
+      else {
+        const people = tables.noticas_list_members.filter(row => row.list_id === p_list_id).length
+          + tables.noticas_list_invites.filter(row => row.list_id === p_list_id && row.expires_at > now()).length;
+        if (people >= server.limits.people) throw refusal('NL002', 'List is full');
+        tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.list_id === p_list_id && row.email === address));
+        tables.noticas_list_invites.push({ list_id: p_list_id, email: address, role: p_role, invited_by: caller, accepted_by: null, expires_at: now() + 30 * DAY });
+      }
+      const found = [...users.values()].find(user => user.email === address && user.publicKey);
+      return found ? [{ user_id: found.id, public_key: found.publicKey }] : [];
+    },
+    noticas_add_list_member(caller, { p_list_id, p_user_id, p_epoch, p_role, p_wrapped_key, p_signature }) {
+      const saved = list(p_list_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
+      if (member(p_list_id, p_user_id)) return null;
+      const invites = tables.noticas_list_invites.filter(row => row.list_id === p_list_id && row.expires_at > now()
+        && (row.accepted_by === p_user_id || (!row.accepted_by && row.email === emailOf(p_user_id))));
+      const invite = invites.find(row => row.accepted_by) ?? invites[0];
+      if (!invite || invite.role !== p_role) throw refusal('22023', 'No open invite for that account');
+      const accepted = invite.accepted_by === p_user_id;
+      tables.noticas_list_members.push({
+        list_id: p_list_id, user_id: p_user_id, epoch: saved.epoch, role: invite.role, wrapped_key: p_wrapped_key, signature: p_signature,
+        accepted_at: accepted ? new Date(now()).toISOString() : null, expires_at: accepted ? null : invite.expires_at,
+      });
+      tables.noticas_list_invites.splice(tables.noticas_list_invites.indexOf(invite), 1);
+      return null;
+    },
+    noticas_cancel_list_invite(caller, { p_list_id, p_email }) {
+      if (list(p_list_id)?.owner_id !== caller) throw NOT_ALLOWED;
+      const address = String(p_email ?? '').trim().toLowerCase();
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.list_id === p_list_id && row.email === address));
+      return null;
+    },
+    noticas_respond_to_invite(caller, { p_list_id, p_accept }) {
+      if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');
+      const address = emailOf(caller);
+      const grant = member(p_list_id, caller);
+      const mine = row => row.list_id === p_list_id && (row.accepted_by === caller || (!row.accepted_by && row.email === address));
+      if (!p_accept) {
+        if (grant && !grant.accepted_at) removeMember(grant);
+        tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !mine(row));
+        return null;
+      }
+      if (grant?.accepted_at || tables.noticas_list_invites.some(row => row.list_id === p_list_id && row.accepted_by === caller)) return null;
+      const joined = tables.noticas_list_members.filter(row => row.user_id === caller && row.role !== 'owner' && row.accepted_at).length
+        + tables.noticas_list_invites.filter(row => row.accepted_by === caller && row.expires_at > now()).length;
+      if (joined >= server.limits.joined) throw refusal('NL004', 'Joined list limit reached');
+      if (grant && grant.expires_at > now()) {
+        Object.assign(grant, { accepted_at: new Date(now()).toISOString(), expires_at: null });
+        return null;
+      }
+      const invite = tables.noticas_list_invites.find(row => row.list_id === p_list_id && !row.accepted_by && row.email === address && row.expires_at > now());
+      if (!invite) throw refusal('22023', 'That invite is no longer open');
+      invite.accepted_by = caller;
+      return null;
+    },
+    noticas_leave_list(caller, { p_list_id }) {
+      if (list(p_list_id)?.owner_id === caller) throw refusal('22023', 'The owner deletes the list instead');
+      const grant = member(p_list_id, caller);
+      if (grant) removeMember(grant);
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.list_id === p_list_id && row.accepted_by === caller));
+      return null;
+    },
+    noticas_delete_shared_list(caller, { p_id }) {
+      const saved = list(p_id);
+      if (!saved) return null;
+      if (saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (folderHasFiles(p_id)) throw refusal('NS002', 'This list still has images');
+      tables.noticas_shared_lists.splice(tables.noticas_shared_lists.indexOf(saved), 1);
+      tables.noticas_list_members = tables.noticas_list_members.filter(row => row.list_id !== p_id);
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_id);
+      return null;
+    },
+    noticas_list_owner_signing_key(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      return saved && isMember(p_list_id, caller) ? users.get(saved.owner_id)?.signingPublicKey ?? null : null;
+    },
+    noticas_list_owner_email(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      return saved && isMember(p_list_id, caller) ? emailOf(saved.owner_id) ?? null : null;
+    },
+    noticas_list_invite_sender(caller, { p_list_id }) {
+      const address = emailOf(caller);
+      const invite = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.expires_at > now()
+        && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
+      return invite ? emailOf(invite.invited_by) ?? null : null;
+    },
+    noticas_image_bytes(caller) {
+      const owned = new Set([caller, ...tables.noticas_shared_lists.filter(row => row.owner_id === caller).map(row => row.id)]);
+      return [...files].reduce((sum, [name, file]) => sum + (owned.has(name.split('/')[0]) ? file.bytes.length : 0), 0);
+    },
+    noticas_replace_reminder_schedule(caller, { p_revision, p_reminders }) {
+      server.schedules.set(caller, { revision: p_revision, reminders: p_reminders });
+      return null;
+    },
+  };
+
+  function answer(call, run) {
+    calls.push(call);
+    return Promise.resolve().then(() => {
+      const failed = server.failure?.(call);
+      if (failed) return { data: null, error: failed };
+      try {
+        return { data: run(), error: null };
+      } catch (error) {
+        if (error instanceof Error) throw error;
+        return { data: null, error };
+      }
+    });
+  }
+
+  function query(caller, table) {
+    const filters = [];
+    /** @type {any} */
+    let write = null;
+    let columns = '*';
+    const project = row => columns === '*' ? { ...row } : Object.fromEntries(columns.split(',').map(column => [column.trim(), row[column.trim()]]));
+    const run = () => answer({ caller, table, kind: write?.kind ?? 'select', filters: filters.map(({ column, value }) => [column, value]) }, () => {
+      const rows = tables[table];
+      const matches = row => filters.every(filter => filter.test(row));
+      if (write?.kind === 'insert') {
+        // Only the workspace is written this way, one row for each account.
+        if (table !== 'noticas_workspaces' || write.values.user_id !== caller) throw refusal('42501', 'new row violates row-level security policy');
+        if (rows.some(row => row.user_id === caller)) throw refusal('23505', 'duplicate key value');
+        rows.push({ ...write.values });
+        return [project(write.values)];
+      }
+      if (write?.kind === 'update') {
+        if (table !== 'noticas_workspaces') throw refusal('42501', 'permission denied');
+        const changed = rows.filter(row => readable[table](row, caller) && matches(row));
+        for (const row of changed) Object.assign(row, write.values);
+        return changed.map(project);
+      }
+      return rows.filter(row => readable[table](row, caller) && matches(row)).map(project);
+    });
+    const filter = (column, value, test) => { filters.push({ column, value, test }); return builder; };
+    const builder = {
+      select(names = '*') { columns = names; return builder; },
+      insert(values) { write = { kind: 'insert', values }; return builder; },
+      update(values) { write = { kind: 'update', values }; return builder; },
+      eq: (column, value) => filter(column, value, row => row[column] === value),
+      is: (column, value) => filter(column, value, row => (row[column] ?? null) === value),
+      in: (column, values) => filter(column, values, row => values.includes(row[column])),
+      async maybeSingle() {
+        const { data, error } = await run();
+        return { data: data?.[0] ?? null, error };
+      },
+      then: (resolve, reject) => run().then(resolve, reject),
+    };
+    return builder;
+  }
+
+  function bucket(caller) {
+    const folderOf = name => name.split('/')[0];
+    const canRead = name => folderOf(name) === caller || isMember(folderOf(name), caller);
+    const canChange = name => folderOf(name) === caller || isEditor(folderOf(name), caller);
+    return {
+      upload: (name, blob) => answer({ caller, storage: 'upload', name }, () => null).then(async result => {
+        if (result.error) return result;
+        if (!canChange(name)) return { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
+        if (files.has(name)) return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
+        files.set(name, { bytes: new Uint8Array(await blob.arrayBuffer()), created_at: new Date(now()).toISOString() });
+        return { data: { path: name }, error: null };
+      }),
+      download: name => answer({ caller, storage: 'download', name }, () => {
+        const file = files.get(name);
+        if (!file || !canRead(name)) throw { statusCode: '404', message: 'Object not found' };
+        return new Blob([file.bytes]);
+      }),
+      list: (folder, { limit = 100, offset = 0 } = {}) => answer({ caller, storage: 'list', folder }, () =>
+        [...files].filter(([name]) => folderOf(name) === folder && canRead(name)).sort(([a], [b]) => a < b ? -1 : 1)
+          .slice(offset, offset + limit).map(([name, file]) => ({ name: name.slice(folder.length + 1), created_at: file.created_at }))),
+      remove: names => answer({ caller, storage: 'remove', names }, () => {
+        for (const name of names) if (canChange(name)) files.delete(name);
+        return [];
+      }),
+    };
+  }
+
+  /** The Supabase client of a signed-in account. */
+  server.client = caller => ({
+    from: table => query(caller, table),
+    rpc: (name, args = {}) => answer({ caller, rpc: name, args }, () => {
+      if (!functions[name]) throw new Error(`No function ${name}`);
+      return functions[name](caller, args);
+    }),
+    storage: { from: () => bucket(caller) },
+  });
+
+  /**
+   * A new account with its key pairs, as its own devices hold it once unlocked: `keys` is what the app's
+   * ensureAccountKeyPairs gives.
+   */
+  server.account = async (email = `${crypto.randomUUID()}@example.com`) => {
+    const workspaceKey = await newWorkspaceKey();
+    const [exchange, signature] = await Promise.all([newAccountKeyPair(workspaceKey), newSigningKeyPair(workspaceKey)]);
+    const id = crypto.randomUUID();
+    users.set(id, { id, email, publicKey: exchange.publicKey, signingPublicKey: signature.publicKey });
+    return {
+      id, email, workspaceKey, client: server.client(id),
+      keys: {
+        user: { id, email },
+        publicKey: exchange.publicKey,
+        privateKey: await openAccountPrivateKey(workspaceKey, exchange.publicKey, exchange.privateKey),
+        signingPublicKey: signature.publicKey,
+        signingKey: await openSigningPrivateKey(workspaceKey, signature.publicKey, signature.privateKey),
+      },
+    };
+  };
+
+  return server;
+}

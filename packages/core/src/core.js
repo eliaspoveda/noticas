@@ -5,6 +5,8 @@ export * from './container.js';
 export * from './record-store.js';
 export * from './workspace-crypto.js';
 export * from './shared-list-crypto.js';
+export * from './shared-list.js';
+export * from './shared-list-sync.js';
 export * from './reminders.js';
 export * from './images.js';
 export * from './backup-archive.js';

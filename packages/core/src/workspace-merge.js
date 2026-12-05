@@ -54,7 +54,8 @@ function unchanged(before, after, id) {
   return previous.every((item, i) => !positions.has(item) || (i < previousPosition) === (positions.get(item) < position));
 }
 
-function placeMissing(order, other) {
+// `order` with the items only `other` has put in after the one each follows there.
+export function placeMissing(order, other) {
   const present = new Set(order);
   const result = [...order];
   let anchor;

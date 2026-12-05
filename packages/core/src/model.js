@@ -221,7 +221,7 @@ function toTask(item) {
 }
 
 // Items take the form of the list they land in.
-function fitToList(list, items, now) {
+export function fitToList(list, items, now) {
   for (const item of items) {
     if (isNotesList(list)) toNote(item, now);
     else toTask(item);
@@ -306,6 +306,8 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 2 added images. A version that came before them would refuse a note that is only an image as damaged, and
 // would show the others without their images, so a workspace says it is version 2 while it holds any image and
 // version 1 otherwise: only a workspace with images asks an older Noticas to update. Nothing saved needs converting.
+/** The version of a shared list's own contents, which are saved apart from the workspace. */
+export const SHARED_LIST_VERSION = 1;
 export const WORKSPACE_VERSION = 2;
 const versionOf = workspace => hasImages(workspace) ? 2 : 1;
 
@@ -712,4 +714,16 @@ export function validateState(s) {
       || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
+}
+
+/**
+ * Whether a list and its deletions are valid on their own, as a shared list's contents are checked when they
+ * arrive: by the rules every list follows, with IDs that are distinct within the list.
+ */
+export function validateList(list, trash = []) {
+  const category = uid();
+  return validateState({
+    version: 1, selectedId: null, haptics: true, categories: [{ id: category, name: 'Shared', lists: [list] }],
+    trash: trash.map(entry => ({ ...entry, categoryId: category, listId: list.id })),
+  });
 }

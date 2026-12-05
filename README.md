@@ -121,6 +121,15 @@ A note or task can hold up to ten images. The device shrinks each one to a JPEG 
 - `delete-account` removes the account's files, so deploy it together with the migration.
 - A workspace that holds an image is saved as version 2, which makes builds from before images show Update Noticas instead of misreading it.
 
+### Shared lists
+
+Sharing a list between accounts is being built in phases. The first is in place and nothing uses it yet: the keys and the storage.
+
+- Each account gets a second key pair, for signing, beside the one others encrypt for. `ensureAccountKeyPairs` in `packages/board/src/account-keys.js` adds whichever pair an account lacks; nothing calls it yet.
+- `packages/core/src/shared-list-crypto.js` makes a list's key, encrypts the list with it, and makes and checks the grants that hand that key to the people on the list.
+- The `shared_lists` migration adds the tables, the functions that are the only way to change them, and the storage rules for a shared list's images, which sit in a folder named for the list and count toward its owner's 100 MiB. The limits are functions at the top of the migration. Two are placeholders until they are decided: how many lists one account can join, and the size of a shared list, which `shared-list-crypto.js` repeats.
+- `delete-account` also empties the image folders of the lists an account owns. It works with or without the migration, so the two can be deployed in either order.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

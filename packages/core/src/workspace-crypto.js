@@ -110,45 +110,77 @@ export function newWorkspaceKey() {
 // share: the public key is for anyone, and the private key is sealed with the workspace key, so whatever opens the
 // workspace opens it, and a new password or a recovery code needs no change to it. The public key is authenticated
 // with the private one, so a sealed private key can't be paired with another public key.
-const accountKeyAlgorithm = { name: 'ECDH', namedCurve: 'P-256' };
-const accountKeyContext = publicKey => `noticas.account-key.v1:${publicKey}`;
+//
+// A second pair signs what the account hands out, such as the grant that gives someone a list's key, so the server
+// can't hand out one of its own. It is stored the same way under a context of its own, so neither sealed private
+// key opens as the other.
+const exchangeKeys = {
+  algorithm: { name: 'ECDH', namedCurve: 'P-256' },
+  context: publicKey => `noticas.account-key.v1:${publicKey}`,
+  /** @type {KeyUsage[]} */ privateUsages: ['deriveBits'],
+  /** @type {KeyUsage[]} */ publicUsages: [],
+};
+const signingKeys = {
+  algorithm: { name: 'ECDSA', namedCurve: 'P-256' },
+  context: publicKey => `noticas.signing-key.v1:${publicKey}`,
+  /** @type {KeyUsage[]} */ privateUsages: ['sign'],
+  /** @type {KeyUsage[]} */ publicUsages: ['verify'],
+};
+// Both public keys are an uncompressed P-256 point.
 const publicKeyPattern = /^v1\.([\w-]{87})$/;
 
 /** @param {unknown} value */
 export const isAccountPublicKey = value => typeof value === 'string' && publicKeyPattern.test(value);
 
-/** A new key pair as it is stored with the account. @param {CryptoKey} key the workspace key */
-export async function newAccountKeyPair(key) {
-  const pair = await crypto.subtle.generateKey(accountKeyAlgorithm, true, ['deriveBits']);
+// The device's workspace key only encrypts and decrypts, so the private key is made exportable, its bytes are
+// sealed, and it is imported again for use as a key that can't be exported.
+async function newKeyPair(kind, key) {
+  const pair = await crypto.subtle.generateKey(kind.algorithm, true, [...kind.privateUsages, ...kind.publicUsages]);
   const publicKey = `v1.${base64url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)))}`;
   const secret = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const sealed = await crypto.subtle.encrypt(parameters(iv, accountKeyContext(publicKey)), key, secret);
+    const sealed = await crypto.subtle.encrypt(parameters(iv, kind.context(publicKey)), key, secret);
     return { publicKey, privateKey: `v1.${base64url(iv)}.${base64url(new Uint8Array(sealed))}` };
   } finally {
     secret.fill(0);
   }
 }
 
-/** @param {string} publicKey */
-export function importAccountPublicKey(publicKey) {
-  const match = publicKeyPattern.exec(publicKey);
+function importPublicKey(kind, publicKey) {
+  const match = typeof publicKey === 'string' && publicKeyPattern.exec(publicKey);
   if (!match) throw new Error('Invalid account public key.');
-  return crypto.subtle.importKey('raw', fromBase64url(match[1]), accountKeyAlgorithm, true, []);
+  return crypto.subtle.importKey('raw', fromBase64url(match[1]), kind.algorithm, true, kind.publicUsages);
 }
 
-/** @param {CryptoKey} key the workspace key @param {string} publicKey @param {string} privateKey as stored */
-export async function openAccountPrivateKey(key, publicKey, privateKey) {
-  const match = /^v1\.([\w-]{16})\.([\w-]+)$/.exec(privateKey);
+async function openPrivateKey(kind, key, publicKey, privateKey) {
+  const match = typeof privateKey === 'string' && /^v1\.([\w-]{16})\.([\w-]+)$/.exec(privateKey);
   if (!match || !isAccountPublicKey(publicKey)) throw new Error('Invalid account key pair.');
-  const secret = new Uint8Array(await crypto.subtle.decrypt(parameters(fromBase64url(match[1]), accountKeyContext(publicKey)), key, fromBase64url(match[2])));
+  const secret = new Uint8Array(await crypto.subtle.decrypt(parameters(fromBase64url(match[1]), kind.context(publicKey)), key, fromBase64url(match[2])));
   try {
-    return await crypto.subtle.importKey('pkcs8', secret, accountKeyAlgorithm, false, ['deriveBits']);
+    return await crypto.subtle.importKey('pkcs8', secret, kind.algorithm, false, kind.privateUsages);
   } finally {
     secret.fill(0);
   }
 }
+
+/** A new key pair as it is stored with the account. @param {CryptoKey} key the workspace key */
+export const newAccountKeyPair = key => newKeyPair(exchangeKeys, key);
+
+/** @param {string} publicKey */
+export const importAccountPublicKey = publicKey => importPublicKey(exchangeKeys, publicKey);
+
+/** @param {CryptoKey} key the workspace key @param {string} publicKey @param {string} privateKey as stored */
+export const openAccountPrivateKey = (key, publicKey, privateKey) => openPrivateKey(exchangeKeys, key, publicKey, privateKey);
+
+/** A new signing key pair as it is stored with the account. @param {CryptoKey} key the workspace key */
+export const newSigningKeyPair = key => newKeyPair(signingKeys, key);
+
+/** The key that checks an account's signatures. @param {string} publicKey */
+export const importSigningPublicKey = publicKey => importPublicKey(signingKeys, publicKey);
+
+/** @param {CryptoKey} key the workspace key @param {string} publicKey @param {string} privateKey as stored */
+export const openSigningPrivateKey = (key, publicKey, privateKey) => openPrivateKey(signingKeys, key, publicKey, privateKey);
 
 export function newRecoveryCode() {
   const secret = crypto.getRandomValues(new Uint8Array(32));

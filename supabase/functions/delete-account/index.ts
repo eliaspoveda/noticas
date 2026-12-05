@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { type Admin, removeAccountImages } from './account-images.ts';
 import { signedInRecently } from './recent-sign-in.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -10,24 +11,6 @@ const headers = {
   'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
   'Cache-Control': 'no-store',
 };
-
-// Removes every file in the account's folder of the images bucket.
-async function removeImages(owner: string) {
-  const bucket = admin.storage.from('noticas-images');
-  for (;;) {
-    const { data, error } = await bucket.list(owner, { limit: 1000 });
-    if (error) {
-      console.error('Listing the account images failed', error.message);
-      return false;
-    }
-    if (!data.length) return true;
-    const { error: removeError } = await bucket.remove(data.map(file => `${owner}/${file.name}`));
-    if (removeError) {
-      console.error('Removing the account images failed', removeError.message);
-      return false;
-    }
-  }
-}
 
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -51,13 +34,13 @@ Deno.serve(async request => {
       { status: 403, headers });
   }
 
-  // The account's encrypted images are files, which no cascade reaches, so they go first. If the account's
-  // deletion then fails, the retry finds whatever is left.
-  if (!await removeImages(user.id)) {
+  // The account's encrypted images, and those of the shared lists it owns, are files, which no cascade reaches,
+  // so they go first. If the account's deletion then fails, the retry finds whatever is left.
+  if (!await removeAccountImages(admin as unknown as Admin, user.id)) {
     return Response.json({ error: 'Could not delete the account' }, { status: 500, headers });
   }
 
-  // A hard delete cascades to the encrypted workspace, recovery envelope, and Auth sessions.
+  // A hard delete cascades to the encrypted workspace, recovery envelope, shared lists and Auth sessions.
   const { error } = await admin.auth.admin.deleteUser(user.id, false);
   if (error && error.code !== 'user_not_found') {
     console.error('Account deletion failed', error.code ?? error.status);

@@ -270,6 +270,8 @@ export function createContainer({
     get content() { return record?.content ?? null; },
     get hasRecord() { return Boolean(record); },
     get hasPendingChanges() { return Boolean(record?.pending) && !record.gone; },
+    /** The cloud's copy that the changes waiting to upload started from, or null when nothing waits or it isn't known. */
+    get pendingBase() { return record?.pending ? record.base?.content ?? null : null; },
     /** Whether the contents come from the cloud's row, and not only from what was saved here before it was read. */
     get known() { return Boolean(record?.revision); },
     /** The cloud revision the contents match, or null while there are changes to upload. */
@@ -301,8 +303,8 @@ export function createContainer({
       set({ content, revision, generation, pending: null, sent: null });
       setStatus('synced');
     },
-    /** Resolves once every change made so far is in the store. */
-    flush: () => writes,
+    /** Resolves once every change made so far has been written to the store: with false when the store failed. */
+    flush: () => writes.then(() => !storeFailed),
     /** Forgets this device's record, as when the list has left the board. */
     async remove() {
       stopped = true;

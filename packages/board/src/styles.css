@@ -2493,15 +2493,18 @@ dialog.account-panel-dialog[open].dialog-closing {
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
 .toast-undo { color:var(--accent-text); font-size:var(--text-md); font-weight:600; padding:var(--space-2) var(--space-2); border-radius:0; min-height:36px }
-/* The board warning floats above the lists so it stays in view and never shifts them. */
-body { --storage-warning-bottom:calc(24px + var(--safe-area-bottom)) }
-#storage-warning {
-  position:fixed; z-index:3; bottom:var(--storage-warning-bottom);
-  left:max(16px,env(safe-area-inset-left)); right:max(16px,env(safe-area-inset-right));
-  max-inline-size:560px; margin:0 auto; box-shadow:var(--panel-shadow)
+/* Board notices float in the bottom corner over the lists, so they never shift them, and lists gain room at their end to
+   scroll their last tasks clear (list-scroll.js). One shows at a time: the first in the markup's order of importance. */
+body { --notice-bottom:calc(24px + var(--safe-area-bottom)) }
+#board-notices {
+  position:fixed; z-index:3; bottom:var(--notice-bottom); left:max(var(--board-gutter),env(safe-area-inset-left));
+  display:grid; justify-items:start; max-inline-size:min(560px,calc(100vw - 2 * var(--board-gutter))); pointer-events:none
 }
-body.has-storage-warning > .toast-stack {
-  bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px)
+#board-notices>:not([hidden]) { pointer-events:auto }
+#board-notices>:not([hidden])~:not([hidden]) { display:none }
+#storage-warning:not([hidden]) { box-shadow:var(--panel-shadow) }
+body:has(#board-notices>:not([hidden])) > .toast-stack {
+  bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px)
 }
 /* In the category manager the warning lines up with the title and the categories, a step below the title. */
 #category-manager-warning { margin:var(--space-2) 0 0 }
@@ -2548,14 +2551,12 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 .storage-warning .text-button:hover { background:color-mix(in srgb, currentColor 10%, transparent) }
 .storage-warning button[hidden] { display:none }
-/* Board banners sit above the lists, start at the lists' left edge and fit their message, so the action sits right
-   after the text. Long messages wrap at a readable width, with room above and below each line. Each banner keeps a
-   step below whatever sits above it; the board's own spacing separates the last one from the lists. */
+/* Floating notices fit their message, so the action sits right after the text; long messages wrap within the corner's
+   width, with room above and below each line. A hairline keeps them apart from the tasks they float over. */
 :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
-  display:flex; align-items:center; flex-shrink:0; gap:var(--space-1) var(--space-3);
-  inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--board-gutter)), 760px); box-sizing:border-box;
-  margin:0 var(--board-gutter) var(--space-2); padding-inline:var(--space-3) var(--space-1-5); border-radius:0;
-  font-size:var(--text-sm); line-height:1.4
+  display:flex; align-items:center; gap:var(--space-1) var(--space-3); box-sizing:border-box; max-inline-size:100%;
+  padding-inline:var(--space-3) var(--space-1-5); border-radius:0;
+  outline:1px solid var(--panel-line); outline-offset:-1px; font-size:var(--text-sm); line-height:1.4
 }
 :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
 #sync-notice:not([hidden]) { background:var(--warning); color:var(--warning-ink) }
@@ -2768,7 +2769,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
       calc(var(--list-card-end) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
   }
-  body { --storage-warning-bottom:calc(16px + var(--category-bar-space)) }
+  body { --notice-bottom:calc(16px + var(--category-bar-space)) }
+  /* On phones the corner spans the screen above the category bar. */
+  #board-notices { right:max(var(--board-gutter),env(safe-area-inset-right)); justify-items:stretch; max-inline-size:none }
   .storage-warning:not([hidden]) {
     flex-direction:column; align-items:flex-start; gap:var(--space-3);
     padding:var(--space-4); border-radius:0; font-size:var(--text-md)
@@ -2776,12 +2779,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .storage-warning.can-reload:not([hidden]) { grid-template-columns:minmax(0,1fr); padding:var(--space-4) }
   .storage-warning>.primary-button { align-self:stretch; margin-block-start:var(--space-2); text-align:center }
   .storage-warning.can-reload>.primary-button { grid-column:1 / -1; margin-block-start:var(--space-1) }
-  #storage-warning { max-inline-size:480px }
-  /* A phone banner spans the screen's width: the message first, its action below where the thumb finds it, and the
+  /* A phone notice spans the screen's width: the message first, its action below where the thumb finds it, and the
      dismiss button beside the message. */
   :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
     display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:var(--space-1);
-    inline-size:auto; max-inline-size:none; padding-inline:var(--space-4) 0; font-size:var(--text-md)
+    padding-inline:var(--space-4) 0; font-size:var(--text-md)
   }
   :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>span { grid-column:1; padding-block:var(--space-3) }
   #sync-notice>span { grid-column:1 / -1; padding-inline-end:var(--space-4) }
@@ -2810,7 +2812,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Measured from the bottom of the board, which ends at the category bar. */
     --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
-  body.has-storage-warning { --fab-bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px) }
+  body:has(#board-notices>:not([hidden])) { --fab-bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
   /* With Add task floating and List options beside the tabs, each list's header row is left empty,
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
@@ -2920,7 +2922,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
   .workspace-loading .category-bar>* { visibility:hidden }
-  body:has(.category-bar):not(.has-storage-warning,:has(.add-task-fab)) > .toast-stack,
+  body:has(.category-bar):not(:has(#board-notices>:not([hidden])),:has(.add-task-fab)) > .toast-stack,
   body:has(.category-bar):not(:has(.add-task-fab)) #category-manager .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
 }
 @media(forced-colors:active) {
@@ -3444,14 +3446,13 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 
   /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }
-  /* Banners above the lists take the same step from the top edge and between each other; the board's step then
-     separates the last one from the lists. */
-  :root:not([data-platform="android"]) :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
-    margin-block:var(--sidebar-padding) 0
+  /* Beside the sidebar, the corner starts at the lists' left edge and rests on the same line as the list arrows. */
+  :root:not([data-platform="android"]) body { --notice-bottom:calc(var(--board-bottom-inset) + var(--safe-area-bottom)) }
+  :root:not([data-platform="android"]) #board-notices { --notice-left:var(--sidebar-width) }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] #board-notices { --notice-left:var(--sidebar-collapsed-width) }
+  :root:not([data-platform="android"]) #board-notices {
+    left:calc(var(--notice-left) + var(--board-gutter)); max-inline-size:min(560px,calc(100vw - var(--notice-left) - 2 * var(--board-gutter)))
   }
-  /* The floating warning centres over the board, beside the sidebar. */
-  :root:not([data-platform="android"]) #storage-warning { left:calc(var(--sidebar-width) + 16px) }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] #storage-warning { left:calc(var(--sidebar-collapsed-width) + 16px) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }

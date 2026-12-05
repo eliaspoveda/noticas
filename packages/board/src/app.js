@@ -558,7 +558,6 @@ function refreshStatus() {
     warning.classList.toggle('can-reload', canReload);
     warning.hidden = !message;
   }
-  document.body.classList.toggle('has-storage-warning', Boolean(message && document.querySelector('#storage-warning')));
   document.body.classList.toggle('tab-stale', canReload);
   if (canReload) dragController?.cancel();
   refreshSyncStatus();

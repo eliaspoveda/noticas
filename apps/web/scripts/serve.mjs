@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { androidApk, withApk } from './apk.mjs';
+import { androidApk, readApk, withApk } from './apk.mjs';
 import { resolve, extname, join, sep, basename } from 'node:path';
 import { boardSource, coreSource, favicon, readBoardIndex } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
@@ -15,7 +15,6 @@ if (authPreview) {
 }
 const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
 if (!preview) sharedFiles.set('noticas.apk', androidApk);
-const apkSize = () => stat(androidApk).then(file => file.size, () => null);
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
   if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;
@@ -41,7 +40,7 @@ http.createServer(async (req, res) => {
     let body;
     if (!preview && relative === 'index.html') {
       body = await readBoardIndex();
-      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await apkSize());
+      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await readApk());
     } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });

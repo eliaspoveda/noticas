@@ -330,12 +330,13 @@ a { color:inherit; text-underline-offset:3px }
 .download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; text-decoration:none }
 .download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
 .mouse-hover .download-actions .primary-button:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
-.download-soon { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
+.download-soon,.download-version { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
 /* Phones put the download under the name, at full width, within reach of a thumb. */
 @media (width <= 600px) {
   .download-platform:has(.download-action) { display:grid; grid-template-columns:1fr }
   .download-actions:has(.download-action) { justify-items:stretch }
   .download-actions .download-action { justify-content:center }
+  .download-actions .download-version { justify-self:center }
 }
 @media(forced-colors:active) {
   .download-actions .primary-button { border-color:ButtonText }

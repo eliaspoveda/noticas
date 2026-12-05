@@ -1,8 +1,8 @@
-import { mkdir, cp, rm, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
-import { androidApk, withApk } from './apk.mjs';
+import { androidApk, readApk, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
 const hosted = process.argv.includes('--hosted');
@@ -37,7 +37,7 @@ if (hosted) {
   // The sign-in page's modules; the board's load after signing in, while the service worker stores them.
   const signInModules = await staticImports(`${output}/src`, ['recovery.js', 'theme.js', 'list-width.js', 'auth.js']);
   // The download page offers the Android app when an APK is kept in downloads/; the page learns its size from the shell.
-  const apk = await stat(androidApk).then(file => file.size, () => null);
+  const apk = await readApk();
   if (apk) await cp(androidApk, `${output}/noticas.apk`);
   const html = withApk(preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules), apk)
     .replace('href="./apple-touch-icon.png"', `href="./${icons['apple-touch-icon.png']}"`);

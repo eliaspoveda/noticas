@@ -270,6 +270,7 @@ export const copy = {
     openNoticas: 'Open Noticas',
     comingSoon: 'Coming soon',
     downloadApk: 'Download APK',
+    version: version => `Version ${version}`,
     groups: { mobile: 'Mobile', desktop: 'Desktop' },
     platforms: { android: 'Android', ios: 'iPhone and iPad', windows: 'Windows', linux: 'Linux' },
   },

@@ -96,12 +96,34 @@ export const draggingFiles = event => Boolean(event.dataTransfer?.types.includes
 const dropClass = 'image-drop';
 /** @type {Element | null} */
 let dropMark = null;
-/** Marks where dragged pictures would land; null clears the mark. @param {Element | null} target */
-export function markImageDrop(target) {
-  if (dropMark === target) return;
-  dropMark?.classList.remove(dropClass);
-  dropMark = target;
-  dropMark?.classList.add(dropClass);
+/** @type {HTMLElement | null} */
+let dropLabel = null;
+/**
+ * Marks where dragged pictures would land, with a label saying what dropping them there does; null clears the mark.
+ * The label sits on the outline's top edge and moves nothing on the page.
+ * @param {Element | null} target @param {string} [label]
+ */
+export function markImageDrop(target, label = '') {
+  if (dropMark !== target) {
+    dropMark?.classList.remove(dropClass);
+    dropMark = target;
+    dropMark?.classList.add(dropClass);
+  }
+  if (!target || !label) {
+    dropLabel?.remove();
+    dropLabel = null;
+    return;
+  }
+  if (!dropLabel) {
+    dropLabel = document.createElement('div');
+    dropLabel.className = 'image-drop-label';
+    dropLabel.setAttribute('aria-hidden', 'true');
+    document.body.append(dropLabel);
+  }
+  if (dropLabel.textContent !== label) dropLabel.textContent = label;
+  const rect = target.getBoundingClientRect();
+  dropLabel.style.top = `${Math.max(4, rect.top - dropLabel.offsetHeight / 2)}px`;
+  dropLabel.style.left = `${Math.max(4, rect.left + 12)}px`;
 }
 
 /**

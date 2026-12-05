@@ -2503,6 +2503,13 @@ body { --notice-bottom:calc(24px + var(--safe-area-bottom)) }
 #board-notices>:not([hidden]) { pointer-events:auto }
 #board-notices>:not([hidden])~:not([hidden]) { display:none }
 #storage-warning:not([hidden]) { box-shadow:var(--panel-shadow) }
+/* A notice slides up into the corner once when it comes on screen (notice-entry.js); without motion it just appears. */
+@media(prefers-reduced-motion:no-preference) {
+  #board-notices>.notice-entering { animation:notice-enter var(--duration-slow) var(--ease) }
+}
+@keyframes notice-enter {
+  from { opacity:0; translate:0 12px }
+}
 body:has(#board-notices>:not([hidden])) > .toast-stack {
   bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px)
 }

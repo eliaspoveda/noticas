@@ -60,6 +60,7 @@ import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
 import { addImageFiles, closeImageViewer, imageFiles, imagesHTML, pickImages, showImageViewer, showImages } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
+import { createNoticeEntry } from './notice-entry.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -539,7 +540,10 @@ function refreshLoading() {
   const text = app.querySelector('.board-loading');
   if (text && text.textContent !== status) text.textContent = status;
 }
+// Slides in the floating notice when a different one comes on screen.
+const noticesChanged = createNoticeEntry({ container: () => app.querySelector('#board-notices') });
 function refreshStatus() {
+  noticesChanged();
   refreshLoading();
   const conflict = (storageError || sync?.error || '') === STORAGE_CONFLICT;
   if (conflict && !otherTabUnreadable) scheduleCatchUp();
@@ -574,6 +578,7 @@ function refreshStatus() {
   }
 }
 function refreshRecoveryReminder() {
+  noticesChanged();
   if (!sync) return;
   const reminder = app.querySelector('#recovery-reminder');
   if (reminder && reminder.hidden === showingRecoveryReminder) reminder.hidden = !showingRecoveryReminder;
@@ -589,6 +594,7 @@ function hideRecoveryReminder() {
 let releaseDismissed = false;
 const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && sync?.status.mode !== 'update';
 function refreshReleaseNotice() {
+  noticesChanged();
   const notice = app.querySelector('#release-notice');
   const show = showingReleaseNotice();
   if (notice && notice.hidden === show) notice.hidden = !show;
@@ -615,6 +621,7 @@ function reloadForRelease() {
 }
 // One banner at a time: the recovery code reminder goes first, then a new version.
 function refreshNotificationPrompt() {
+  noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
   const show = !android && !showingRecoveryReminder && !showingReleaseNotice() && notificationPromptDue({ state, owner: account.id });
@@ -627,6 +634,7 @@ function hideNotificationPrompt() {
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
 function refreshSyncStatus() {
+  noticesChanged();
   if (!sync) return;
   const { mode, label, detail } = sync.status;
   const needsReview = mode === 'conflict';

@@ -162,6 +162,7 @@ function mergeTrash(groups) {
  *   sync: any, client: any, owner: string, store: import('./record-store.js').RecordStore,
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
+ *   leaves?: boolean,
  *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
@@ -170,9 +171,10 @@ function mergeTrash(groups) {
  * then takes `board()` again. `notice` hands over what the person should be told. `images`, where pictures are kept
  * as files, copies a list's pictures into the list's folder (`copy(items, sharedId)`), empties that folder
  * (`empty(sharedId)`) and says whether the folder has every picture this device still owes it (`ready(sharedId)`):
- * a list's contents are uploaded only once it has.
+ * a list's contents are uploaded only once it has. `leaves` is whether a list that is gone for this account leaves
+ * the board here, with a recovery copy and a notice: the command line, which can show neither, leaves that to the apps.
  */
-export function createSharedLists({ sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null }) {
+export function createSharedLists({ sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null, leaves = true }) {
   /**
    * Each shared list on the board. `shown` is the contents the app's board was last made from, or null when the
    * list was shown as unavailable; `behind` says the list has moved on since.
@@ -493,7 +495,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   function gone(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
-    if (!entry || !pointer || held.has(sharedId) || awaited.has(sharedId)) return;
+    if (!leaves || !entry || !pointer || held.has(sharedId) || awaited.has(sharedId)) return;
     const content = entry.container.content;
     const kept = content ? keepRecovery(content.name ?? pointer.name, content) : false;
     if (content && !kept) return;

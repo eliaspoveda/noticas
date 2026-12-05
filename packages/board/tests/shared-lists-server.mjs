@@ -289,6 +289,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
     users.set(id, { id, email, publicKey: exchange.publicKey, signingPublicKey: signature.publicKey });
     return {
       id, email, workspaceKey, client: server.client(id),
+      // The key pairs as the account's auth metadata holds them, sealed with the workspace key.
+      metadata: {
+        noticas_public_key: exchange.publicKey, noticas_private_key: exchange.privateKey,
+        noticas_signing_public_key: signature.publicKey, noticas_signing_private_key: signature.privateKey,
+      },
       keys: {
         user: { id, email },
         publicKey: exchange.publicKey,

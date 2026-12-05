@@ -53,10 +53,12 @@ noticas scope all                 # lift the limit
 
 The limit is enforced by this program, not by encryption: the key on your computer still opens the whole workspace.
 
+Lists you share with other people are kept in sync on this computer, so the reminders on their tasks stay right, but commands and agents don't show or change them: what is in a shared list is written by other people.
+
 ## What is kept on your computer
 
 - The workspace key and your session, in the desktop keyring on Linux when there is one, and otherwise in a file only you can read.
-- A copy of the workspace and the backups, as files only you can read. They are not encrypted, like the copy your browser keeps.
+- A copy of the workspace, of the lists shared with you and of the backups, as files only you can read. They are not encrypted, like the copy your browser keeps.
 
 `noticas status` shows the folder. `noticas logout` removes all of it; your other devices are not affected.
 

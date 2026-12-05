@@ -2298,12 +2298,10 @@ dialog.account-panel-dialog[open].dialog-closing {
   }
   /* On Android the sheet waits below the screen until the keyboard starts to open, then rides up with it. */
   #task-screen.task-sheet[open].task-sheet-awaiting-keyboard > .task-screen-surface { transform:translateY(100%); transition:none }
-  /* The saved-task page slides in from the side like the other full-screen pages, and back out. */
-  #task-screen.task-sheet-full > .task-screen-surface {
-    transform:translateX(100%); transition-timing-function:cubic-bezier(.4,0,1,1)
-  }
+  /* The saved-task page doesn't slide: it grows out of its row and back into it (card-page-motion.js). */
+  #task-screen.task-sheet-full > .task-screen-surface { transform:none; transition:none }
   @starting-style {
-    #task-screen.task-sheet-full[open]:not(.task-screen-closing) > .task-screen-surface { transform:translateX(100%) }
+    #task-screen.task-sheet-full[open]:not(.task-screen-closing) > .task-screen-surface { transform:none }
   }
   #task-screen.task-sheet[open] { transition:background-color var(--duration-slow) var(--ease) }
   #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:var(--duration-medium); transition-timing-function:ease-in }
@@ -3387,45 +3385,45 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .note-screen-body { padding-inline:var(--space-5) }
 }
 
-/* A note's page opens out of its card and closes back into it (note-screen.js). The card's face and the page's are
-   kept to scale and cut off at the edge of the shape that grows between them, rather than stretched to fit it. One
-   face fades out before the other fades in, over a fill that turns from the card's colour to the page's, so the
-   shape is always solid and its text never doubles. Closing is quicker and gathers speed toward the card. The board
-   dims behind in step. */
-:root { --note-page-duration:380ms; --note-page-ease:cubic-bezier(.2,0,0,1) }
-:root.note-page-closing { --note-page-duration:300ms; --note-page-ease:cubic-bezier(.3,0,.1,1) }
-.note-page-moving::view-transition-group(note-page),
-.note-page-moving::view-transition-group(root),
-.note-page-moving::view-transition-old(root),.note-page-moving::view-transition-new(root) {
-  animation-duration:var(--note-page-duration); animation-timing-function:var(--note-page-ease)
+/* A saved note's or task's page opens out of its card and closes back into it (card-page-motion.js). The card's face
+   and the page's are kept to scale and cut off at the edge of the shape that grows between them, rather than
+   stretched to fit it. One face fades out before the other fades in, over a fill that turns from the card's colour to
+   the page's, so the shape is always solid and its text never doubles. Closing is quicker and gathers speed toward
+   the card. Behind a note's page the board dims in step. */
+:root { --card-page-duration:380ms; --card-page-ease:cubic-bezier(.2,0,0,1) }
+:root.card-page-closing { --card-page-duration:300ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+.card-page-moving::view-transition-group(card-page),
+.card-page-moving::view-transition-group(root),
+.card-page-moving::view-transition-old(root),.card-page-moving::view-transition-new(root) {
+  animation-duration:var(--card-page-duration); animation-timing-function:var(--card-page-ease)
 }
-.note-page-moving::view-transition-group(note-page) { overflow:clip }
-.note-page-moving::view-transition-image-pair(note-page) {
-  animation:note-page-fill var(--note-page-duration) var(--note-page-ease) both
+.card-page-moving::view-transition-group(card-page) { overflow:clip }
+.card-page-moving::view-transition-image-pair(card-page) {
+  animation:card-page-fill var(--card-page-duration) var(--card-page-ease) both
 }
-.note-page-moving::view-transition-old(note-page) {
-  animation:note-page-out calc(var(--note-page-duration) * .25) linear both
+.card-page-moving::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .25) linear both
 }
-.note-page-moving::view-transition-new(note-page) {
-  animation:note-page-in calc(var(--note-page-duration) * .4) ease-out calc(var(--note-page-duration) * .2) both
+.card-page-moving::view-transition-new(card-page) {
+  animation:card-page-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
 }
-.note-page-moving.note-page-closing::view-transition-old(note-page) {
-  animation:note-page-out calc(var(--note-page-duration) * .3) ease-in both
+.card-page-moving.card-page-closing::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .3) ease-in both
 }
-.note-page-moving.note-page-closing::view-transition-new(note-page) {
-  animation:note-page-in calc(var(--note-page-duration) * .35) ease-out calc(var(--note-page-duration) * .2) both
+.card-page-moving.card-page-closing::view-transition-new(card-page) {
+  animation:card-page-in calc(var(--card-page-duration) * .35) ease-out calc(var(--card-page-duration) * .2) both
 }
 /* With no card to come from or go to, the page rises into place and sinks away. */
-.note-page-moving::view-transition-new(note-page):only-child {
-  animation:note-page-rise var(--note-page-duration) var(--note-page-ease) both
+.card-page-moving::view-transition-new(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
 }
-.note-page-moving::view-transition-old(note-page):only-child {
-  animation:note-page-rise var(--note-page-duration) var(--note-page-ease) reverse both
+.card-page-moving::view-transition-old(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
 }
-@keyframes note-page-fill { from { background-color:var(--note-page-from) } to { background-color:var(--note-page-to) } }
-@keyframes note-page-out { to { opacity:0 } }
-@keyframes note-page-in { from { opacity:0 } }
-@keyframes note-page-rise { from { opacity:0; translate:0 32px } }
+@keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
+@keyframes card-page-out { to { opacity:0 } }
+@keyframes card-page-in { from { opacity:0 } }
+@keyframes card-page-rise { from { opacity:0; translate:0 32px } }
 
 /* The New list page asks whether the list holds tasks or notes. */
 .list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }

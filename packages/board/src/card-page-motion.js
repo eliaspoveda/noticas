@@ -1,0 +1,80 @@
+// A saved note or task opens as a page that grows out of its card on the board and shrinks back into it, the card's
+// face fading into the page's as they change shape, so the two read as one thing (styles.css times it). A page with
+// no card on screen, such as one for something being deleted, rises into place and sinks away instead.
+import { reduce } from './board-motion.js';
+
+const MOVING = 'card-page';
+// Tidies up after the motion under way, if there is one, so it can't undo a newer one as it ends.
+/** @type {(() => void) | null} */
+let endMoving = null;
+
+/** @param {Element | null | undefined} element */
+export function onScreen(element) {
+  if (!element?.isConnected) return null;
+  const box = element.getBoundingClientRect();
+  return box.width && box.height && box.bottom > 0 && box.top < innerHeight ? element : null;
+}
+
+/**
+ * Runs `update`, which opens or closes a page, as one motion from `from`, as it is now, to what `to` finds once
+ * the update is done. Either may be missing, and then the other comes or goes on its own. `under` is the card left
+ * under the page, hidden while the page moves so the board doesn't show a second copy of it fading in or out.
+ * @param {() => void} update @param {Element | null} from @param {() => Element | null} to
+ * @param {{ closing: boolean, under: () => Element | null }} options
+ */
+export function moveCardPage(update, from, to, { closing, under }) {
+  if (!document.startViewTransition || reduce.matches) {
+    update();
+    return;
+  }
+  endMoving?.();
+  const root = document.documentElement;
+  /** @type {Set<HTMLElement>} */
+  const touched = new Set();
+  let ended = false;
+  // A motion overtaken before its update ran still makes its change, but leaves nothing styled behind.
+  const style = (element, property, value) => {
+    if (!element || ended) return;
+    element.style[property] = value;
+    touched.add(element);
+  };
+  // The colour a thing shows on: its own background, or else the nearest one behind it, as a task's row shows its list's.
+  const fill = element => {
+    for (let at = element; at; at = at.parentElement) {
+      const colour = getComputedStyle(at).backgroundColor;
+      if (colour !== 'rgba(0, 0, 0, 0)' && colour !== 'transparent') return colour;
+    }
+    return 'transparent';
+  };
+  const fromFill = fill(from);
+  style(from, 'viewTransitionName', MOVING);
+  if (closing) style(under(), 'visibility', 'hidden');
+  root.classList.add('card-page-moving');
+  root.classList.toggle('card-page-closing', closing);
+  const transition = document.startViewTransition(() => {
+    style(from, 'viewTransitionName', '');
+    update();
+    const end = to();
+    style(end, 'viewTransitionName', MOVING);
+    // The card hidden under the page is the one it goes back into, unless the board drew it afresh.
+    if (closing) style(end, 'visibility', '');
+    if (!closing) style(under(), 'visibility', 'hidden');
+    // Between the card's face going and the page's coming, the shape is filled with their colours, one turning into
+    // the other. A page with nothing to grow from has no fill.
+    if (ended) return;
+    root.style.setProperty('--card-page-from', from && end ? fromFill : 'transparent');
+    root.style.setProperty('--card-page-to', from && end ? fill(end) : 'transparent');
+  });
+  void transition.ready.catch(() => {});
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    if (endMoving === finish) endMoving = null;
+    for (const element of touched) element.style.viewTransitionName = element.style.visibility = '';
+    root.classList.remove('card-page-moving', 'card-page-closing');
+    root.style.removeProperty('--card-page-from');
+    root.style.removeProperty('--card-page-to');
+  };
+  endMoving = finish;
+  void transition.finished.then(finish, finish);
+}

@@ -3266,8 +3266,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* With no title, the text is what names the note, so it takes the title's ink. */
 .note .task-title>.note-text { margin-block-start:0; color:var(--ink) }
-/* A note shows the start of its text; the editor shows all of it. Desktop sets the text smaller and tighter, so it
-   shows more lines to give a long note about the height it has on a phone. */
+/* A note shows the start of its text, and a task the start of its description; the editor shows all of it. Desktop
+   sets the text smaller and tighter, so it shows more lines to give a long one about the height it has on a phone. */
 .note-text-lines {
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--note-text-lines,6); overflow:hidden;
   position:relative; z-index:1; pointer-events:none

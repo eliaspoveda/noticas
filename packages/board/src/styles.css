@@ -1238,6 +1238,9 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
+/* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
+   place as the draft grows above it, scrolling the draft's fields back out of view. */
+.list-body:has(.task-draft) { overflow-anchor:none }
 .list-head {
   --task-highlight-inset:var(--space-1-5);
   --task-highlight-block-padding:var(--space-2);

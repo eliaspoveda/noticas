@@ -1,5 +1,5 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
-import { encodeWorkspaceData, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { isReminder, nextReminder, reminderValue } from './reminders.js';
 
 export const uid = () => crypto.randomUUID();
@@ -230,7 +230,16 @@ const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
 const MAX_TASKS_PER_WORKSPACE = 2000;
-export const TRASH_LIMIT = 20;
+// The trash keeps what was deleted for TRASH_DAYS, as Google Keep and Drive do, up to the last TRASH_LIMIT deletions.
+// Deleted things are kept whole inside the workspace, so they also give way, oldest first, when the workspace would
+// otherwise pass its size limit: the trash never stops a change to what is still in use.
+export const TRASH_LIMIT = 200;
+export const TRASH_DAYS = 30;
+const TRASH_KEPT_MS = TRASH_DAYS * 24 * 60 * 60 * 1000;
+const encoder = new TextEncoder();
+
+/** Whether a deletion is older than the trash keeps. Entries saved before deletions had a time stay until pushed out. */
+export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= now - TRASH_KEPT_MS;
 
 export function workspaceCountError(workspace) {
   if (!Array.isArray(workspace?.categories)) return '';
@@ -255,6 +264,30 @@ export function assertWorkspaceLimits(workspace) {
   const message = workspaceCountError(workspace);
   if (message) throw new WorkspaceLimitError(message);
   encodeWorkspaceData(serializeBackup(workspace));
+}
+
+/**
+ * Drops from the trash what it no longer keeps, oldest first: deletions older than TRASH_DAYS, any before the last
+ * TRASH_LIMIT, and as many more as it takes for the workspace to fit its size limit. Then checks the workspace's
+ * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped.
+ */
+export function fitWorkspaceLimits(workspace, now = Date.now()) {
+  const kept = workspace.trash.filter(entry => !trashExpired(entry, now)).slice(-TRASH_LIMIT);
+  if (kept.length !== workspace.trash.length) workspace.trash = kept;
+  for (;;) {
+    try { return assertWorkspaceLimits(workspace); }
+    catch (error) {
+      if (!(error instanceof WorkspaceLimitError) || error.message !== WORKSPACE_SIZE_ERROR || !workspace.trash.length) throw error;
+    }
+    // Measuring the whole workspace again for each entry would be slow, so drop as many as the excess suggests,
+    // then measure again.
+    let excess = encoder.encode(serializeBackup(workspace)).byteLength - MAX_WORKSPACE_BYTES, dropped = 0;
+    while (dropped < workspace.trash.length && (dropped === 0 || excess > 0)) {
+      excess -= encoder.encode(JSON.stringify(workspace.trash[dropped])).byteLength + 1;
+      dropped++;
+    }
+    workspace.trash = workspace.trash.slice(dropped);
+  }
 }
 
 // The version of the workspace's shape. See NewerWorkspaceError for when it has to rise.
@@ -360,8 +393,7 @@ export function transition(current, action) {
   function remove(kind, items, entity, parent = {}) {
     const index = items.indexOf(entity);
     items.splice(index, 1);
-    trash.push({ kind, entity, index, ...parent });
-    if (trash.length > TRASH_LIMIT) trash.shift();
+    trash.push({ kind, entity, index, ...parent, deleted: now });
     return index;
   }
 
@@ -593,7 +625,7 @@ export function transition(current, action) {
     case 'haptics': state.haptics = Boolean(action.enabled); break;
     default: throw new Error(`Unknown action: ${action.type}`);
   }
-  assertWorkspaceLimits(state);
+  fitWorkspaceLimits(state, now);
   return state;
 }
 // Validate stored content before it can reach the interface.
@@ -614,7 +646,7 @@ export function validateState(s) {
   if (!s || s.version !== WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
   for (const t of s.trash) {
-    if (!t || !Number.isInteger(t.index) || t.index < 0) return false;
+    if (!t || !Number.isInteger(t.index) || t.index < 0 || !stamp(t.deleted)) return false;
     if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity, true) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
       || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }

@@ -272,7 +272,7 @@ export const copy = {
     downloadApk: 'Download APK',
     version: version => `Version ${version}`,
     groups: { mobile: 'Mobile', desktop: 'Desktop' },
-    platforms: { android: 'Android', ios: 'iPhone and iPad', windows: 'Windows', linux: 'Linux' },
+    platforms: { android: 'Android', ios: 'iPhone and iPad', macos: 'macOS', windows: 'Windows', linux: 'Linux' },
   },
   signIn: 'Sign in', signingIn: 'Signing in…',
   email: 'Email', password: 'Password', signInRejected: 'Sign-in failed. Check your email and password.',

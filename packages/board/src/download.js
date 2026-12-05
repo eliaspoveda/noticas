@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 // APK once the build puts one beside the site, and learns its size and version from the noticas-apk meta tags.
 const groups = [
   { id: 'mobile', platforms: [{ id: 'android', icon: 'android' }, { id: 'ios', icon: 'apple' }] },
-  { id: 'desktop', platforms: [{ id: 'linux', icon: 'linux' }, { id: 'windows', icon: 'windows' }] },
+  { id: 'desktop', platforms: [{ id: 'linux', icon: 'linux' }, { id: 'macos', icon: 'apple' }, { id: 'windows', icon: 'windows' }] },
 ];
 
 export const isDownloadPage = () => /^\/download\/?$/.test(location.pathname);

@@ -214,9 +214,9 @@
 * { box-sizing:border-box }
 body { margin:0 }
 button,input,textarea { font:inherit }
-/* Labels too: a tap on a Settings switch or choice is a tap on its label, which Android's WebView would otherwise flash
-   with its own tint. */
-button,a,input,textarea,label { -webkit-tap-highlight-color:transparent }
+/* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,
+   which opens on a tap anywhere on it. The app shows its own response to a tap, so the tint is off everywhere. */
+:root { -webkit-tap-highlight-color:transparent }
 button {
   display:inline-flex;
   align-items:center;
@@ -1422,7 +1422,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
   min-height:40px; padding:var(--space-1-5) calc(var(--list-inset) + 1px); list-style:none;
-  color:var(--task-ink); font-size:var(--text-md); cursor:pointer; -webkit-tap-highlight-color:transparent
+  color:var(--task-ink); font-size:var(--text-md); cursor:pointer
 }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
@@ -3355,7 +3355,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 
 /* The note editor is a dialog on wide screens and a full page on phones. */
 #note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden }
-#note-screen[open] { display:flex; flex-direction:column }
+/* It moves in from its card, or rises into place, as it opens (note-screen.js), in place of the usual dialog motion. */
+#note-screen[open] { display:flex; flex-direction:column; animation:none }
 .note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
 .note-screen-surface>header { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3) }
 .note-screen-list {
@@ -3379,7 +3380,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
     max-width:none; max-height:none; margin:0; border:0; background:var(--paper); box-shadow:none
   }
-  #note-screen[open] { animation:none }
   .note-screen-surface { max-height:none; padding-block-start:env(safe-area-inset-top) }
   .note-screen-surface>header .icon-button { width:48px; height:48px; flex:none }
   .note-screen-body { padding-inline:var(--space-5) }

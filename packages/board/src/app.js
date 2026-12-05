@@ -2352,7 +2352,7 @@ function addTask(listId) {
       refreshSortedTaskCards(listId);
       markAddedTasks([id, ...children.map(child => child.id)]);
       const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
-      // Enter saves the task and starts the next one, as it does for subtasks and on phones.
+      // Enter saves the task and starts the next one, as it does for subtasks.
       if (submit) addTask(listId);
       else if (escape) focusQuietly(saved);
       else if (focus) saved?.focus({ preventScroll: true });
@@ -2988,28 +2988,18 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill), note: noteDraft,
-    create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft,
+    create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
       const added = noteDraft ? { title: fields.title, details: fields.details } : fields;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
-      // A task saved as the sheet closes sounds once the board is back and the task pops, in onClose.
-      if (keepOpen) { pulse('confirm'); playSound('add'); }
+      // The task sounds once the board is back and it pops, in onClose.
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
-      if (keepOpen) {
-        // Show each new task on the board behind the sheet.
-        renderApp();
-        const added = app.querySelector(`[data-task="${id}"]`);
-        if (added) {
-          revealTask(added);
-          markAddedTasks([id]);
-        }
-      }
       return true;
     }),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },

@@ -2426,6 +2426,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
+.settings-value[data-nearly-full] { color:var(--danger) }
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
 .settings-value>.theme-swatch:first-of-type { margin-inline-start:var(--space-1) }
 /* A tiny theme card: the theme's background with its accent and text colours as two lines. */

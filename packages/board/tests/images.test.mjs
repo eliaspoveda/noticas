@@ -207,3 +207,38 @@ test('a new task or note goes first unless it names the one it goes before or as
   add('unknown', { before: 'no-such-task' });
   assert.equal(ids()[0], 'unknown');
 });
+
+test('Settings shows image storage in megabytes, and the usage a device learns is kept for next time', async () => {
+  const { phrases } = await import('../src/text.js');
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const { IMAGE_QUOTA_BYTES, IMAGE_NEARLY_FULL_BYTES } = await import('../src/core.js');
+  const MB = 1024 * 1024;
+  assert.equal(phrases.imageUsage(0, IMAGE_QUOTA_BYTES), '0 MB of 100 MB');
+  assert.equal(phrases.imageUsage(20_000, IMAGE_QUOTA_BYTES), '0.1 MB of 100 MB');
+  assert.equal(phrases.imageUsage(3.46 * MB, IMAGE_QUOTA_BYTES), '3.5 MB of 100 MB');
+  assert.equal(phrases.imageUsage(34.4 * MB, IMAGE_QUOTA_BYTES), '34 MB of 100 MB');
+
+  const kept = new Map();
+  const storage = /** @type {Storage} */ (/** @type {unknown} */ ({
+    getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key),
+  }));
+  let used = 12 * MB, online = true;
+  const files = /** @type {any} */ ({ usage: async () => used });
+  const library = () => createImageLibrary({ owner: 'a', files, workspace: () => exampleWorkspace(), storage, online: () => online });
+  assert.equal(library().lastUsage(), null);
+  assert.equal(await library().usage(), 12 * MB);
+  online = false;
+  assert.equal(await library().usage(), null);
+  assert.equal(library().lastUsage(), 12 * MB);
+  assert.equal(createImageLibrary({ owner: 'a', workspace: () => exampleWorkspace(), storage }).synced, false);
+
+  // Dropping below the mark lets a later climb past it be told again.
+  kept.set('noticas.account.a.images-nearly-full', '1');
+  online = true;
+  used = IMAGE_NEARLY_FULL_BYTES + 1;
+  await library().usage();
+  assert.equal(kept.get('noticas.account.a.images-nearly-full'), '1');
+  used = IMAGE_NEARLY_FULL_BYTES - 1;
+  await library().usage();
+  assert.equal(kept.has('noticas.account.a.images-nearly-full'), false);
+});

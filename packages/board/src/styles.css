@@ -1853,7 +1853,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 .list-head>.task-add-button { color:var(--highlight) }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
-.task :is(h3,p) a { color:inherit; text-decoration:underline }
+.task :is(h3,p) a { color:inherit; text-decoration:none }
 /* A link reads as the text around it, with a link icon before its first character to say it opens a page. */
 .task :is(h3,p) a>svg { width:1em; height:1em; stroke-width:2; vertical-align:-0.15em; margin-inline-end:0.3em }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
@@ -2776,7 +2776,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
   }
-  :root:not([data-platform="android"]) .task :is(h3,p) a { text-decoration:none }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }

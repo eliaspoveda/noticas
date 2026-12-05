@@ -335,6 +335,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   function remove(image) {
     const index = current.findIndex(item => item.id === image.id);
     if (index < 0 || !set(current.filter(item => item.id !== image.id))) return false;
+    playSound('imageRemove');
     removed = { image, index, timer: setTimeout(() => {
       const hadFocus = tiles.contains(document.activeElement);
       forgetRemoved();

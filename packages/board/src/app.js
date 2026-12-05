@@ -2577,6 +2577,7 @@ function addTask(listId) {
       pictures = pictures.filter(image => image.id !== removeButton.dataset.removeImage);
       renderPictures();
       announce(t.imageRemoved);
+      playSound('imageRemove');
       titleInput.focus({ preventScroll: true });
       return;
     }
@@ -3589,6 +3590,7 @@ function removeCardImage(categoryId, listId, taskId, imageId) {
   if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.filter(image => image.id !== imageId) },
     { render: false, message: t.imageRemoved, banner })) return false;
   refreshCardImages(taskId, locate());
+  playSound('imageRemove');
   sync?.wake();
   return true;
 }

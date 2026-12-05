@@ -58,7 +58,7 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
-import { addImageFiles, closeImageViewer, imageFiles, imagesHTML, pickImages, showImageViewer, showImages } from './image-views.js';
+import { addImageFiles, closeImageViewer, draggingFiles, imageFiles, imagesHTML, markImageDrop, pickImages, showImageViewer, showImages } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
 
@@ -3508,6 +3508,50 @@ document.addEventListener('paste', event => {
   if (draft) void addImagesToNewNote(card, files);
   else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
 });
+
+// Pictures dragged in from a file manager are added to the note or task they are dropped on; dropped elsewhere on a
+// notes list, they make a new note. The task and note editors take their own drops. A drop anywhere else does
+// nothing, instead of the browser opening the file in place of Noticas.
+function imageDropTarget(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target?.closest('#app')) return null;
+  const card = target.closest('[data-task]:not([data-parent-task])');
+  if (card) return card.closest('.task-draft') ? null : card;
+  // A new note redraws its list, which would end an edit open on the board.
+  return activeInlineEdit ? null : target.closest('.list[data-kind="notes"]');
+}
+
+document.addEventListener('dragover', event => {
+  if (!draggingFiles(event) || event.defaultPrevented) return;
+  event.preventDefault();
+  const target = imageDropTarget(event);
+  /** @type {DataTransfer} */ (event.dataTransfer).dropEffect = target ? 'copy' : 'none';
+  markImageDrop(target);
+});
+document.addEventListener('dragleave', event => {
+  // Leaving the window, not moving between elements inside it.
+  if (!event.relatedTarget) markImageDrop(null);
+});
+document.addEventListener('dragend', () => markImageDrop(null));
+document.addEventListener('drop', event => {
+  if (!draggingFiles(event) || event.defaultPrevented) return;
+  event.preventDefault();
+  markImageDrop(null);
+  const target = imageDropTarget(event);
+  if (!target) return;
+  const files = imageFiles(event.dataTransfer);
+  if (!files.length) showActionError(t.imageUnreadable);
+  else if (target.matches('.list')) void addImageNote(target.dataset.list, files);
+  else void addImagesTo(state.selectedId, target.dataset.listId, target.dataset.task, files);
+});
+
+async function addImageNote(listId, files) {
+  const categoryId = state.selectedId;
+  const result = await addImageFiles(images, files);
+  if (result.error) showActionError(result.error);
+  if (!result.added) return;
+  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title: '', details: '', images: result.images }, { message: t.noteAdded })) sync?.wake();
+}
 
 async function addImagesToNewNote(card, files) {
   const categoryId = state.selectedId;

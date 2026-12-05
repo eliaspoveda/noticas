@@ -3557,3 +3557,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .note .task-title>.note-text:has(>.note-text-lines:empty) { flex:1; min-block-size:var(--task-title-line-height) }
 .note-screen-body>.image-field-images { flex:none; margin-block-end:var(--space-4); cursor:default }
 .note-screen-body>.image-field-images .image-tile { width:120px; height:120px }
+/* Where pictures dragged in from a file manager would land. */
+.image-drop { outline:2px dashed var(--focus); outline-offset:-2px }
+.task.image-drop { outline-offset:2px }

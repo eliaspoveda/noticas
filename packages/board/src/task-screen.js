@@ -1,4 +1,4 @@
-import { parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
@@ -61,7 +61,7 @@ export function showTaskScreen({
     : isDraft ? listPicker : ''}
         <div class="task-screen-title">
           ${noteDraft ? '' : taskCheckHTML(isDraft ? null : task)}
-          <textarea name="title" aria-label="Title" rows="1" maxlength="300" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
+          <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
         </div>
         <label class="task-screen-details">
           ${noteDraft ? '' : icon('notes')}
@@ -76,7 +76,7 @@ export function showTaskScreen({
           </button>
           <label class="task-screen-subtask-draft" hidden>
             ${taskCheckHTML()}
-            <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="300" enterkeyhint="done"></textarea>
+            <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="done"></textarea>
           </label>
         </div>
         <span class="sr-only" data-title-error role="status"></span>
@@ -201,7 +201,7 @@ export function showTaskScreen({
     row.dataset.taskId = subtask.id;
     // Subtasks of a new task can't be completed before it's saved.
     row.innerHTML = `${taskCheckHTML(spareSubtask ? undefined : subtask)}
-      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>
+      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>
       ${reorderHandleHTML(subtask.title || t.subtaskTitle, 'task-screen-subtask-handle', 'task-screen-subtask-help')}`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');

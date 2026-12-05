@@ -50,7 +50,7 @@ final class Reminders {
             if (item == null) continue;
             String id = item.optString("id");
             String title = item.optString("title");
-            if (!id.matches("[a-zA-Z0-9-]{1,80}") || title.trim().isEmpty() || title.length() > 300) continue;
+            if (!id.matches("[a-zA-Z0-9-]{1,80}") || title.trim().isEmpty() || title.length() > 1024) continue;
             if (moment(item) == null) continue;
             try {
                 items.put(new JSONObject()

@@ -200,10 +200,10 @@ function toTask(item) {
   const [first, ...rest] = item.details.trim().split('\n');
   let title = first.trim();
   let overflow = '';
-  if (title.length > 300) {
-    const cut = title.lastIndexOf(' ', 300);
-    overflow = title.slice(cut > 0 ? cut : 300).trim();
-    title = title.slice(0, cut > 0 ? cut : 300).trim();
+  if (title.length > TITLE_LIMIT) {
+    const cut = title.lastIndexOf(' ', TITLE_LIMIT);
+    overflow = title.slice(cut > 0 ? cut : TITLE_LIMIT).trim();
+    title = title.slice(0, cut > 0 ? cut : TITLE_LIMIT).trim();
   }
   item.title = title;
   item.details = [overflow, ...rest].join('\n').trim();
@@ -224,6 +224,8 @@ function setListKind(list, kind, now) {
 }
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 40;
+// As long as Google Tasks allows, so every title moved from there fits whole.
+export const TITLE_LIMIT = 1024;
 const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
@@ -288,13 +290,13 @@ const nameValue = (value, limit) => {
 const noteValue = ({ title = '', details = '' }) => {
   title = String(title ?? '').trim();
   details = String(details).trim();
-  if ((!title && !details) || title.length > 300 || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 300.');
+  if ((!title && !details) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
 const taskValue = ({ title, details = '' }) => {
   title = String(title ?? '').trim();
   details = String(details).trim();
-  if (!title || title.length > 300 || details.length > 10000) throw new Error('Add a title (up to 300 characters) and details (up to 10,000 characters).');
+  if (!title || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Add a title (up to 1,024 characters) and details (up to 10,000 characters).');
   return { title, details };
 };
 
@@ -601,7 +603,7 @@ export function validateState(s) {
   const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
   const stamp = value => value === undefined || (Number.isSafeInteger(value) && value > 0);
   // A note may have no title, as long as it has text; a task always has one. `untitled` says which is being checked.
-  const taskOk = (t, untitled = false) => t && id(t.id) && typeof t.title === 'string' && t.title.length <= 300 && typeof t.details === 'string' && t.details.length <= 10000
+  const taskOk = (t, untitled = false) => t && id(t.id) && typeof t.title === 'string' && t.title.length <= TITLE_LIMIT && typeof t.details === 'string' && t.details.length <= 10000
     && (t.title.trim().length > 0 || (untitled && t.details.trim().length > 0)) && typeof t.done === 'boolean'
     && stamp(t.created) && stamp(t.edited)
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))

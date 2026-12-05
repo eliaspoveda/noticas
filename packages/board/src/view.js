@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -265,7 +265,7 @@ export function noteHTML(note, listId) {
 
 function taskPromptFieldHTML(field, hint, label = hint) {
   const tag = field === 'title' ? 'h3' : field === 'details' ? 'p' : 'div';
-  const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="300"${field === 'title' ? ' required' : ''}`;
+  const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="${TITLE_LIMIT}"${field === 'title' ? ' required' : ''}`;
   return `<${tag} class="task-field"><textarea class="task-prompt-input"
     name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${label}"
     aria-describedby="inline-edit-help" aria-keyshortcuts="Enter Escape"></textarea><span

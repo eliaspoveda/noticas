@@ -1672,6 +1672,9 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
 /* The fade mask makes the title its own layer, so lift it above the field triggers.
    Clicks outside its links still fall through to the triggers below. */
 .task-title-text { display:block; position:relative; z-index:1; pointer-events:none }
+/* A task's card shows up to three lines of a long title, as Google Tasks does; opening or editing it shows the rest.
+   A note's title is shown whole. */
+.task:not(.note) .task-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; overflow-wrap:anywhere }
 .task-title-text a { pointer-events:auto }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))

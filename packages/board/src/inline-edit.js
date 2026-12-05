@@ -1,6 +1,6 @@
 // Editing a task in place on the board: its title and details become text fields, a reminder row opens under them,
 // and on wider screens a field for new subtasks opens below its group. Leaving the fields saves the edit.
-import { groupTasks, parentForNewSubtasks, uid } from './core.js';
+import { TITLE_LIMIT, groupTasks, parentForNewSubtasks, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
   taskHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
@@ -111,7 +111,7 @@ function taskEditInput(task, field) {
   const input = document.createElement('textarea');
   input.className = 'task-inline-input';
   input.rows = 1;
-  input.maxLength = field === 'title' ? 300 : 10000;
+  input.maxLength = field === 'title' ? TITLE_LIMIT : 10000;
   input.required = field === 'title';
   input.value = task[field];
   input.placeholder = field === 'details' ? t.addDescription : t.titlePlaceholder;

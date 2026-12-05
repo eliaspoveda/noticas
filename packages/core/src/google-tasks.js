@@ -3,7 +3,7 @@
 //
 // Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
 // parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
-import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, transition, uid } from './model.js';
+import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, transition, uid } from './model.js';
 import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
 
@@ -14,7 +14,6 @@ const LISTS_PER_CATEGORY = 30;
 const MAX_CATEGORIES = 25;
 const TASKS_PER_LIST = 500;
 const TASKS_PER_WORKSPACE = 2000;
-const TITLE_LIMIT = 300;
 const DETAILS_LIMIT = 10000;
 
 export class GoogleTasksFileError extends Error {}

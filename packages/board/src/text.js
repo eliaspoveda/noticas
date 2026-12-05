@@ -311,8 +311,17 @@ export const copy = {
   imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
   imageUnreadable: 'Noticas couldn’t read that file as a picture.', imageFailed: 'The image couldn’t be added. Try again.',
   imageLimit: 'A note or task can have up to 10 images.',
-  imagesFull: 'Image storage is full. New images stay on this device until you delete others.',
+  imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
+  imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online',
 };
+// Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
+const megabytes = bytes => {
+  const value = bytes / (1024 * 1024);
+  if (value === 0) return '0 MB';
+  if (value < 0.1) return '0.1 MB';
+  return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} MB`;
+};
+
 export const phrases = {
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
@@ -341,6 +350,8 @@ export const phrases = {
   restored: name => `“${name}” restored.`,
   trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good.`,
   trashCount: n => n ? String(n) : '',
+  imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
+  imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
   completed: n => `Completed (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,

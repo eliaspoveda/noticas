@@ -33,6 +33,12 @@ function parseRecord(raw) {
   return record;
 }
 
+// The engine drives a set of containers: the workspace, and whatever else is attached to it, such as one container
+// for each shared list. Each container has its own revision, generation, base copy and pending changes. The
+// workspace is the first of them and is checked first in every round; its record stays in `storage`, where it has
+// always been. The others follow in the same round, once the device has a connection and the workspace key, and
+// one that fails never stops the workspace or the rest. See container.js for the containers that are attached.
+//
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced. `online` says whether the device has a network; outside a browser the caller supplies it.
 // `settled` runs with the workspace after a check that found this device and the cloud holding the same one, with
@@ -62,6 +68,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
   let refreshRequest;
+  // The containers beside the workspace, by ID, in the order they were attached.
+  /** @type {Map<string, { id: string, check: (context: { key: CryptoKey, round: object }) => Promise<void>, hasPendingChanges?: boolean, stop?: () => void }>} */
+  const containers = new Map();
   // Set when the key opened no cloud snapshot: reading it again would give the same key.
   let keyRejected = false;
   // Reads of the key that failed in a row, when the first of them failed, and the browser's last error.
@@ -330,6 +339,21 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return null;
   }
 
+  // The other containers take their turn after the workspace. They open with keys the workspace key unlocks, so
+  // they wait for it, and for a connection and a session, which the workspace's own check has confirmed when it ran.
+  async function checkContainers(sessionChecked) {
+    if (!containers.size || stopped || !key || !online()) return;
+    try {
+      if (!sessionChecked && verifySession && !await verifySession()) return;
+    } catch { return; }
+    const context = { key, round: {} };
+    for (const container of [...containers.values()]) {
+      if (stopped) return;
+      if (!containers.has(container.id)) continue;
+      try { await container.check(context); } catch { /* One container never stops the others. */ }
+    }
+  }
+
   async function run() {
     if (busy) { deferred = true; return; }
     const request = refreshRequest;
@@ -401,8 +425,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         && status.mode === 'synced') {
         try { settled(record.workspace); } catch { /* The workspace is synced either way. */ }
       }
-      releaseSync();
-      request?.finish();
+      try { await checkContainers(checked); }
+      finally {
+        releaseSync();
+        request?.finish();
+      }
     }
   }
 
@@ -457,7 +484,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   return {
     get workspace() { return record.workspace; },
     get hasWorkspace() { return hasWorkspace; },
-    get hasPendingChanges() { return Boolean(record.pending); },
+    // Whether anything waits to be uploaded, in the workspace or in a container attached to it.
+    get hasPendingChanges() { return Boolean(record.pending) || [...containers.values()].some(container => container.hasPendingChanges); },
     // The cloud revision this device's workspace matches, or null while it has changes to upload.
     get syncedRevision() { return record.pending || readOnly ? null : record.revision; },
     get status() { return status; },
@@ -466,8 +494,24 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get conflict() { return conflict; },
     storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale, adopt,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
+    /** Adds a container to every round from the next one on. One with the same ID is replaced. */
+    attach(container) {
+      containers.set(container.id, container);
+      wake();
+    },
+    /** Takes a container out of the rounds and stops it. */
+    detach(id) {
+      const container = containers.get(id);
+      containers.delete(id);
+      try { container?.stop?.(); } catch { /* It is gone either way. */ }
+    },
+    /** The attached container with this ID, if any. */
+    container: id => containers.get(id),
     stop() {
       stopped = true;
+      for (const container of containers.values()) {
+        try { container.stop?.(); } catch { /* The rest still stop. */ }
+      }
       clearTimeout(timer);
       refreshRequest?.finish();
       refreshRequest = null;

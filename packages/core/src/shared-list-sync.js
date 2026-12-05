@@ -110,5 +110,14 @@ export function createSharedListContainer({ id, owner, client, store, pins, acco
     get status() { return container.status; },
     /** This account's role on the list, once its grant has been opened. */
     get role() { return granted?.role ?? null; },
+    /**
+     * The list key this account holds, opened from its grant if it isn't yet: for the owner to give to someone
+     * else. Null when the account holds no grant.
+     * @returns {Promise<{ epoch: number, key: CryptoKey, role: string } | null>}
+     */
+    async grant(context) {
+      if (!granted) await remote.head(context);
+      return granted;
+    },
   };
 }

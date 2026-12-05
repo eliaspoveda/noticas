@@ -28,6 +28,7 @@ export async function device(t, server, account, { storage = memoryStorage(), st
     storage, owner: account.id, client: account.client, readKey: async () => account.workspaceKey, canApply,
     applyWorkspace: workspace => { self.board = shared.board(workspace); },
     changed() {}, uploaded: () => { self.uploads++; }, online: () => true,
+    beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
   });
   const shared = createSharedLists({
     sync, client: account.client, owner: account.id, store, accountKeys: async () => account.keys, now, online: () => true,

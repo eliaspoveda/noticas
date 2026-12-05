@@ -44,7 +44,7 @@ function parseRecord(raw) {
 // `settled` runs with the workspace after a check that found this device and the cloud holding the same one, with
 // nothing waiting to upload: the moment to act on what the whole account holds, such as clearing unused files.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, settled?: (workspace: any) => void, online?: () => boolean } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine }) {
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine, beforeMerge = null }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -324,12 +324,21 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
   }
 
+  // `beforeMerge` may hand back the two sides changed, where what one of them holds now lives in another
+  // container, and is told when they have been combined.
+  function combine(base, device, cloud, choices) {
+    const sides = beforeMerge?.(base, device, cloud);
+    const merge = mergeWorkspace(base, sides?.device ?? device, sides?.cloud ?? cloud, choices);
+    if (merge.workspace) sides?.merged?.();
+    return merge;
+  }
+
   function reviewCloud(workspace, revision, generation) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
     // An interrupted write may have reached the cloud before a later revision replaced it.
     const canMerge = !older && record.base && !record.sent;
-    const merge = canMerge ? mergeWorkspace(record.base.workspace, record.workspace, workspace) : {};
+    const merge = canMerge ? combine(record.base.workspace, record.workspace, workspace) : {};
     if (merge.workspace) return merge.workspace;
     conflict = {
       workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
@@ -456,7 +465,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function resolveMerge(choices, expected) {
     if (!conflict?.issues || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     const selections = new Map([...conflict.choices, ...choices]);
-    const merge = mergeWorkspace(record.base.workspace, record.workspace, conflict.workspace, selections);
+    const merge = combine(record.base.workspace, record.workspace, conflict.workspace, selections);
     if (!merge.workspace) {
       conflict = { ...conflict, issues: merge.issues, choices: selections, limit: merge.limit, complex: !merge.issues && !merge.limit };
       setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));

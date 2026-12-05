@@ -139,7 +139,8 @@ export function taskFieldHTML(task, field) {
   }
   const tag = field === 'title' ? 'h3' : 'p';
   const content = linkify(task[field]);
-  const text = field === 'title' ? `<span class="task-title-text">${content}</span>` : content;
+  // A long title or description shows its first lines on the card, as a note's text does; editing shows all of it.
+  const text = `<span class="${field === 'title' ? 'task-title-text' : 'note-text-lines'}">${content}</span>`;
   const open = field === 'title'
     ? `<button type="button" class="task-field-trigger" data-action="task.open" aria-haspopup="dialog" aria-label="${e(p.openTask(task.title))}"></button>` : '';
   const edit = `<button type="button" class="task-field-trigger" data-action="task.inline" data-field="${field}" aria-label="${e(p.editField(field, task.title))}"></button>`;

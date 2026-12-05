@@ -6,7 +6,7 @@ import { runningRelease, watchReleases } from '../src/release-update.js';
 
 const older = 'a'.repeat(24), newer = 'b'.repeat(24);
 
-function setup({ served = older, answers = true } = {}) {
+function setup({ served = older, answers = true, controlled = true } = {}) {
   let time = 0;
   const events = {}, workerEvents = {};
   const on = bag => (type, listener) => { (bag[type] ??= []).push(listener); };
@@ -26,7 +26,7 @@ function setup({ served = older, answers = true } = {}) {
   const serviceWorker = { addEventListener: on(workerEvents) };
   const watch = watchReleases({
     registration, release: older, changed: () => changes++, now: () => time,
-    target, visible: () => visible, online: () => true, serviceWorker,
+    target, visible: () => visible, online: () => true, serviceWorker, controlled: () => controlled,
   });
   return {
     watch, registration,
@@ -35,7 +35,7 @@ function setup({ served = older, answers = true } = {}) {
     show() { visible = true; emit(events, 'visibilitychange'); },
     hide() { visible = false; emit(events, 'visibilitychange'); },
     // A new worker took over with this release.
-    takeOver(release) { registration.active = worker(release); emit(workerEvents, 'controllerchange'); },
+    takeOver(release) { registration.active = worker(release); controlled = true; emit(workerEvents, 'controllerchange'); },
   };
 }
 
@@ -96,4 +96,19 @@ test('paused sync looks at once, then at most every minute', async () => {
   // An urgent look counts as the window's look too.
   window.show();
   assert.equal(window.registration.updates, 2);
+});
+
+test('a window that skipped the worker offers nothing until a worker takes it over', async () => {
+  // A reload that skips the worker opens the server's newest release while the worker of another is still active.
+  const reloaded = setup({ served: newer, controlled: false });
+  await delay(10);
+  assert.equal(reloaded.watch.ready(), false);
+  // The worker taking over stores the window's own release: still nothing to offer.
+  reloaded.takeOver(older);
+  await delay(10);
+  assert.equal(reloaded.watch.ready(), false);
+  // Once controlled, a later release is offered as usual.
+  reloaded.takeOver(newer);
+  await delay(10);
+  assert.equal(reloaded.watch.ready(), true);
 });

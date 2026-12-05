@@ -2,11 +2,12 @@
 // in with the same email and password, keeps the workspace key on this computer and syncs the encrypted workspace.
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
-import { hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
+import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
-  base64url, createImageFiles, createSync, deriveAccountKeys, fromBase64url, normalizeAccountEmail, pendingReminders, reminderSchedule,
+  base64url, createImageFiles, createSharedLists, createSync, deriveAccountKeys, fromBase64url, isSharedList, normalizeAccountEmail, pendingReminders,
+  reminderSchedule, stampVersion, uid,
 } from '../../../packages/core/src/core.js';
-import { fileStorage, readJSON, writePrivateFile } from './files.js';
+import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
 import { chooseSecretStore, secretStore } from './secrets.js';
 
 // The hosted Noticas. The key is the publishable one every copy of the web app carries.
@@ -99,7 +100,7 @@ async function forget(folder, account) {
   const secrets = secretStore(folder, account.secrets);
   await secrets.remove('workspace-key').catch(() => {});
   for (const name of ['session', 'session-user', 'session-code-verifier']) await secrets.remove(name).catch(() => {});
-  for (const name of ['account.json', 'secrets.json', 'workspace', 'backups', 'scope.json']) {
+  for (const name of ['account.json', 'secrets.json', 'workspace', 'lists', 'backups', 'scope.json']) {
     rmSync(join(folder, name), { recursive: true, force: true });
   }
 }
@@ -119,6 +120,40 @@ export async function signOut(folder, { env = process.env, connect = createClien
 
 // What sync shows while it is still working has no explanation with it; what it shows when it has stopped does.
 const stopped = status => status.mode !== 'waiting' || Boolean(status.detail);
+
+// Lists shared with other people are synced here like everything else, so the reminders on their tasks stay
+// right, and are left out of what commands show and change: their text is written by other people. The workspace
+// a command works on is the person's own lists, and the pointers go back where they were when it is saved.
+const MAX_LISTS_PER_CATEGORY = 30;
+const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList));
+const withoutSharedLists = workspace => !pointersOf(workspace).length ? workspace : {
+  ...workspace,
+  categories: workspace.categories.map(category => !category.lists.some(isSharedList) ? category
+    : { ...category, lists: category.lists.filter(list => !isSharedList(list)) }),
+};
+function withSharedLists(next, current, restoring) {
+  const holders = current.categories.filter(category => category.lists.some(isSharedList));
+  if (!holders.length) return next;
+  const categories = next.categories.map(category => ({ ...category, lists: [...category.lists] }));
+  for (const holder of holders) {
+    let category = categories.find(each => each.id === holder.id);
+    if (!category && !restoring) {
+      throw new CommandError(`“${holder.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category in the Noticas app first.`);
+    }
+    // A restored backup holds the person's own lists: the shared ones stay, in the first category when theirs is not in it.
+    if (!category) {
+      if (!categories.length) categories.push({ id: uid(), name: holder.name, lists: [] });
+      [category] = categories;
+    }
+    holder.lists.forEach((list, index) => {
+      if (isSharedList(list)) category.lists.splice(Math.min(index, category.lists.length), 0, list);
+    });
+    if (category.lists.length > MAX_LISTS_PER_CATEGORY) {
+      throw new CommandError(`“${category.name}” has no room for another list: it also holds the lists you share with other people, which aren’t shown here.`);
+    }
+  }
+  return stampVersion({ ...next, categories });
+}
 
 /**
  * Opens the signed-in account's workspace and brings it up to date with the cloud.
@@ -148,17 +183,39 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   const sync = createSync({
     storage, owner: account.id, client, readKey: async () => key, online: () => reachable,
     canApply: () => true, applyWorkspace() {}, changed() {}, uploaded: change => uploads.push(change),
+    beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
+  });
+  // Every device that syncs holds the shared lists: each is a container beside the workspace, kept in a file here.
+  let accountKeys = null;
+  const shared = createSharedLists({
+    sync, client, owner: account.id, store: fileRecordStore(join(folder, 'lists')), online: () => reachable, leaves: false,
+    accountKeys() {
+      accountKeys ??= ensureAccountKeyPairs(client, data.session?.user, key).catch(failure => { accountKeys = null; throw failure; });
+      return accountKeys;
+    },
+  });
+  // Whether every shared list the workspace points to has been read, or can't be for a reason waiting won't cure.
+  const listsRead = () => pointersOf(sync.workspace).every(pointer => {
+    const list = shared.list(pointer.sharedId);
+    return Boolean(list) && (list.known || list.status.mode !== 'waiting');
   });
 
   // Runs sync until it has nothing left to do or cannot go on.
   async function settle() {
     for (let round = 0; round < 12; round++) {
+      // Opens the shared lists the workspace points to, so this round checks them too.
+      shared.board();
       await sync.refresh();
       if (sync.conflict) return 'conflict';
-      if (sync.status.mode === 'synced' && !sync.hasPendingChanges) return 'synced';
+      if (sync.status.mode === 'synced') {
+        shared.board();
+        if (!sync.hasPendingChanges && listsRead()) return 'synced';
+        continue;
+      }
       if (stopped(sync.status)) break;
     }
     const { mode, detail, label } = sync.status;
+    if (mode === 'synced') return 'synced';
     if (mode === 'waiting') return 'offline';
     if (mode === 'password') throw new CommandError(`The key on this computer no longer opens the workspace. ${SIGN_IN}`);
     if (mode === 'update') throw new CommandError('This workspace was saved by a newer version of Noticas. Update the Noticas CLI to use it.');
@@ -169,8 +226,15 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   async function publishReminders() {
     const latest = uploads.at(-1);
     if (!latest) return true;
+    // The schedule is replaced whole, and the person's reminders on shared tasks are part of it: without the
+    // lists they are in, publishing would wipe them.
+    const held = pointersOf(latest.workspace).every(pointer => {
+      const list = shared.list(pointer.sharedId);
+      return !Object.keys(pointer.reminders ?? {}).length || (list?.known && list.content && list.status.mode !== 'error');
+    });
+    if (!held) return false;
     try {
-      const entries = await reminderSchedule(key, account.id, pendingReminders(latest.workspace));
+      const entries = await reminderSchedule(key, account.id, pendingReminders(shared.peek(latest.workspace)));
       const { error } = await client.rpc('noticas_replace_reminder_schedule', { p_revision: latest.revision, p_reminders: entries });
       return !error;
     } catch { return false; }
@@ -181,6 +245,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   try { state = await settle(); }
   catch (error) {
     sync.stop();
+    shared.stop();
     await client.auth.dispose?.();
     throw error;
   }
@@ -194,17 +259,25 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     return settle();
   }
 
+  // The same object for the same workspace, so a command can tell whether it changed anything.
+  let shown = { from: null, own: null };
   return {
     account, state,
-    get workspace() { return sync.workspace; },
+    /** The person's own lists: what commands show and change. */
+    get workspace() {
+      if (shown.from !== sync.workspace) shown = { from: sync.workspace, own: withoutSharedLists(sync.workspace) };
+      return shown.own;
+    },
+    /** How many lists shared with other people are kept in sync here without being shown. */
+    get sharedLists() { return pointersOf(sync.workspace).length; },
     get hasWorkspace() { return sync.hasWorkspace; },
     /**
      * Saves a changed workspace and uploads it. Returns 'synced', 'offline' when it is saved here and will upload
      * with the next command, or 'conflict' when the cloud changed in a way that could not be combined and nothing
      * was changed.
      */
-    async save(workspace) {
-      if (!sync.saveWorkspace(workspace)) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
+    async save(workspace, { restoring = false } = {}) {
+      if (!sync.saveWorkspace(withSharedLists(workspace, sync.workspace, restoring))) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
       const result = await settle();
       if (result !== 'conflict') return result;
       await dropPending();
@@ -215,6 +288,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     images: createImageFiles({ client, owner: account.id }),
     async close() {
       sync.stop();
+      shared.stop();
       await client.auth.dispose?.();
     },
   };

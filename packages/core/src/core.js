@@ -7,6 +7,7 @@ export * from './workspace-crypto.js';
 export * from './shared-list-crypto.js';
 export * from './shared-list.js';
 export * from './shared-list-sync.js';
+export * from './shared-lists.js';
 export * from './reminders.js';
 export * from './images.js';
 export * from './backup-archive.js';

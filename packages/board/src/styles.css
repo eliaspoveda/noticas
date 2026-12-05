@@ -3547,8 +3547,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .trash-restore { flex:none; min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 .trash-empty { margin:0; color:var(--muted) }
 .trash-purge { flex:none; margin-inline-start:calc(-1 * var(--space-1)); color:var(--muted) }
-.trash-footer { display:flex; justify-content:flex-end; margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--panel-line) }
-.trash-footer button { min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
+.settings-page>.trash-header { display:flex; justify-content:flex-end; margin-block:var(--space-3) var(--space-2); border-top:0; padding-top:0 }
+.trash-header button { min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 
 /* Images on a note or task. On its card an image is cropped to three lines of a task's title or six lines of a note's
    text, as long text is cut; a click shows it whole. */

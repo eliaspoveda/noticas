@@ -9,7 +9,7 @@ import { playSound } from './sounds.js';
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
 // How long a removed picture can be brought back from the Undo left in its place.
-const UNDO_REMOVE_MS = 5000;
+const UNDO_REMOVE_MS = 4000;
 
 /**
  * The strip of images on a card, cropped to the card's height for images; a click opens the whole image. `waiting`

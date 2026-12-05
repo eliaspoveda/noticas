@@ -299,6 +299,35 @@ const sounds = {
     tone(ac, { from: 2500, length: 0.014, gain: 0.14, attack: 0.001 });
     tone(ac, { at: 0.19, from: 1900, length: 0.018, gain: 0.16, attack: 0.001 });
   },
+  // A switch in Settings turned on: the quick double click of a toggle latching, its two edges 18ms apart,
+  // the second brighter, with a crisp edge of noise. Its knob jumps at once, so the sound is all at the press.
+  switchOn(ac) {
+    tone(ac, { from: 1700, length: 0.008, gain: 0.16, attack: 0.001 });
+    tone(ac, { at: 0.018, from: 2700, to: 2400, length: 0.022, gain: 0.22, attack: 0.001 });
+    whoosh(ac, { at: 0.018, from: 5200, to: 4200, length: 0.012, gain: 0.18, q: 1.6, attack: 0.001 });
+  },
+  // Turned off: the same latch falling, duller and a little softer.
+  switchOff(ac) {
+    tone(ac, { from: 2400, length: 0.008, gain: 0.14, attack: 0.001 });
+    tone(ac, { at: 0.018, from: 1500, to: 1300, length: 0.022, gain: 0.18, attack: 0.001 });
+    whoosh(ac, { at: 0.018, from: 3200, to: 2600, length: 0.012, gain: 0.14, q: 1.6, attack: 0.001 });
+  },
+  // A choice picked in Settings, such as the week's first day or a theme: one crisp tick, lighter than a switch's
+  // double click, as the selection moves.
+  choose(ac) {
+    tone(ac, { from: 2300, to: 2100, length: 0.016, gain: 0.2, attack: 0.001 });
+    whoosh(ac, { from: 5000, to: 4400, length: 0.01, gain: 0.12, q: 1.6, attack: 0.001 });
+  },
+  // A row in Settings that opens a page: a soft, rounded tap leaning forward, with a breath of air rising.
+  pageOpen(ac) {
+    tone(ac, { from: 700, to: 920, glide: 0.03, length: 0.045, gain: 0.18, attack: 0.002 });
+    whoosh(ac, { from: 1200, to: 2400, length: 0.05, gain: 0.08, q: 0.9, attack: 0.01 });
+  },
+  // Back, or closing Settings: the same tap leaning back.
+  pageBack(ac) {
+    tone(ac, { from: 920, to: 700, glide: 0.03, length: 0.045, gain: 0.16, attack: 0.002 });
+    whoosh(ac, { from: 2400, to: 1200, length: 0.05, gain: 0.07, q: 0.9, attack: 0.01 });
+  },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {
     tone(ac, { from: 1200, to: 480, length: 0.13, gain: 0.4, attack: 0.006 });

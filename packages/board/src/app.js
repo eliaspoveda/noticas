@@ -2810,12 +2810,14 @@ function settings(returnAction) {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
     announce(target.checked ? t.soundsOn : t.soundsOff);
-    if (target.checked) playSound('complete');
+    // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
+    if (target.checked) playSound('switchOn');
   };
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse('confirm');
+    playSound(event.target.checked ? 'switchOn' : 'switchOff');
   };
 }
 // Settings opens with the usage this device last learned and shows the server's figure once it arrives.
@@ -4237,6 +4239,18 @@ function toggleSidebar() {
   syncSidebar();
   playSound(collapsing ? 'sidebarCollapse' : 'sidebarExpand');
 }
+// Settings sounds as it is used: a pick among choices ticks, a row that opens a page taps forward, and Back, or
+// closing Settings, taps back. Heard before the click changes the page. Its switches have their own sounds.
+document.addEventListener('click', event => {
+  const control = event.target.closest('button');
+  const page = control?.closest('dialog')?.querySelector('.settings-page');
+  if (!page || control.disabled) return;
+  if (control.matches('[data-dialog-control]')) playSound('pageBack');
+  else if (page.contains(control) && control.matches('[aria-haspopup="dialog"],[data-action="backup.export"]')) playSound('pageOpen');
+}, true);
+document.addEventListener('change', event => {
+  if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');
+});
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   // Opening or closing a list's completed tasks is felt as a light tick, and heard as two quiet ticks, rising as it

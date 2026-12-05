@@ -4170,6 +4170,10 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showGoogleTasks();
       break;
+    case 'backup.markdown':
+      activeInlineEdit?.();
+      backups.showMarkdown(() => state);
+      break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
     case 'trash.restore': restoreFromTrash(id); break;

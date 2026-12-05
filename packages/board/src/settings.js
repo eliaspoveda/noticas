@@ -120,6 +120,7 @@ export function backupsHTML({ hasRecoveryCopies, lastExport }) {
     <section class="settings-actions">
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
       ${button('backup.googleTasks', t.googleTasks, null, '', 'aria-haspopup="dialog"')}
+      ${button('backup.markdown', t.exportMarkdown, null, '', 'aria-haspopup="dialog"')}
       ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
     </section>
   </div>`;

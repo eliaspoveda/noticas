@@ -1,0 +1,83 @@
+// Export as Markdown: tasks and notes as files other apps can open, with their pictures.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exampleWorkspace } from './fixtures.mjs';
+import { createMarkdownExport, fileName, markdownFiles, newImage, readZip, transition } from '../src/core.js';
+import { reminderText } from '../src/backups.js';
+
+const text = bytes => new TextDecoder().decode(bytes);
+const fileText = (files, name) => files.find(file => file.name === name)?.text;
+
+test('each tasks list is a checklist, with subtasks, details and completed tasks last', () => {
+  let state = exampleWorkspace();
+  state = transition(state, { type: 'task.subtask.add', categoryId: 'work', listId: 'today', taskId: 'draft', id: 'outline', title: 'Write the *outline*' });
+  state = transition(state, { type: 'task.reminder', categoryId: 'work', listId: 'today', taskId: 'draft', reminder: { date: '2026-12-08', time: '09:30' } });
+  const files = markdownFiles(state);
+  assert.deepEqual(files.map(file => file.name), ['Work/Today.md', 'Work/Ideas.md', 'Work/Later.md', 'Personal/Home.md']);
+  assert.equal(fileText(files, 'Work/Today.md'), [
+    '# Today',
+    '',
+    '- [ ] Draft the brief',
+    '  Start with the outline',
+    '  Reminder: 2026-12-08 09:30',
+    '  - [ ] Write the \\*outline\\*',
+    '- [x] Review the brief',
+    '',
+  ].join('\n'));
+  assert.equal(fileText(files, 'Work/Later.md'), '# Later\n');
+});
+
+test('a notes list is a folder with a file for each note, its lines and bullets kept', () => {
+  let state = exampleWorkspace();
+  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Trip', details: 'Pack:\n• socks\n• map\nThen leave\nearly' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n2', title: '', details: 'An idea: what/if?\nmore' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n3', title: 'trip', details: 'Again' });
+  const files = markdownFiles(state);
+  const notes = files.filter(file => file.name.startsWith('Personal/Journal/')).map(file => file.name);
+  // New notes go first, so the later "trip" took the name first.
+  assert.deepEqual(notes, ['Personal/Journal/trip.md', 'Personal/Journal/An idea what if.md', 'Personal/Journal/Trip 2.md']);
+  assert.equal(fileText(files, 'Personal/Journal/An idea what if.md'), 'An idea: what/if?  \nmore\n');
+  assert.equal(fileText(files, 'Personal/Journal/Trip 2.md'), '# Trip\n\nPack:\n- socks\n- map\n\nThen leave  \nearly\n');
+});
+
+test('names are made safe for files and kept apart', () => {
+  assert.equal(fileName('a/b: c?', 'X'), 'a b c');
+  assert.equal(fileName(' ..hidden. ', 'X'), 'hidden');
+  assert.equal(fileName('***', 'X'), 'X');
+  assert.equal(fileName('CON', 'X'), 'CON (1)');
+  let state = exampleWorkspace();
+  for (const [id, name] of [['images', 'Images'], ['work2', 'work']]) {
+    state = transition(state, { type: 'category.add', id, name });
+    state = transition(state, { type: 'list.add', categoryId: id, id: `${id}-list`, name: 'Today' });
+  }
+  const folders = [...new Set(markdownFiles(state).map(file => file.name.split('/')[0]))];
+  assert.deepEqual(folders, ['Work', 'Personal', 'Images 2', 'work 2']);
+});
+
+test('the .zip holds the files and the pictures they show, and names any it lacks', async () => {
+  const [a, b] = [newImage(800, 600), newImage(600, 800)];
+  let state = transition(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
+  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Photo', details: '', images: [a] });
+  const out = await createMarkdownExport(state, async image => image.id === a.id ? new Uint8Array([0xff, 0xd8, 1]) : null);
+  assert.deepEqual([out.images, out.missing], [1, 1]);
+  const zip = readZip(out.bytes);
+  assert.ok(zip.some(file => file.name === `images/${a.id}.jpg`));
+  assert.ok(!zip.some(file => file.name === `images/${b.id}.jpg`));
+  const today = text(await zip.find(file => file.name === 'Work/Today.md').read());
+  assert.match(today, new RegExp(`  !\\[\\]\\(\\.\\./images/${a.id}\\.jpg\\)`));
+  const note = text(await zip.find(file => file.name === 'Personal/Journal/Photo.md').read());
+  assert.equal(note, `# Photo\n\n![](../../images/${a.id}.jpg)\n`);
+});
+
+test('deleted items are left out', () => {
+  const state = transition(exampleWorkspace(), { type: 'task.delete', categoryId: 'work', listId: 'today', taskId: 'draft' });
+  assert.doesNotMatch(fileText(markdownFiles(state), 'Work/Today.md'), /Draft/);
+});
+
+test('a reminder reads as its date, time and repeat', () => {
+  assert.equal(reminderText({ date: '2026-12-08' }), '2026-12-08');
+  assert.equal(reminderText({ date: '2026-12-08', time: '07:00', repeat: { every: 1, unit: 'week' } }), '2026-12-08 07:00 (Weekly)');
+  assert.equal(reminderText({ date: '2026-12-08', repeat: { every: 2, unit: 'day', until: '2027-01-01' } }), '2026-12-08 (Every 2 days, until 2027-01-01)');
+});

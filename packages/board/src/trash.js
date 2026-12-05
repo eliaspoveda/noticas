@@ -70,8 +70,8 @@ export function trashHTML(state) {
   }).join('');
   const content = `<div class="settings-page trash-page">
     <p class="dialog-description">${p.trashDetail(TRASH_DAYS, TRASH_LIMIT)}</p>
-    ${entries.length ? `<ul class="trash-entries" role="list">${rows}</ul>
-    <div class="trash-footer">${button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"')}</div>`
+    ${entries.length ? `<div class="trash-header">${button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"')}</div>
+    <ul class="trash-entries" role="list">${rows}</ul>`
     : `<p class="trash-empty">${t.trashEmpty}</p>`}
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>`;

@@ -12,6 +12,8 @@ export const IMAGE_EDGE = 1600;
 export const MAX_IMAGE_BYTES = 1_000_000;
 // The storage rules on the server enforce the same quota for each account.
 export const IMAGE_QUOTA_BYTES = 100 * 1024 * 1024;
+// Past this, a device says once that the account's image storage is nearly full.
+export const IMAGE_NEARLY_FULL_BYTES = IMAGE_QUOTA_BYTES * 0.9;
 export const IMAGE_BUCKET = 'noticas-images';
 // A file no note or task refers to is removed once it is this old. Until then a device that has uploaded an image
 // has time to upload the workspace that refers to it.

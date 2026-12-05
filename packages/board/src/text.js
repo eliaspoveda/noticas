@@ -107,7 +107,7 @@ export const copy = {
   undoListMoveMissingList: 'The list must be in the category it was moved to before you can undo this move.',
   about: 'About', aboutNoticas: 'About Noticas', version: 'Version', madeBy: 'Made by', license: 'License', price: 'Price',
   noticasLicense: 'GNU AGPL-3.0', sourceCode: 'Source code', sourceCodeLink: 'github.com/eliaspoveda/noticas',
-  priceNow: 'Free. The cloud version may become paid later. You’ll hear well ahead, and you can always export your workspace or host Noticas yourself.',
+  priceNow: 'Free. The cloud version may become paid later to cover the cost of running it. You’ll hear well ahead, and you can always export your workspace or host Noticas yourself.',
   account: 'Noticas account', accountTitle: 'Account',
   accountSessionExpired: 'This session has ended. Sign in again to use this account.',
   reviewChanges: 'Review changes',
@@ -209,7 +209,7 @@ export const copy = {
   landingHeadline: ['A ', 'private', ' board\nfor tasks and notes.'],
   landingWords: ['private', 'beautiful', 'fun'],
   landingHeadlineText: 'A private, beautiful and fun board for tasks and notes.',
-  createAccountPrice: 'Noticas is free. The cloud version may become paid later, with plenty of notice.',
+  createAccountPrice: 'Noticas is free. The cloud version may become paid later to cover its running costs, with plenty of notice.',
   createAccountIntro: 'Your password encrypts your tasks and notes, so not even Noticas can read them.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {

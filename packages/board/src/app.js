@@ -3531,7 +3531,12 @@ document.addEventListener('dragover', event => {
   event.preventDefault();
   const target = imageDropTarget(event);
   /** @type {DataTransfer} */ (event.dataTransfer).dropEffect = target ? 'copy' : 'none';
-  markImageDrop(target);
+  // The label tells a drop that adds to this note or task from one that makes a new one.
+  const notes = target?.matches('.list') ? target.dataset.kind === 'notes' : target?.classList.contains('note');
+  // A new note or task is marked on the list's Add button, where it will appear, not around the ones already there.
+  const add = target?.matches('.list') ? target.querySelector('.task-add-button') : null;
+  markImageDrop(add?.getClientRects().length ? add : target,
+    !target ? '' : target.matches('.list') ? (notes ? t.dropNewNote : t.dropNewTask) : notes ? t.dropOnNote : t.dropOnTask);
 });
 document.addEventListener('dragleave', event => {
   // Leaving the window, not moving between elements inside it.

@@ -1898,7 +1898,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 :root:not([data-platform="android"]) .task-screen-surface {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
-.task-screen-surface {
+.task-screen-surface,.subtask-drag-ghost {
   --task-screen-check-column:22px;
   --task-screen-title-gap:var(--space-4);
   --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap))
@@ -1958,7 +1958,23 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
 }
 .task-screen-title { column-gap:var(--task-screen-title-gap) }
-.task-screen-subtasks { list-style:none; margin:0; padding:0 }
+.task-screen-subtasks { position:relative; list-style:none; margin:0; padding:0 }
+/* Each subtask with a title has a handle at its end to put it in order; it reaches into the panel's right margin so
+   the titles keep their width. */
+.task-screen-subtask { grid-template-columns:var(--task-screen-check-column) minmax(0,1fr) auto }
+.task-screen-subtask-handle {
+  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3)); color:var(--muted);
+  cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
+}
+:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:44px; height:48px }
+:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle svg { width:20px; height:20px }
+.task-screen-subtask-handle:focus-visible { outline-offset:-4px }
+.task-screen-subtask-handle[hidden],.task-screen-subtasks.is-sorted .task-screen-subtask-handle { display:none }
+.task-screen-subtask.drop-placeholder { visibility:hidden }
+.subtask-drag-ghost {
+  display:grid; align-items:start; column-gap:var(--space-2-5); list-style:none;
+  background:var(--panel); outline:2px solid var(--accent); outline-offset:-2px
+}
 .task-screen-add-subtask:not([hidden]) {
   align-items:center; width:100%; min-height:48px; padding:0;
   border-radius:0; color:var(--task-placeholder); font-size:var(--text-lg); text-align:start
@@ -1967,15 +1983,15 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 #task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
   min-height:48px; padding-block:var(--space-3); font-size:var(--text-lg); line-height:24px
 }
-.task-screen-panel .task-check {
+:is(.task-screen-panel,.subtask-drag-ghost) .task-check {
   --task-circle-size:20px;
   width:44px; height:48px; margin:0; margin-inline-start:calc(-1 * var(--space-1-5)); padding:0; padding-inline-start:var(--space-1-5)
 }
-.task-screen-panel .task-check > span { align-self:center; margin-top:0 }
+:is(.task-screen-panel,.subtask-drag-ghost) .task-check > span { align-self:center; margin-top:0 }
 .task-screen-title .task-check { height:44px }
 .task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
-.task-screen-subtask-group .task-check { margin-inline-start:calc(-1 * var(--space-3)); padding-inline-start:var(--space-3) }
+:is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check { margin-inline-start:calc(-1 * var(--space-3)); padding-inline-start:var(--space-3) }
 #task-screen-warning { margin:0 var(--space-5) max(var(--space-3),env(safe-area-inset-bottom)) }
 #task-list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;

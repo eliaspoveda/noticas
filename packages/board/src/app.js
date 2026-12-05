@@ -3014,6 +3014,21 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     }),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
       { render: false, message }),
+    dragFeedback,
+    // Puts a subtask before the sibling named by beforeId, or after the last one.
+    reorderSubtask(subtaskId, beforeId) {
+      const tasks = state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === activeListId)?.tasks ?? [];
+      const subtask = tasks.find(item => item.id === subtaskId);
+      if (!subtask?.parentId) return false;
+      const rest = tasks.filter(item => item !== subtask);
+      const siblings = rest.filter(item => item.parentId === subtask.parentId);
+      const before = beforeId ? siblings.find(item => item.id === beforeId) : null;
+      const anchor = before ?? siblings.at(-1) ?? rest.find(item => item.id === subtask.parentId);
+      const index = before ? rest.indexOf(before) : rest.indexOf(anchor) + 1;
+      return dispatch({
+        type: 'task.move', categoryId, listId: activeListId, taskId: subtaskId, toListId: activeListId, index, parentId: subtask.parentId,
+      }, { render: false, message: t.subtaskMoved });
+    },
     move(destination) {
       const target = state.categories.find(cat => cat.lists.some(item => item.id === destination.id));
       const elsewhere = target && target.id !== categoryId;

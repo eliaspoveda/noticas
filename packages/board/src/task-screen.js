@@ -4,15 +4,16 @@ import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
+import { attachSubtaskDrag } from './drag.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
-  button, compactDialogHTML, iconButton, resizeTaskInput, showTaskTitleRequired,
+  button, compactDialogHTML, iconButton, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, closeOnEnter = false, note = false,
+  reminderHint = '', onReminderSet, closeOnEnter = false, note = false, reorderSubtask, dragFeedback,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
@@ -26,6 +27,8 @@ export function showTaskScreen({
   // A new task keeps an empty subtask line below the last one, like the inline draft on desktop.
   const spareSubtask = isDraft && !noteDraft && Boolean(subtaskParentId);
   const blankSubtask = () => ({ id: uid(), title: '', details: '', done: false });
+  // Subtasks are put in order by their handles, except in a list sorted by name, where the order isn't kept.
+  const reorderable = isDraft || list.sortOrder !== 'name';
   dialog.inert = false;
   // Tasks open as a bottom sheet over the board: a short one above the keyboard for a new task,
   // and a full-height one for a saved task.
@@ -66,7 +69,8 @@ export function showTaskScreen({
         </label>
         ${reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
-          <ul class="task-screen-subtasks" aria-label="${t.subtasks}"></ul>
+          <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
+          <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>
           <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
             ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
           </button>
@@ -197,9 +201,19 @@ export function showTaskScreen({
     row.dataset.taskId = subtask.id;
     // Subtasks of a new task can't be completed before it's saved.
     row.innerHTML = `${taskCheckHTML(spareSubtask ? undefined : subtask)}
-      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>`;
+      <textarea aria-label="${t.subtaskTitle}" rows="1" maxlength="300" enterkeyhint="done"${isDraft ? ` placeholder="${t.addSubtask}"` : ''}></textarea>
+      ${reorderHandleHTML(subtask.title || t.subtaskTitle, 'task-screen-subtask-handle', 'task-screen-subtask-help')}`;
     const field = row.querySelector('textarea');
     const check = row.querySelector('input');
+    const handle = row.querySelector('[data-drag]');
+    // Only a subtask with a title takes part in the order: an empty line being typed stays last.
+    const updateHandle = () => {
+      const named = Boolean(field.value.trim());
+      if (named) row.dataset.subtaskRow = subtask.id;
+      else delete row.dataset.subtaskRow;
+      handle.hidden = !named;
+      handle.setAttribute('aria-label', p.drag(field.value.trim() || t.subtaskTitle));
+    };
     field.value = subtask.title;
     const saved = { ...subtask };
     if (isDraft) draftSubtasks.push(saved);
@@ -214,6 +228,7 @@ export function showTaskScreen({
         field.value = title;
         if (!autoSize) resizeTaskInput(field);
       }
+      updateHandle();
       return true;
     };
     subtaskEdits.push(commitTitle);
@@ -237,6 +252,7 @@ export function showTaskScreen({
       } else field.blur();
     }, { signal });
     if (spareSubtask) {
+      field.addEventListener('input', updateHandle, { signal });
       field.addEventListener('input', () => {
         // The keyboard's Enter key reads Next while there's a subtask to add.
         field.enterKeyHint = field.value.trim() ? 'next' : 'done';
@@ -256,6 +272,7 @@ export function showTaskScreen({
       check.setAttribute('aria-label', taskToggleLabel(saved));
     }, { signal });
     subtasks.append(row);
+    updateHandle();
     if (!autoSize && dialog.open) resizeTaskInput(field);
     if (animate) growInSubtaskRow(row);
   }
@@ -264,6 +281,20 @@ export function showTaskScreen({
     if (child.id !== task.id) addSubtaskRow(child);
   }
   if (spareSubtask) addSubtaskRow(blankSubtask());
+
+  const subtaskDrag = attachSubtaskDrag({
+    ...dragFeedback, list: subtasks, dialog, scroller: dialog.querySelector('.task-screen-panel'),
+    canStart: () => reorderable && !closing,
+    onDrop(id) {
+      const row = subtasks.querySelector(`[data-subtask-row="${CSS.escape(id)}"]`);
+      if (isDraft) {
+        // A new task's subtasks are saved with it, in the order shown.
+        const order = [...subtasks.children].map(item => item.dataset.taskId);
+        draftSubtasks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      } else if (reorderSubtask(id, row?.nextElementSibling?.dataset.subtaskRow ?? null)) edited = true;
+    },
+  });
+  signal.addEventListener('abort', () => subtaskDrag.cancel(), { once: true });
 
   function clearDraft() {
     draft.value = '';

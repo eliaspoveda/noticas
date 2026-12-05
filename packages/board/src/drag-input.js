@@ -122,6 +122,9 @@ function frameListGhost(list, ghost) {
 
 export function createDragGhost(element, host, rect, extraClass, lockHeight = false, marker = extraClass) {
   const ghost = element.cloneNode(true);
+  // A copy keeps what a field was given in its markup, not what was typed in it since.
+  const fields = element.querySelectorAll?.('textarea') ?? [];
+  ghost.querySelectorAll?.('textarea').forEach((field, i) => { field.value = fields[i].value; });
   ghost.classList.add('drag-ghost');
   if (extraClass) ghost.classList.add(extraClass);
   ghost.setAttribute('aria-hidden', 'true');

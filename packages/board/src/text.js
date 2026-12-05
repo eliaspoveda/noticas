@@ -379,11 +379,20 @@ export const phrases = {
   dragTask: title => `Move task: ${title}`,
   taskGroupPickedUp: count => `Task picked up with ${count} child ${count === 1 ? 'task' : 'tasks'}. Use arrows to move. Enter to place. Escape cancels.`,
   taskMoved: list => `Task moved to ${list}.`,
+  tasksMoved: (count, list) => `${count} tasks moved to “${list}”.`,
+  tasksMovedToCategory: (count, list, category) => `${count} tasks moved to “${list}” in “${category}”.`,
+  moveTasksTo: count => `Move ${count} tasks to…`,
+  selectedItems: (count, notes, tasks) => `Options for ${count} selected ${itemsNoun(notes, tasks)}`,
+  deleteItems: (count, notes, tasks) => `Delete ${count} ${itemsNoun(notes, tasks)}`,
+  itemsDeleted: (count, notes, tasks) => `${count} ${itemsNoun(notes, tasks)} deleted.`,
+  itemsRestored: count => count === 1 ? 'Restored.' : `${count} restored.`,
   taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
   taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks in “${name}” yet.`,
 };
+// Several tasks, several notes, or a mix of the two.
+function itemsNoun(notes, tasks) { return !notes ? 'tasks' : !tasks ? 'notes' : 'items'; }
 export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 export function linkify(value) {
   // Only explicit HTTP(S) and www website URLs. Never interpret HTML or executable protocols.

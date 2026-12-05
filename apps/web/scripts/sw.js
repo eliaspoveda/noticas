@@ -41,6 +41,22 @@ async function navigate(request, page) {
   return stored || await fetch(request, { cache: 'no-cache' }).catch(() => Response.error());
 }
 
+// The download page offers the newest apps and names their versions, so it comes from the server whenever it can be
+// reached: the stored release can be one behind, and would offer the previous APK or none. Offline, or when the
+// server takes longer than DOWNLOAD_WAIT, it opens from the stored release like the app.
+const DOWNLOAD_WAIT = 4000;
+async function download(request) {
+  const stored = () => caches.match(shell, { cacheName });
+  const fresh = fetch(request, { cache: 'no-cache' }).then(response => (response.ok ? response : null), () => null);
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve('late'), DOWNLOAD_WAIT); });
+  const first = await Promise.race([fresh, late]);
+  clearTimeout(timer);
+  if (first && first !== 'late') return first;
+  // A slow server still answers if nothing was stored.
+  return await stored() || (first === 'late' && await fresh) || Response.error();
+}
+
 async function cleanExpiredShares() {
   if (!await caches.has(shareCacheName)) return;
   const cache = await caches.open(shareCacheName);
@@ -89,7 +105,7 @@ self.addEventListener('fetch', event => {
   const page = url.pathname.slice(scope.pathname.length);
   // The download page is the same shell at another address.
   if (request.mode === 'navigate' && (page === '' || page === 'index.html' || page === 'download' || releasePage.test(page))) {
-    event.respondWith(navigate(request, page));
+    event.respondWith(page === 'download' ? download(request) : navigate(request, page));
     event.waitUntil(cleanOldCaches().catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));
   } else if (url.pathname.startsWith(releasePath)) {

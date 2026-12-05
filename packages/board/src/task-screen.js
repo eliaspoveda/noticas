@@ -196,18 +196,32 @@ export function showTaskScreen({
   // The line itself has focus, or the one above it while a typed subtask adds the line below.
   const addingAt = row => row.contains(document.activeElement)
     || Boolean(row.previousElementSibling?.matches('li') && row.previousElementSibling.contains(document.activeElement));
-  function revealSubtaskLine(row = subtaskLine) {
-    subtaskLine = row;
-    const panel = row?.closest('.task-screen-panel');
-    if (!panel || !row.isConnected || row.hidden || !addingAt(row)) return;
+  // Scrolls the panel so a line ending at `lineBottom` sits clear of its faded bottom edge and of the keyboard.
+  function keepAboveFade(panel, lineBottom) {
     const viewport = window.visualViewport;
     const lift = parseFloat(dialog.style.getPropertyValue('--keyboard-lift')) || 0;
     let bottom = panel.getBoundingClientRect().bottom;
     if (viewport) bottom = Math.min(bottom, viewport.offsetTop + viewport.height - lift);
     const room = Math.max(32, parseFloat(getComputedStyle(panel).paddingBottom) || 0);
-    const overflow = row.getBoundingClientRect().bottom + room - bottom;
+    const overflow = lineBottom + room - bottom;
     if (overflow > 0) panel.scrollTop += overflow;
   }
+  function revealSubtaskLine(row = subtaskLine) {
+    subtaskLine = row;
+    const panel = row?.closest('.task-screen-panel');
+    if (!panel || !row.isConnected || row.hidden || !addingAt(row)) return;
+    keepAboveFade(panel, row.getBoundingClientRect().bottom);
+  }
+  // The same for the line being typed in a title or details: the browser only scrolls the caret to the panel's
+  // edge, where the fade would hide it.
+  function revealCaret(field) {
+    const panel = field.closest('.task-screen-panel');
+    if (!panel || document.activeElement !== field || field.selectionEnd == null) return;
+    keepAboveFade(panel, caretBottom(field));
+  }
+  dialog.addEventListener('input', event => {
+    if (event.target instanceof HTMLTextAreaElement) requestAnimationFrame(() => revealCaret(event.target));
+  }, { signal });
   const subtaskResize = new ResizeObserver(() => revealSubtaskLine());
   subtaskResize.observe(subtasks);
   window.visualViewport?.addEventListener('resize', () => revealSubtaskLine(), { signal });
@@ -570,4 +584,24 @@ export function showTaskScreen({
     window.addEventListener('resize', resize, { signal });
   }
   return { back, close, isDraft, save: () => isDraft || commit() };
+}
+
+// Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,
+// laid out with the field's own font and width.
+function caretBottom(field) {
+  const style = getComputedStyle(field);
+  const mirror = document.createElement('div');
+  for (const name of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth',
+    'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight',
+    'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'tabSize', 'direction']) mirror.style[name] = style[name];
+  Object.assign(mirror.style, { position: 'fixed', top: '0', left: '-9999px', visibility: 'hidden', whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere', wordBreak: style.wordBreak });
+  mirror.textContent = field.value.slice(0, field.selectionEnd);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.append(marker);
+  document.body.append(mirror);
+  const line = marker.offsetTop + marker.offsetHeight;
+  mirror.remove();
+  return field.getBoundingClientRect().top + line - field.scrollTop;
 }

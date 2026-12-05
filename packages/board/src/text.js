@@ -394,6 +394,17 @@ export const phrases = {
 // Several tasks, several notes, or a mix of the two.
 function itemsNoun(notes, tasks) { return !notes ? 'tasks' : !tasks ? 'notes' : 'items'; }
 export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+const LINK_LABEL_LIMIT = 40;
+// A link shows its site and path, not the whole address: the query and fragment are dropped, and a long path is cut.
+export function linkLabel(parsed) {
+  const host = parsed.hostname.replace(/^www\./i, '');
+  let path = parsed.pathname.replace(/\/+$/, '');
+  try { path = decodeURI(path); } catch { /* keep it encoded */ }
+  const full = host + path;
+  const cut = full.length > LINK_LABEL_LIMIT;
+  const label = cut ? full.slice(0, LINK_LABEL_LIMIT - 1).replace(/[/\-_.]+$/, '') : full;
+  return cut || parsed.search || parsed.hash ? `${label}…` : label;
+}
 export function linkify(value) {
   // Only explicit HTTP(S) and www website URLs. Never interpret HTML or executable protocols.
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
@@ -405,7 +416,8 @@ export function linkify(value) {
     try {
       const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
       if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
-      output += `<a href="${escapeHTML(parsed.href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(url)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${escapeHTML(url)}</a>`;
+      const label = linkLabel(parsed);
+      output += `<a href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${escapeHTML(label)}</a>`;
     } catch { output += escapeHTML(url); }
     cursor = match.index + url.length;
   }

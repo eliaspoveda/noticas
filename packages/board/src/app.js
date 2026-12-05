@@ -1267,6 +1267,27 @@ function findTaskIn(category, taskId) {
 }
 // Moves a task, with its subtasks, just before or after another task in the open category.
 // Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
+// The task lists a task in the given list can be moved to: the open category's first, then the others.
+function taskMoveGroups(fromListId) {
+  const home = current();
+  return [home, ...state.categories.filter(cat => cat !== home)].filter(Boolean)
+    .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId && !isNotesList(list)) }))
+    .filter(group => group.lists.length);
+}
+// Moves a task, with its subtasks, to the top of another list, from the task menu, with an Undo.
+function moveTaskToList(taskId, toCategoryId, toListId) {
+  const from = locateTask(taskId);
+  const target = state.categories.find(cat => cat.id === toCategoryId);
+  const destination = target?.lists.find(list => list.id === toListId);
+  if (!from || !destination || destination === from.list) return;
+  const crossing = target !== from.category;
+  const message = crossing ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name);
+  const banner = { message, undoAction: 'task.undo-move', taskMoves: [taskOrigin(from.category, from.list, from.task)], wrap: true };
+  if (dispatch({
+    type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
+    ...(crossing && { toCategoryId }),
+  }, { banner })) announce(`${message} Undo is available.`);
+}
 function taskOrigin(category, list, task) {
   const done = Boolean(task.done);
   return { taskId: task.id, categoryId: category.id, listId: list.id, index: list.tasks.indexOf(task), done,
@@ -1778,7 +1799,7 @@ function showMenu(kind, id, trigger, point) {
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'task' ? trigger.getAttribute('aria-label') : 'List options';
+    : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'task-move' ? t.moveTaskTo : 'List options';
   el.setAttribute('aria-label', label);
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
@@ -1808,11 +1829,26 @@ function showMenu(kind, id, trigger, point) {
     const item = card && findTask(card.dataset.listId, card.dataset.task);
     const addImage = button('task.menu-image', t.addImage, 'image', '', 'role="menuitem"');
     // Opening or editing it is left to a click on the card itself, so the menu holds only what the card can't do.
+    // A subtask stays with its parent, and the task page has its own list picker.
+    const movable = item && !note && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId).length;
     const itemActions = !item ? '' : note ? addImage
       : button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
-        + addImage;
+        + addImage
+        + (movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '');
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
+  } else if (kind === 'task-move') {
+    // Lists in the open category come first; the others are grouped under their categories.
+    const card = taskMenuCard(trigger);
+    const groups = card ? taskMoveGroups(card.dataset.listId) : [];
+    const choice = (category, list) => button('task.move-to', list.name, null, '',
+      `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
+    el.classList.add('task-move-menu');
+    // Each category reads as a heading, with its icon, and its lists sit indented under its name.
+    el.innerHTML = groups.map(({ category, lists }, index) => (groups.length > 1
+      ? `${index ? divider : ''}<div class="menu-section-label task-move-category" role="presentation">${categoryIconHTML(category)}<span>${e(category.name)}</span></div>
+        <div role="group" aria-label="${e(category.name)}">${lists.map(list => choice(category, list)).join('')}</div>`
+      : lists.map(list => choice(category, list)).join(''))).join('');
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -1872,7 +1908,7 @@ function showMenu(kind, id, trigger, point) {
   const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
   el.style.transformOrigin = `${originX}px ${originY}px`;
   const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
-  menu = { element: el, backdrop, trigger, kind, collapsedTransform };
+  menu = { element: el, backdrop, trigger, kind, point, collapsedTransform };
   if (!reduce.matches) {
     el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
       duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
@@ -4190,6 +4226,13 @@ document.addEventListener('click', event => {
         activeNote?.close({ remove: true });
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
+    case 'task.menu-move': showMenu('task-move', null, menu.trigger, menu.point); break;
+    case 'task.move-to': {
+      const card = menu && taskMenuCard(menu.trigger);
+      closeMenu();
+      if (card?.isConnected) moveTaskToList(card.dataset.task, target.dataset.categoryId, id);
+      break;
+    }
     case 'task.menu-reminder': {
       const card = menu && taskMenuCard(menu.trigger);
       const trigger = menu?.trigger;

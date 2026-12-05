@@ -1885,6 +1885,15 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
    selected tab's weight. Both hold while keyboard focus is on it. */
 .category-picker-menu [role="menuitemradio"][aria-checked="true"] { background:var(--selected); font-weight:700 }
 .list-sort-menu [role="group"] { margin-inline-start:var(--space-3) }
+/* A category heading takes the accent colour, so it never reads as one more list; it stays in view while its lists
+   scroll under it. */
+.task-move-category {
+  position:sticky; top:calc(-1 * var(--space-2)); z-index:1; display:flex; align-items:center; gap:var(--space-3);
+  padding-block:var(--space-3) var(--space-2); background:var(--panel); color:var(--accent-text); font-size:var(--text-sm);
+  text-transform:uppercase; letter-spacing:.06em
+}
+.task-move-category svg { width:18px; height:18px }
+.task-move-menu [role="group"] button { padding-inline-start:calc(var(--space-4) + 18px + var(--space-3)) }
 .list-sort-menu [role="menuitemradio"]>svg {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }

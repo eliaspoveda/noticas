@@ -20,6 +20,7 @@ import {
 import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
+import { startReleaseWatch } from './release-update.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -60,6 +61,7 @@ function createClient(id, autoRefreshToken = false) {
 // Local auth development serves source files directly, without an offline cache.
 if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(async registration => {
+    startReleaseWatch(registration);
     if (!navigator.onLine || !registration.active || registration.installing) return;
     // The page can load a newer release before its worker has cached the shell.
     const shell = new URL('../', import.meta.url).href;

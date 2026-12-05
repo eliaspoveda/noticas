@@ -1971,14 +1971,20 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the titles keep their width. */
 .task-screen-subtask { grid-template-columns:var(--task-screen-check-column) minmax(0,1fr) auto }
 .task-screen-subtask-handle {
-  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3)); color:var(--muted);
+  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3));
+  /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
+  color:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
   cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
 }
+.task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }
+/* Kept in the layout, so a title doesn't rewrap when a second subtask brings the handles in. */
+.task-screen-subtasks.is-single .task-screen-subtask-handle { visibility:hidden }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:44px; height:48px }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle svg { width:20px; height:20px }
 .task-screen-subtask-handle:focus-visible { outline-offset:-4px }
 .task-screen-subtask-handle[hidden],.task-screen-subtasks.is-sorted .task-screen-subtask-handle { display:none }
-.task-screen-subtask.drop-placeholder { visibility:hidden }
+/* Hidden by opacity, not visibility, so a subtask being typed in keeps its focus, and a phone its keyboard, while it is lifted. */
+.task-screen-subtask.drop-placeholder { visibility:visible; opacity:0 }
 .subtask-drag-ghost {
   display:grid; align-items:start; column-gap:var(--space-2-5); list-style:none;
   background:var(--panel); outline:2px solid var(--accent); outline-offset:-2px
@@ -2538,33 +2544,32 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 .storage-warning .text-button:hover { background:color-mix(in srgb, currentColor 10%, transparent) }
 .storage-warning button[hidden] { display:none }
-#sync-notice:not([hidden]) {
-  display:flex; align-items:center; flex-shrink:0; gap:var(--space-3);
-  margin:0 var(--board-gutter) var(--space-2); padding-inline:var(--space-3) var(--space-2); border-radius:0;
-  background:var(--warning); color:var(--warning-ink); font-size:var(--text-sm); line-height:1.4
+/* Board banners sit above the lists, start at the lists' left edge and fit their message, so the action sits right
+   after the text. Long messages wrap at a readable width, with room above and below each line. Each banner keeps a
+   step below whatever sits above it; the board's own spacing separates the last one from the lists. */
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
+  display:flex; align-items:center; flex-shrink:0; gap:var(--space-1) var(--space-3);
+  inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--board-gutter)), 760px); box-sizing:border-box;
+  margin:0 var(--board-gutter) var(--space-2); padding-inline:var(--space-3) var(--space-1-5); border-radius:0;
+  font-size:var(--text-sm); line-height:1.4
 }
-/* Board banners fit their message, so the action sits right after the text. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt):not([hidden]) {
-  inline-size:fit-content; max-inline-size:calc(100% - 2 * var(--board-gutter)); box-sizing:border-box
-}
-#sync-notice:is([data-mode="offline"],[data-mode="synced"]) { padding:var(--space-2) var(--space-3); background:var(--hover); color:var(--muted) }
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
+#sync-notice:not([hidden]) { background:var(--warning); color:var(--warning-ink) }
+/* A notice without an action keeps the same room on both sides of its text. */
+#sync-notice:not(:has(>button:not([hidden]))) { padding-inline-end:var(--space-3) }
+#sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted) }
+:is(#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) { padding-inline-end:0; background:var(--hover); color:var(--ink) }
 /* Banner actions are small outlined pills, like secondary buttons. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button) {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>button:not(.icon-button) {
   min-height:32px; margin-block:var(--space-1-5); padding:var(--space-1) var(--space-3-5); flex-shrink:0; border-radius:0;
   border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
   color:inherit; font-weight:600; white-space:nowrap
 }
-:is(#sync-notice,#recovery-reminder,#notification-prompt)>button:not(.icon-button):hover {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>button:not(.icon-button):hover {
   background:color-mix(in srgb, currentColor 10%, transparent)
 }
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>.icon-button { flex-shrink:0; align-self:stretch }
 #sync-notice button[hidden] { display:none }
-:is(#recovery-reminder,#notification-prompt):not([hidden]) {
-  display:flex; align-items:center; flex-shrink:0; gap:var(--space-1) var(--space-2-5);
-  margin:0 var(--board-gutter) var(--space-2); padding-inline:var(--space-3) 0; border-radius:0;
-  background:var(--hover); color:var(--ink); font-size:var(--text-sm); line-height:1.4
-}
-:is(#recovery-reminder,#notification-prompt)>span { flex:0 1 auto; padding-block:var(--space-2) }
-:is(#recovery-reminder,#notification-prompt)>.icon-button { flex-shrink:0 }
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 /* After the workspace's first task, an empty list on a wider screen already shows its header with Add task. */
 .list-empty-hint:not([data-first-task]) { display:none }
@@ -2768,6 +2773,18 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .storage-warning>.primary-button { align-self:stretch; margin-block-start:var(--space-2); text-align:center }
   .storage-warning.can-reload>.primary-button { grid-column:1 / -1; margin-block-start:var(--space-1) }
   #storage-warning { max-inline-size:480px }
+  /* A phone banner spans the screen's width: the message first, its action below where the thumb finds it, and the
+     dismiss button beside the message. */
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:var(--space-1);
+    inline-size:auto; max-inline-size:none; padding-inline:var(--space-4) 0; font-size:var(--text-md)
+  }
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>span { grid-column:1; padding-block:var(--space-3) }
+  #sync-notice>span { grid-column:1 / -1; padding-inline-end:var(--space-4) }
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice)>button:not(.icon-button) {
+    grid-column:1; justify-self:start; min-height:40px; margin-block:0 var(--space-4)
+  }
+  :is(#recovery-reminder,#notification-prompt,#release-notice)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
   #task-screen-warning { margin:var(--space-3) var(--space-4) var(--space-4) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }
@@ -3423,6 +3440,14 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 
   /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }
+  /* Banners above the lists take the same step from the top edge and between each other; the board's step then
+     separates the last one from the lists. */
+  :root:not([data-platform="android"]) :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice):not([hidden]) {
+    margin-block:var(--sidebar-padding) 0
+  }
+  /* The floating warning centres over the board, beside the sidebar. */
+  :root:not([data-platform="android"]) #storage-warning { left:calc(var(--sidebar-width) + 16px) }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] #storage-warning { left:calc(var(--sidebar-collapsed-width) + 16px) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }

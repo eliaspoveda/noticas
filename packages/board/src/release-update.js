@@ -1,0 +1,113 @@
+// Tells an open window when the hosted site has a newer release than the one it runs, once that release is stored
+// and ready to open. A window that stays open for days never navigates, so the browser alone would never look.
+//
+// It runs no timers: it looks when the window comes back into view or back online, at most every half hour, and
+// at once when sync finds a workspace this release can't read. Each look is one small request for the service
+// worker, which the server usually answers as unchanged. Nothing reloads by itself; the board offers a Reload button.
+
+const CHECK_AT_MOST_EVERY = 30 * 60_000;
+// Sync may ask often while it waits for an update; looking again within a minute would find the same.
+const URGENT_AT_MOST_EVERY = 60_000;
+// An older worker doesn't answer, and a busy one may not in time; either way no release is offered.
+const ANSWER_WAIT = 3000;
+
+/** The release this window runs, from the address of its own files, or null outside the hosted site. */
+export const runningRelease = (url = import.meta.url) => /\/releases\/([a-f0-9]{24})\//.exec(url)?.[1] ?? null;
+
+/**
+ * @param {{
+ *   registration: { active: any, update(): Promise<any>, addEventListener(type: string, listener: () => void): void, installing?: any },
+ *   release: string | null,
+ *   changed?: () => void,
+ *   now?: () => number,
+ *   target?: { addEventListener(type: string, listener: () => void): void },
+ *   visible?: () => boolean,
+ *   online?: () => boolean,
+ *   serviceWorker?: { addEventListener(type: string, listener: () => void): void } | null,
+ * }} options
+ */
+export function watchReleases({
+  registration, release, changed = () => {}, now = () => Date.now(),
+  target = globalThis.document, visible = () => globalThis.document?.visibilityState === 'visible',
+  online = () => globalThis.navigator?.onLine ?? true, serviceWorker = globalThis.navigator?.serviceWorker ?? null,
+}) {
+  let ready = false, lastCheck = now(), lastUrgent = -Infinity, comparing = null;
+
+  function ask(worker) {
+    return new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => { channel.port1.close(); resolve(null); }, ANSWER_WAIT);
+      channel.port1.onmessage = event => {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(typeof event.data === 'string' ? event.data : null);
+      };
+      try { worker.postMessage('release', [channel.port2]); }
+      catch { clearTimeout(timer); resolve(null); }
+    });
+  }
+
+  // The active worker's release is the one a reload opens: it installs a release's files before it takes over.
+  async function compare() {
+    if (ready || !release || !registration.active) return;
+    const served = await ask(registration.active);
+    if (!ready && served && served !== release) {
+      ready = true;
+      changed();
+    }
+  }
+  const compareOnce = () => comparing ??= compare().finally(() => { comparing = null; });
+
+  async function check() {
+    if (ready || !online()) return;
+    try { await registration.update(); } catch { /* Offline or the server didn't answer; the next look tries again. */ }
+    // A new worker reports in once it has taken over; an unchanged one is compared again here.
+    await compareOnce();
+  }
+
+  function look() {
+    if (ready || now() - lastCheck < CHECK_AT_MOST_EVERY) return;
+    lastCheck = now();
+    void check();
+  }
+
+  if (release) {
+    serviceWorker?.addEventListener('controllerchange', compareOnce);
+    registration.addEventListener('updatefound', () => {
+      const worker = registration.installing;
+      worker?.addEventListener('statechange', () => { if (worker.state === 'activated') void compareOnce(); });
+    });
+    target?.addEventListener('visibilitychange', () => { if (visible()) look(); });
+    globalThis.addEventListener?.('online', look);
+    // A worker may have taken over a newer release while this window was opening.
+    void compareOnce();
+  }
+
+  return {
+    /** Whether a newer release is stored and opens on reload. */
+    ready: () => ready,
+    /** Looks for a newer release now, as when sync found a workspace only a newer Noticas reads. */
+    urgent() {
+      if (!release || ready || now() - lastUrgent < URGENT_AT_MOST_EVERY) return;
+      lastUrgent = lastCheck = now();
+      void check();
+    },
+  };
+}
+
+// The board reads the watch the sign-in page starts. It stays empty on Android and without a service worker.
+let watch = null;
+const listeners = new Set();
+export function startReleaseWatch(registration) {
+  const release = runningRelease();
+  if (watch || !release) return;
+  watch = watchReleases({ registration, release, changed: () => { for (const listener of listeners) listener(); } });
+}
+export const releaseReady = () => watch?.ready() ?? false;
+export const lookForRelease = () => watch?.urgent();
+/** Whether this window can be offered a newer release at all, as the hosted web app can. */
+export const releasesWatched = () => watch !== null;
+export function onRelease(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}

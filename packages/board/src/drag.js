@@ -127,6 +127,16 @@ function attachReorderDrag({
     begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList || subtask,
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
+  // Moves an item without losing the focus inside it: a subtask being typed in keeps its field, and on a phone
+  // its keyboard, while its row changes places. moveBefore keeps the focus; elsewhere it is given back.
+  function place(element, next) {
+    const focused = document.activeElement;
+    if (board.moveBefore && (!next || next.parentNode === board)) board.moveBefore(element, next);
+    else board.insertBefore(element, next);
+    if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
+  }
+  // A text field being typed in, whose keyboard a drag leaves up.
+  const typing = () => document.activeElement?.matches?.('textarea, input:not([type=checkbox], [type=radio])') ?? false;
   const positions = (excluded = drag?.element) => new Map(
     items().filter(el => el !== excluded).map(el => [el, el.getBoundingClientRect()]),
   );
@@ -179,7 +189,7 @@ function attachReorderDrag({
     const sameSlot = drag.element.nextElementSibling === next;
     if (sameSlot && !gapClosed) return;
     const before = positions();
-    if (!sameSlot) board.insertBefore(drag.element, next);
+    if (!sameSlot) place(drag.element, next);
     if (gapClosed) drag.element.classList.remove('list-gap-closed');
     if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
@@ -324,7 +334,7 @@ function attachReorderDrag({
   }
   function restoreOrder({ element, original, afterLast, listBody, scrollTop }) {
     // Preview only moves the dragged item. Leave the other lists mounted.
-    board.insertBefore(element, original[original.indexOf(element) + 1] ?? afterLast);
+    place(element, original[original.indexOf(element) + 1] ?? afterLast);
     element.classList.remove('list-gap-closed');
     if (listBody) listBody.scrollTop = scrollTop;
   }
@@ -409,7 +419,7 @@ function attachReorderDrag({
     else if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!inPlace && !rejected) onDrop(previous.element.dataset[idKey], index);
     if (vertical && previous.keyboard) previous.handle.focus();
-    else if (reducedMotion()) previous.handle.focus({ preventScroll: true });
+    else if (reducedMotion() && !(subtask && typing())) previous.handle.focus({ preventScroll: true });
   }
   // Holding over a tab opens that category. The floating cards stay up and the new board takes over the drag.
   function openCategory(tab) {
@@ -455,7 +465,7 @@ function attachReorderDrag({
     drag.afterLast = original.length ? original.at(-1).nextElementSibling : listTabs ? null : board.firstElementChild;
     // A card from another category takes no room until the pointer comes down to the board.
     if (!own) {
-      board.insertBefore(element, drag.afterLast);
+      place(element, drag.afterLast);
       element.classList.add('list-gap-closed');
     }
     element.classList.add(placeholder);
@@ -537,8 +547,8 @@ function attachReorderDrag({
     const to = Math.max(0, Math.min(list.length - 1, from + (key === nextKey ? 1 : -1)));
     if (to === from) return;
     const before = positions();
-    if (to < from) board.insertBefore(drag.element, list[to]);
-    else board.insertBefore(drag.element, list[to].nextElementSibling);
+    if (to < from) place(drag.element, list[to]);
+    else place(drag.element, list[to].nextElementSibling);
     if (drag.listBody) drag.listBody.scrollTop = drag.scrollTop;
     flip(before);
     pulse('slot');
@@ -577,7 +587,10 @@ function attachReorderDrag({
     const element = handle.closest(itemSelector);
     // A subtask line still being typed has no place in the order yet.
     if (!element) return;
-    handle.focus({ preventScroll: true });
+    // A subtask's handle leaves the focus in the field being typed in, so the phone's keyboard stays up.
+    // Its pointerdown is kept from moving the focus to the handle, as a tap on it would.
+    if (subtask && typing()) event.preventDefault();
+    else handle.focus({ preventScroll: true });
     const touch = event.pointerType === 'touch' && (tabs || listTabs || (managedList && !directHandle)
       || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));
     drag = { handle, element, touch, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };

@@ -15,11 +15,12 @@ const add = (workspace, id) => transition(workspace, { type: 'task.add', listId:
 const taskIds = workspace => workspace.categories[0].lists[0].tasks.map(({ id }) => id);
 const base64url = bytes => Buffer.from(bytes).toString('base64url');
 
-// A snapshot as a later Noticas would save it: the same envelope, holding a backup of a later version.
-async function newerRow(key, workspace, generation) {
+// A snapshot as a later Noticas would save it: the same envelope, holding a backup of a later version, or, with
+// `version` 1, a workspace of this version's format that only a later Noticas accepts.
+async function newerRow(key, workspace, generation, version = 2) {
   const revision = crypto.randomUUID();
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const backup = { ...JSON.parse(serializeBackup(workspace)), version: 2 };
+  const backup = { ...JSON.parse(serializeBackup(workspace)), version };
   const ciphertext = await crypto.subtle.encrypt({
     name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`noticas.v2:${owner}:${revision}:${generation}`),
   }, key, new TextEncoder().encode(JSON.stringify(backup)));
@@ -45,7 +46,16 @@ test('a workspace, a backup and a snapshot from a newer version are each recogni
   await assert.rejects(decryptWorkspaceSnapshot(key, owner, await newerRow(key, workspace, 5)), NewerWorkspaceError);
   // The wrong key is still the wrong key.
   await assert.rejects(decryptWorkspaceSnapshot(await newWorkspaceKey(), owner, { revision, ciphertext }), error => !(error instanceof NewerWorkspaceError));
+  // A snapshot the key opens but this version's checks refuse, as when a later Noticas raised a limit, is newer too.
+  await assert.rejects(decryptWorkspaceSnapshot(key, owner, await newerRow(key, longTitle(), 6, 1)), NewerWorkspaceError);
 });
+
+// A workspace with a title longer than this version allows, standing for one a later Noticas allows.
+function longTitle() {
+  const workspace = exampleWorkspace();
+  workspace.categories[0].lists[0].tasks[0].title = 'x'.repeat(100_000);
+  return workspace;
+}
 
 test('a device without an account leaves newer saved data untouched and asks for an update', () => {
   const raw = JSON.stringify({ ...exampleWorkspace(), version: 3 });
@@ -144,6 +154,22 @@ test('a device meeting a newer cloud workspace asks for an update, keeps its own
   assert.deepEqual(cloud.row, newer);
   assert.deepEqual(taskIds(record().workspace), ['made-here', 'draft', 'review']);
   assert.ok(record().pending);
+});
+
+test('a cloud workspace in this format that only a later Noticas accepts asks for an update, not a sign-in', async t => {
+  const { key, cloud, open, waitFor, record } = await setup(t);
+  const first = await cloud.write(exampleWorkspace(), 1);
+  const device = await open({ workspace: exampleWorkspace(), revision: first.revision, generation: 1, pending: null, sent: null });
+  await waitFor(device, 'synced');
+
+  const newer = cloud.row = await newerRow(key, longTitle(), 2, 1);
+  await waitFor(device, 'update');
+  assert.match(device.status.detail, /Update Noticas on this device/);
+  device.saveWorkspace(add(device.workspace, 'made-here'));
+  await delay(900);
+  assert.equal(device.status.mode, 'update');
+  assert.deepEqual(cloud.row, newer);
+  assert.deepEqual(taskIds(record().workspace), ['made-here', 'draft', 'review']);
 });
 
 test('once the cloud workspace can be read again, the edits made meanwhile are merged with it', async t => {

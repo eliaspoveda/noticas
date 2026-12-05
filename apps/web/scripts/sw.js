@@ -98,6 +98,11 @@ self.addEventListener('fetch', event => {
   }
 });
 
+// Open windows ask which release this worker serves, to offer a reload once it is newer than theirs.
+self.addEventListener('message', event => {
+  if (event.data === 'release') event.ports[0]?.postMessage(VERSION);
+});
+
 // Reminder notifications open Noticas, reusing an open tab when there is one.
 self.addEventListener('notificationclick', event => {
   event.notification.close();

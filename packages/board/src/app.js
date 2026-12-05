@@ -56,6 +56,7 @@ import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
+import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -545,6 +546,7 @@ function refreshStatus() {
   if (canReload) dragController?.cancel();
   refreshSyncStatus();
   refreshRecoveryReminder();
+  refreshReleaseNotice();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
   // become the plain empty-list line, which only phones show.
@@ -567,11 +569,39 @@ function hideRecoveryReminder() {
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
-// One banner at a time: the recovery code reminder goes first.
+// A newer release this window can open. Paused sync says so itself, with the same Reload button.
+let releaseDismissed = false;
+const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && sync?.status.mode !== 'update';
+function refreshReleaseNotice() {
+  const notice = app.querySelector('#release-notice');
+  const show = showingReleaseNotice();
+  if (notice && notice.hidden === show) notice.hidden = !show;
+}
+function dismissReleaseNotice() {
+  const focused = app.querySelector('#release-notice')?.contains(document.activeElement);
+  releaseDismissed = true;
+  refreshReleaseNotice();
+  refreshNotificationPrompt();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
+  announce(t.releaseDismissed);
+}
+onRelease(refreshStatus);
+// Reloading opens the newer release. Open edits are saved first, and a change this tab couldn't save keeps it here.
+function reloadForRelease() {
+  const saved = saveOpenEdits();
+  if (sync && !sync.readOnly && state !== sync.workspace) persist();
+  const kept = sync ? sync.readOnly || state === sync.workspace : !storageError || loaded?.readOnly;
+  if (!saved || !kept) {
+    showActionError(t.saveBeforeReload);
+    return;
+  }
+  location.reload();
+}
+// One banner at a time: the recovery code reminder goes first, then a new version.
 function refreshNotificationPrompt() {
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingReleaseNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -588,19 +618,25 @@ function refreshSyncStatus() {
   // `reload` means this device's sync key couldn't be read for a while; starting Noticas again usually helps.
   const needsAttention = ['password', 'error', 'update', 'reload'].includes(mode) && !storageError && !sync.error;
   const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
-  // On the web, updating is reloading the page; the Android app is updated from where it was installed.
-  const attentionNotice = mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
+  // On the web, updating is reloading the page into the newer release, once this browser has it; the Android app
+  // is updated from where it was installed.
+  const pausedForRelease = needsAttention && mode === 'update' && releasesWatched();
+  if (pausedForRelease) lookForRelease();
+  const offerReload = pausedForRelease && releaseReady();
+  const attentionNotice = pausedForRelease ? (offerReload ? t.syncPausedReload : t.syncPausedWaiting)
+    : mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
     : mode === 'reload' ? `${detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : detail || label;
   const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? attentionNotice
     : offline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {
-    const [text, action] = notice.children;
+    const [text, action, reload] = notice.children;
     if (text.textContent !== message) text.textContent = message;
     text.hidden = !message;
     notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
     notice.hidden = !message;
-    action.hidden = !needsReview && !needsAttention;
+    action.hidden = offerReload || (!needsReview && !needsAttention);
+    reload.hidden = !offerReload;
     const actionLabel = needsReview ? t.reviewChanges : t.details;
     if (action.firstElementChild.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
@@ -3703,6 +3739,8 @@ document.addEventListener('click', event => {
       hideNotificationPrompt();
       askForNotifications();
       break;
+    case 'release.reload': reloadForRelease(); break;
+    case 'release.dismiss': dismissReleaseNotice(); break;
     case 'notificationPrompt.dismiss':
       hideNotificationPrompt();
       announce('Dismissed. Noticas asks again when you set a reminder in this browser.');

@@ -3564,3 +3564,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   position:fixed; z-index:1000; pointer-events:none; padding:2px var(--space-2); border-radius:var(--panel-radius);
   background:var(--focus); color:var(--paper); font-size:var(--text-sm); font-weight:600; line-height:1.4; white-space:nowrap
 }
+/* The space cards leave for a new note or task made from dropped pictures. */
+.image-drop-gap {
+  flex:none; display:grid; place-items:center; min-block-size:56px; margin-block:var(--space-1); border-radius:var(--panel-radius);
+  outline:2px dashed var(--focus); outline-offset:-2px; color:var(--focus); font-size:var(--text-sm); font-weight:600
+}
+.image-drop-gap.note { min-block-size:96px; margin-block:0 }

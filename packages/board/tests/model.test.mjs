@@ -152,6 +152,15 @@ test('list CRUD, clamped order, independent category and restored position', () 
   s = act(s, { type: 'list.add', name: 'Later', id: 'next-week' });
   s = act(s, { type: 'undo' }); assert.equal(s.categories[0].lists[2].name, 'Now'); assert.equal(s.categories[0].lists[3].name, 'Later');
 });
+test('a new list left unnamed is discarded without going to the trash, and a list with items is never discarded', () => {
+  const start = exampleWorkspace();
+  const added = act(start, { type: 'list.add', name: 'New list', id: 'unnamed' });
+  const discarded = act(added, { type: 'list.discard', listId: 'unnamed' });
+  assert.deepEqual(discarded.categories, start.categories);
+  assert.deepEqual(discarded.trash, start.trash);
+  const full = start.categories[0].lists.find(list => list.tasks.length);
+  assert.deepEqual(act(start, { type: 'list.discard', listId: full.id }), start);
+});
 test('list transfers move the whole list and keep older deleted tasks recoverable', () => {
   const original = exampleWorkspace();
   const [work, personal] = original.categories;

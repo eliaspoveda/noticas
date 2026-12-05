@@ -414,6 +414,8 @@ export function transition(current, action) {
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
     case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
     case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
+    // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
+    case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);

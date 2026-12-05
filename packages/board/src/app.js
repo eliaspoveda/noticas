@@ -159,6 +159,7 @@ const backups = createBackups({
   dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
   exportedKey: account.id ? `noticas.account.${account.id}.last-backup-export` : 'noticas.last-backup-export',
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
+  picture: image => images.picture(image),
   planGoogleTasks: lists => importGoogleTasks(state, lists),
   importGoogleTasks: addGoogleTasks,
 });
@@ -2744,7 +2745,7 @@ function confirmDeleteAccount() {
     password.focus();
   };
 }
-function restoreWorkspace(workspace) {
+function restoreWorkspace(workspace, pictures) {
   if (behindOtherTab()) takeOtherTabWorkspace();
   const result = writeWorkspace(workspace);
   if (!result.ok) {
@@ -2763,6 +2764,8 @@ function restoreWorkspace(workspace) {
   renderApp();
   focusCategory();
   announce(t.backupRestored);
+  // The pictures that came with the backup are kept here and uploaded where the server lacks them.
+  if (pictures?.size) void images.restore(pictures).then(() => imageViews.refresh());
 }
 
 // Planned again from the current state, which may have changed since the file was chosen.

@@ -149,13 +149,15 @@ export const copy = {
   recentlyDeleted: 'Recently deleted', restore: 'Restore', trashEmpty: 'Nothing deleted recently.',
   trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
   trashContainerGone: 'Its list is no longer kept, so it can’t come back.',
-  backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks. Keep one somewhere safe, or use it to move your lists to another device.',
+  backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.',
   lastExport: when => when ? `Last export from this ${isAndroid ? 'device' : 'browser'}: ${when}` : `No export from this ${isAndroid ? 'device' : 'browser'} yet`,
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup',
   restoreWarning: 'Replaces your current workspace',
   restoreDetail: target => `${target}, including its undo history, will be replaced. Export a backup first if you want to keep a copy.`,
   restoreTarget: email => email ? `The workspace for ${email}` : `The workspace ${isAndroid ? 'on this device' : 'in this browser'}`,
-  chooseBackupFile: 'Choose backup file', backupFileHint: 'A .json file exported from Noticas',
+  chooseBackupFile: 'Choose backup file', backupFileHint: 'A .json or .zip file exported from Noticas',
+  backupTooLarge: 'Choose a backup file of 128 MB or smaller.',
+  backupExportFailed: 'The backup couldn’t be made. Try again.',
   chooseAnotherFile: 'Choose another file',
   backupUnreadable: 'The backup file could not be read. Choose it again or try another backup.',
   backupExportUnavailable: 'The saved workspace is unavailable. No backup was exported.',
@@ -295,6 +297,9 @@ export const copy = {
   imagesFull: 'Image storage is full. New images stay on this device until you delete others.',
 };
 export const phrases = {
+  backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
+  backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
   openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
   imageCount: (index, total) => `${index} / ${total}`, imagesAdded: count => count === 1 ? 'Image added.' : `${count} images added.`,
   passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`

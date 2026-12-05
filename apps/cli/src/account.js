@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
-  base64url, createSync, deriveAccountKeys, fromBase64url, normalizeAccountEmail, pendingReminders, reminderSchedule,
+  base64url, createImageFiles, createSync, deriveAccountKeys, fromBase64url, normalizeAccountEmail, pendingReminders, reminderSchedule,
 } from '../../../packages/core/src/core.js';
 import { fileStorage, readJSON, writePrivateFile } from './files.js';
 import { chooseSecretStore, secretStore } from './secrets.js';
@@ -211,6 +211,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       return 'conflict';
     },
     publishReminders,
+    /** The account's image files on the server. */
+    images: createImageFiles({ client, owner: account.id }),
     async close() {
       sync.stop();
       await client.auth.dispose?.();

@@ -1,5 +1,6 @@
 package com.grupico.noticas;
 
+import android.util.Base64;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -51,6 +52,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -67,6 +69,8 @@ public final class MainActivity extends Activity {
     private static final int MAX_SHARES = 4;
     private static final int MAX_SHARE_CHARS = 10301;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
+    // The backup, an account's whole image quota, and the zip's own records.
+    private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.of(
             "catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte,
@@ -98,6 +102,8 @@ public final class MainActivity extends Activity {
     private boolean boardReady;
     private boolean resumed;
     private boolean exportPending;
+    private String receivingBackup;
+    private long receivedBackupBytes;
     private ValueCallback<Uri[]> fileChooser;
     private File pendingBackup;
 
@@ -523,6 +529,32 @@ public final class MainActivity extends Activity {
                         notice("This backup could not be exported.");
                     }
                     break;
+                // A backup with pictures is a .zip, which arrives in pieces and is saved once the last one is in.
+                case "exportBackupStart":
+                    String zipName = message.optString("filename");
+                    receivingBackup = null;
+                    if (!exportPending && zipName.matches("noticas-backup-[0-9-]+\\.zip")) {
+                        pendingBackup.delete();
+                        receivingBackup = zipName;
+                        receivedBackupBytes = 0;
+                    } else {
+                        notice("This backup could not be exported.");
+                    }
+                    break;
+                case "exportBackupPiece":
+                    if (receivingBackup != null && !appendBackup(message.optString("data"))) {
+                        receivingBackup = null;
+                        pendingBackup.delete();
+                        notice("This backup could not be exported.");
+                    }
+                    break;
+                case "exportBackupEnd":
+                    if (receivingBackup != null) {
+                        String received = receivingBackup;
+                        receivingBackup = null;
+                        saveBackup(received, "application/zip");
+                    }
+                    break;
                 case "reminders":
                     JSONArray reminders = message.optJSONArray("reminders");
                     if (reminders != null) Reminders.replace(this, reminders);
@@ -612,15 +644,40 @@ public final class MainActivity extends Activity {
 
     private void exportBackup(String backup, String filename) {
         if (exportPending) return;
-        exportPending = true;
         try {
             Files.write(pendingBackup.toPath(), backup.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            pendingBackup.delete();
+            notice("Couldn’t open Android Files to save the backup.");
+            return;
+        }
+        saveBackup(filename, "application/json");
+    }
+
+    // Adds one piece of a .zip backup to the file waiting to be saved; false when it can't be kept.
+    private boolean appendBackup(String base64) {
+        try {
+            byte[] piece = Base64.decode(base64, Base64.DEFAULT);
+            receivedBackupBytes += piece.length;
+            if (piece.length == 0 || receivedBackupBytes > MAX_BACKUP_ZIP_BYTES) return false;
+            Files.write(pendingBackup.toPath(), piece, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            return true;
+        } catch (IOException | IllegalArgumentException error) {
+            return false;
+        }
+    }
+
+    // Asks where to save the backup that is waiting in pendingBackup.
+    private void saveBackup(String filename, String type) {
+        if (exportPending) return;
+        exportPending = true;
+        try {
             Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json")
+                    .setType(type)
                     .putExtra(Intent.EXTRA_TITLE, filename);
             startActivityForResult(picker, SAVE_BACKUP);
-        } catch (IOException | ActivityNotFoundException | SecurityException error) {
+        } catch (ActivityNotFoundException | SecurityException error) {
             pendingBackup.delete();
             exportPending = false;
             notice("Couldn’t open Android Files to save the backup.");

@@ -29,7 +29,7 @@ noticas help                  # every command
 - Each command downloads the workspace, makes its change and uploads it. A change made on another device at the same moment is combined with it, as in the apps. If the two can't be combined, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.
 - Deleting moves things to the trash (`noticas trash`, `noticas restore`), which keeps them for 30 days, up to the last 200 deletions.
-- Before every change, a backup that Noticas can restore is saved on your computer. The last 20 are kept.
+- Before every change, a backup that Noticas can restore is saved on your computer. The last 20 are kept. These hold the tasks and notes, not the pictures in them; `noticas backup` saves a `.zip` with the pictures too.
 
 ## AI apps
 

@@ -152,8 +152,46 @@ export function createImageLibrary({ owner, files = null, workspace, online = ()
     if (lost) await upload();
   }
 
+  /** The picture itself, from this device or the server; null when it can't be had now. @returns {Promise<Uint8Array | null>} */
+  async function picture(image) {
+    const kept = await store.get(image.id).catch(() => undefined);
+    if (kept) return new Uint8Array(kept.bytes);
+    if (!files || !online()) return null;
+    const file = await files.download(image.id);
+    return file ? decryptImage(image, file) : null;
+  }
+
+  /**
+   * Keeps the pictures of a backup that was just restored, and uploads the ones the server lacks, so every device
+   * shows them again. `pictures` gives a reader for each image by ID.
+   * @param {Map<string, () => Promise<Uint8Array<ArrayBuffer>>>} pictures
+   */
+  async function restore(pictures) {
+    // The server's files, or null when they can't be listed: then every picture is offered to it.
+    /** @type {Set<string> | null} */
+    let onServer = null;
+    if (files && online()) {
+      try { onServer = new Set((await files.list()).map(file => file.id)); } catch { /* Offer them all. */ }
+    }
+    for (const [id, read] of pictures) {
+      try {
+        const lacking = !onServer?.has(id);
+        const kept = await store.get(id).catch(() => undefined);
+        if (kept) {
+          if (lacking && !kept.pending) await store.setPending(id, true);
+          continue;
+        }
+        const bytes = await read();
+        // Only a JPEG, as Noticas saves them.
+        if (bytes[0] === 0xff && bytes[1] === 0xd8) await store.put(id, bytes.buffer, lacking);
+      } catch { /* The other pictures are still restored. */ }
+    }
+    failed.clear();
+    await upload();
+  }
+
   return {
-    add, url, find, upload, collect,
+    add, url, find, upload, collect, picture, restore,
     /** The address of an image already shown in this session. */
     shown: id => urls.get(id),
     /** Lets images that could not be loaded be tried again, as when the connection returns. */

@@ -2,7 +2,9 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseBackup, pendingReminders, serializeBackup } from '../../../packages/core/src/core.js';
+import {
+  ImageQuotaError, createBackupFile, decryptImage, encryptImage, pendingReminders, readBackupFile, serializeBackup, workspaceImages,
+} from '../../../packages/core/src/core.js';
 import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOut } from './account.js';
 import { execute, usages } from './commands.js';
 import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
@@ -26,7 +28,7 @@ Account
 
 Workspace
 ${usages.map(usage => `  noticas ${usage}`).join('\n')}
-  noticas backup [<file>]             Save a backup file that Noticas can restore.
+  noticas backup [<file>]             Save a backup file that Noticas can restore: a .zip with the pictures when there are images.
   noticas backup restore <file>       Replace the whole workspace with a backup.
   noticas batch                       Run several commands as one change. Standard input is a JSON array of commands,
                                       each an array of words: [["task","done","1a2b3c4d"],["task","delete","5e6f7a8b"]].
@@ -190,14 +192,38 @@ function backupCommand(folder, argv, io) {
     // A backup is the whole workspace, which a limited CLI may not read or replace.
     if (readScope(folder)) throw new CommandError('Backups hold every category. Run `noticas scope all` first.');
     if (!restoring) {
-      const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.json`);
-      writeFileSync(file, serializeBackup(workspace.workspace), { mode: 0o600 });
-      return { saved: file };
+      // With images, the backup is a .zip that holds the pictures too, downloaded and decrypted here.
+      const backup = await createBackupFile(workspace.workspace, async image => {
+        if (workspace.state !== 'synced') return null;
+        const encrypted = await workspace.images.download(image.id);
+        return encrypted ? decryptImage(image, encrypted) : null;
+      });
+      const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.${backup.zip ? 'zip' : 'json'}`);
+      writeFileSync(file, backup.bytes, { mode: 0o600 });
+      if (!backup.zip) return { saved: file };
+      return { saved: file, images: backup.images, ...(backup.missing ? { missing: backup.missing, note: 'Some images could not be downloaded and are not in this backup.' } : {}) };
     }
     let restored;
-    try { restored = parseBackup(readFileSync(resolve(argv[1]), 'utf8')); }
+    try { restored = await readBackupFile(new Uint8Array(readFileSync(resolve(argv[1])))); }
     catch (error) { throw new CommandError(error.code === 'ENOENT' ? `There is no file at ${resolve(argv[1])}.` : error.message); }
-    return commit(folder, workspace, workspace.workspace, restored, { restored: true });
+    // The pictures the server lacks go up first, so the restored workspace never refers to one that isn't there.
+    let uploaded = 0;
+    if (restored.pictures.size) {
+      if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
+      const onServer = new Set((await workspace.images.list()).map(file => file.id));
+      const images = workspaceImages(restored.workspace);
+      for (const [id, read] of restored.pictures) {
+        if (onServer.has(id)) continue;
+        try { await workspace.images.upload(id, await encryptImage(images.get(id), await read())); }
+        catch (error) {
+          if (error instanceof ImageQuotaError) throw new CommandError('Image storage is full. Nothing was restored.');
+          throw error;
+        }
+        uploaded += 1;
+      }
+    }
+    const result = restored.pictures.size ? { restored: true, images: restored.pictures.size, uploaded } : { restored: true };
+    return commit(folder, workspace, workspace.workspace, restored.workspace, result);
   });
 }
 

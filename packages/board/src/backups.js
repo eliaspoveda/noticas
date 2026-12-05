@@ -1,5 +1,8 @@
-import { GoogleTasksFileError, MAX_WORKSPACE_BYTES, parseBackup, parseGoogleTasks, readGoogleTasksFile, serializeBackup } from './core.js';
-import { copy as t, escapeHTML as e } from './text.js';
+import {
+  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_WORKSPACE_BYTES, createBackupFile, isZip, parseGoogleTasks, readBackupFile,
+  readGoogleTasksFile, serializeBackup, workspaceImages,
+} from './core.js';
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
@@ -13,9 +16,14 @@ export function exportedWhen(at, now = Date.now()) {
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/**
+ * `picture` gives an image's bytes for an export, or null when they can't be had now. `restore` takes the workspace
+ * of a backup and readers for the pictures that came with it. `exportToFiles` saves a file through the system's
+ * own dialog where there is one, and says whether it took the file.
+ */
 export function createBackups({
   dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, planGoogleTasks, importGoogleTasks,
-  storage = globalThis.localStorage,
+  picture = async () => null, storage = globalThis.localStorage,
 }) {
   // Kept per device: the export happens here, and a synced workspace is shared with devices that made none.
   function lastExport() {
@@ -33,11 +41,13 @@ export function createBackups({
   }
 
   // onSaved runs once the file is saved, or, in a browser, once its download starts.
-  function download(backup, suffix = '', onSaved) {
+  // `backup` is the backup's text, or the bytes of a .zip that holds it with its pictures.
+  function download(backup, suffix = '', onSaved, saved = t.backupDownloaded) {
+    const zip = typeof backup !== 'string';
     const date = new Date().toISOString().slice(0, 10);
-    const filename = `noticas-backup-${date}${suffix ? '-' + suffix : ''}.json`;
+    const filename = `noticas-backup-${date}${suffix ? '-' + suffix : ''}.${zip ? 'zip' : 'json'}`;
     if (exportToFiles?.(backup, filename, onSaved)) return;
-    const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([backup], { type: zip ? 'application/zip' : 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = filename;
@@ -45,16 +55,48 @@ export function createBackups({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    announce(t.backupDownloaded);
+    announce(saved);
     onSaved?.();
   }
 
+  // A workspace with images is exported with its pictures, which may first have to be downloaded.
+  let exporting = false;
   function exportWorkspace(workspace) {
     const error = dialog.querySelector('#backup-export-error');
     const available = canExport();
     error.hidden = available;
     error.textContent = available ? '' : t.backupExportUnavailable;
-    if (available) download(serializeBackup(workspace), '', recordExport);
+    if (!available || exporting) return;
+    if (workspaceImages(workspace).size) void exportWithPictures(workspace, error);
+    else download(serializeBackup(workspace), '', recordExport);
+  }
+
+  async function exportWithPictures(workspace, error) {
+    const button = dialog.querySelector('[data-action="backup.export"]');
+    const status = dialog.querySelector('#backup-last-export');
+    exporting = true;
+    try {
+      const file = await createBackupFile(workspace, picture, (done, total) => {
+        if (button?.isConnected) button.disabled = true;
+        if (status?.isConnected) status.textContent = p.backupGathering(done, total);
+      });
+      if (status?.isConnected) status.textContent = lastExport();
+      // Pictures that couldn't be had are named, so a backup is never taken for more than it holds.
+      if (file.missing && error.isConnected) {
+        error.textContent = p.backupImagesMissing(file.missing);
+        error.hidden = false;
+      }
+      download(file.bytes, '', recordExport);
+    } catch {
+      if (status?.isConnected) status.textContent = lastExport();
+      if (error.isConnected) {
+        error.textContent = t.backupExportFailed;
+        error.hidden = false;
+      }
+    } finally {
+      exporting = false;
+      if (button?.isConnected) button.disabled = false;
+    }
   }
 
   function showRestore(email) {
@@ -64,7 +106,7 @@ export function createBackups({
         <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
       </div>
       <label class="backup-picker">
-        <input type="file" id="backup-file" class="sr-only" accept=".json,application/json" aria-describedby="restore-detail backup-file-hint">
+        <input type="file" id="backup-file" class="sr-only" accept=".json,.zip,application/json,application/zip" aria-describedby="restore-detail backup-file-hint">
         ${icon('file')}
         <span class="backup-picker-text">
           <span class="backup-picker-name">${t.chooseBackupFile}</span>
@@ -85,33 +127,48 @@ export function createBackups({
       hint.textContent = summary;
       picker.dataset.state = state;
     };
-    let workspace = null;
+    let backup = null;
     input.focus();
     input.onchange = async () => {
-      workspace = null;
+      backup = null;
       confirm.disabled = true;
       error.textContent = '';
       const file = input.files[0];
       show(file, file ? t.chooseAnotherFile : t.backupFileHint, file ? 'invalid' : '');
       if (!file) return;
-      if (file.size > MAX_WORKSPACE_BYTES) {
-        error.textContent = 'Choose a backup file of 1 MiB or smaller.';
+      if (file.size > MAX_BACKUP_FILE_BYTES) {
+        error.textContent = t.backupTooLarge;
         return;
       }
-      const text = await file.text().catch(() => null);
+      const bytes = await file.arrayBuffer().then(buffer => new Uint8Array(buffer), () => null);
       if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-      if (text === null) {
+      if (bytes === null) {
         error.textContent = t.backupUnreadable;
         return;
       }
-      try { workspace = parseBackup(text); }
-      catch (err) { error.textContent = err.message; return; }
-      show(file, summarize(workspace), 'ready');
+      // A backup without pictures is the workspace alone, which is never larger than this.
+      if (!isZip(bytes) && bytes.length > MAX_WORKSPACE_BYTES) {
+        error.textContent = 'Choose a backup file of 1 MiB or smaller.';
+        return;
+      }
+      let read;
+      try { read = await readBackupFile(bytes); }
+      catch (err) { read = err; }
+      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
+      if (read instanceof Error) {
+        error.textContent = read.message;
+        return;
+      }
+      backup = read;
+      const images = workspaceImages(backup.workspace).size;
+      show(file, summarize(backup.workspace, images, backup.pictures.size), 'ready');
+      // Pictures the file doesn't hold come back only if Noticas still keeps them.
+      if (images > backup.pictures.size) error.textContent = p.backupLacksImages(images - backup.pictures.size);
       confirm.disabled = false;
     };
     confirm.onclick = () => {
-      if (!workspace) return;
-      const message = restore(workspace);
+      if (!backup) return;
+      const message = restore(backup.workspace, backup.pictures);
       if (message) error.textContent = message;
     };
   }
@@ -187,8 +244,11 @@ export function createBackups({
 const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
-function summarize({ categories }) {
+function summarize({ categories }, images = 0, pictures = 0) {
   const lists = categories.flatMap(category => category.lists);
   const tasks = lists.reduce((total, list) => total + list.tasks.length, 0);
-  return [count(categories.length, 'category', 'categories'), count(lists.length, 'list'), count(tasks, 'task')].join(' · ');
+  return [
+    count(categories.length, 'category', 'categories'), count(lists.length, 'list'), count(tasks, 'task'),
+    ...(images ? [pictures === images ? count(images, 'image') : `${pictures.toLocaleString('en')} of ${count(images, 'image')}`] : []),
+  ].join(' · ');
 }

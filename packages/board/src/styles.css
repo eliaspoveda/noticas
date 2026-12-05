@@ -3512,9 +3512,19 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* An image this device doesn't have yet shows as an empty frame. */
 :is(.task-image,.image-tile).is-missing { outline:1px dashed var(--line); outline-offset:-1px }
+/* A picture still being prepared on this device holds its place, pulsing until it shows. */
+:is(.task-image,.image-tile).is-preparing { display:block; --image-ratio:4/3; background:var(--line); cursor:progress }
+@media(prefers-reduced-motion:no-preference) {
+  :is(.task-image,.image-tile).is-preparing { animation:image-preparing 1.1s ease-in-out infinite alternate }
+}
+@keyframes image-preparing { from { opacity:.45 } to { opacity:1 } }
 .task-editing .task-images, .task-draft .task-images { pointer-events:none }
 /* A new task's pictures open whole, where Remove takes one off before it's saved. */
 .task-draft-images .task-images { pointer-events:auto }
+/* A card being edited keeps its images still, apart from their remove buttons. */
+.task-image-frame { position:relative; display:flex; flex:1 1 0; align-items:flex-start; min-width:0 }
+.task-image-frame>.task-image { flex:1 1 auto }
+.task-images .task-image-remove { pointer-events:auto }
 .task-draft-images:empty { display:none }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
 /* A new task, or a note being edited, on the board keeps Add image in its top corner, where a card has its menu. */
@@ -3537,6 +3547,23 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .image-field-images[hidden] { display:none }
 .image-tile {
   width:88px; height:88px; padding:0; border:0; border-radius:0; overflow:hidden; background:var(--hover); cursor:zoom-in
+}
+/* Every picture in an editor, or in a card being edited, has a remove button in its corner, shown on touch screens
+   as well as with a mouse. It looks small but takes a 40px press. */
+.image-tile-frame { position:relative; flex:none }
+.image-tile-frame>.image-tile { display:block }
+:is(.image-tile-remove,.task-image-remove) {
+  position:absolute; z-index:2; inset:4px 4px auto auto; display:grid; place-items:center; width:24px; height:24px;
+  min-width:0; min-height:0; padding:0; border:0; border-radius:50%; background:rgb(0 0 0 / 62%); color:#fff; cursor:pointer
+}
+:is(.image-tile-remove,.task-image-remove)>svg { width:14px; height:14px }
+:is(.image-tile-remove,.task-image-remove)::after { content:''; position:absolute; inset:-8px }
+:is(.image-tile-remove,.task-image-remove):hover { background:rgb(0 0 0 / 82%) }
+:is(.image-tile-remove,.task-image-remove):focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+/* A removed picture's place offers Undo for a few seconds. */
+.image-tile-undo {
+  display:grid; place-items:center; border:1px dashed var(--line); background:transparent; color:var(--accent-text);
+  font:inherit; font-size:var(--text-md); font-weight:600; cursor:pointer
 }
 /* An editor with no images and no error keeps no space for them. */
 .image-field:not(:has(>:not([hidden]))) { display:none }

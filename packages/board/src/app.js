@@ -59,7 +59,7 @@ import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked,
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
 import {
-  addImageFiles, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
+  addImageFiles, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
@@ -76,6 +76,8 @@ const canApplySync = () => !activeInlineEdit && !menu && !taskSearch.active() &&
 let showingRecoveryReminder = false;
 // Whether the board shows the loading status while a newly signed-in device waits for its lists.
 let showingLoading = false;
+// How many pictures wait to be uploaded, as the image library last counted them.
+let waitingImages = 0;
 const sync = account.client ? createSync({
   storage, owner: account.id, client: account.client, verifySession: account.verifySession,
   canApply: () => canApplySync() && interactionSettled(),
@@ -101,6 +103,11 @@ let state = sync?.workspace || loaded.state;
 const images = createImageLibrary({
   owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
   workspace: () => state, storage, full: () => showActionError(t.imagesFull),
+  // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
+  waitingChanged: () => {
+    waitingImages = images.waiting();
+    refreshSyncStatus();
+  },
 });
 const imageViews = showImages(images);
 let storageError = sync?.error || loaded?.error || '';
@@ -644,7 +651,7 @@ function refreshSyncStatus() {
   // `update` means another device saved the workspace with a newer Noticas than this one.
   // `reload` means this device's sync key couldn't be read for a while; starting Noticas again usually helps.
   const needsAttention = ['password', 'error', 'update', 'reload'].includes(mode) && !storageError && !sync.error;
-  const offline = !navigator.onLine && sync.hasPendingChanges && !storageError && !sync.error;
+  const offline = !navigator.onLine && (sync.hasPendingChanges || waitingImages > 0) && !storageError && !sync.error;
   // On the web, updating is reloading the page into the newer release, once this browser has it; the Android app
   // is updated from where it was installed.
   const pausedForRelease = needsAttention && mode === 'update' && releasesWatched();
@@ -2530,20 +2537,27 @@ function addTask(listId) {
       if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
     }, 0), { signal: events.signal });
   }
-  function renderPictures() {
-    imageStrip.innerHTML = imagesHTML(pictures);
-    imageButton.hidden = pictures.length >= MAX_IMAGES_PER_ITEM;
+  // Pictures still being prepared show as placeholders after the others.
+  function renderPictures(list = pictures, waiting = 0) {
+    imageStrip.innerHTML = imagesHTML(list, waiting, true);
+    imageButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
   }
   async function addPictures(files) {
     if (!files.length) return;
     imageError.hidden = true;
-    const result = await addImageFiles(images, files, pictures);
+    renderPictures(pictures, imagesToPrepare(files, pictures));
+    const result = await addImageFiles(images, files, pictures, (list, waiting) => {
+      if (activeInlineEdit === finish) renderPictures(list, waiting);
+    });
     if (activeInlineEdit !== finish) return;
     pictures = result.images;
     renderPictures();
     imageError.textContent = result.error;
     imageError.hidden = !result.error;
-    if (result.added) announce(p.imagesAdded(result.added));
+    if (result.added) {
+      announce(p.imagesAdded(result.added));
+      playSound('image');
+    }
   }
   taskDraftImages = files => void addPictures(files);
   renderPictures();
@@ -2556,6 +2570,16 @@ function addTask(listId) {
     titleInput.focus({ preventScroll: true });
   }, { signal: events.signal });
   imageStrip.addEventListener('click', event => {
+    // The new task isn't saved yet, so a picture taken off it just goes, like words deleted from it.
+    const removeButton = event.target.closest('[data-remove-image]');
+    if (removeButton) {
+      event.stopPropagation();
+      pictures = pictures.filter(image => image.id !== removeButton.dataset.removeImage);
+      renderPictures();
+      announce(t.imageRemoved);
+      titleInput.focus({ preventScroll: true });
+      return;
+    }
     const tile = event.target.closest('.task-image');
     if (!tile) return;
     event.stopPropagation();
@@ -3346,6 +3370,7 @@ function editNoteInline({ card, listId: newListId }) {
   const strip = card.querySelector('.task-images');
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
   card.classList.add('task-editing', 'note-editing');
+  if (existing?.images?.length) refreshCardImages(id, existing);
   // Add image takes the menu's place in the card's corner while the note is edited.
   card.insertAdjacentHTML('beforeend', imageAddHTML);
   const imageButton = /** @type {HTMLButtonElement} */ (card.lastElementChild);
@@ -3400,6 +3425,14 @@ function editNoteInline({ card, listId: newListId }) {
   });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
+  card.addEventListener('click', event => {
+    const removeButton = event.target.closest('[data-remove-image]');
+    if (!removeButton) return;
+    event.stopPropagation();
+    const focused = document.activeElement === titleInput ? titleInput : detailsInput;
+    if (removeCardImage(categoryId, listId, id, removeButton.dataset.removeImage)) showImageButton();
+    focused.focus({ preventScroll: true });
+  }, { signal: events.signal });
   // A new note is saved with its first picture, as when one is pasted into it.
   imageButton.addEventListener('click', async () => {
     const focused = document.activeElement === titleInput ? titleInput : detailsInput;
@@ -3533,26 +3566,71 @@ function restoreScreenFromHistory() {
 
 // Images are added to and removed from a saved note or task without redrawing its list, so an edit open on the
 // card carries on.
-function refreshCardImages(taskId, item) {
+// `waiting` pictures still being prepared show as placeholders after the images.
+// A note being edited on the board can have its images removed there.
+function refreshCardImages(taskId, item, waiting = 0) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
   const text = card?.querySelector('.task-text');
   if (!text) return;
   text.querySelector(':scope > .task-images')?.remove();
+  const strip = imagesHTML(item?.images, waiting, card.classList.contains('note-editing'));
   const chip = text.querySelector(':scope > .reminder-chip-row');
-  if (chip) chip.insertAdjacentHTML('beforebegin', imagesHTML(item?.images));
-  else text.insertAdjacentHTML('beforeend', imagesHTML(item?.images));
+  if (chip) chip.insertAdjacentHTML('beforebegin', strip);
+  else text.insertAdjacentHTML('beforeend', strip);
+}
+
+// Takes an image off a saved note or task on the board, with Undo; the file is kept a day after nothing uses it.
+function removeCardImage(categoryId, listId, taskId, imageId) {
+  const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const images = locate()?.images ?? [];
+  const index = images.findIndex(image => image.id === imageId);
+  if (index < 0) return false;
+  const banner = { message: t.imageRemoved, undoAction: 'image.undo-remove', imageRestore: { categoryId, listId, taskId, image: images[index], index } };
+  if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.filter(image => image.id !== imageId) },
+    { render: false, message: t.imageRemoved, banner })) return false;
+  refreshCardImages(taskId, locate());
+  sync?.wake();
+  return true;
+}
+
+function restoreCardImage(banner) {
+  const restore = banner?.imageRestore;
+  if (!restore) return;
+  const { categoryId, listId, taskId, image, index } = restore;
+  const item = state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(entry => entry.id === taskId);
+  const images = item?.images ?? [];
+  if (!item || images.some(kept => kept.id === image.id)) {
+    toasts.dismiss(banner);
+    return;
+  }
+  if (images.length >= MAX_IMAGES_PER_ITEM) {
+    showActionError(t.imageLimit);
+    return;
+  }
+  const next = [...images];
+  next.splice(Math.min(index, next.length), 0, image);
+  if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: next },
+    { render: false, message: t.imageRestored, dismissBanner: banner })) return;
+  refreshCardImages(taskId, findTask(listId, taskId));
+  playSound('undo');
+  sync?.wake();
 }
 
 async function addImagesTo(categoryId, listId, taskId, files) {
   if (!files.length) return;
   const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
-  const result = await addImageFiles(images, files, locate()?.images ?? []);
+  const before = locate()?.images ?? [];
+  refreshCardImages(taskId, locate(), imagesToPrepare(files, before));
+  const result = await addImageFiles(images, files, before,
+    (list, waiting) => refreshCardImages(taskId, { images: list }, waiting));
   // The note or task may have changed while the pictures were being shrunk.
   const item = locate();
+  refreshCardImages(taskId, item);
   if (item && result.added) {
     const next = [...item.images ?? [], ...result.images.slice(-result.added)].slice(0, MAX_IMAGES_PER_ITEM);
     if (dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: p.imagesAdded(result.added) })) {
       refreshCardImages(taskId, locate());
+      playSound('image');
       sync?.wake();
     }
   }
@@ -3578,10 +3656,7 @@ function openCardImage(card, imageId) {
         deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
         return false;
       }
-      if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: t.imageRemoved })) return false;
-      refreshCardImages(taskId, locate());
-      sync?.wake();
-      return true;
+      return removeCardImage(categoryId, listId, taskId, image.id);
     },
   });
 }
@@ -3744,18 +3819,26 @@ async function addImageItem(listId, notes, files, position = {}) {
   if (!result.added) return;
   const title = notes ? '' : files[0].name.replace(/\.[^.]*$/, '').trim().slice(0, TITLE_LIMIT) || t.imageViewer;
   if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
-    { message: notes ? t.noteAdded : 'Task added.' })) sync?.wake();
+    { message: notes ? t.noteAdded : 'Task added.' })) {
+    playSound('image');
+    sync?.wake();
+  }
 }
 
 async function addImagesToNewNote(card, files) {
   const categoryId = state.selectedId;
   const { listId, task: id } = card.dataset;
-  const result = await addImageFiles(images, files);
+  refreshCardImages(id, null, imagesToPrepare(files));
+  const result = await addImageFiles(images, files, [], (list, waiting) => refreshCardImages(id, { images: list }, waiting));
+  refreshCardImages(id, findTask(listId, id));
   if (result.error) showActionError(result.error);
   if (!result.added || !card.isConnected || !activeInlineEdit) return;
   const field = name => card.querySelector(`[name="${name}"]`)?.value.trim() ?? '';
   if (dispatch({ type: 'task.add', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
-    { render: false, message: t.noteAdded })) refreshCardImages(id, findTask(listId, id));
+    { render: false, message: t.noteAdded })) {
+    refreshCardImages(id, findTask(listId, id));
+    playSound('image');
+  }
 }
 
 function findTask(listId, taskId) {
@@ -4071,6 +4154,7 @@ document.addEventListener('click', event => {
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;
+    case 'image.undo-remove': restoreCardImage(toasts.forTarget(target)); break;
     case 'toast.close': toasts.dismiss(toasts.forTarget(target)); break;
     case 'backup.export':
       activeInlineEdit?.();

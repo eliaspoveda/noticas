@@ -54,6 +54,13 @@ test('opening Noticas shows the stored release without waiting for the network',
   assert.deepEqual(worker.fetches, []);
 });
 
+test('the download page opens from the stored release too', async () => {
+  const shell = `https://noticas.test/releases/${'a'.repeat(24)}/`;
+  const worker = await loadWorker({ stored: { [shell]: 'stored page' }, network: () => new Promise(() => {}) });
+  assert.equal(await worker.text('download'), 'stored page');
+  assert.deepEqual(worker.fetches, []);
+});
+
 test('the page comes from the network until a release is stored, and fails cleanly offline', async () => {
   assert.equal(await (await loadWorker()).text(''), 'network page');
   const offline = await loadWorker({ network: () => Promise.reject(new TypeError('offline')) });

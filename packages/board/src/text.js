@@ -290,7 +290,7 @@ export const copy = {
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
-  addImage: 'Add image', removeImage: 'Remove image', imageRemoved: 'Image removed.', imageAdded: 'Image added.', imageViewer: 'Image',
+  addImage: 'Add image', removeImage: 'Remove image', imageRemoved: 'Image removed.', undoRemoveImage: 'Undo remove image', imageRestored: 'Image restored.', imageAdded: 'Image added.', imageViewer: 'Image',
   dropNewTask: 'New task', dropNewNote: 'New note', dropOnTask: 'Add to this task', dropOnNote: 'Add to this note',
   previousImage: 'Previous image', nextImage: 'Next image', imageLoading: 'Loading the image…',
   imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
@@ -303,6 +303,7 @@ export const phrases = {
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
   openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
+  removeImage: (index, total) => total > 1 ? `Remove image ${index} of ${total}` : 'Remove image',
   imageCount: (index, total) => `${index} / ${total}`, imagesAdded: count => count === 1 ? 'Image added.' : `${count} images added.`,
   passwordLength: (count, minimum) => !count ? `Use at least ${minimum} characters.`
     : count < minimum ? `${count} of ${minimum} characters` : 'Long enough',

@@ -37,7 +37,7 @@ npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth
 
 Requires Node.js 22+, JDK 17 and Android SDK Platform 36. From `apps/android`, run `npm ci` and `npm test`, then:
 
-- **Hosted** (Gradle flavor `personal`, with sign-in and sync): first run `npm run build:hosted` in `apps/web` (see [Hosted release](#hosted-release)), then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`. The build checks the publishable key with Supabase; set `NOTICAS_SKIP_KEY_CHECK=1` to build offline.
+- **Hosted** (Gradle flavor `personal`, with sign-in and sync): first run `npm run build:hosted` in `apps/web` with `SUPABASE_URL` set to the project's HTTPS origin and `SUPABASE_PUBLISHABLE_KEY` to its publishable key; for production, `SUPABASE_URL=https://yvvuhiqhqhaafekhdxvv.supabase.co SUPABASE_PUBLISHABLE_KEY=sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM npm run build:hosted` (the key is the public one every copy of the web app carries; see [Hosted release](#hosted-release)). Then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`. The build checks the publishable key with Supabase; set `NOTICAS_SKIP_KEY_CHECK=1` to build offline.
 - **Offline demo** (Gradle flavor `demo`, no sign-in): `./gradlew :app:assembleDemoLocal`.
 
 APKs land in `app/build/outputs/apk/`; install with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug key and are for development only.

@@ -3509,59 +3509,124 @@ document.addEventListener('paste', event => {
   else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
 });
 
-// Pictures dragged in from a file manager are added to the note or task they are dropped on; dropped elsewhere on a
-// list, they make a new note or task there. A task needs a title, so it is named after the first file. The task and note editors take their own drops. A drop anywhere else does
-// nothing, instead of the browser opening the file in place of Noticas.
-function imageDropTarget(event) {
+// Pictures dragged in from a file manager are added to the note or task they are dropped on. Dropped between
+// cards, or elsewhere on a list, they make a new note or task there: the cards part to show where it will go, as
+// they do when one is moved. A task needs a title, so it is named after the first file. The task and note editors
+// take their own drops. A drop anywhere else does nothing, instead of the browser opening the file.
+/** @typedef {{ card: HTMLElement } | { list: HTMLElement, gap: boolean, before: HTMLElement | null }} ImageDropPlace */
+/** @type {HTMLElement | null} */
+let imageDropGap = null;
+/** @type {ImageDropPlace | null} */
+let imageDropGapPlace = null;
+
+function clearImageDropGap() {
+  imageDropGap?.remove();
+  imageDropGap = null;
+  imageDropGapPlace = null;
+}
+
+/** @returns {ImageDropPlace | null} */
+function imageDropPlace(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target?.closest('#app')) return null;
-  const card = target.closest('[data-task]:not([data-parent-task])');
-  if (card) return card.closest('.task-draft') ? null : card;
-  // A new note redraws its list, which would end an edit open on the board.
-  if (activeInlineEdit) return null;
+  // Over the gap, the drop stays where the gap is.
+  if (imageDropGap?.isConnected && imageDropGap.contains(target)) return imageDropGapPlace;
+  const card = /** @type {HTMLElement | null} */ (target.closest('[data-task]'));
+  if (card?.closest('.task-draft')) return null;
   // Below a short list is still that list's column.
-  return target.closest('.list[data-list]') ?? [...app.querySelectorAll('.list[data-list]')].find(list => {
-    const { left, right, top, width } = list.getBoundingClientRect();
+  const list = /** @type {HTMLElement | null} */ (target.closest('.list[data-list]') ?? [...app.querySelectorAll('.list[data-list]')].find(column => {
+    const { left, right, top, width } = column.getBoundingClientRect();
     return width > 0 && event.clientX >= left && event.clientX <= right && event.clientY >= top;
-  }) ?? null;
+  }) ?? null);
+  // A new note or task redraws its list, which would end an edit open on the board.
+  const canAdd = list && !activeInlineEdit;
+  // Only a list in its own order has a place to choose; a sorted one puts the new one where it belongs.
+  const ordered = canAdd && (list.dataset.sortOrder || 'manual') === 'manual';
+  const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.children ?? []].filter(element => element !== imageDropGap));
+  // A subtask stays with its task: nothing goes between them.
+  const slot = index => {
+    while (cards[index]?.dataset.parentTask) index += 1;
+    return cards[index] ?? null;
+  };
+  if (card) {
+    const index = cards.indexOf(card);
+    if (ordered && index >= 0) {
+      // The edges of a card are the spaces above and below it; its middle is the card itself.
+      const { top, bottom, height } = card.getBoundingClientRect();
+      const edge = Math.min(14, height / 4);
+      if (event.clientY < top + edge && !card.dataset.parentTask) return { list, gap: true, before: card };
+      if (event.clientY > bottom - edge && !cards[index + 1]?.dataset.parentTask) return { list, gap: true, before: slot(index + 1) };
+    }
+    const parent = card.dataset.parentTask ? app.querySelector(`[data-task="${CSS.escape(card.dataset.parentTask)}"]`) : card;
+    return parent ? { card: /** @type {HTMLElement} */ (parent) } : null;
+  }
+  if (!canAdd) return null;
+  if (!ordered) return { list, gap: false, before: null };
+  const below = cards.findIndex(element => event.clientY < element.getBoundingClientRect().top + element.offsetHeight / 2);
+  return { list, gap: true, before: below < 0 ? null : slot(below) };
+}
+
+function showImageDropPlace(place) {
+  if (!place || 'card' in place || !place.gap) clearImageDropGap();
+  if (!place) return markImageDrop(null);
+  if ('card' in place) return markImageDrop(place.card, place.card.classList.contains('note') ? t.dropOnNote : t.dropOnTask);
+  const notes = place.list.dataset.kind === 'notes';
+  const label = notes ? t.dropNewNote : t.dropNewTask;
+  if (!place.gap) {
+    const add = place.list.querySelector('.task-add-button');
+    return markImageDrop(add?.getClientRects().length ? add : place.list, label);
+  }
+  markImageDrop(null);
+  const container = place.list.querySelector('.task-list');
+  if (!container) return;
+  if (!imageDropGap?.isConnected) {
+    imageDropGap = document.createElement('div');
+    imageDropGap.setAttribute('aria-hidden', 'true');
+  }
+  imageDropGap.className = `image-drop-gap${notes ? ' note' : ''}`;
+  imageDropGap.textContent = label;
+  if (imageDropGap.parentElement !== container || imageDropGap.nextElementSibling !== place.before) container.insertBefore(imageDropGap, place.before);
+  imageDropGapPlace = place;
 }
 
 document.addEventListener('dragover', event => {
   if (!draggingFiles(event) || event.defaultPrevented) return;
   event.preventDefault();
-  const target = imageDropTarget(event);
-  /** @type {DataTransfer} */ (event.dataTransfer).dropEffect = target ? 'copy' : 'none';
-  // The label tells a drop that adds to this note or task from one that makes a new one.
-  const notes = target?.matches('.list') ? target.dataset.kind === 'notes' : target?.classList.contains('note');
-  // A new note or task is marked on the list's Add button, where it will appear, not around the ones already there.
-  const add = target?.matches('.list') ? target.querySelector('.task-add-button') : null;
-  markImageDrop(add?.getClientRects().length ? add : target,
-    !target ? '' : target.matches('.list') ? (notes ? t.dropNewNote : t.dropNewTask) : notes ? t.dropOnNote : t.dropOnTask);
+  const place = imageDropPlace(event);
+  /** @type {DataTransfer} */ (event.dataTransfer).dropEffect = place ? 'copy' : 'none';
+  showImageDropPlace(place);
 });
 document.addEventListener('dragleave', event => {
   // Leaving the window, not moving between elements inside it.
-  if (!event.relatedTarget) markImageDrop(null);
+  if (!event.relatedTarget) showImageDropPlace(null);
 });
-document.addEventListener('dragend', () => markImageDrop(null));
+document.addEventListener('dragend', () => showImageDropPlace(null));
 document.addEventListener('drop', event => {
   if (!draggingFiles(event) || event.defaultPrevented) return;
   event.preventDefault();
+  const place = imageDropPlace(event);
+  const files = place ? imageFiles(event.dataTransfer) : [];
   markImageDrop(null);
-  const target = imageDropTarget(event);
-  if (!target) return;
-  const files = imageFiles(event.dataTransfer);
-  if (!files.length) showActionError(t.imageUnreadable);
-  else if (target.matches('.list')) void addImageItem(target.dataset.list, target.dataset.kind === 'notes', files);
-  else void addImagesTo(state.selectedId, target.dataset.listId, target.dataset.task, files);
+  if (!place || !files.length) {
+    clearImageDropGap();
+    if (place) showActionError(t.imageUnreadable);
+  } else if ('card' in place) {
+    clearImageDropGap();
+    void addImagesTo(state.selectedId, place.card.dataset.listId, place.card.dataset.task, files);
+  } else {
+    // The gap stays open while the pictures are read, and the new note or task takes its place.
+    void addImageItem(place.list.dataset.list, place.list.dataset.kind === 'notes', files,
+      place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}).finally(clearImageDropGap);
+  }
 });
 
-async function addImageItem(listId, notes, files) {
+async function addImageItem(listId, notes, files, position = {}) {
   const categoryId = state.selectedId;
   const result = await addImageFiles(images, files);
   if (result.error) showActionError(result.error);
   if (!result.added) return;
   const title = notes ? '' : files[0].name.replace(/\.[^.]*$/, '').trim().slice(0, TITLE_LIMIT) || t.imageViewer;
-  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title, details: '', images: result.images },
+  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
     { message: notes ? t.noteAdded : 'Task added.' })) sync?.wake();
 }
 

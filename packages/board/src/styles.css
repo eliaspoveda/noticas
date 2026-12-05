@@ -2006,7 +2006,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
 :is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check { margin-inline-start:calc(-1 * var(--space-3)); padding-inline-start:var(--space-3) }
-#task-screen-warning { margin:0 var(--space-5) max(var(--space-3),env(safe-area-inset-bottom)) }
+/* Pinned below the task's content, lined up with it, and as wide as its message, so the action sits after the text. */
+#task-screen-warning:not([hidden]) {
+  justify-content:flex-start; inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--space-5)), 760px);
+  margin:var(--space-3) var(--space-5) max(var(--space-3),env(safe-area-inset-bottom))
+}
 #task-list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
   max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
@@ -2330,7 +2334,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .managed-categories [data-action="category.delete"]:active { color:var(--danger) }
 #category-manager .dialog-actions>.category-manager-add { display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto }
 #category-manager .category-manager-add svg { width:18px; height:18px }
-#category-manager-warning { border-radius:0; margin:var(--space-3) 0 }
 .danger-button { min-height:40px; padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
 .preference { display:flex; align-items:flex-start; gap:var(--space-5); border-top:1px solid var(--line); padding-top:var(--space-3) }
 .preference>span { flex:1 }
@@ -2500,7 +2503,8 @@ body { --storage-warning-bottom:calc(24px + var(--safe-area-bottom)) }
 body.has-storage-warning > .toast-stack {
   bottom:calc(var(--storage-warning-bottom) + var(--storage-warning-height,0px) + 12px)
 }
-#category-manager-warning { margin:0 var(--space-4) var(--space-2) }
+/* In the category manager the warning lines up with the title and the categories, a step below the title. */
+#category-manager-warning { margin:var(--space-2) 0 0 }
 .storage-warning:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; flex-shrink:0; gap:var(--space-1) var(--space-3);
   padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius:0; background:var(--warning); color:var(--warning-ink);
@@ -2785,7 +2789,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     grid-column:1; justify-self:start; min-height:40px; margin-block:0 var(--space-4)
   }
   :is(#recovery-reminder,#notification-prompt,#release-notice)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
-  #task-screen-warning { margin:var(--space-3) var(--space-4) var(--space-4) }
+  #task-screen-warning:not([hidden]) { inline-size:auto; max-inline-size:none; margin:var(--space-3) var(--space-5) max(var(--space-4),env(safe-area-inset-bottom)) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }
   .toast .icon-button { width:36px; min-width:36px; height:40px }

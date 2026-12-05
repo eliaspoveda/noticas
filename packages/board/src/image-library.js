@@ -37,7 +37,7 @@ export function createImageLibrary({
   /** @type {Map<string, import('./core.js').ImageRef>} */
   const added = new Map();
   let indexed = null, index = new Map();
-  let uploading = false, again = false, toldFull = false;
+  let uploading = false, again = false, toldFull = false, soon = false;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
   const setWaiting = count => {
@@ -181,11 +181,14 @@ export function createImageLibrary({
     if (!files || !online()) return;
     try {
       const last = Number(storage?.getItem(collectedKey));
-      if (!force && now - last < COLLECT_EVERY_MS) return;
+      if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
     } catch { /* Check now. */ }
     const referenced = workspaceImages(synced);
     const { remove, missing } = sortImageFiles(await files.list(), referenced, now);
-    if (remove.length) await files.remove(remove);
+    if (remove.length) {
+      await files.remove(remove);
+      void usage();
+    }
     const kept = await store.list();
     const here = new Set(kept.map(entry => entry.id));
     let lost = false;
@@ -197,6 +200,7 @@ export function createImageLibrary({
     // A draft's images are not in the workspace yet, so only old copies go.
     const stale = kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
     if (stale.length) await store.remove(stale.map(entry => entry.id));
+    soon = false;
     try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
     if (lost) await upload();
   }
@@ -241,6 +245,8 @@ export function createImageLibrary({
 
   return {
     add, url, find, upload, collect, picture, restore,
+    /** Has the next collect run whatever the day's check, as when images were deleted for good. */
+    collectSoon() { soon = true; },
     /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */
     waiting: () => waiting,
     /** The address of an image already shown in this session. */

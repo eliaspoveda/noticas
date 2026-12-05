@@ -4,7 +4,7 @@ import { exampleWorkspace } from './fixtures.mjs';
 import {
   emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
-import { linkify } from '../src/text.js';
+import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 function checkStarterWorkspace(workspace) {
@@ -447,6 +447,18 @@ test('link parsing preserves literal content and only links website protocols', 
   assert.match(html,/rel="noopener noreferrer"/); assert.match(html,/&lt;img/); assert.equal((html.match(/<a /g)||[]).length,2);
   assert.equal(linkify('https://user:password@example.com'),'https://user:password@example.com');
   assert.equal(linkify('https://'),'https://');
+});
+test('links show a short label and keep the full address', () => {
+  const url='https://uk.webuy.com/product-detail?id=840353927858&categoryName=PHONE-ACCESSORIES&position=2';
+  const html=linkify(`Pixel case ${url}`);
+  assert.match(html,/>uk\.webuy\.com\/product-detail…<\/a>/);
+  assert.ok(html.includes(`href="${url.replaceAll('&','&amp;')}"`));
+  assert.equal(linkLabel(new URL('https://www.example.com/')),'example.com');
+  assert.equal(linkLabel(new URL('https://example.com/a/b')),'example.com/a/b');
+  assert.equal(linkLabel(new URL('https://example.com/#top')),'example.com…');
+  const long=linkLabel(new URL('https://en.wikipedia.org/wiki/List_of_the_longest_article_titles_ever'));
+  assert.ok(long.length<=40 && long.endsWith('…'));
+  assert.equal(linkLabel(new URL('https://example.com/caf%C3%A9')),'example.com/café');
 });
 test('invalid blank names/titles cannot corrupt state', () => {
   const s=initialState(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));

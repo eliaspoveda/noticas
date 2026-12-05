@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
+import { attachImageField, imageFieldHTML } from './image-views.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
   button, compactDialogHTML, iconButton, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
@@ -13,7 +14,7 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback,
+  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
@@ -67,6 +68,7 @@ export function showTaskScreen({
           ${noteDraft ? '' : icon('notes')}
           <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${noteDraft ? ' autofocus' : ''}></textarea>
         </label>
+        ${imageFieldHTML}
         ${reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
@@ -130,8 +132,21 @@ export function showTaskScreen({
   let closing = false;
   const events = new AbortController();
   const { signal } = events;
+  // A saved task's images are stored as they change; a new one's wait to be saved with it.
+  const imageField = attachImageField({
+    field: dialog.querySelector('.image-field'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
+    change(images) {
+      if (isDraft) {
+        queueMicrotask(updateSaveButton);
+        return true;
+      }
+      return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded : t.imageRemoved);
+    },
+  });
+
   const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && (
     details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())
+    || imageField.images().length
   ), signal) : null;
 
   function apply(action, message) {
@@ -341,6 +356,7 @@ export function showTaskScreen({
       title: title.value.trim(), details: details.value.trim(),
       subtasks: draftSubtasks.filter(subtask => subtask.title),
       ...(reminder ? { reminder } : {}),
+      ...(imageField.images().length ? { images: imageField.images() } : {}),
     };
   }
 
@@ -371,7 +387,7 @@ export function showTaskScreen({
         if (action === 'save') {
           if (!create(list, fields)) return false;
           edited = true;
-        } else if (fields.title || fields.details || fields.subtasks.length || fields.reminder) {
+        } else if (fields.title || fields.details || fields.subtasks.length || fields.reminder || fields.images) {
           if (confirmation.open) confirmation.close();
           else confirmation.showModal();
           return false;
@@ -414,7 +430,8 @@ export function showTaskScreen({
 
   // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
   // disabled until one is typed.
-  function canSave() { return Boolean(title.value.trim() || (noteDraft && details.value.trim())); }
+  // A note can also be only an image.
+  function canSave() { return Boolean(title.value.trim() || (noteDraft && (details.value.trim() || imageField.images().length))); }
   function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {

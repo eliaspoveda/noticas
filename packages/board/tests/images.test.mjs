@@ -1,0 +1,194 @@
+// Images in notes and tasks: what the workspace keeps of them, how they survive deleting, restoring and merging, how
+// older versions are asked to update, and how the files are encrypted and cleared away.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exampleWorkspace } from './fixtures.mjs';
+import {
+  transition, validateState, itemName, normalizeWorkspace, parseBackup, serializeBackup, NewerWorkspaceError,
+  newImage, encryptImage, decryptImage, workspaceImages, sortImageFiles, UNREFERENCED_IMAGE_MS, MAX_IMAGES_PER_ITEM, createSync,
+} from '../src/core.js';
+import { mergeWorkspace } from '../../core/src/workspace-merge.js';
+import { describeItem } from '../../../apps/cli/src/workspace.js';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const T = 1_800_000_000_000;
+let clock = 0;
+const act = (state, action) => transition(state, { now: T + 1000 * clock++, ...action });
+const list = (state, id) => state.categories.flatMap(category => category.lists).find(item => item.id === id);
+const item = (state, listId, id) => list(state, listId).tasks.find(task => task.id === id);
+const withNotes = () => act(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+const image = () => newImage(1600, 900);
+
+test('a task and a note keep references to their images, and a note can be only an image', () => {
+  const [a, b, c] = [image(), image(), image()];
+  let state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
+  assert.deepEqual(item(state, 'today', 'draft').images, [a, b]);
+  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', images: [c] });
+  const note = item(state, 'ideas', 'voucher');
+  assert.deepEqual(note.images, [c]);
+  assert.equal(note.title + note.details, '');
+  assert.equal(itemName(note), 'Image');
+  assert.ok(validateState(state));
+  // Editing the words keeps the images, and a note with images may lose all its words.
+  state = act(state, { type: 'task.edit', listId: 'today', taskId: 'draft', title: 'Brief', details: '' });
+  assert.deepEqual(item(state, 'today', 'draft').images, [a, b]);
+  state = act(state, { type: 'task.edit', listId: 'ideas', taskId: 'voucher', title: 'Voucher', details: '' });
+  state = act(state, { type: 'task.edit', listId: 'ideas', taskId: 'voucher', title: '', details: '' });
+  assert.deepEqual(item(state, 'ideas', 'voucher').images, [c]);
+  // Removing one image keeps the rest; removing the last drops the field.
+  state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [b] });
+  assert.deepEqual(item(state, 'today', 'draft').images, [b]);
+  state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [] });
+  assert.ok(!('images' in item(state, 'today', 'draft')));
+  // A note that is only its last image is deleted, not emptied.
+  assert.throws(() => act(state, { type: 'task.images', listId: 'ideas', taskId: 'voucher', images: [] }));
+  // A task still needs a title, with or without images.
+  assert.throws(() => act(state, { type: 'task.add', listId: 'today', title: '', images: [a] }));
+});
+
+test('images that are not references, or too many of them, are refused', () => {
+  const state = withNotes();
+  for (const images of [[{ id: 'x', key: 'y', width: 1, height: 1 }], [{ ...image(), width: 0 }], 'photo.jpg',
+    Array.from({ length: MAX_IMAGES_PER_ITEM + 1 }, image)]) {
+    assert.throws(() => act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images }));
+  }
+  const broken = structuredClone(state);
+  item(broken, 'today', 'draft').images = [{ id: 'x' }];
+  assert.ok(!validateState(broken));
+  // Anything else on a reference is left out of what is saved.
+  const saved = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [{ ...image(), url: 'blob:x' }] });
+  assert.deepEqual(Object.keys(item(saved, 'today', 'draft').images[0]), ['id', 'key', 'width', 'height']);
+});
+
+test('a workspace is version 2 only while it holds an image, so only then is an older Noticas asked to update', () => {
+  const a = image();
+  let state = withNotes();
+  assert.equal(state.version, 1);
+  state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
+  assert.equal(state.version, 2);
+  assert.equal(parseBackup(serializeBackup(state)).version, 2);
+  // In the trash the image is still held, so the version stays; restored and removed, it drops back.
+  state = act(state, { type: 'task.delete', listId: 'today', taskId: 'draft' });
+  assert.equal(state.version, 2);
+  state = act(state, { type: 'undo' });
+  assert.deepEqual(item(state, 'today', 'draft').images, [a]);
+  state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [] });
+  assert.equal(state.version, 1);
+  // What the version before images does with a version 2 workspace: it reads its own highest version as 1.
+  assert.throws(() => normalizeWorkspace({ ...state, version: 3 }), NewerWorkspaceError);
+});
+
+test('every image the workspace refers to is found, in lists and in deleted tasks, lists and categories', () => {
+  const [a, b, c, d] = [image(), image(), image(), image()];
+  let state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
+  state = act(state, { type: 'task.images', listId: 'today', taskId: 'review', images: [b] });
+  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', images: [c] });
+  state = act(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 'bill', title: 'Bill', images: [d] });
+  const all = [a, b, c, d].map(ref => ref.id).sort();
+  assert.deepEqual([...workspaceImages(state).keys()].sort(), all);
+  state = act(state, { type: 'task.delete', listId: 'today', taskId: 'draft' });
+  state = act(state, { type: 'list.delete', listId: 'ideas' });
+  state = act(state, { type: 'category.delete', categoryId: 'personal' });
+  assert.deepEqual([...workspaceImages(state).keys()].sort(), all);
+  // The same holds for a backup, which names lists as it always has.
+  assert.deepEqual([...workspaceImages(JSON.parse(serializeBackup(state)).workspace).keys()].sort(), all);
+  assert.deepEqual(workspaceImages(state).get(a.id), a);
+});
+
+test('images merge like any other field: one device adds an image while the other edits the text', () => {
+  const a = image();
+  const base = withNotes();
+  const device = act(base, { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
+  const cloud = act(base, { type: 'task.edit', listId: 'today', taskId: 'draft', title: 'Draft the brief', details: 'Outline first' });
+  const { workspace } = mergeWorkspace(base, device, cloud, new Map(), T);
+  assert.deepEqual(item(workspace, 'today', 'draft').images, [a]);
+  assert.equal(item(workspace, 'today', 'draft').details, 'Outline first');
+  assert.equal(workspace.version, 2);
+  // Both changing one item's images is a choice to make, described by how many each side has.
+  const other = act(base, { type: 'task.images', listId: 'today', taskId: 'draft', images: [image(), image()] });
+  const { issues } = mergeWorkspace(base, device, other, new Map(), T);
+  assert.deepEqual(issues.map(issue => [issue.field, issue.device, issue.cloud]), [['Images', '1 image', '2 images']]);
+});
+
+test('a note moved to a task list or a repeating task done again keeps its images', () => {
+  const a = image();
+  let state = act(withNotes(), { type: 'task.add', listId: 'ideas', id: 'voucher', images: [a] });
+  state = act(state, { type: 'task.move', listId: 'ideas', taskId: 'voucher', toListId: 'today', index: 0 });
+  assert.deepEqual(item(state, 'today', 'voucher'), { id: 'voucher', title: 'Image', details: '', done: false, images: [a] });
+  state = act(state, { type: 'task.reminder', listId: 'today', taskId: 'voucher', reminder: { date: '2027-01-15', repeat: { every: 1, unit: 'week' } } });
+  state = act(state, { type: 'task.toggle', listId: 'today', taskId: 'voucher', nextId: 'next' });
+  assert.deepEqual(item(state, 'today', 'next').images, [a]);
+  assert.ok(validateState(state));
+});
+
+test('the command line says how many images an item has', () => {
+  const state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [image(), image()] });
+  const category = state.categories[0];
+  assert.equal(describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'draft') }, id => id).images, 2);
+  assert.ok(!('images' in describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'review') }, id => id)));
+});
+
+test('an image is encrypted with its own key and tied to its ID', async () => {
+  const a = image(), b = image();
+  const bytes = crypto.getRandomValues(new Uint8Array(4096));
+  const file = await encryptImage(a, bytes);
+  assert.equal(file.byteLength, bytes.byteLength + 28);
+  assert.deepEqual(await decryptImage(a, file), bytes);
+  // Another image's key does not open it, nor does its own key under another ID, nor a changed file.
+  await assert.rejects(decryptImage(b, file));
+  await assert.rejects(decryptImage({ ...a, id: b.id }, file));
+  file[40] ^= 1;
+  await assert.rejects(decryptImage(a, file));
+  assert.notEqual(a.key, b.key);
+});
+
+test('a file nothing refers to is removed after a day, and a referenced one the server lacks is asked for again', () => {
+  const [kept, fresh, old, lost] = [image(), image(), image(), image()];
+  const referenced = new Map([[kept.id, kept], [lost.id, lost]]);
+  const files = [
+    { id: kept.id, uploaded: T - 10 * UNREFERENCED_IMAGE_MS },
+    { id: fresh.id, uploaded: T - UNREFERENCED_IMAGE_MS + 1 },
+    { id: old.id, uploaded: T - UNREFERENCED_IMAGE_MS },
+  ];
+  assert.deepEqual(sortImageFiles(files, referenced, T), { remove: [old.id], missing: [lost.id] });
+});
+
+// A cloud with one workspace row that accepts every upload made over the revision it holds.
+function cloud() {
+  let row = null;
+  const select = () => ({ eq: () => ({ maybeSingle: async () => ({ data: row && { revision: row.revision } }), eq: () => ({ maybeSingle: async () => ({ data: row }) }) }) });
+  const written = values => ({ select: () => ({ maybeSingle: async () => { row = { ...values }; return { data: { revision: row.revision } }; } }) });
+  return { from: () => ({ select, insert: written, update: values => ({ eq: () => ({ eq: () => written(values) }) }) }) };
+}
+
+test('sync says when this device and the cloud hold the same workspace, and only then', async t => {
+  const data = new Map();
+  const storage = { getItem: name => data.get(name) ?? null, setItem: (name, value) => data.set(name, value) };
+  let online = true;
+  const settled = [];
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const sync = createSync({
+    storage, owner: 'test-owner', client: cloud(), readKey: async () => key, canApply: () => true, applyWorkspace() {}, changed() {},
+    online: () => online, settled: workspace => settled.push(workspace),
+  });
+  t.after(() => sync.stop());
+  const until = async done => { for (let i = 0; i < 400 && !done(); i++) await delay(5); };
+  await sync.start();
+  await until(() => settled.length > 0);
+  assert.equal(sync.status.mode, 'synced');
+  assert.deepEqual(settled.at(-1), sync.workspace);
+  // A change made without a connection waits here: the cloud doesn't hold it, so nothing is settled.
+  online = false;
+  const before = settled.length;
+  const a = image();
+  const first = sync.workspace.categories[0].lists[0];
+  const next = transition(sync.workspace, { type: 'task.add', categoryId: sync.workspace.categories[0].id, listId: first.id, id: 'photo', title: 'Receipt', images: [a] });
+  assert.ok(sync.saveWorkspace(next));
+  await delay(900);
+  assert.equal(settled.length, before);
+  // Back online it uploads, and the settled workspace is the one with the image.
+  online = true;
+  sync.wake();
+  await until(() => settled.length > before);
+  assert.deepEqual([...workspaceImages(settled.at(-1)).keys()], [a.id]);
+});

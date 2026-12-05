@@ -1,0 +1,167 @@
+// The images of the open workspace on this device: adding one, showing one, uploading what was added here and
+// clearing away what nothing refers to any more. The files themselves are described in core's images.js.
+import {
+  decryptImage, encryptImage, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS, workspaceImages,
+} from './core.js';
+import { createImageStore } from './image-store.js';
+import { shrinkImage } from './image-shrink.js';
+
+// How long an image that could not be loaded is left before another try.
+const RETRY_MS = 30_000;
+// The server's files are compared with the workspace once a day on each device.
+const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * @param {{
+ *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
+ *   online?: () => boolean, full?: () => void, storage?: Storage | null,
+ * }} options
+ * `files` is the account's storage on the server; without it images stay on this device. `full` runs when an
+ * upload is refused because the account's image storage is full.
+ */
+export function createImageLibrary({ owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, storage = null }) {
+  const store = createImageStore(owner);
+  /** Object URLs of the images shown so far, by image ID. @type {Map<string, string>} */
+  const urls = new Map();
+  /** @type {Map<string, Promise<string | null>>} */
+  const loading = new Map();
+  /** When each image last failed to load. @type {Map<string, number>} */
+  const failed = new Map();
+  // Images added in this session, some of which belong to a draft that the workspace doesn't hold yet.
+  /** @type {Map<string, import('./core.js').ImageRef>} */
+  const added = new Map();
+  let indexed = null, index = new Map();
+  let uploading = false, again = false, toldFull = false;
+  const collectedKey = `noticas.account.${owner}.images-checked`;
+
+  /** The reference for an image ID, from the workspace or from this session's additions. */
+  function find(id) {
+    const current = workspace();
+    if (indexed !== current) {
+      index = workspaceImages(current);
+      indexed = current;
+    }
+    return index.get(id) ?? added.get(id);
+  }
+
+  const remember = (id, bytes) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    urls.set(id, url);
+    return url;
+  };
+
+  async function fetchImage(image) {
+    const kept = await store.get(image.id).catch(() => undefined);
+    if (kept) return remember(image.id, kept.bytes);
+    if (!files || !online()) return null;
+    const file = await files.download(image.id);
+    if (!file) return null;
+    const bytes = await decryptImage(image, file);
+    await store.put(image.id, bytes.buffer, false).catch(() => { /* It still shows; it is fetched again next time. */ });
+    return remember(image.id, bytes);
+  }
+
+  /** An address for showing the image, or null when it can't be had now. @returns {Promise<string | null>} */
+  function url(image) {
+    const known = urls.get(image.id);
+    if (known) return Promise.resolve(known);
+    if (Date.now() - (failed.get(image.id) ?? -Infinity) < RETRY_MS) return Promise.resolve(null);
+    let request = loading.get(image.id);
+    if (!request) {
+      request = fetchImage(image).catch(() => null).then(result => {
+        loading.delete(image.id);
+        if (result) failed.delete(image.id);
+        else failed.set(image.id, Date.now());
+        return result;
+      });
+      loading.set(image.id, request);
+    }
+    return request;
+  }
+
+  /**
+   * Shrinks a picture and keeps it on this device, ready to show. Returns its reference for a note or task; the
+   * file is uploaded once the workspace refers to it.
+   * @param {Blob} file
+   */
+  async function add(file) {
+    const { bytes, width, height } = await shrinkImage(file);
+    const image = newImage(width, height);
+    await store.put(image.id, bytes, true);
+    added.set(image.id, image);
+    remember(image.id, bytes);
+    return image;
+  }
+
+  /** Uploads the images added here that the workspace refers to. Safe to call at any time. */
+  async function upload() {
+    if (!files || !online()) return;
+    if (uploading) { again = true; return; }
+    uploading = true;
+    try {
+      do {
+        again = false;
+        const referenced = workspaceImages(workspace());
+        for (const entry of await store.list()) {
+          const image = referenced.get(entry.id);
+          if (!entry.pending || !image) continue;
+          const kept = await store.get(entry.id);
+          if (!kept) continue;
+          await files.upload(image.id, await encryptImage(image, kept.bytes));
+          await store.setPending(image.id, false);
+          toldFull = false;
+        }
+      } while (again);
+    } catch (error) {
+      // Anything else is tried again at the next sync.
+      if (error instanceof ImageQuotaError && !toldFull) {
+        toldFull = true;
+        full();
+      }
+    } finally {
+      uploading = false;
+    }
+  }
+
+  /**
+   * Compares the server's files with a workspace that was just confirmed to be the cloud's: removes files nothing
+   * refers to, uploads again what the server lost and this device still has, and drops this device's copies of
+   * images nothing refers to. Runs at most once a day unless `force`.
+   */
+  async function collect(synced, { force = false, now = Date.now() } = {}) {
+    if (!files || !online()) return;
+    try {
+      const last = Number(storage?.getItem(collectedKey));
+      if (!force && now - last < COLLECT_EVERY_MS) return;
+    } catch { /* Check now. */ }
+    const referenced = workspaceImages(synced);
+    const { remove, missing } = sortImageFiles(await files.list(), referenced, now);
+    if (remove.length) await files.remove(remove);
+    const kept = await store.list();
+    const here = new Set(kept.map(entry => entry.id));
+    let lost = false;
+    for (const id of missing) {
+      if (!here.has(id)) continue;
+      await store.setPending(id, true);
+      lost = true;
+    }
+    // A draft's images are not in the workspace yet, so only old copies go.
+    const stale = kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
+    if (stale.length) await store.remove(stale.map(entry => entry.id));
+    try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
+    if (lost) await upload();
+  }
+
+  return {
+    add, url, find, upload, collect,
+    /** The address of an image already shown in this session. */
+    shown: id => urls.get(id),
+    /** Lets images that could not be loaded be tried again, as when the connection returns. */
+    retry() { failed.clear(); },
+    /** The bytes of images the account keeps on the server, or null when unknown. */
+    async usage() {
+      if (!files || !online()) return null;
+      try { return await files.usage(); } catch { return null; }
+    },
+  };
+}

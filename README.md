@@ -106,6 +106,16 @@ Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirma
 
 When sign-in, sync or offline reopening change, test them on the live site.
 
+### Images
+
+A note or task can hold up to ten images. The device shrinks each one to a JPEG of at most 1,600 pixels on its longer side and 1 MB, encrypts it with a key made for that image alone, and uploads it to the private `noticas-images` Storage bucket as `<account id>/<image id>`. The note or task keeps the image's ID and key inside the encrypted workspace, so the server sees neither the picture nor its key.
+
+- Storage rules let an account read, add and delete only its own files, refuse files over the size limit, and stop new files once the account holds 100 MiB. The migration sets all of this, and `packages/core/src/images.js` has the matching numbers.
+- An image added offline shows at once and uploads when the device is next online. Images a device has shown are kept on it for offline use.
+- Deleting a note or task keeps its images while it is in the trash. Once a day, after a sync, each device removes files that nothing in the workspace or its trash refers to and that are over a day old.
+- `delete-account` removes the account's files, so deploy it together with the migration.
+- A workspace that holds an image is saved as version 2, which makes builds from before images show Update Noticas instead of misreading it.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

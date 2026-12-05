@@ -5,6 +5,7 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { UnreadableImageError } from './image-shrink.js';
 import { playSound } from './sounds.js';
+import { isAndroid } from './platform.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
@@ -85,13 +86,104 @@ export function showImages(library, root = document.body) {
   };
 }
 
-/** Lets the person choose pictures. Resolves with none when the picker is dismissed. @returns {Promise<File[]>} */
-export function pickImages() {
+/**
+ * Lets the person choose pictures, or on Android take a photo, as a menu at `anchor` asks first. Resolves with none
+ * when the menu or the picker is dismissed.
+ * @param {Element | null} [anchor] @returns {Promise<File[]>}
+ */
+export async function pickImages(anchor = document.activeElement) {
+  const source = isAndroid && anchor?.isConnected ? await chooseImageSource(anchor) : 'files';
+  return source ? openPicker(source === 'camera') : [];
+}
+
+/** @type {(() => void) | null} */
+let closeSourceMenu = null;
+
+/** Closes the Take photo or Choose images menu if it is open, and says whether it was. */
+export function closeImageSourceMenu() {
+  if (!closeSourceMenu) return false;
+  closeSourceMenu();
+  return true;
+}
+
+/**
+ * Asks whether to take a photo or choose pictures, in a menu beside `anchor`, as the board's menus open.
+ * @param {Element} anchor @returns {Promise<'camera' | 'files' | null>}
+ */
+function chooseImageSource(anchor) {
+  closeImageSourceMenu();
+  return new Promise(resolve => {
+    const host = anchor.closest('dialog') ?? document.body;
+    const backdrop = document.createElement('div');
+    backdrop.className = 'popover-backdrop';
+    backdrop.setAttribute('aria-hidden', 'true');
+    const menu = document.createElement('div');
+    menu.className = 'popover-menu image-source-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', t.addImage);
+    menu.innerHTML = [['camera', 'camera', t.takePhoto], ['files', 'image', t.chooseImages]].map(([source, glyph, label]) =>
+      `<button type="button" role="menuitem" data-image-source="${source}">${icon(glyph)}<span>${e(label)}</span></button>`).join('');
+    host.append(backdrop, menu);
+    const events = new AbortController();
+    const finish = (/** @type {'camera' | 'files' | null} */ source) => {
+      events.abort();
+      closeSourceMenu = null;
+      backdrop.remove();
+      menu.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+      if (!source && anchor instanceof HTMLElement && anchor.isConnected) anchor.focus({ preventScroll: true });
+      resolve(source);
+    };
+    closeSourceMenu = () => finish(null);
+    backdrop.addEventListener('pointerdown', event => event.preventDefault(), { signal: events.signal });
+    backdrop.addEventListener('click', event => {
+      event.stopPropagation();
+      finish(null);
+    }, { signal: events.signal });
+    menu.addEventListener('click', event => {
+      const choice = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-image-source]'));
+      if (!choice) return;
+      event.stopPropagation();
+      finish(choice.dataset.imageSource === 'camera' ? 'camera' : 'files');
+    }, { signal: events.signal });
+    menu.addEventListener('keydown', event => {
+      const items = [...menu.querySelectorAll('button')];
+      const at = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+      if (event.key === 'Escape') finish(null);
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, { signal: events.signal });
+    // Below the button, or above it when there is more room there; kept on screen and clear of the navigation bar.
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8, gap = 6;
+    const bottomInset = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
+    const viewportBottom = innerHeight - bottomInset;
+    const above = menu.offsetHeight > viewportBottom - rect.bottom - gap - margin && rect.top > viewportBottom - rect.bottom;
+    const top = above ? rect.top - menu.offsetHeight - gap : rect.bottom + gap;
+    menu.style.left = `${Math.max(margin, Math.min(innerWidth - menu.offsetWidth - margin, rect.right - menu.offsetWidth))}px`;
+    menu.style.top = `${Math.max(margin, Math.min(viewportBottom - menu.offsetHeight - margin, top))}px`;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      menu.style.transformOrigin = `${rect.right - menu.getBoundingClientRect().left - rect.width / 2}px ${above ? menu.offsetHeight : 0}px`;
+      menu.animate([{ opacity: 0, transform: `translateY(${above ? 4 : -4}px) scale(.97)` }, { opacity: 1, transform: 'none' }], {
+        duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
+      });
+    }
+    anchor.setAttribute('aria-expanded', 'true');
+    /** @type {HTMLElement | null} */ (menu.querySelector('button'))?.focus({ preventScroll: true });
+  });
+}
+
+/** @param {boolean} camera @returns {Promise<File[]>} */
+function openPicker(camera) {
   return new Promise(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    input.multiple = true;
+    // A photo is taken with the camera app, one at a time.
+    if (camera) input.capture = 'environment';
+    else input.multiple = true;
     input.hidden = true;
     const finish = () => {
       input.remove();
@@ -279,8 +371,9 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
 export const imageTilesHTML = '<div class="image-field-images"></div>';
 export const imageErrorHTML = '<p class="danger-text image-field-error" role="alert" hidden></p>';
 export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${imageErrorHTML}</div>`;
+// On Android it opens a menu that also offers Take photo.
 export const imageAddHTML = `<button type="button" class="icon-button image-field-add" aria-label="${t.addImage}"
-  data-tooltip="${t.addImage}">${icon('image')}</button>`;
+  data-tooltip="${t.addImage}"${isAndroid ? ' aria-haspopup="menu" aria-expanded="false"' : ''}>${icon('image')}</button>`;
 
 /**
  * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
@@ -373,7 +466,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     error.hidden = !result.error;
   }
 
-  addButton.addEventListener('click', async () => add(await pickImages()), { signal });
+  addButton.addEventListener('click', async () => add(await pickImages(addButton)), { signal });
   tiles.addEventListener('click', event => {
     const target = /** @type {HTMLElement} */ (event.target);
     const removeButton = /** @type {HTMLElement | null} */ (target.closest('[data-remove-image]'));

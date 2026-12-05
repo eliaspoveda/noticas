@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -41,12 +42,15 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.core.content.FileProvider;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -66,8 +70,12 @@ public final class MainActivity extends Activity {
     private static final int OPEN_BACKUP = 1;
     private static final int SAVE_BACKUP = 2;
     private static final int NOTIFICATIONS = 3;
+    private static final int TAKE_PHOTO = 4;
     private static final int MAX_SHARES = 4;
     private static final int MAX_SHARE_CHARS = 10301;
+    // As many pictures as a note or task can hold. The page shrinks each one, so only an absurd file is refused.
+    private static final int MAX_SHARED_IMAGES = 10;
+    private static final long MAX_SHARED_IMAGE_BYTES = 64L * 1024 * 1024;
     private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
     // The backup, an account's whole image quota, and the zip's own records.
     private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
@@ -106,13 +114,21 @@ public final class MainActivity extends Activity {
     private long receivedBackupBytes;
     private ValueCallback<Uri[]> fileChooser;
     private File pendingBackup;
+    // Shared pictures are copied here, as the sharing app's permission to read them may end before the page does.
+    private File sharedImages;
+    private File photos;
+    private File photo;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
+        sharedImages = new File(getCacheDir(), "shared");
+        photos = new File(getCacheDir(), "photos");
         if (state == null) {
             pendingBackup.delete();
+            clear(sharedImages);
+            clear(photos);
             acceptShare(getIntent());
         } else {
             ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
@@ -390,6 +406,7 @@ public final class MainActivity extends Activity {
             Uri url = request.getUrl();
             if (!localOrigin(url)) return null; // The app CSP allows connections only to the configured Supabase origin.
             String path = url.getEncodedPath();
+            if (path != null && path.startsWith("/shared/")) return sharedImage(path.substring("/shared/".length()));
             if (path != null && (path.equals("/index.html") || path.equals("/favicon.svg")
                     || path.matches("/src/[A-Za-z0-9.-]+"))) {
                 try {
@@ -454,14 +471,33 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // A picture shared to Noticas, read by the page from the app's own origin.
+    private WebResourceResponse sharedImage(String id) {
+        File file = new File(sharedImages, id);
+        if (id.matches("[0-9a-f-]{36}") && file.isFile()) {
+            try {
+                return new WebResourceResponse("application/octet-stream", null, 200, "OK",
+                        Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff"), new FileInputStream(file));
+            } catch (IOException gone) {
+                // Answered as missing below.
+            }
+        }
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
+                new ByteArrayInputStream(new byte[0]));
+    }
+
     private class WorkspaceChrome extends WebChromeClient {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
             if (fileChooser != null) fileChooser.onReceiveValue(null);
             fileChooser = result;
-            // Add image asks for pictures, several at once; restoring a backup asks for one file of any kind.
+            // Add image asks for pictures, several at once, or for a photo; restoring a backup asks for one file of any kind.
             boolean images = false;
             for (String type : params.getAcceptTypes()) images |= type != null && type.startsWith("image/");
+            if (images && params.isCaptureEnabled()) {
+                takePhoto();
+                return true;
+            }
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(images ? "image/*" : "*/*")
@@ -474,6 +510,28 @@ public final class MainActivity extends Activity {
                 notice("Android Files is unavailable.");
             }
             return true;
+        }
+    }
+
+    // The camera app saves the photo into a file of Noticas's own, so it needs no camera permission and the photo
+    // stays out of the gallery.
+    private void takePhoto() {
+        try {
+            if (!photos.isDirectory() && !photos.mkdirs()) throw new IOException("No photo folder");
+            photo = new File(photos, UUID.randomUUID() + ".jpg");
+            Uri output = FileProvider.getUriForFile(this, getPackageName() + ".photos", photo);
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, output)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // Some camera apps only find the output through the clip.
+            camera.setClipData(ClipData.newRawUri("", output));
+            startActivityForResult(camera, TAKE_PHOTO);
+        } catch (ActivityNotFoundException | IOException | IllegalArgumentException | SecurityException unavailable) {
+            photo = null;
+            ValueCallback<Uri[]> callback = fileChooser;
+            fileChooser = null;
+            if (callback != null) callback.onReceiveValue(null);
+            notice("No camera app is available to take a photo.");
         }
     }
 
@@ -506,6 +564,7 @@ public final class MainActivity extends Activity {
                 case "shareFinished":
                     if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
                         Bundle finished = shares.remove(0);
+                        deleteSharedImages(finished);
                         if (!shares.isEmpty()) deliverShare();
                         else if (finished.getBoolean("returnAfter")) {
                             // Shared from another app: go back to it once the task is saved or discarded.
@@ -689,7 +748,17 @@ public final class MainActivity extends Activity {
         super.onActivityResult(code, result, data);
         Uri file = result == RESULT_OK && data != null ? data.getData() : null;
         if (file != null && !"content".equals(file.getScheme())) file = null;
-        if (code == OPEN_BACKUP && fileChooser != null) {
+        if (code == TAKE_PHOTO) {
+            File taken = photo;
+            photo = null;
+            ValueCallback<Uri[]> callback = fileChooser;
+            fileChooser = null;
+            boolean kept = result == RESULT_OK && taken != null && taken.length() > 0;
+            if (!kept && taken != null) taken.delete();
+            if (callback != null) {
+                callback.onReceiveValue(kept ? new Uri[]{FileProvider.getUriForFile(this, getPackageName() + ".photos", taken)} : null);
+            }
+        } else if (code == OPEN_BACKUP && fileChooser != null) {
             ValueCallback<Uri[]> callback = fileChooser;
             fileChooser = null;
             callback.onReceiveValue(chosenFiles(result, data, file));
@@ -747,7 +816,8 @@ public final class MainActivity extends Activity {
         }
         if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
         String type = intent.getType();
-        if (type == null || !type.startsWith("text/")) return;
+        boolean images = type != null && type.startsWith("image/");
+        if (type == null || !type.startsWith("text/") && !images) return;
         String listId = ShareTargets.listId(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID));
         if (listId != null) ShareTargets.reportUsed(this, listId);
         boolean returnAfter = !resumed;
@@ -756,7 +826,27 @@ public final class MainActivity extends Activity {
         for (String extra : new String[] {Intent.EXTRA_TEXT, Intent.EXTRA_SUBJECT, Intent.EXTRA_STREAM, Intent.EXTRA_SHORTCUT_ID}) {
             intent.removeExtra(extra);
         }
-        if (!text.isEmpty()) {
+        if (images) {
+            // Pictures are copied away from the main thread, as they may come from a slow provider. A caption shared
+            // with them fills the new task or note.
+            ArrayList<Uri> pictures = new ArrayList<>(files.subList(0, Math.min(files.size(), MAX_SHARED_IMAGES)));
+            if (files.size() > MAX_SHARED_IMAGES) notice("A note or task holds up to " + MAX_SHARED_IMAGES + " images.");
+            new Thread(() -> {
+                Bundle copied = copyImages(pictures);
+                runOnUiThread(() -> {
+                    ArrayList<String> ids = copied.getStringArrayList("ids");
+                    if (isDestroyed()) {
+                        deleteSharedImages(copied);
+                    } else if (ids == null || ids.isEmpty()) {
+                        notice(pictures.size() == 1 ? "This image couldn’t be added to Noticas." : "These images couldn’t be added to Noticas.");
+                    } else {
+                        if (ids.size() < pictures.size()) notice("Some of these images couldn’t be added to Noticas.");
+                        queueShare(text, listId, returnAfter, copied);
+                        deliverShare();
+                    }
+                });
+            }, "noticas-share").start();
+        } else if (!text.isEmpty()) {
             queueShare(text, listId, returnAfter);
         } else if (!files.isEmpty()) {
             // Text files are read away from the main thread, as they may come from a slow provider.
@@ -824,12 +914,66 @@ public final class MainActivity extends Activity {
         return text.toString();
     }
 
+    // Copies shared pictures into the app's cache, under new names the page asks for them by.
+    private Bundle copyImages(List<Uri> pictures) {
+        ArrayList<String> ids = new ArrayList<>();
+        ArrayList<String> types = new ArrayList<>();
+        if (!sharedImages.isDirectory()) sharedImages.mkdirs();
+        for (Uri picture : pictures) {
+            if (!"content".equals(picture.getScheme())) continue;
+            String id = UUID.randomUUID().toString();
+            File copy = new File(sharedImages, id);
+            boolean copied = false;
+            try (InputStream input = getContentResolver().openInputStream(picture);
+                 OutputStream output = Files.newOutputStream(copy.toPath())) {
+                if (input == null) throw new IOException("Unreadable");
+                byte[] buffer = new byte[64 * 1024];
+                long total = 0;
+                for (int read; (read = input.read(buffer)) > 0; ) {
+                    total += read;
+                    if (total > MAX_SHARED_IMAGE_BYTES) throw new IOException("Too large");
+                    output.write(buffer, 0, read);
+                }
+                copied = total > 0;
+            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
+                // Skip a picture the sharing app no longer lets Noticas read.
+            }
+            if (!copied) {
+                copy.delete();
+                continue;
+            }
+            String type = getContentResolver().getType(picture);
+            ids.add(id);
+            types.add(type != null && type.matches("image/[A-Za-z0-9.+-]+") ? type : "image/jpeg");
+        }
+        Bundle images = new Bundle();
+        images.putStringArrayList("ids", ids);
+        images.putStringArrayList("types", types);
+        return images;
+    }
+
+    private void deleteSharedImages(Bundle share) {
+        ArrayList<String> ids = share.getStringArrayList("ids");
+        if (ids != null) for (String id : ids) new File(sharedImages, id).delete();
+    }
+
+    private static void clear(File folder) {
+        File[] files = folder.listFiles();
+        if (files != null) for (File file : files) file.delete();
+    }
+
     private void queueShare(String text, String listId, boolean returnAfter) {
+        queueShare(text, listId, returnAfter, null);
+    }
+
+    private void queueShare(String text, String listId, boolean returnAfter, Bundle images) {
         if (shares.size() == MAX_SHARES) {
+            if (images != null) deleteSharedImages(images);
             notice("Finish the open tasks before sharing more to Noticas.");
             return;
         }
         Bundle share = new Bundle();
+        if (images != null) share.putAll(images);
         share.putString("id", UUID.randomUUID().toString());
         share.putString("text", text.substring(0, Math.min(text.length(), MAX_SHARE_CHARS)));
         if (listId != null) share.putString("listId", listId);
@@ -846,6 +990,13 @@ public final class MainActivity extends Activity {
                     .put("id", share.getString("id"))
                     .put("text", share.getString("text"));
             if (share.getString("listId") != null) payload.put("listId", share.getString("listId"));
+            ArrayList<String> ids = share.getStringArrayList("ids");
+            ArrayList<String> types = share.getStringArrayList("types");
+            if (ids != null && types != null) {
+                JSONArray images = new JSONArray();
+                for (int i = 0; i < ids.size(); i++) images.put(new JSONObject().put("id", ids.get(i)).put("type", types.get(i)));
+                payload.put("images", images);
+            }
             port.postMessage(new WebMessage(payload.toString()));
         } catch (JSONException invalid) {
             throw new IllegalStateException(invalid);

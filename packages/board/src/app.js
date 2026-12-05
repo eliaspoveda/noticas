@@ -3299,7 +3299,8 @@ function trackTaskHistory(taskId) {
 
 // A new task opens from an Add task button, or prefilled from text shared to Noticas.
 function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
-  if ((!card && !addButton && !prefill) || taskScreen.open) return false;
+  // A saved task's page shows a frame after it is opened, so one being opened counts as open.
+  if ((!card && !addButton && !prefill) || taskScreen.open || activeTaskScreen) return false;
   activeInlineEdit?.();
   closeMenu(false);
   const category = current();
@@ -3345,6 +3346,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
+    card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
+    place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
@@ -3670,6 +3673,8 @@ function openNoteScreen({ card, listId: newListId }) {
     // On a phone a saved note opens for reading; the keyboard comes up when its text is tapped.
     focusText: !existing || !(isAndroid || narrow.matches),
     library: images,
+    place: () => positionFullScreenDialog(noteScreen),
+    card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null),
     save: (fields, { create }) => dispatch(create ? { type: 'task.add', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
     saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
@@ -3690,7 +3695,6 @@ function openNoteScreen({ card, listId: newListId }) {
       sync?.wake();
     },
   });
-  positionFullScreenDialog(noteScreen);
   trackOverlayHistory();
   return true;
 }

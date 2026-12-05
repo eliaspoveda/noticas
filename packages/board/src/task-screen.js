@@ -3,6 +3,7 @@ import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
+import { moveCardPage, onScreen } from './card-page-motion.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
@@ -14,7 +15,7 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [],
+  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
@@ -436,6 +437,12 @@ export function showTaskScreen({
       finish();
       return true;
     }
+    // A saved task's page goes back into its row, or, with the task deleted or moved off the board, sinks away.
+    if (!isDraft) {
+      surface.inert = true;
+      moveCardPage(finish, surface, () => (action === 'delete' ? null : onScreen(restored)), { closing: true, under: () => restored });
+      return true;
+    }
     // Keep the dialog in the top layer until the sheet has slid away.
     surface.inert = true;
     dialog.classList.add('task-screen-closing');
@@ -571,18 +578,26 @@ export function showTaskScreen({
     picker.close();
   }, { signal });
   dismissOnBackdrop(picker, () => picker.close(), () => true);
-  dialog.showModal();
-  if (!autoSize) {
-    const resize = () => {
-      for (const field of dialog.querySelectorAll('textarea:not([hidden] *)')) resizeTaskInput(field);
-    };
-    resize();
-    title.addEventListener('blur', resize, { signal });
-    dialog.addEventListener('input', event => {
-      if (event.target.matches('textarea')) resizeTaskInput(event.target);
-    }, { signal });
-    window.addEventListener('resize', resize, { signal });
-  }
+  const open = () => {
+    if (closing) return;
+    dialog.showModal();
+    place?.();
+    if (!autoSize) {
+      const resize = () => {
+        for (const field of dialog.querySelectorAll('textarea:not([hidden] *)')) resizeTaskInput(field);
+      };
+      resize();
+      title.addEventListener('blur', resize, { signal });
+      dialog.addEventListener('input', event => {
+        if (event.target.matches('textarea')) resizeTaskInput(event.target);
+      }, { signal });
+      window.addEventListener('resize', resize, { signal });
+    }
+  };
+  // A saved task's page grows out of its row a frame later, once the row has been captured; a new task's sheet slides
+  // up at once. Closed before then, the page never shows.
+  if (isDraft) open();
+  else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
   return { back, close, isDraft, save: () => isDraft || commit() };
 }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos taken for a note or task wait here until the page has read them. -->
+<paths>
+    <cache-path name="photos" path="photos/"/>
+</paths>

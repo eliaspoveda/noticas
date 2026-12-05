@@ -13,7 +13,7 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text, listId, visible, value, ...move } = JSON.parse(data);
+    const { type, id, text, listId, images, visible, value, ...move } = JSON.parse(data);
     if (type === 'keyboardMove') {
       document.dispatchEvent(new CustomEvent('noticas-keyboardmove', { detail: move }));
       return;
@@ -43,9 +43,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     }
     if (type !== 'share' || !shareHandler || id === lastShareId) return;
     lastShareId = id;
-    // Android shows where the task went, as it returns to the app the text was shared from.
-    shareHandler(text, added => send({ type: 'shareFinished', id, ...(added ? { listName: added.listName } : {}) }),
-      { listId: listId || undefined });
+    void sharedImages(images).then(files => {
+      // Android shows where the task went, as it returns to the app the text was shared from.
+      shareHandler(text, added => send({ type: 'shareFinished', id, ...(added ? { listName: added.listName } : {}) }),
+        { listId: listId || undefined, images: files });
+    });
   };
   updateAppearance();
   if (reminders !== undefined) send({ type: 'reminders', reminders });
@@ -53,6 +55,20 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (shareHandler) send({ type: 'ready' });
   if (refreshHandler) send({ type: 'refreshReady' });
 });
+
+// Android keeps pictures shared to Noticas in the app's cache and serves them from the page's own origin until the
+// share is finished.
+async function sharedImages(images = []) {
+  const files = await Promise.all(images.map(async ({ id, type }, index) => {
+    try {
+      const response = await fetch(`/shared/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const extension = type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+      return new File([await response.blob()], `shared-${index + 1}.${extension}`, { type });
+    } catch { return null; }
+  }));
+  return files.filter(file => file !== null);
+}
 
 function updateAppearance() {
   if (port) send({ type: 'appearance', ...themeAppearance() });

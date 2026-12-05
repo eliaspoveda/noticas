@@ -1,12 +1,15 @@
 import {
-  deriveAccountKeys, importRecoveryCode, newWorkspaceKey, normalizeAccountEmail,
-  openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
+  deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newWorkspaceKey, normalizeAccountEmail,
+  openAccountPrivateKey, openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
 } from './core.js';
 
 const passwordEnvelopeField = 'noticas_password_key';
 // The address the password envelope and sign-in credential were derived from. It differs from the
 // account email only when an email change was confirmed but its new credentials weren’t saved.
 const passwordEmailField = 'noticas_password_email';
+// The account's key pair, made once with the account. Later changes to the password or email leave it as it is.
+const publicKeyField = 'noticas_public_key';
+const privateKeyField = 'noticas_private_key';
 const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
 const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
 
@@ -21,21 +24,36 @@ export async function createAccountCredentials(email, password) {
 }
 
 // Sign-up keeps the wrapping key in memory so the account opens as soon as its email is verified.
-// Only `credentials` is sent to auth.
+// Only `credentials` is sent to auth. The account gets its key pair here, in the same request that creates it,
+// so every account has one from its first moment, whichever version of Noticas opens it afterwards.
 export async function newAccountCredentials(email, password) {
-  return accountCredentials(email, password, await newWorkspaceKey());
+  const key = await newWorkspaceKey();
+  const pair = await newAccountKeyPair(key);
+  return accountCredentials(email, password, key, { [publicKeyField]: pair.publicKey, [privateKeyField]: pair.privateKey });
+}
+
+/** The key others encrypt with for this account, or null for an account without a key pair. */
+export function accountPublicKey(user) {
+  const key = user?.user_metadata?.[publicKeyField];
+  return isAccountPublicKey(key) ? key : null;
+}
+
+/** Opens the account's private key with its workspace key. */
+export function unlockAccountPrivateKey(user, key) {
+  return openAccountPrivateKey(key, user.user_metadata[publicKeyField], user.user_metadata[privateKeyField]);
 }
 
 export async function changeAccountCredentials(email, password, key) {
   return (await accountCredentials(email, password, key)).credentials;
 }
 
-async function accountCredentials(email, password, key) {
+async function accountCredentials(email, password, key, keyPair = {}) {
   const { credential, wrappingKey } = await deriveAccountKeys(email, password);
   // Auth updates the password and its encrypted envelope in the same transaction.
   const data = key ? {
     [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)),
     [passwordEmailField]: normalizeAccountEmail(email),
+    ...keyPair,
   } : undefined;
   return { credentials: { password: credential, data }, wrappingKey };
 }

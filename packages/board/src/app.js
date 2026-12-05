@@ -1801,14 +1801,13 @@ function showMenu(kind, id, trigger, point) {
     const card = taskMenuCard(trigger);
     const note = trigger.closest('.note, #note-screen');
     const item = card && findTask(card.dataset.listId, card.dataset.task);
-    const addImage = button('task.menu-image', t.addImage, null, '', 'role="menuitem"');
-    const itemActions = !item ? '' : note ? button('task.menu-open', t.openNote, null, '', 'role="menuitem" aria-haspopup="dialog"') + addImage
-      : button('task.menu-open', t.editTask, null, '', 'role="menuitem"')
-        + button('task.menu-toggle', item.done ? t.markNotDone : t.markDone, null, '', 'role="menuitem"')
-        + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, null, '', 'role="menuitem" aria-haspopup="dialog"')
+    const addImage = button('task.menu-image', t.addImage, 'image', '', 'role="menuitem"');
+    // Opening or editing it is left to a click on the card itself, so the menu holds only what the card can't do.
+    const itemActions = !item ? '' : note ? addImage
+      : button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
         + addImage;
     el.innerHTML = (itemActions ? itemActions + divider : '')
-      + button('task.delete', note ? t.deleteNote : t.deleteTask, null, 'danger-text', 'role="menuitem"');
+      + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -4121,18 +4120,11 @@ document.addEventListener('click', event => {
         activeNote?.close({ remove: true });
       } else deleteTask(menu?.trigger.closest('[data-task]'));
       break;
-    case 'task.menu-open':
-    case 'task.menu-toggle':
     case 'task.menu-reminder': {
       const card = menu && taskMenuCard(menu.trigger);
       const trigger = menu?.trigger;
-      closeMenu(action === 'task.menu-reminder');
-      if (!card?.isConnected) break;
-      if (action === 'task.menu-toggle') card.querySelector(':scope > .task-check input')?.click();
-      else if (action === 'task.menu-reminder') openReminderPicker(card, trigger);
-      else if (card.classList.contains('note')) openNote({ card });
-      else if (narrow.matches) openTaskScreen(card);
-      else editTaskField(card.querySelector('[data-field="title"]'));
+      closeMenu(true);
+      if (card?.isConnected) openReminderPicker(card, trigger);
       break;
     }
     case 'task.menu-image': {

@@ -3571,7 +3571,7 @@ function editNoteInline({ card, listId: newListId }) {
     events.abort();
     imageButton.remove();
     if (categoryId !== state.selectedId) return;
-    const fieldText = existing && !empty ? captureNoteField(card, detailsField, detailsInput) : null;
+    const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
     // A new note left empty folds away, and the notes below move back up.
     if (draft && empty) {
       card.classList.remove('task-editing');

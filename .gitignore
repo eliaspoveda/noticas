@@ -1,4 +1,5 @@
-/.claude/
+/.claude/*
+!/.claude/settings.json
 /supabase/.temp/
 /supabase/.branches/
 .env

@@ -105,6 +105,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, acco
     get hasRecord() { return container.hasRecord; },
     get known() { return container.known; },
     get hasPendingChanges() { return container.hasPendingChanges; },
+    get pendingBase() { return container.pendingBase; },
     get syncedRevision() { return container.syncedRevision; },
     get generation() { return container.generation; },
     get status() { return container.status; },

@@ -44,7 +44,7 @@ function parseRecord(raw) {
 // `settled` runs with the workspace after a check that found this device and the cloud holding the same one, with
 // nothing waiting to upload: the moment to act on what the whole account holds, such as clearing unused files.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, settled?: (workspace: any) => void, online?: () => boolean } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine, beforeMerge = null }) {
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine, beforeMerge = null, canUpload = () => true }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -413,8 +413,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
           if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace: snapshot.workspace } })) return;
           if (snapshot.generation > record.generation && !commit({ ...record, generation: snapshot.generation })) return;
         }
-        if (record.pending) await upload();
-        else if (cloud) setStatus('Synced', 'synced');
+        if (record.pending) {
+          // Held while a container has yet to take what this upload would remove; checked again once it has.
+          if (canUpload()) await upload();
+          else wake(1500);
+        } else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
       } else if (cloud) {
         if (!record.pending && !canApply()) return;
@@ -492,6 +495,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   return {
     get workspace() { return record.workspace; },
+    /** The cloud's workspace that the changes waiting to upload started from, or null when nothing waits or it isn't known. */
+    get pendingBase() { return record.pending ? record.base?.workspace ?? null : null; },
     get hasWorkspace() { return hasWorkspace; },
     // Whether anything waits to be uploaded, in the workspace or in a container attached to it.
     get hasPendingChanges() { return Boolean(record.pending) || [...containers.values()].some(container => container.hasPendingChanges); },
@@ -513,6 +518,20 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), backup: serializeBackup(workspace) }));
         return true;
       } catch { return false; }
+    },
+    /**
+     * A small note kept beside the workspace on this device, for a change that spans the workspace and a container
+     * and is not finished yet. `null` removes it. Returns false when the device has no room for it.
+     */
+    writeNote(name, value) {
+      try {
+        if (value === null) storage.removeItem(`${storageKey}.${name}`);
+        else storage.setItem(`${storageKey}.${name}`, JSON.stringify(value));
+        return true;
+      } catch { return false; }
+    },
+    readNote(name) {
+      try { return JSON.parse(storage.getItem(`${storageKey}.${name}`) ?? 'null'); } catch { return null; }
     },
     /** Adds a container to every round from the next one on. One with the same ID is replaced. */
     attach(container) {

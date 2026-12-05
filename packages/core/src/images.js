@@ -66,6 +66,31 @@ export function workspaceImages(workspace) {
   return images;
 }
 
+/**
+ * Every image a board refers to, by ID, with the folders its file belongs in: '' for the account's own folder, and
+ * a shared list's ID for an image in that list or in its trash. An item that is on both sides for a moment, while
+ * it moves, has its image in both.
+ * @returns {Map<string, { image: ImageRef, folders: string[] }>}
+ */
+export function boardImages(board) {
+  const images = new Map();
+  const add = (item, folder) => {
+    for (const image of item.images ?? []) {
+      const known = images.get(image.id);
+      if (!known) images.set(image.id, { image, folders: [folder] });
+      else if (!known.folders.includes(folder)) known.folders.push(folder);
+    }
+  };
+  const lists = category => category.lists ?? category.columns ?? [];
+  for (const category of board.categories) for (const list of lists(category)) for (const item of list.tasks) add(item, list.sharedId ?? '');
+  for (const entry of board.trash ?? []) {
+    if (entry.kind === 'category') for (const list of lists(entry.entity)) for (const item of list.tasks) add(item, '');
+    else if (entry.kind === 'list' || entry.kind === 'column') for (const item of entry.entity.tasks) add(item, '');
+    else for (const item of [entry.entity, ...entry.children ?? []]) add(item, entry.shared ?? '');
+  }
+  return images;
+}
+
 export function hasImages(workspace) {
   for (const item of itemsOf(workspace)) if (item.images?.length) return true;
   return false;
@@ -101,18 +126,24 @@ export async function decryptImage(image, file) {
 }
 
 export class ImageQuotaError extends Error {
-  constructor() { super('Image storage is full.'); }
+  /** @param {boolean} [shared] whether it is the storage of a shared list's owner that is full */
+  constructor(shared = false) {
+    super('Image storage is full.');
+    this.shared = shared;
+  }
 }
 
 const pathPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
 /**
- * An account's image files on the server. `client` is the signed-in Supabase client.
- * @param {{ client: any, owner: string }} options
+ * The image files of one folder on the server: an account's own, or, with `folder`, a shared list's, which is
+ * named for the list. `client` is the signed-in Supabase client.
+ * @param {{ client: any, owner: string, folder?: string }} options
  */
-export function createImageFiles({ client, owner }) {
+export function createImageFiles({ client, owner, folder = owner }) {
   const bucket = () => client.storage.from(IMAGE_BUCKET);
-  const path = id => `${owner}/${id}`;
+  const path = id => `${folder}/${id}`;
+  const shared = folder !== owner;
 
   /** The bytes of images the account keeps on the server. */
   async function usage() {
@@ -132,6 +163,9 @@ export function createImageFiles({ client, owner }) {
       if (status === 409 || /exists/i.test(error.message ?? '')) return;
       // The storage rules refuse a new file both when the quota is reached and when the session is not the owner's.
       if (status === 403 || /row-level security/i.test(error.message ?? '')) {
+        // A shared list's folder takes an editor's files until its owner's storage is full, which only the owner
+        // can measure.
+        if (shared) throw new ImageQuotaError(true);
         /** @type {number | null} */
         let used = null;
         try { used = await usage(); } catch { /* Report the refusal as it came. */ }
@@ -149,11 +183,11 @@ export function createImageFiles({ client, owner }) {
       }
       return new Uint8Array(/** @type {ArrayBuffer} */ (await data.arrayBuffer()));
     },
-    /** Every file the account keeps: its image ID and when it was uploaded. */
+    /** Every file in the folder: its image ID and when it was uploaded. */
     async list() {
       const files = [];
       for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await bucket().list(owner, { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
+        const { data, error } = await bucket().list(folder, { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
         if (error) throw error;
         for (const file of data) {
           if (pathPattern.test(file.name)) files.push({ id: file.name, uploaded: Date.parse(file.created_at) || Date.now() });

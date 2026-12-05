@@ -802,6 +802,9 @@ export function transition(current, action) {
         state.trash = trash.filter(entry => entry.shared && !action.owned?.includes(entry.shared));
         break;
       }
+      // One deletion from a shared list goes for good only for that list's owner.
+      const named = trash.find(entry => entry.entity.id === action.deletedId);
+      if (named?.shared && !action.owned?.includes(named.shared)) break;
       const purged = new Set();
       const gone = new Set([action.deletedId]);
       for (let grew = true; grew;) {

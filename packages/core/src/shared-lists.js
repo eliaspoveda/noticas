@@ -128,6 +128,20 @@ function separatePersonalIds(workspace, sharedIds) {
   };
 }
 
+// The IDs of the items in a workspace's own lists, and with `deleted` the ones in its trash as well.
+function workspaceIds(workspace, deleted = false) {
+  const ids = new Set();
+  for (const category of workspace.categories) for (const list of category.lists) if (!isSharedList(list)) for (const item of list.tasks) ids.add(item.id);
+  if (deleted) {
+    for (const entry of workspace.trash) {
+      if (entry.shared) continue;
+      if (entry.kind === 'task') for (const item of [entry.entity, ...entry.children ?? []]) ids.add(item.id);
+      else for (const list of entry.kind === 'list' ? [entry.entity] : entry.entity.lists) for (const item of list.tasks) ids.add(item.id);
+    }
+  }
+  return ids;
+}
+
 // Deletions from every list in the order they were made, keeping each list's own order.
 function mergeTrash(groups) {
   const merged = [];
@@ -148,14 +162,15 @@ function mergeTrash(groups) {
  *   sync: any, client: any, owner: string, store: import('./record-store.js').RecordStore,
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
- *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void> } | null,
+ *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
  * were merged, a list became available or unavailable, or something pinned was saved in the workspace. The app
  * then takes `board()` again. `notice` hands over what the person should be told. `images`, where pictures are kept
- * as files, copies a list's pictures into the list's folder (`copy(items, sharedId)`) and empties that folder
- * (`empty(sharedId)`).
+ * as files, copies a list's pictures into the list's folder (`copy(items, sharedId)`), empties that folder
+ * (`empty(sharedId)`) and says whether the folder has every picture this device still owes it (`ready(sharedId)`):
+ * a list's contents are uploaded only once it has.
  */
 export function createSharedLists({ sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null }) {
   /**
@@ -254,6 +269,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
       heads: context => heads(context, entry, sharedId),
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
       wake: delay => sync.wake(delay),
+      canUpload: () => canUploadList(sharedId),
       changed: () => {
         if (lists.get(sharedId) !== entry) return;
         if (entry.container.status.mode === 'gone') gone(sharedId);
@@ -270,6 +286,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
           say({ kind: 'emptied', sharedId, name: change.previous.name, kept: keepRecovery(change.previous.name, change.previous) });
         }
         settle(sharedId, change);
+        dropReminders(sharedId, change.content);
         tell();
       },
     });
@@ -295,11 +312,151 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
       awaited.delete(id);
     }
     for (const id of [...lists.keys()]) if (!wanted.has(id) && !held.has(id) && !awaited.has(id)) close(id);
-    // Sharing that was interrupted is finished, once.
+    // Sharing that was interrupted is finished, once, and so is a move between two containers.
     if (!resumed && !stopped) {
       resumed = true;
       for (const list of listsOf(workspace)) if (list.sharing && !isSharedList(list)) finishSharing(list.id).catch(() => {});
+      finishMoves().catch(() => {});
     }
+  }
+
+  // A reminder is the person's own, kept on the pointer by task: one for a task that someone finished or deleted
+  // goes, so it alerts nobody.
+  function dropReminders(sharedId, content) {
+    const reminders = pointerOf(sync.workspace, sharedId)?.reminders;
+    if (!reminders || !content) return;
+    const open = new Set(content.tasks.filter(item => !item.done).map(item => item.id));
+    if (Object.keys(reminders).every(id => open.has(id))) return;
+    edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, ...list }) => {
+      const left = Object.fromEntries(Object.entries(kept).filter(([id]) => open.has(id)));
+      return Object.keys(left).length ? { ...list, reminders: left } : list;
+    }));
+  }
+
+  // A move between the workspace and a shared list, or between two shared lists, is a copy and then a removal:
+  // the container that loses items is uploaded only after the one that gains them. What each waiting change
+  // takes out of its container and puts into it is read from the copy the change started from.
+  function workspaceMove() {
+    const base = sync.pendingBase;
+    if (!base) return null;
+    const before = workspaceIds(base), kept = workspaceIds(sync.workspace, true), now = workspaceIds(sync.workspace);
+    return { removed: [...before].filter(id => !kept.has(id)), added: [...now].filter(id => !before.has(id)) };
+  }
+  function listMove(entry) {
+    const { container } = entry;
+    const base = container.pendingBase, content = container.content;
+    if (!base || !content || !container.hasPendingChanges || container.status.mode === 'error') return null;
+    const before = new Set(base.tasks.map(item => item.id)), kept = new Set(idsOf(content));
+    return { removed: [...before].filter(id => !kept.has(id)), added: content.tasks.map(item => item.id).filter(id => !before.has(id)) };
+  }
+  const waitsFor = (losing, gaining) => Boolean(losing && gaining) && losing.removed.some(id => gaining.added.includes(id));
+
+  /** Whether the workspace's waiting changes can be uploaded now. */
+  function canUploadWorkspace() {
+    const mine = workspaceMove();
+    if (!mine?.removed.length) return true;
+    for (const entry of lists.values()) {
+      const theirs = listMove(entry);
+      // When items went both ways, the workspace goes first.
+      if (waitsFor(mine, theirs) && !waitsFor(theirs, mine)) return false;
+    }
+    return true;
+  }
+  function canUploadList(sharedId) {
+    const entry = lists.get(sharedId);
+    if (!entry) return true;
+    // The pictures are in the list's folder before the items that show them.
+    if (images?.ready && !images.ready(sharedId)) return false;
+    const mine = listMove(entry);
+    if (!mine?.removed.length) return true;
+    if (waitsFor(mine, workspaceMove())) return false;
+    for (const [otherId, other] of lists) {
+      if (otherId === sharedId) continue;
+      const theirs = listMove(other);
+      if (waitsFor(mine, theirs) && !(waitsFor(theirs, mine) && sharedId < otherId)) return false;
+    }
+    return true;
+  }
+
+  // The same move on this device: the workspace is saved at once and a list's record a moment later, so what is
+  // being moved is noted first, and a device that stopped in between finishes the move when it next starts.
+  function movesIn(current, workspace, contents) {
+    /** Where each item that leaves a container leaves from. @type {Map<string, string>} */
+    const leaving = new Map();
+    const before = workspaceIds(current), after = workspaceIds(workspace, true);
+    for (const id of before) if (!after.has(id)) leaving.set(id, '');
+    for (const [sharedId, content] of contents) {
+      const shown = lists.get(sharedId)?.shown;
+      if (!shown) continue;
+      const kept = new Set(idsOf(content));
+      for (const item of shown.tasks) if (!kept.has(item.id)) leaving.set(item.id, sharedId);
+    }
+    if (!leaving.size) return [];
+    const moves = new Map();
+    const note = (from, to, item) => {
+      const key = `${from}>${to}`;
+      if (!moves.has(key)) moves.set(key, { key: uid(), from, to, items: [] });
+      moves.get(key).items.push(item);
+    };
+    for (const list of listsOf(workspace)) {
+      if (isSharedList(list)) continue;
+      for (const item of list.tasks) if (leaving.get(item.id) && !before.has(item.id)) note(leaving.get(item.id), '', item);
+    }
+    for (const [sharedId, content] of contents) {
+      const shown = lists.get(sharedId)?.shown;
+      if (!shown) continue;
+      const had = new Set(shown.tasks.map(item => item.id));
+      for (const item of content.tasks) if (!had.has(item.id) && leaving.has(item.id) && leaving.get(item.id) !== sharedId) note(leaving.get(item.id), sharedId, item);
+    }
+    return [...moves.values()];
+  }
+  const readMoves = () => {
+    const noted = sync.readNote('moves');
+    return Array.isArray(noted) ? noted.filter(move => move && typeof move.from === 'string' && typeof move.to === 'string' && Array.isArray(move.items)) : [];
+  };
+  function forgetMoves(keys) {
+    const left = readMoves().filter(move => !keys.includes(move.key));
+    sync.writeNote('moves', left.length ? left : null);
+  }
+  const withoutItems = (workspace, ids) => ({
+    ...workspace,
+    categories: workspace.categories.map(category => !category.lists.some(list => !isSharedList(list) && list.tasks.some(item => ids.has(item.id))) ? category
+      : { ...category, lists: category.lists.map(list => isSharedList(list) ? list : { ...list, tasks: list.tasks.filter(item => !ids.has(item.id)) }) }),
+  });
+
+  async function finishMoves() {
+    const moves = readMoves();
+    if (!moves.length) return;
+    for (const move of moves) {
+      const ids = new Set(move.items.map(item => item.id));
+      if (move.to) {
+        if (!pointerOf(sync.workspace, move.to)) {
+          // The list has left the board. What was on its way there is kept, unless the workspace still has it.
+          const own = workspaceIds(sync.workspace, true);
+          const lost = move.items.filter(item => !own.has(item.id));
+          if (lost.length) keepRecovery('List', { tasks: lost });
+          continue;
+        }
+        const { container } = open(move.to);
+        await container.load();
+        const held = new Set(container.content ? idsOf(container.content) : []);
+        const missing = move.items.filter(item => !held.has(item.id));
+        if (missing.length) carry(move.to, [], missing);
+      } else if (![...ids].every(id => workspaceIds(sync.workspace, true).has(id))) continue;
+      // What gains the items holds them, so what they came from lets go of them.
+      if (!move.from) edit(workspace => withoutItems(workspace, ids));
+      else {
+        const source = lists.get(move.from)?.container;
+        await source?.load();
+        const content = source?.content;
+        if (content?.tasks.some(item => ids.has(item.id))) {
+          source.save(stampSharedList(content, { ...content, tasks: content.tasks.filter(item => !ids.has(item.id) && !ids.has(item.parentId)) }, now()));
+        }
+      }
+    }
+    await Promise.all([...lists.values()].map(entry => entry.container.flush()));
+    forgetMoves(moves.map(move => move.key));
+    tell();
   }
 
   function keepRecovery(name, content) {
@@ -404,6 +561,24 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   }
 
   /**
+   * The workspace with the items of its shared lists filled in, for reading only: what reminders are made from.
+   * A list that can't be shown has none.
+   */
+  function peek(workspace = sync.workspace) {
+    if (!pointersOf(workspace).length) return workspace;
+    return {
+      ...workspace,
+      categories: workspace.categories.map(category => !category.lists.some(isSharedList) ? category : {
+        ...category,
+        lists: category.lists.map(list => {
+          const entry = isSharedList(list) ? lists.get(list.sharedId) : null;
+          return entry && !unavailable(entry) ? fillSharedList({ ...list, tasks: [] }, entry.container.content) : list;
+        }),
+      }),
+    };
+  }
+
+  /**
    * Saves a board the app changed: the workspace's part in the workspace, and each shared list that changed in
    * that list. Returns whether everything was saved on this device.
    */
@@ -430,6 +605,8 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
         }),
       }),
     });
+    const moves = movesIn(current, workspace, contents);
+    if (moves.length) sync.writeNote('moves', [...readMoves(), ...moves]);
     let behind = false;
     for (const [sharedId, content] of contents) {
       const entry = lists.get(sharedId);
@@ -450,6 +627,10 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
     }
     const saved = sameWorkspace(workspace, current) ? true : sync.saveWorkspace(workspace, preferenceOnly);
     if (saved) lastBoard = next;
+    if (moves.length) {
+      const touched = moves.flatMap(move => [move.from, move.to]).filter(Boolean).map(id => lists.get(id)?.container.flush());
+      void Promise.all(touched).then(written => { if (saved && written.every(done => done !== false)) forgetMoves(moves.map(move => move.key)); }, () => {});
+    }
     track(sync.workspace);
     if (behind) tell();
     return saved;
@@ -760,7 +941,7 @@ export function createSharedLists({ sync, client, owner, store, accountKeys, now
   }
 
   return {
-    board, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone,
+    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,
     /** The shared lists whose contents changed since the app last took the board. */

@@ -88,16 +88,19 @@ const sync = account.client ? createSync({
   // The board is the workspace with its shared lists filled in.
   applyWorkspace: workspace => applyWorkspace(shared.board(workspace)),
   beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
+  // What moved into a shared list is saved there before it leaves the workspace.
+  canUpload: () => shared.canUploadWorkspace(),
   checking: showSyncCheck,
   changed() {
     refreshStatus();
-    reminderPush?.synced(sync.syncedRevision, sync.workspace);
+    // Reminders on shared tasks are the person's own, so the schedule is made from the board.
+    reminderPush?.synced(sync.syncedRevision, shared.peek(sync.workspace));
   },
-  uploaded: change => reminderPush?.uploaded(change),
+  uploaded: change => reminderPush?.uploaded({ ...change, workspace: shared.peek(change.workspace) }),
   // With the cloud's workspace in hand, files no note or task refers to any more can go.
   // An upload that failed earlier is tried again first, and images this device could not fetch are tried again.
   settled: workspace => {
-    void images.upload().then(() => images.collect(workspace)).catch(() => { /* Checked again at the next sync. */ });
+    void images.upload().then(() => images.collect(workspace)).then(collectSharedImages).catch(() => { /* Checked again at the next sync. */ });
     imageViews.refresh();
     void checkShareInvites();
   },
@@ -122,6 +125,8 @@ function accountKeys(context) {
 const shared = sync ? createSharedLists({
   sync, client: account.client, owner: account.id, store: createRecordStore(account.id), accountKeys,
   changed: sharedListsChanged, notice: sharedListNotice,
+  // A shared list's pictures are files in the list's own folder.
+  images: { copy: (items, sharedId) => images.copy(items, sharedId), empty: sharedId => images.empty(sharedId), ready: sharedId => images.ready(sharedId) },
 }) : null;
 // Every signed-in device publishes reminders for web push. Android shows its own, so only browsers receive them.
 const reminderPush = sync ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
@@ -130,7 +135,8 @@ let state = shared ? shared.board() : loaded.state;
 // Images are files beside the workspace: kept on this device, and uploaded encrypted when there is an account.
 const images = createImageLibrary({
   owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
-  workspace: () => state, storage, full: () => showActionError(t.imagesFull),
+  listFiles: account.client ? sharedId => createImageFiles({ client: account.client, owner: account.id, folder: sharedId }) : null,
+  workspace: () => state, storage, full: ofSharedList => showActionError(ofSharedList ? t.imagesFullShared : t.imagesFull),
   nearlyFull: used => {
     const message = p.imagesNearlyFull(used, IMAGE_QUOTA_BYTES);
     toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
@@ -140,6 +146,8 @@ const images = createImageLibrary({
   waitingChanged: () => {
     waitingImages = images.waiting();
     refreshSyncStatus();
+    // A shared list waits for the pictures of what moved into it.
+    if (!waitingImages && sync?.hasPendingChanges) sync.wake(700);
   },
 });
 const imageViews = showImages(images);
@@ -356,10 +364,16 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const boardScroll = showExit && outgoing.scrollLeft;
   const listScroll = showExit && captureListScroll(outgoing);
   const boardPadding = showExit && getComputedStyle(outgoing).paddingBlockEnd;
+  let crossing = '';
   try {
     const previous = state;
     state = transition(state, action);
     persist(action.type === 'category.select');
+    if (shared && previous !== state && previous.categories.some(category => category.lists.some(isSharedList))) {
+      // An item that moved between the person's own lists and a shared one takes its pictures along.
+      images.moved(previous, state);
+      crossing = sharedMoveNotice(previous, state, action);
+    }
     // Another tab can save between its storage event and this one.
     if (behindOtherTab() && takeOtherTabWorkspace()) {
       caughtUp = true;
@@ -380,6 +394,10 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   // The rest of the board still shows this tab's older copy until nothing is open.
   if (caughtUp && !render) { boardBehind = true; scheduleCatchUp(); }
   toasts.stage(banner, dismissBanner);
+  if (crossing) {
+    toasts.show({ message: crossing, wrap: true, inCategoryManager: categoryManager.open });
+    announce(crossing);
+  }
   if (render) {
     renderApp(banner ? null : focus, {
       addingList, switchingCategory: action.type === 'category.select', nextListId, listIds: caughtUp ? undefined : changedLists(action),
@@ -2891,7 +2909,7 @@ function showBackups(returnAction) {
   focusSettingsRow(returnAction);
 }
 function showTrash() {
-  openSettingsSurface(trashHTML(state), 'forward');
+  openSettingsSurface(trashHTML(state, new Set(ownedSharedLists())), 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.trash');
   focusSettingsRow();
 }
@@ -2908,7 +2926,7 @@ function restoreFromTrash(id) {
   pulse('confirm');
   playSound('undo');
   const next = document.createElement('div');
-  next.innerHTML = trashHTML(state);
+  next.innerHTML = trashHTML(state, new Set(ownedSharedLists()));
   page.replaceWith(next.querySelector('.trash-page'));
   const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
@@ -2919,16 +2937,19 @@ function restoreFromTrash(id) {
 // with none the whole trash.
 function confirmPurge(id) {
   const entry = id === undefined ? null : state.trash.find(item => item.entity.id === id);
-  if ((id !== undefined && !entry) || !state.trash.length || dialog.querySelector(':scope > .discard-confirmation')) return;
+  // A shared list's deletions go for good only for its owner.
+  const owned = ownedSharedLists();
+  const purgeable = state.trash.filter(item => !item.shared || owned.includes(item.shared));
+  if ((id !== undefined && !entry) || !purgeable.length || dialog.querySelector(':scope > .discard-confirmation')) return;
   const name = entry ? trashEntryDetails(state, entry).name : '';
-  const withImages = hasImages({ categories: [], trash: entry ? [entry] : state.trash });
+  const withImages = hasImages({ categories: [], trash: entry ? [entry] : purgeable });
   const opener = dialog.querySelector(id === undefined ? '[data-action="trash.purgeAll"]' : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
   const confirmation = document.createElement('dialog');
   confirmation.className = 'discard-confirmation';
   confirmation.setAttribute('role', 'alertdialog');
   confirmation.setAttribute('aria-labelledby', 'purge-title');
   confirmation.setAttribute('aria-describedby', 'purge-description');
-  confirmation.innerHTML = compactDialogHTML(entry ? p.deleteForeverTitle(name) : p.deleteAllForeverTitle(state.trash.length),
+  confirmation.innerHTML = compactDialogHTML(entry ? p.deleteForeverTitle(name) : p.deleteAllForeverTitle(purgeable.length),
     `<p id="purge-description" class="dialog-description">${entry ? p.deleteForeverBody(withImages) : p.deleteAllForeverBody(withImages)}</p>`,
     `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button('trash.confirmPurge', t.deleteForever, null, 'danger-text')}`,
     { titleId: 'purge-title' });
@@ -2956,12 +2977,12 @@ function purgeFromTrash(id, name, withImages) {
   // An Undo toast for a deletion that is gone for good goes with it.
   const banner = id === undefined ? undefined : toasts.findUndo(item => item.deletedId === id);
   if (id === undefined) toasts.clear(item => item.deletedId === undefined);
-  if (!dispatch({ type: 'trash.purge', ...(id !== undefined && { deletedId: id }) }, { dismissBanner: banner })) return;
-  if (withImages) images.collectSoon();
+  if (!dispatch({ type: 'trash.purge', owned: ownedSharedLists(), ...(id !== undefined && { deletedId: id }) }, { dismissBanner: banner })) return;
+  if (withImages) { images.collectSoon(); clearSharedImagesSoon = true; }
   pulse('confirm');
   playSound('delete');
   const next = document.createElement('div');
-  next.innerHTML = trashHTML(state);
+  next.innerHTML = trashHTML(state, new Set(ownedSharedLists()));
   page.replaceWith(next.querySelector('.trash-page'));
   const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
@@ -3407,6 +3428,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const added = noteDraft ? { title: fields.title, details: fields.details, images: fields.images } : fields;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
+      // What another app sent into a shared list is now everyone's on it.
+      if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true });
       // The task sounds once the board is back and it pops, in onClose.
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
@@ -4724,6 +4747,32 @@ function sharedListsChanged() {
   if (!appStarted) return;
   sharedBehind = true;
   scheduleCatchUp();
+  // A shared task someone else finished or deleted no longer alerts this person.
+  reminderPush?.changed(sync.syncedRevision, shared.peek(sync.workspace));
+}
+// What moving an item between a shared list and the person's own lists means for the others on the list.
+function sharedMoveNotice(previous, next, action) {
+  if (action.type !== 'task.move' || !action.toListId || action.toListId === action.listId) return '';
+  const find = (board, id) => board.categories.flatMap(category => category.lists).find(list => list.id === id);
+  const from = find(previous, action.listId), to = find(next, action.toListId);
+  if (!from || !to || from.sharedId === to.sharedId) return '';
+  const repeats = Boolean(to.sharedId && from.tasks.find(task => task.id === action.taskId)?.reminder?.repeat);
+  return to.sharedId ? p.movedIntoShared(to.name, repeats) : p.movedOutOfShared(from.name);
+}
+// The shared lists this account owns: only their deletions can be deleted for good here.
+const ownedSharedLists = () => state.categories.flatMap(category => category.lists)
+  .filter(list => isSharedList(list) && list.shared.owner === account.id).map(list => list.sharedId);
+// Clears the folders of the shared lists this device and the server hold alike of files nothing refers to.
+let clearSharedImagesSoon = false;
+async function collectSharedImages() {
+  const force = clearSharedImagesSoon;
+  clearSharedImagesSoon = false;
+  for (const list of sync.workspace.categories.flatMap(category => category.lists)) {
+    if (!isSharedList(list)) continue;
+    const container = shared.list(list.sharedId);
+    const role = shared.role(list.sharedId);
+    if (container?.syncedRevision && container.content && (role === 'owner' || role === 'editor')) await images.collectList(list.sharedId, container.content, { force });
+  }
 }
 // Takes the board again after a shared list changed, keeping the category this tab shows.
 function takeSharedLists() {

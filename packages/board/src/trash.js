@@ -44,14 +44,17 @@ export function trashEntryDetails(state, entry) {
   const list = allLists(state).find(list => list.id === entry.listId);
   const note = isNotesList(list) || (!entry.entity.title && Boolean(entry.entity.details));
   const subtasks = entry.children?.length ? p.subtaskCount(entry.children.length) : '';
+  // A deletion from a shared list is shown under that list's name, and marked as everyone's.
   return {
     kind: note ? t.trashNote : t.trashTask, name: itemName(entry.entity), blocked,
-    where: [[categoryName, list?.name].filter(Boolean).join(' › '), subtasks].filter(Boolean).join(' · '),
+    where: [[categoryName, list?.name].filter(Boolean).join(' › '), entry.shared ? t.trashShared : '', subtasks].filter(Boolean).join(' · '),
   };
 }
 
-export function trashHTML(state) {
+/** @param {any} state @param {Set<string>} [owned] the shared lists this account owns: only their deletions can be deleted for good here */
+export function trashHTML(state, owned = new Set()) {
   const entries = [...state.trash].reverse();
+  const mine = entry => !entry.shared || owned.has(entry.shared);
   const rows = entries.map(entry => {
     const { kind, name, where, blocked, category } = trashEntryDetails(state, entry);
     const id = e(entry.entity.id);
@@ -65,12 +68,12 @@ export function trashHTML(state) {
       </span>
       <button type="button" class="secondary-button trash-restore" data-action="trash.restore" data-id="${id}"
         aria-label="${e(p.restoreItem(name))}"${blocked ? ` disabled aria-describedby="trash-entry-blocked-${id}"` : ''}>${t.restore}</button>
-      ${iconButton('trash.purge', p.deleteForeverItem(name), 'trash', `data-id="${id}"`, t.deleteForever).replace('class="icon-button"', 'class="icon-button trash-purge"')}
+      ${mine(entry) ? iconButton('trash.purge', p.deleteForeverItem(name), 'trash', `data-id="${id}"`, t.deleteForever).replace('class="icon-button"', 'class="icon-button trash-purge"') : ''}
     </li>`;
   }).join('');
   const content = `<div class="settings-page trash-page">
     <p class="dialog-description">${p.trashDetail(TRASH_DAYS, TRASH_LIMIT)}</p>
-    ${entries.length ? `<div class="trash-header">${button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"')}</div>
+    ${entries.length ? `<div class="trash-header">${entries.some(mine) ? button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"') : ''}</div>
     <ul class="trash-entries" role="list">${rows}</ul>`
     : `<p class="trash-empty">${t.trashEmpty}</p>`}
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

@@ -150,7 +150,7 @@ export const copy = {
   recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever',
   trashEmptied: 'Recently deleted is empty.', trashEmpty: 'Nothing deleted recently.',
   trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
-  trashContainerGone: 'Its list is no longer kept, so it can’t come back.',
+  trashContainerGone: 'Its list is no longer kept, so it can’t come back.', trashShared: 'Shared list',
   backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.',
   lastExport: when => when ? `Last export from this ${isAndroid ? 'device' : 'browser'}: ${when}` : `No export from this ${isAndroid ? 'device' : 'browser'} yet`,
   exportBackup: 'Export backup', restoreFromBackup: 'Restore from backup', restoreBackup: 'Restore backup',
@@ -342,6 +342,7 @@ export const copy = {
   imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
   imageUnreadable: 'Noticas couldn’t read that file as a picture.', imageFailed: 'The image couldn’t be added. Try again.',
   imageLimit: 'A note or task can have up to 10 images.',
+  imagesFullShared: 'The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space.',
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
   imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online',
 };
@@ -406,6 +407,9 @@ export const phrases = {
     ? `“${list}” is full. ${count === 1 ? 'The item you added is' : `The ${count} items you added are`} in a list of your own next to it.`
     : `“${list}” is full. What you added is in Recovery copies.`,
   sharedLost: list => `Your changes to “${list}” couldn’t be combined with the others’. Your version is in Recovery copies.`,
+  movedIntoShared: (list, repeat) => `Everyone on “${list}” can see it now.${repeat ? ' Its reminder no longer repeats.' : ''}`,
+  movedOutOfShared: list => `It was removed from “${list}” for everyone on it.`,
+  addedToShared: list => `Everyone on “${list}” can see it.`,
   sharedEmptied: list => `Many items were removed from “${list}”. A copy from before is in Recovery copies.`,
   deleteCompletedScope: (count, list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
   deletedCompleted: count => `Deleted ${phrases.completedTaskCount(count)}.`,

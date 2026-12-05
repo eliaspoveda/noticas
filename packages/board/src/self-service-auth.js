@@ -73,7 +73,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
-  function render({ title, description = '', fields, submit, action, email, resend, back, leave, switchTo }) {
+  function render({ title, description = '', footnote = '', fields, submit, action, email, resend, back, leave, switchTo }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -92,7 +92,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       </div>`;
     panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
       <h1 id="auth-title" tabindex="-1">${title}</h1>
-      ${body}${submitHTML}${leaveHTML}
+      ${body}${submitHTML}${leaveHTML}${footnote ? `<p class="signin-footnote">${e(footnote)}</p>` : ''}
     </form>`;
     const form = panel.querySelector('form');
     prepareAccountForm(form);
@@ -143,7 +143,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   }
 
   function createAccount(email, { leave, switchTo } = {}) {
-    render({ title: t.createAccount, description: t.createAccountIntro,
+    render({ title: t.createAccount, description: t.createAccountIntro, footnote: t.createAccountPrice,
       fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
       submit: t.createAccount, email, leave, switchTo,
       async action(fields, isCurrent) {

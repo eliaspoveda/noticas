@@ -4,6 +4,8 @@ A board for tasks and notes, for web and Android with an end-to-end encrypted wo
 
 Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK (Android 11+, up-to-date Android System WebView).
 
+Noticas is free. The hosted cloud version may become paid later; users will be told well ahead, and can always export their workspace or host Noticas themselves under the [AGPL-3.0](LICENSE.md).
+
 ## Layout
 
 - [`apps/web/`](apps/web/): web build, local server and service worker.

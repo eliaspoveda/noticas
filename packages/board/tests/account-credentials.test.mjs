@@ -85,3 +85,17 @@ test('a new account has a key pair that its workspace key opens and a password c
   assert.equal(accountPublicKey(user(email, {})), null);
   assert.equal(accountPublicKey(user(email, { noticas_public_key: 'v1.short' })), null);
 });
+
+test('a password change gives an account from before key pairs one, and keeps the pair of an account that has one', async () => {
+  const email = 'owner@noticas.test', key = await newWorkspaceKey();
+  const earlier = user(email, (await changeAccountCredentials(email, 'first password, long enough', key)).data);
+  assert.equal(accountPublicKey(earlier), null);
+
+  const changed = await changeAccountCredentials(email, 'second password, long enough', key, earlier);
+  const account = user(email, { ...earlier.user_metadata, ...changed.data });
+  assert.ok(accountPublicKey(account));
+  assert.equal((await unlockAccountPrivateKey(account, key)).type, 'private');
+
+  const again = await changeAccountCredentials(email, 'third password, long enough', key, account);
+  assert.deepEqual(Object.keys(again.data).sort(), ['noticas_password_email', 'noticas_password_key']);
+});

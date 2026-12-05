@@ -275,9 +275,9 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
     const length = [...newPassword].length;
     if (length < minimumPasswordLength) return p.passwordTooShort(length, minimumPasswordLength);
     try {
-      const { key, error } = await confirmPassword(password, passwordErrors);
+      const { key, user, error } = await confirmPassword(password, passwordErrors);
       if (error) return error;
-      const credentials = await changeAccountCredentials(account.email, newPassword, key);
+      const credentials = await changeAccountCredentials(account.email, newPassword, key, user);
       const { error: saveError } = await client.auth.updateUser(credentials);
       return saveError ? credentialUpdateError(saveError, passwordErrors) : null;
     } catch { return passwordErrors.failed; }

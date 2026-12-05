@@ -28,8 +28,12 @@ export async function createAccountCredentials(email, password) {
 // so every account has one from its first moment, whichever version of Noticas opens it afterwards.
 export async function newAccountCredentials(email, password) {
   const key = await newWorkspaceKey();
+  return accountCredentials(email, password, key, await newKeyPairFields(key));
+}
+
+async function newKeyPairFields(key) {
   const pair = await newAccountKeyPair(key);
-  return accountCredentials(email, password, key, { [publicKeyField]: pair.publicKey, [privateKeyField]: pair.privateKey });
+  return { [publicKeyField]: pair.publicKey, [privateKeyField]: pair.privateKey };
 }
 
 /** The key others encrypt with for this account, or null for an account without a key pair. */
@@ -43,8 +47,10 @@ export function unlockAccountPrivateKey(user, key) {
   return openAccountPrivateKey(key, user.user_metadata[publicKeyField], user.user_metadata[privateKeyField]);
 }
 
-export async function changeAccountCredentials(email, password, key) {
-  return (await accountCredentials(email, password, key)).credentials;
+// Given the account, a password change also gives it a key pair if it was created before accounts had one.
+export async function changeAccountCredentials(email, password, key, user) {
+  const keyPair = user && key && !accountPublicKey(user) ? await newKeyPairFields(key) : {};
+  return (await accountCredentials(email, password, key, keyPair)).credentials;
 }
 
 async function accountCredentials(email, password, key, keyPair = {}) {

@@ -13,7 +13,7 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account` and `send-reminders` functions.
+- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders` and `clear-orphan-images` functions.
 - [`VERSION`](VERSION): app version.
 
 ## Checks
@@ -104,6 +104,7 @@ apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api
+apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes that expire in ten minutes, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
@@ -125,10 +126,11 @@ A note or task can hold up to ten images. The device shrinks each one to a JPEG 
 
 Sharing a list between accounts is being built in phases. The first is in place and nothing uses it yet: the keys and the storage.
 
-- Each account gets a second key pair, for signing, beside the one others encrypt for. `ensureAccountKeyPairs` in `packages/board/src/account-keys.js` adds whichever pair an account lacks; nothing calls it yet.
+- Each account gets a second key pair, for signing, beside the one others encrypt for. `ensureAccountKeyPairs` in `packages/board/src/account-keys.js` adds whichever pair an account lacks; nothing calls it yet. It saves through a database function that keeps a new pair only where the account has none, so two devices adding one at the same moment end up with the same pair.
 - `packages/core/src/shared-list-crypto.js` makes a list's key, encrypts the list with it, and makes and checks the grants that hand that key to the people on the list.
 - The `shared_lists` migration adds the tables, the functions that are the only way to change them, and the storage rules for a shared list's images, which sit in a folder named for the list and count toward its owner's 100 MiB. The limits are functions at the top of the migration. Two are placeholders until they are decided: how many lists one account can join, and the size of a shared list, which `shared-list-crypto.js` repeats.
 - `delete-account` also empties the image folders of the lists an account owns. It works with or without the migration, so the two can be deployed in either order.
+- A list isn't deleted while its folder holds files. Files can still outlive their list, when its owner's account is deleted in the moment someone adds a picture, and then they count toward nobody's storage. Once a day `pg_cron` calls `clear-orphan-images`, which removes the files of every folder named for neither an account nor a list. It goes through the Storage API, because deleting the rows in SQL leaves the files behind. The job uses the Vault entries and `NOTICAS_CRON_SECRET` of the reminders setup below, and calls nothing without them. Deploy the function with the migration.
 
 ### Web push reminders
 

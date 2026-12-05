@@ -101,26 +101,35 @@ test('a password change gives an account from before key pairs one, and keeps th
   assert.deepEqual(Object.keys(again.data).sort(), ['noticas_password_email', 'noticas_password_key']);
 });
 
-// Auth as the app's client reaches it: the account's data is merged field by field, and a read returns the account
-// as it is stored at that moment.
-function fakeAuth(account) {
-  const auth = {
-    account,
-    calls: [],
-    async getUser() {
-      auth.calls.push('read');
-      return { data: { user: structuredClone(auth.account) }, error: null };
-    },
-    async updateUser({ data }) {
-      auth.calls.push(Object.keys(data).sort());
-      auth.account = { ...auth.account, user_metadata: { ...auth.account.user_metadata, ...data } };
-      return { data: { user: structuredClone(auth.account) }, error: null };
-    },
-  };
-  return auth;
-}
 const exchangeFields = ['noticas_private_key', 'noticas_public_key'];
 const signingFields = ['noticas_signing_private_key', 'noticas_signing_public_key'];
+const sealed = /^v1\.[\w-]{16}\.[\w-]+$/;
+
+// The server as the app's client reaches it: it keeps an offered pair only where the account has none, as the
+// noticas_save_account_key_pairs function does, and answers with the pairs the account holds.
+function fakeServer(account) {
+  const server = {
+    account,
+    saves: [],
+    async rpc(name, args) {
+      assert.equal(name, 'noticas_save_account_key_pairs');
+      const data = { ...server.account.user_metadata };
+      const added = [];
+      for (const [publicField, privateField, offered] of [
+        ['noticas_public_key', 'noticas_private_key', [args.p_public_key, args.p_private_key]],
+        ['noticas_signing_public_key', 'noticas_signing_private_key', [args.p_signing_public_key, args.p_signing_private_key]],
+      ]) {
+        if (/^v1\.[\w-]{87}$/.test(data[publicField] ?? '') && sealed.test(data[privateField] ?? '')) continue;
+        [data[publicField], data[privateField]] = offered;
+        added.push(privateField, publicField);
+      }
+      server.saves.push(added.sort());
+      server.account = { ...server.account, user_metadata: data };
+      return { data: Object.fromEntries([...exchangeFields, ...signingFields].map(field => [field, data[field]])), error: null };
+    },
+  };
+  return server;
+}
 
 async function signsAndVerifies(keys) {
   const message = new TextEncoder().encode('a grant');
@@ -134,93 +143,99 @@ test('an unlocked account gains the signing pair it lacks and keeps the pair it 
   const account = user(email, credentials.data);
   const key = await unlockPasswordKey(account, wrappingKey);
   assert.equal(accountSigningPublicKey(account), null, 'sign-up makes the exchange pair only');
-  const auth = fakeAuth(account);
+  const server = fakeServer(account);
 
-  const keys = await ensureAccountKeyPairs(auth, account, key);
-  assert.deepEqual(auth.calls, ['read', signingFields, 'read']);
+  const keys = await ensureAccountKeyPairs(server, account, key);
+  assert.deepEqual(server.saves, [signingFields]);
   assert.equal(keys.publicKey, credentials.data.noticas_public_key, 'the pair others may have pinned is untouched');
-  assert.equal(auth.account.user_metadata.noticas_private_key, credentials.data.noticas_private_key);
-  assert.equal(keys.signingPublicKey, accountSigningPublicKey(auth.account));
+  assert.equal(server.account.user_metadata.noticas_private_key, credentials.data.noticas_private_key);
+  assert.equal(keys.signingPublicKey, accountSigningPublicKey(server.account));
   assert.match(keys.signingPublicKey, /^v1\.[\w-]{87}$/);
   assert.notEqual(keys.signingPublicKey, keys.publicKey);
-  assert.deepEqual(keys.user, auth.account);
+  assert.deepEqual(keys.user, server.account);
   assert.equal(keys.privateKey.extractable, false);
   assert.equal(keys.signingKey.extractable, false);
   assert.equal(await signsAndVerifies(keys), true);
-  assert.equal((await unlockAccountSigningKey(auth.account, key)).type, 'private');
-  await assert.rejects(unlockAccountSigningKey(auth.account, await newWorkspaceKey()), 'another workspace key does not open it');
+  assert.equal((await unlockAccountSigningKey(server.account, key)).type, 'private');
+  await assert.rejects(unlockAccountSigningKey(server.account, await newWorkspaceKey()), 'another workspace key does not open it');
 
   // With both pairs in place the account is opened as it is, without a request.
-  auth.calls.length = 0;
-  const again = await ensureAccountKeyPairs(auth, auth.account, key);
-  assert.deepEqual(auth.calls, []);
+  server.saves.length = 0;
+  const again = await ensureAccountKeyPairs(server, server.account, key);
+  assert.deepEqual(server.saves, []);
   assert.deepEqual([again.publicKey, again.signingPublicKey], [keys.publicKey, keys.signingPublicKey]);
 });
 
-test('an account from before key pairs gains both, and a half-read account gains nothing it already has', async () => {
+test('an account from before key pairs gains both, and a device with an old copy of the account gains nothing new', async () => {
   const email = 'owner@noticas.test', key = await newWorkspaceKey();
   const earlier = user(email, (await changeAccountCredentials(email, 'first password, long enough', key)).data);
-  const auth = fakeAuth(earlier);
-  const keys = await ensureAccountKeyPairs(auth, earlier, key);
-  assert.deepEqual(auth.calls, ['read', [...exchangeFields, ...signingFields].sort(), 'read']);
+  const server = fakeServer(earlier);
+  const keys = await ensureAccountKeyPairs(server, earlier, key);
+  assert.deepEqual(server.saves, [[...exchangeFields, ...signingFields].sort()]);
   assert.equal(await signsAndVerifies(keys), true);
-  assert.equal((await unlockAccountPrivateKey(auth.account, key)).type, 'private');
+  assert.equal((await unlockAccountPrivateKey(server.account, key)).type, 'private');
 
-  // A device whose saved session predates the pairs asks before adding, and finds them there.
-  auth.calls.length = 0;
-  const fromOldSession = await ensureAccountKeyPairs(auth, earlier, key);
-  assert.deepEqual(auth.calls, ['read']);
+  // A device whose saved session predates the pairs offers new ones, and is given the ones already there.
+  const fromOldSession = await ensureAccountKeyPairs(server, earlier, key);
+  assert.deepEqual(server.saves.at(-1), []);
   assert.deepEqual([fromOldSession.publicKey, fromOldSession.signingPublicKey], [keys.publicKey, keys.signingPublicKey]);
+  assert.deepEqual(fromOldSession.user.user_metadata, server.account.user_metadata);
+
+  // Half a pair is no pair: a public key whose private key is missing is replaced with one the account can use.
+  const half = user(email, { ...earlier.user_metadata, noticas_signing_public_key: keys.signingPublicKey });
+  const mended = await ensureAccountKeyPairs(fakeServer(half), half, key);
+  assert.notEqual(mended.signingPublicKey, keys.signingPublicKey);
+  assert.equal(await signsAndVerifies(mended), true);
 });
 
-test('two devices adding a signing pair at the same moment end up using the one the account kept', async () => {
+test('two devices adding a signing pair end up using the same one, in whichever order their saves and answers land', async () => {
   const email = 'owner@noticas.test';
   const { credentials, wrappingKey } = await newAccountCredentials(email, 'first password, long enough');
   const account = user(email, credentials.data);
   const key = await unlockPasswordKey(account, wrappingKey);
-  const auth = fakeAuth(account);
 
-  // Both devices read the account before either has saved a pair, so both save one. Each then waits for the
-  // other's save before reading the account back.
+  // Both devices see an account without a signing pair. The first saves and has its answer, and is already using
+  // its pair, before the second saves: the second's pair must not take the first one's place.
+  const server = fakeServer(account);
+  const first = await ensureAccountKeyPairs(server, account, key);
+  const second = await ensureAccountKeyPairs(server, account, key);
+  assert.deepEqual(server.saves, [signingFields, []]);
+  assert.equal(second.signingPublicKey, first.signingPublicKey);
+  assert.equal(first.signingPublicKey, accountSigningPublicKey(server.account));
+  assert.equal(await signsAndVerifies(first), true);
+  assert.equal(await signsAndVerifies(second), true);
+
+  // Both saves reach the server before either device has its answer.
+  const together = fakeServer(account);
   let saves = 0, release;
   const bothSaved = new Promise(resolve => { release = resolve; });
   const device = {
-    getUser: async () => {
-      if (saves) await bothSaved;
-      return auth.getUser();
-    },
-    updateUser: async changes => {
-      const result = await auth.updateUser(changes);
+    rpc: async (name, args) => {
+      const answer = await together.rpc(name, args);
       if (++saves === 2) release();
-      return result;
+      await bothSaved;
+      return answer;
     },
   };
-  const [first, second] = await Promise.all([ensureAccountKeyPairs(device, account, key), ensureAccountKeyPairs(device, account, key)]);
+  const [one, other] = await Promise.all([ensureAccountKeyPairs(device, account, key), ensureAccountKeyPairs(device, account, key)]);
   assert.equal(saves, 2);
-  assert.equal(first.signingPublicKey, second.signingPublicKey);
-  assert.equal(first.signingPublicKey, accountSigningPublicKey(auth.account));
-  assert.equal(await signsAndVerifies(first), true);
-  assert.equal(await signsAndVerifies(second), true);
+  assert.equal(one.signingPublicKey, other.signingPublicKey);
+  assert.equal(one.signingPublicKey, accountSigningPublicKey(together.account));
 });
 
-test('a key pair that could not be saved or read back is reported, not used', async () => {
+test('a key pair that could not be saved is reported, not used', async () => {
   const email = 'owner@noticas.test', key = await newWorkspaceKey();
   const earlier = user(email, (await changeAccountCredentials(email, 'first password, long enough', key)).data);
 
-  const offline = fakeAuth(earlier);
-  offline.getUser = async () => ({ data: { user: null }, error: new Error('Network request failed') });
+  const offline = { rpc: async () => ({ data: null, error: new Error('Network request failed') }) };
   await assert.rejects(ensureAccountKeyPairs(offline, earlier, key), /Network request failed/);
-  assert.deepEqual(offline.calls, []);
-
-  const refused = fakeAuth(earlier);
-  refused.updateUser = async () => ({ data: { user: null }, error: new Error('Update refused') });
-  await assert.rejects(ensureAccountKeyPairs(refused, earlier, key), /Update refused/);
-
-  const dropped = fakeAuth(earlier);
-  dropped.updateUser = async () => ({ data: { user: null }, error: null });
-  await assert.rejects(ensureAccountKeyPairs(dropped, earlier, key), /could not be saved/);
+  const empty = { rpc: async () => ({ data: null, error: null }) };
+  await assert.rejects(ensureAccountKeyPairs(empty, earlier, key), /could not be saved/);
+  const partial = { rpc: async (_name, args) => ({ data: { noticas_public_key: args.p_public_key, noticas_private_key: args.p_private_key }, error: null }) };
+  await assert.rejects(ensureAccountKeyPairs(partial, earlier, key), /could not be saved/);
 
   // A pair saved under another workspace key is never opened as this account's.
   const foreign = await newAccountCredentials(email, 'second password, long enough');
-  await assert.rejects(ensureAccountKeyPairs(fakeAuth(earlier), user(email, { ...foreign.credentials.data, noticas_signing_public_key: foreign.credentials.data.noticas_public_key, noticas_signing_private_key: foreign.credentials.data.noticas_private_key }), key));
+  const mixed = user(email, { ...foreign.credentials.data, noticas_signing_public_key: foreign.credentials.data.noticas_public_key, noticas_signing_private_key: foreign.credentials.data.noticas_private_key });
+  await assert.rejects(ensureAccountKeyPairs(fakeServer(mixed), mixed, key));
 });

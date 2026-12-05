@@ -271,7 +271,8 @@ export function showTaskScreen({
   function closeDraft() {
     clearDraft();
     draftRow.hidden = true;
-    addSubtask.hidden = false;
+    // A new task's sheet keeps an empty subtask line instead of the button.
+    addSubtask.hidden = spareSubtask;
   }
 
   // `keepOpen` leaves the field open and empty for the next subtask, like Enter in the inline editor.

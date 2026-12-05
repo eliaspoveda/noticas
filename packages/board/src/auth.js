@@ -17,6 +17,7 @@ import { icon } from './icons.js';
 import {
   androidLandingHTML, landingDemoHTML, landingHeaderHTML, landingIntroHTML, startLandingDemo, startLandingHeadline,
 } from './landing.js';
+import { downloadPageHTML, isDownloadPage } from './download.js';
 import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
@@ -569,19 +570,16 @@ const authPageHTML = notice => `<div class="signin-column">
       </div>
     </div>`;
 
-// A sign-in message or notice skips the landing page and shows Sign in.
-function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
-  if (!isAndroid && authView() !== view) setAuthView(view);
-  currentView = view;
-  const landing = view === 'landing';
-  app.innerHTML = `<main id="main" class="signin-page ${landing ? 'signin-landing' : 'signin-auth'}" tabindex="-1">
-    ${landing ? landingHTML() : authPageHTML(details?.notice)}
-    <footer class="signin-footer">
+// The footer of the pages shown before signing in, and the About dialog it opens. The web pages also link to the
+// download page; the Android app is already installed.
+const pageFooterHTML = ({ download = !isAndroid } = {}) => `<footer class="signin-footer">
       <span>© ${new Date().getFullYear()} <a href="https://grupico.com" target="_blank" rel="noopener">Grupico</a></span>
+      ${download ? `<a href="./download">${t.getTheApp}</a>` : ''}
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
     </footer>
-    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>
-  </main>`;
+    <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>`;
+
+function bindPageFooter() {
   const about = app.querySelector('#signin-about');
   app.querySelector('#signin-about-button').onclick = () => {
     about.showModal();
@@ -599,6 +597,30 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
   about.onclick = event => {
     if (pressedOutsideAbout && outsideAbout(event)) about.close();
   };
+  return about;
+}
+
+// The download page is open to everyone: a signed-in visitor sees it too, and its header opens Noticas instead of
+// Sign in.
+function showDownload({ signedIn }) {
+  document.title = `${t.download.title} · Noticas`;
+  app.innerHTML = `<main id="main" class="signin-page signin-landing download-main" tabindex="-1">
+    ${downloadPageHTML({ signedIn })}
+    ${pageFooterHTML({ download: false })}
+  </main>`;
+  bindPageFooter();
+}
+
+// A sign-in message or notice skips the landing page and shows Sign in.
+function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
+  if (!isAndroid && authView() !== view) setAuthView(view);
+  currentView = view;
+  const landing = view === 'landing';
+  app.innerHTML = `<main id="main" class="signin-page ${landing ? 'signin-landing' : 'signin-auth'}" tabindex="-1">
+    ${landing ? landingHTML() : authPageHTML(details?.notice)}
+    ${pageFooterHTML()}
+  </main>`;
+  const about = bindPageFooter();
   if (isAndroid) {
     window.noticasBack = () => {
       if (about.open) {
@@ -631,7 +653,8 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
 }
 
 const selectedId = selectedAccount();
-if (selectedId) {
+if (!isAndroid && isDownloadPage()) showDownload({ signedIn: Boolean(selectedId) });
+else if (selectedId) {
   const cached = cachedWorkspaceProfile(selectedId);
   const client = createClient(selectedId, true);
   if (cached) await openWorkspace(cached, client, { verifyInBackground: true });

@@ -2,10 +2,14 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { playDemoSound, wakeDemoSounds } from './sounds.js';
 
-// Returning visitors look for Sign in in the top corner; the page itself invites newcomers to create an account.
+// Returning visitors look for Sign in in the top corner, beside the way to the apps; the page itself invites newcomers
+// to create an account.
 export const landingHeaderHTML = () => `<header class="landing-header">
   <p class="signin-brand"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</p>
-  <button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>
+  <nav class="landing-nav">
+    <a class="landing-get-app" href="./download">${icon('download')}${t.getTheApp}</a>
+    <button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>
+  </nav>
 </header>`;
 
 // The headline's highlighted word is typed out in turn as private, beautiful and fun, behind the block cursor the

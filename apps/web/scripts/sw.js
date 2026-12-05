@@ -87,7 +87,8 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== scope.origin) return;
   const page = url.pathname.slice(scope.pathname.length);
-  if (request.mode === 'navigate' && (page === '' || page === 'index.html' || releasePage.test(page))) {
+  // The download page is the same shell at another address.
+  if (request.mode === 'navigate' && (page === '' || page === 'index.html' || page === 'download' || releasePage.test(page))) {
     event.respondWith(navigate(request, page));
     event.waitUntil(cleanOldCaches().catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));

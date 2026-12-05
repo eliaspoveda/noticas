@@ -2268,6 +2268,13 @@ function editListTitle(listId, { added = false } = {}) {
     activeInlineEdit = null;
     events.abort();
     input.replaceWith(title);
+    kindPicker?.remove();
+    // A new list chosen to hold notes becomes a notes list once it's named.
+    const kind = !cancel && kindPicker?.querySelector('input:checked')?.value;
+    if (kind === 'notes' && dispatch({ type: 'list.kind', categoryId, listId, kind }, { message: p.created(name || original) })) {
+      if (escape) focusQuietly(document.querySelector(`[data-list="${listId}"] .list-title-drag`));
+      return;
+    }
     if (cancel || escape || (submit && compactCategories())) {
       const focus = compactCategories() ? menuButton : title;
       if (escape) focusQuietly(focus);
@@ -2278,6 +2285,9 @@ function editListTitle(listId, { added = false } = {}) {
   activeInlineEdit = finish;
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
+  // On a board, Add list makes a task list at once and names it in place, so while a new list is named it also offers
+  // to hold notes instead: phones choose on their New list page.
+  const kindPicker = added && !compactCategories() ? newListKindPicker(list, events, finish) : null;
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
@@ -2285,6 +2295,32 @@ function editListTitle(listId, { added = false } = {}) {
   } else list.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function newListKindPicker(list, events, finish) {
+  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<fieldset class="list-kind-picker new-list-kind">
+    <legend class="sr-only">${t.listKind}</legend>
+    <div class="theme-picker">
+      ${[['tasks', t.listKindTasks], ['notes', t.listKindNotes]].map(([kind, label]) => `<label class="theme-option week-start-option">
+        <input class="sr-only" type="radio" name="new-list-kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
+      </label>`).join('')}
+    </div>
+  </fieldset>`);
+  const picker = list.querySelector('.new-list-kind');
+  // Pressing an option or moving focus to it keeps the name being edited.
+  events.addControl(picker);
+  for (const radio of picker.querySelectorAll('input')) {
+    events.addControl(radio);
+    radio.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      finish(event.key === 'Escape' ? { escape: true } : { submit: true });
+    }, { signal: events.signal });
+    radio.addEventListener('blur', event => {
+      if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
+    }, { signal: events.signal });
+  }
+  return picker;
 }
 
 function addTask(listId) {
@@ -2352,7 +2388,7 @@ function addTask(listId) {
       refreshSortedTaskCards(listId);
       markAddedTasks([id, ...children.map(child => child.id)]);
       const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
-      // Enter saves the task and starts the next one, as it does for subtasks and on phones.
+      // Enter saves the task and starts the next one, as it does for subtasks.
       if (submit) addTask(listId);
       else if (escape) focusQuietly(saved);
       else if (focus) saved?.focus({ preventScroll: true });
@@ -2988,28 +3024,18 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
       .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, closeOnEnter: Boolean(prefill), note: noteDraft,
-    create: isNew && ((destination, fields, { keepOpen = false } = {}) => {
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft,
+    create: isNew && ((destination, fields) => {
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
       const added = noteDraft ? { title: fields.title, details: fields.details } : fields;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
-      // A task saved as the sheet closes sounds once the board is back and the task pops, in onClose.
-      if (keepOpen) { pulse('confirm'); playSound('add'); }
+      // The task sounds once the board is back and it pops, in onClose.
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
-      if (keepOpen) {
-        // Show each new task on the board behind the sheet.
-        renderApp();
-        const added = app.querySelector(`[data-task="${id}"]`);
-        if (added) {
-          revealTask(added);
-          markAddedTasks([id]);
-        }
-      }
       return true;
     }),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },

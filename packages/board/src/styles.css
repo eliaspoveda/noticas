@@ -1241,6 +1241,9 @@ input.list-title-input[type="text"] {
 /* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
    place as the draft grows above it, scrolling the draft's fields back out of view. */
 .list-body:has(.task-draft) { overflow-anchor:none }
+/* While a new list is named on a board, it offers to hold notes instead, above where its first card will be. */
+.list-kind-picker.new-list-kind { margin:0 0 var(--space-3) }
+.list-kind-picker.new-list-kind .theme-option { height:32px; padding-inline:var(--space-3); font-size:var(--text-sm) }
 .list-head {
   --task-highlight-inset:var(--space-1-5);
   --task-highlight-block-padding:var(--space-2);

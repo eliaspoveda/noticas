@@ -13,7 +13,7 @@ import {
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, closeOnEnter = false, note = false, reorderSubtask, dragFeedback,
+  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
@@ -335,24 +335,6 @@ export function showTaskScreen({
     return commitTask() && commitSubtasks();
   }
 
-  function resetDraft() {
-    title.value = '';
-    details.value = '';
-    subtasks.replaceChildren();
-    subtaskEdits.length = 0;
-    draftSubtasks.length = 0;
-    reminder = null;
-    renderReminder();
-    closeDraft();
-    if (spareSubtask) addSubtaskRow(blankSubtask());
-    clearTitleError();
-    updateSaveButton();
-    if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
-    updateUnloadGuard?.();
-    // A new note starts in its text, which is all most notes need; a new task starts at its title.
-    (noteDraft ? details : title).focus({ preventScroll: true });
-  }
-
   function draftFields() {
     commitSubtasks();
     return {
@@ -360,17 +342,6 @@ export function showTaskScreen({
       subtasks: draftSubtasks.filter(subtask => subtask.title),
       ...(reminder ? { reminder } : {}),
     };
-  }
-
-  // Enter adds the task and keeps the sheet open for the next one.
-  function addAndContinue() {
-    if (!title.value.trim()) {
-      showTitleError();
-      return;
-    }
-    if (!create(list, draftFields(), { keepOpen: true })) return;
-    edited = true;
-    resetDraft();
   }
 
   function showTitleError() {
@@ -476,9 +447,8 @@ export function showTaskScreen({
       event.preventDefault();
       // A note's title moves on to its description.
       if (noteDraft) details.focus({ preventScroll: true });
-      // A shared task is the only one being added, so Enter saves it and closes the sheet.
-      else if (isDraft && closeOnEnter) close('save');
-      else if (isDraft) addAndContinue();
+      // The keyboard's Done saves a new task and closes the sheet, so the task is seen landing on the board.
+      else if (isDraft) close('save');
       else if (!title.value.trim()) showTitleError();
       else title.blur();
     }

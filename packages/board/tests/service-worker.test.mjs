@@ -54,11 +54,28 @@ test('opening Noticas shows the stored release without waiting for the network',
   assert.deepEqual(worker.fetches, []);
 });
 
-test('the download page opens from the stored release too', async () => {
+test('the download page comes from the server, so it offers the newest apps', async () => {
+  const shell = `https://noticas.test/releases/${'a'.repeat(24)}/`;
+  const worker = await loadWorker({ stored: { [shell]: 'stored page' } });
+  assert.equal(await worker.text('download'), 'network page');
+});
+
+test('offline, or with a server error, the download page opens from the stored release', async () => {
+  const shell = `https://noticas.test/releases/${'a'.repeat(24)}/`;
+  const offline = await loadWorker({ stored: { [shell]: 'stored page' }, network: () => Promise.reject(new TypeError('offline')) });
+  assert.equal(await offline.text('download'), 'stored page');
+  const failing = await loadWorker({ stored: { [shell]: 'stored page' }, network: () => new Response('down', { status: 503 }) });
+  assert.equal(await failing.text('download'), 'stored page');
+});
+
+test('a server that does not answer leaves the download page to the stored release', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const shell = `https://noticas.test/releases/${'a'.repeat(24)}/`;
   const worker = await loadWorker({ stored: { [shell]: 'stored page' }, network: () => new Promise(() => {}) });
-  assert.equal(await worker.text('download'), 'stored page');
-  assert.deepEqual(worker.fetches, []);
+  const page = worker.open('download');
+  await Promise.resolve();
+  t.mock.timers.tick(4000);
+  assert.equal(await (await page).text(), 'stored page');
 });
 
 test('the page comes from the network until a release is stored, and fails cleanly offline', async () => {

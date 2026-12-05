@@ -214,9 +214,9 @@
 * { box-sizing:border-box }
 body { margin:0 }
 button,input,textarea { font:inherit }
-/* Labels too: a tap on a Settings switch or choice is a tap on its label, which Android's WebView would otherwise flash
-   with its own tint. */
-button,a,input,textarea,label { -webkit-tap-highlight-color:transparent }
+/* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,
+   which opens on a tap anywhere on it. The app shows its own response to a tap, so the tint is off everywhere. */
+:root { -webkit-tap-highlight-color:transparent }
 button {
   display:inline-flex;
   align-items:center;
@@ -1422,7 +1422,7 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
   min-height:40px; padding:var(--space-1-5) calc(var(--list-inset) + 1px); list-style:none;
-  color:var(--task-ink); font-size:var(--text-md); cursor:pointer; -webkit-tap-highlight-color:transparent
+  color:var(--task-ink); font-size:var(--text-md); cursor:pointer
 }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
@@ -2251,15 +2251,16 @@ dialog.account-panel-dialog[open].dialog-closing {
   position:absolute; inset:6px 4px auto auto; margin:0; padding:0; background:none
 }
 #task-screen.task-sheet .task-screen-panel:has(>header) .task-screen-list { max-width:calc(100% - 40px) }
-/* A saved task opens as a full-screen page, with Back and its options across the top. */
+/* A saved task opens as a full-screen page, with Back and its options across the top. It takes the colour its row
+   has on the board, as a note's page takes its card's. */
 #task-screen.task-sheet-full[open] { background:transparent }
 #task-screen.task-sheet-full > .task-screen-surface {
-  width:100%; height:100%; max-height:100%; border-radius:0;
+  width:100%; height:100%; max-height:100%; border-radius:0; background:var(--surface);
   padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
 }
 #task-screen.task-sheet-full .task-screen-panel { flex:1; padding-block-end:var(--space-8); border-radius:0 }
 #task-screen.task-sheet-full .task-screen-panel header {
-  position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--panel)
+  position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--surface)
 }
 #task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
 #task-screen.task-sheet-full .task-screen-panel header { align-items:center; gap:var(--space-1) }
@@ -2297,12 +2298,10 @@ dialog.account-panel-dialog[open].dialog-closing {
   }
   /* On Android the sheet waits below the screen until the keyboard starts to open, then rides up with it. */
   #task-screen.task-sheet[open].task-sheet-awaiting-keyboard > .task-screen-surface { transform:translateY(100%); transition:none }
-  /* The saved-task page slides in from the side like the other full-screen pages, and back out. */
-  #task-screen.task-sheet-full > .task-screen-surface {
-    transform:translateX(100%); transition-timing-function:cubic-bezier(.4,0,1,1)
-  }
+  /* The saved-task page doesn't slide: it grows out of its row and back into it (card-page-motion.js). */
+  #task-screen.task-sheet-full > .task-screen-surface { transform:none; transition:none }
   @starting-style {
-    #task-screen.task-sheet-full[open]:not(.task-screen-closing) > .task-screen-surface { transform:translateX(100%) }
+    #task-screen.task-sheet-full[open]:not(.task-screen-closing) > .task-screen-surface { transform:none }
   }
   #task-screen.task-sheet[open] { transition:background-color var(--duration-slow) var(--ease) }
   #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:var(--duration-medium); transition-timing-function:ease-in }
@@ -3353,9 +3352,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .note-paragraph { display:block }
 .note-paragraph+.note-paragraph { margin-block-start:var(--space-1-5) }
 
-/* The note editor is a dialog on wide screens and a full page on phones. */
-#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden }
-#note-screen[open] { display:flex; flex-direction:column }
+/* The note editor is a dialog on wide screens and a full page on phones. Either way it is the note's card opened up,
+   so it takes the card's colour. */
+#note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden; background:var(--surface) }
+/* It moves in from its card, or rises into place, as it opens (note-screen.js), in place of the usual dialog motion. */
+#note-screen[open] { display:flex; flex-direction:column; animation:none }
 .note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
 .note-screen-surface>header { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3) }
 .note-screen-list {
@@ -3377,13 +3378,52 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   #note-screen {
     position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
     width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
-    max-width:none; max-height:none; margin:0; border:0; background:var(--paper); box-shadow:none
+    max-width:none; max-height:none; margin:0; border:0; box-shadow:none
   }
-  #note-screen[open] { animation:none }
   .note-screen-surface { max-height:none; padding-block-start:env(safe-area-inset-top) }
   .note-screen-surface>header .icon-button { width:48px; height:48px; flex:none }
   .note-screen-body { padding-inline:var(--space-5) }
 }
+
+/* A saved note's or task's page opens out of its card and closes back into it (card-page-motion.js). The card's face
+   and the page's are kept to scale and cut off at the edge of the shape that grows between them, rather than
+   stretched to fit it. One face fades out before the other fades in, over a fill that turns from the card's colour to
+   the page's, so the shape is always solid and its text never doubles. Closing is quicker and gathers speed toward
+   the card. Behind a note's page the board dims in step. */
+:root { --card-page-duration:380ms; --card-page-ease:cubic-bezier(.2,0,0,1) }
+:root.card-page-closing { --card-page-duration:300ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+.card-page-moving::view-transition-group(card-page),
+.card-page-moving::view-transition-group(root),
+.card-page-moving::view-transition-old(root),.card-page-moving::view-transition-new(root) {
+  animation-duration:var(--card-page-duration); animation-timing-function:var(--card-page-ease)
+}
+.card-page-moving::view-transition-group(card-page) { overflow:clip }
+.card-page-moving::view-transition-image-pair(card-page) {
+  animation:card-page-fill var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .25) linear both
+}
+.card-page-moving::view-transition-new(card-page) {
+  animation:card-page-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
+}
+.card-page-moving.card-page-closing::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .3) ease-in both
+}
+.card-page-moving.card-page-closing::view-transition-new(card-page) {
+  animation:card-page-in calc(var(--card-page-duration) * .35) ease-out calc(var(--card-page-duration) * .2) both
+}
+/* With no card to come from or go to, the page rises into place and sinks away. */
+.card-page-moving::view-transition-new(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+}
+@keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
+@keyframes card-page-out { to { opacity:0 } }
+@keyframes card-page-in { from { opacity:0 } }
+@keyframes card-page-rise { from { opacity:0; translate:0 32px } }
 
 /* The New list page asks whether the list holds tasks or notes. */
 .list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }

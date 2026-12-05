@@ -6,6 +6,7 @@ import { attachBullets, showBullets } from './bullets.js';
 import { iconButton, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
+import { moveCardPage, onScreen } from './card-page-motion.js';
 
 /**
  * @param {{
@@ -13,13 +14,15 @@ import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from '
  *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
  *   saveImages: (images: any[]) => boolean, library: any,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
+ *   card?: () => Element | null, place?: () => void,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
  * created with the images added so far. `saveImages` stores the images of a note that exists. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
- * (`remove`): it was emptied, or Delete was pressed.
+ * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
+ * out of and shrinks back into. `place` fits the page to the screen once it shows.
  */
-export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose }) {
+export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose, card, place }) {
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
@@ -96,9 +99,13 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     const next = fields();
     closed = true;
     events.abort();
-    dialog.close();
-    dialog.replaceChildren();
-    onClose({ saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) });
+    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
+    // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
+    moveCardPage(() => {
+      dialog.close();
+      dialog.replaceChildren();
+      onClose(result);
+    }, dialog, () => (result.remove ? null : onScreen(card?.())), { closing: true, under: () => card?.() ?? null });
     return true;
   }
 
@@ -124,12 +131,17 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     }
   }
 
-  dialog.showModal();
-  if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
-  if (focusText) {
-    details.focus({ preventScroll: true });
-    details.setSelectionRange(details.value.length, details.value.length);
-  } else /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-close]'))?.focus({ preventScroll: true });
+  // The page shows a frame later, once the card has been captured to open out of. Closed before then, it never shows.
+  moveCardPage(() => {
+    if (closed) return;
+    dialog.showModal();
+    place?.();
+    if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
+    if (focusText) {
+      details.focus({ preventScroll: true });
+      details.setSelectionRange(details.value.length, details.value.length);
+    } else /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-close]'))?.focus({ preventScroll: true });
+  }, onScreen(card?.()), () => dialog, { closing: false, under: () => card?.() ?? null });
 
   return { close, save: flush };
 }

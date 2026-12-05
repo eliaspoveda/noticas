@@ -209,7 +209,6 @@ export const copy = {
   landingHeadline: ['A ', 'private', ' board\nfor tasks and notes.'],
   landingWords: ['private', 'beautiful', 'fun'],
   landingHeadlineText: 'A private, beautiful and fun board for tasks and notes.',
-  createAccountPrice: 'Noticas is free. The cloud version may become paid later to cover its running costs, with plenty of notice.',
   createAccountIntro: 'Your password encrypts your tasks and notes, so not even Noticas can read them.',
   // A sample board on the landing page that plays itself. Visitors watch it but can't use it.
   landingDemo: {

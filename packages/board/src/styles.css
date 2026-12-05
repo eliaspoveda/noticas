@@ -404,7 +404,6 @@ a { color:inherit; text-underline-offset:3px }
   .signin-auth .signin-form .primary-button { border-color:ButtonText }
 }
 .signin-switch { margin:var(--space-6) 0 0; color:var(--muted); text-align:center }
-.signin-footnote { margin:var(--space-6) 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.45; text-align:center }
 .signin-switch .text-button {
   min-height:44px; padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
 }

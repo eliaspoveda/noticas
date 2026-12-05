@@ -39,15 +39,18 @@ export function imageUsageText(used) {
 }
 
 /** `imageUsage` is undefined when images stay on this device, where no quota applies. */
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined }) {
-  const content = `<div class="settings-page">
-    ${account.id ? `<section class="settings-actions">
+// `accountLast`: the panel rises from the account button at the bottom of the desktop sidebar, so the account comes
+// last, beside the button that opened it. Elsewhere the account button is at the top, and so is the account.
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false }) {
+  const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
         aria-label="${e(account.email ? `${t.account}, ${account.email}` : t.account)}">
         ${accountAvatarHTML()}
         <strong>${e(account.email || t.account)}</strong>
       </button>
-    </section>` : ''}
+    </section>` : '';
+  const content = `<div class="settings-page">
+    ${accountLast ? '' : profile}
     <section class="settings-actions">
       <button type="button" data-action="settings.appearance" aria-haspopup="dialog">
         <span>${t.appearance}</span><span class="settings-value">${appearanceSummary(currentAppearance())}</span>
@@ -116,6 +119,7 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined }
     <footer class="settings-actions">
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
+    ${accountLast ? profile : ''}
   </div>`;
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
@@ -179,12 +183,17 @@ export function appearanceHTML() {
   return compactDialogHTML(t.appearance, content, null, { headerBack: true });
 }
 
+/** The desktop sidebar `trigger` sits in, when the account panel opens beside it and rises from its bottom left. */
+export function sidebarOf(trigger) {
+  return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
+    ? trigger.closest('.topbar') : null;
+}
+
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
     const { bottom, right } = trigger.getBoundingClientRect();
     // In the desktop sidebar the account sits at the bottom left, so the panel opens beside the sidebar and rises from it.
-    const sidebar = getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
-      ? trigger.closest('.topbar') : null;
+    const sidebar = sidebarOf(trigger);
     dialog.classList.toggle('beside', Boolean(sidebar));
     if (sidebar) {
       dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right + 6}px`);

@@ -2426,6 +2426,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
+.settings-value[data-nearly-full] { color:var(--danger) }
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
 .settings-value>.theme-swatch:first-of-type { margin-inline-start:var(--space-1) }
 /* A tiny theme card: the theme's background with its accent and text colours as two lines. */
@@ -2491,13 +2492,18 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .settings-toggle:has(input:enabled) { cursor:pointer }
 .settings-toggle small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
+/* Off is an empty frame with a dim knob at the start; on fills the whole switch with the accent, like a primary button,
+   with the knob in the button's text colour at the end. Position alone was too faint a cue: the two states differed
+   only by a small square's place and shade. */
 .settings-switch {
   display:flex; align-items:center; flex:none; width:40px; height:22px; padding:3px;
-  border:1px solid var(--line); border-radius:0; background:var(--hover)
+  border:1px solid var(--muted); border-radius:0; background:transparent;
+  transition:background-color .15s ease,border-color .15s ease
 }
 .settings-switch::before { content:""; width:14px; height:14px; border-radius:0; background:var(--muted) }
-.settings-toggle input:checked+.settings-switch { justify-content:flex-end }
-.settings-toggle input:checked+.settings-switch::before { background:var(--accent-text) }
+.settings-toggle input:checked+.settings-switch { justify-content:flex-end; border-color:var(--primary-fill); background:var(--primary-fill) }
+.settings-toggle input:checked+.settings-switch::before { background:var(--primary-ink) }
+@media (prefers-reduced-motion:reduce) { .settings-switch { transition:none } }
 :where(:root:not(.pointer-focus)) .settings-toggle input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
 /* On touch screens every row and choice is a full finger's size apart, with larger text to match. */
 @media (pointer:coarse) {
@@ -3540,6 +3546,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .trash-entry-text .trash-entry-blocked { color:var(--subtle); font-style:italic }
 .trash-restore { flex:none; min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 .trash-empty { margin:0; color:var(--muted) }
+.trash-purge { flex:none; margin-inline-start:calc(-1 * var(--space-1)); color:var(--muted) }
+.settings-page>.trash-header { display:flex; justify-content:flex-end; margin-block:var(--space-3) var(--space-2); border-top:0; padding-top:0 }
+.trash-header button { min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 
 /* Images on a note or task. On its card an image is cropped to three lines of a task's title or six lines of a note's
    text, as long text is cut; a click shows it whole. */

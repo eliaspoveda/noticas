@@ -1,7 +1,7 @@
 // The images of the open workspace on this device: adding one, showing one, uploading what was added here and
 // clearing away what nothing refers to any more. The files themselves are described in core's images.js.
 import {
-  decryptImage, encryptImage, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS, workspaceImages,
+  decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS, workspaceImages,
 } from './core.js';
 import { createImageStore } from './image-store.js';
 import { shrinkImage } from './image-shrink.js';
@@ -14,14 +14,17 @@ const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
 /**
  * @param {{
  *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
- *   online?: () => boolean, full?: () => void, storage?: Storage | null, waitingChanged?: () => void,
+ *   online?: () => boolean, full?: () => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
+ *   waitingChanged?: () => void,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `full` runs when an
- * upload is refused because the account's image storage is full. `waitingChanged` runs when the number of pictures
- * waiting to be uploaded changes.
+ * upload is refused because the account's image storage is full. `nearlyFull` runs once when uploads take the
+ * account past IMAGE_NEARLY_FULL_BYTES, and again only after it has dropped below. `waitingChanged` runs when the
+ * number of pictures waiting to be uploaded changes.
  */
 export function createImageLibrary({
-  owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, storage = null, waitingChanged = () => {},
+  owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
+  waitingChanged = () => {},
 }) {
   const store = createImageStore(owner);
   /** Object URLs of the images shown so far, by image ID. @type {Map<string, string>} */
@@ -34,7 +37,7 @@ export function createImageLibrary({
   /** @type {Map<string, import('./core.js').ImageRef>} */
   const added = new Map();
   let indexed = null, index = new Map();
-  let uploading = false, again = false, toldFull = false;
+  let uploading = false, again = false, toldFull = false, soon = false;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
   const setWaiting = count => {
@@ -43,6 +46,35 @@ export function createImageLibrary({
     waitingChanged();
   };
   const collectedKey = `noticas.account.${owner}.images-checked`;
+  // The last usage this device learned, so Settings can show it at once, and whether it has said storage is nearly full.
+  const usageKey = `noticas.account.${owner}.image-bytes`;
+  const warnedKey = `noticas.account.${owner}.images-nearly-full`;
+  const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
+  const write = (key, value) => {
+    try {
+      if (value === null) storage?.removeItem(key);
+      else storage?.setItem(key, value);
+    } catch { /* Only a convenience. */ }
+  };
+
+  /** The bytes of images the account keeps on the server, or null when unknown. Remembers what it learns. */
+  async function usage() {
+    if (!files || !online()) return null;
+    let used;
+    try { used = await files.usage(); } catch { return null; }
+    write(usageKey, String(used));
+    if (used < IMAGE_NEARLY_FULL_BYTES) write(warnedKey, null);
+    return used;
+  }
+
+  /** Says once that storage is nearly full, after uploads that took the account past the mark. */
+  async function checkNearlyFull() {
+    const used = await usage();
+    if (used === null || used < IMAGE_NEARLY_FULL_BYTES || read(warnedKey)) return;
+    write(warnedKey, '1');
+    // Once it is full, the message for a full storage says it instead.
+    if (used < IMAGE_QUOTA_BYTES) nearlyFull(used);
+  }
 
   /** The reference for an image ID, from the workspace or from this session's additions. */
   function find(id) {
@@ -108,6 +140,7 @@ export function createImageLibrary({
     if (!files) return;
     if (uploading) { again = true; return; }
     uploading = true;
+    let sent = false;
     try {
       do {
         again = false;
@@ -122,6 +155,7 @@ export function createImageLibrary({
           if (!kept || !image) continue;
           await files.upload(image.id, await encryptImage(image, kept.bytes));
           await store.setPending(image.id, false);
+          sent = true;
           setWaiting(waiting - 1);
           toldFull = false;
         }
@@ -135,6 +169,7 @@ export function createImageLibrary({
     } finally {
       uploading = false;
     }
+    if (sent) await checkNearlyFull();
   }
 
   /**
@@ -146,11 +181,14 @@ export function createImageLibrary({
     if (!files || !online()) return;
     try {
       const last = Number(storage?.getItem(collectedKey));
-      if (!force && now - last < COLLECT_EVERY_MS) return;
+      if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
     } catch { /* Check now. */ }
     const referenced = workspaceImages(synced);
     const { remove, missing } = sortImageFiles(await files.list(), referenced, now);
-    if (remove.length) await files.remove(remove);
+    if (remove.length) {
+      await files.remove(remove);
+      void usage();
+    }
     const kept = await store.list();
     const here = new Set(kept.map(entry => entry.id));
     let lost = false;
@@ -162,6 +200,7 @@ export function createImageLibrary({
     // A draft's images are not in the workspace yet, so only old copies go.
     const stale = kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
     if (stale.length) await store.remove(stale.map(entry => entry.id));
+    soon = false;
     try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
     if (lost) await upload();
   }
@@ -206,16 +245,21 @@ export function createImageLibrary({
 
   return {
     add, url, find, upload, collect, picture, restore,
+    /** Has the next collect run whatever the day's check, as when images were deleted for good. */
+    collectSoon() { soon = true; },
     /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */
     waiting: () => waiting,
     /** The address of an image already shown in this session. */
     shown: id => urls.get(id),
     /** Lets images that could not be loaded be tried again, as when the connection returns. */
     retry() { failed.clear(); },
-    /** The bytes of images the account keeps on the server, or null when unknown. */
-    async usage() {
-      if (!files || !online()) return null;
-      try { return await files.usage(); } catch { return null; }
+    usage,
+    /** Whether images go to the account's storage on the server, where the quota applies. */
+    synced: Boolean(files),
+    /** The usage this device last learned, or null. */
+    lastUsage() {
+      const used = Number(read(usageKey));
+      return read(usageKey) !== null && Number.isFinite(used) ? used : null;
     },
   };
 }

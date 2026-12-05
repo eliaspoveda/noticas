@@ -1,7 +1,7 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
-  createImageFiles, MAX_IMAGES_PER_ITEM,
+  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM,
 } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -46,7 +46,7 @@ import { showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -103,6 +103,11 @@ let state = sync?.workspace || loaded.state;
 const images = createImageLibrary({
   owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
   workspace: () => state, storage, full: () => showActionError(t.imagesFull),
+  nearlyFull: used => {
+    const message = p.imagesNearlyFull(used, IMAGE_QUOTA_BYTES);
+    toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
+    announce(message);
+  },
   // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
   waitingChanged: () => {
     waitingImages = images.waiting();
@@ -2704,8 +2709,10 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function settings(returnAction) {
-  openSettingsSurface(settingsHTML({ haptics: state.haptics, trashCount: state.trash.length }),
-    returnAction ? 'back' : undefined);
+  openSettingsSurface(settingsHTML({
+    haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined,
+  }), returnAction ? 'back' : undefined);
+  if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
   attachWeekStartPicker(dialog);
@@ -2722,6 +2729,16 @@ function settings(returnAction) {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
     if (event.target.checked) pulse('confirm');
   };
+}
+// Settings opens with the usage this device last learned and shows the server's figure once it arrives.
+function showImageUsage() {
+  const row = dialog.querySelector('.image-usage');
+  void images.usage().then(used => {
+    const value = row?.isConnected && row.querySelector('.settings-value');
+    if (!value || used === null) return;
+    value.textContent = imageUsageText(used);
+    value.toggleAttribute('data-nearly-full', used >= IMAGE_NEARLY_FULL_BYTES);
+  });
 }
 function showAccountMenu(returnAction) {
   openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
@@ -2761,6 +2778,59 @@ function restoreFromTrash(id) {
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
   focus.focus({ preventScroll: true });
   dialog.querySelector('.trash-page [role="status"]').textContent = p.restored(name);
+}
+// Asks before deleting for good, on top of Recently deleted as a draft's discard is asked: one deletion by its ID, or
+// with none the whole trash.
+function confirmPurge(id) {
+  const entry = id === undefined ? null : state.trash.find(item => item.entity.id === id);
+  if ((id !== undefined && !entry) || !state.trash.length || dialog.querySelector(':scope > .discard-confirmation')) return;
+  const name = entry ? trashEntryDetails(state, entry).name : '';
+  const withImages = hasImages({ categories: [], trash: entry ? [entry] : state.trash });
+  const opener = dialog.querySelector(id === undefined ? '[data-action="trash.purgeAll"]' : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
+  const confirmation = document.createElement('dialog');
+  confirmation.className = 'discard-confirmation';
+  confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-labelledby', 'purge-title');
+  confirmation.setAttribute('aria-describedby', 'purge-description');
+  confirmation.innerHTML = compactDialogHTML(entry ? p.deleteForeverTitle(name) : p.deleteAllForeverTitle(state.trash.length),
+    `<p id="purge-description" class="dialog-description">${entry ? p.deleteForeverBody(withImages) : p.deleteAllForeverBody(withImages)}</p>`,
+    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button('trash.confirmPurge', t.deleteForever, null, 'danger-text')}`,
+    { titleId: 'purge-title' });
+  let purged = false;
+  confirmation.querySelector('[data-action="trash.confirmPurge"]').addEventListener('click', event => {
+    event.stopPropagation();
+    purged = true;
+    confirmation.close();
+    purgeFromTrash(id, name, withImages);
+  });
+  confirmation.addEventListener('close', () => {
+    confirmation.remove();
+    if (!purged) opener?.focus({ preventScroll: true });
+  });
+  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  dialog.append(confirmation);
+  confirmation.showModal();
+}
+// Deletes for good and redraws Recently deleted in place. Images nothing refers to any more are cleared from the
+// server at the next sync instead of the daily check, so their space comes back soon.
+function purgeFromTrash(id, name, withImages) {
+  const page = dialog.querySelector('.trash-page');
+  if (!page) return;
+  const index = id === undefined ? 0 : [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
+  // An Undo toast for a deletion that is gone for good goes with it.
+  const banner = id === undefined ? undefined : toasts.findUndo(item => item.deletedId === id);
+  if (id === undefined) toasts.clear(item => item.deletedId === undefined);
+  if (!dispatch({ type: 'trash.purge', ...(id !== undefined && { deletedId: id }) }, { dismissBanner: banner })) return;
+  if (withImages) images.collectSoon();
+  pulse('confirm');
+  playSound('delete');
+  const next = document.createElement('div');
+  next.innerHTML = trashHTML(state);
+  page.replaceWith(next.querySelector('.trash-page'));
+  const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
+  const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
+  focus.focus({ preventScroll: true });
+  dialog.querySelector('.trash-page [role="status"]').textContent = id === undefined ? t.trashEmptied : p.deletedForever(name);
 }
 function openBackupsPanel(action, content) {
   openSettingsSurface(content, 'forward');
@@ -4162,9 +4232,15 @@ document.addEventListener('click', event => {
       activeInlineEdit?.();
       backups.showGoogleTasks();
       break;
+    case 'backup.markdown':
+      activeInlineEdit?.();
+      backups.showMarkdown(() => state);
+      break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
     case 'trash.restore': restoreFromTrash(id); break;
+    case 'trash.purge': confirmPurge(id); break;
+    case 'trash.purgeAll': confirmPurge(); break;
     case 'settings.about':
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();

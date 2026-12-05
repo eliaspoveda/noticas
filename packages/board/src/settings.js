@@ -1,4 +1,5 @@
 import { account } from './account.js';
+import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES } from './core.js';
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
@@ -32,7 +33,13 @@ export function accountMenuHTML() {
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-export function settingsHTML({ haptics, trashCount = 0 }) {
+/** Image storage as Settings shows it: the usage, or a note that it shows once known. */
+export function imageUsageText(used) {
+  return used === null ? t.imageUsageUnknown : p.imageUsage(used, IMAGE_QUOTA_BYTES);
+}
+
+/** `imageUsage` is undefined when images stay on this device, where no quota applies. */
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined }) {
   const content = `<div class="settings-page">
     ${account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
@@ -97,6 +104,10 @@ export function settingsHTML({ haptics, trashCount = 0 }) {
       </label>` : ''}
     </section>
     <section class="settings-actions">
+      ${imageUsage === undefined ? '' : `<div class="settings-choice image-usage">
+        <span>${t.imageStorage}</span>
+        <span class="settings-value"${imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES ? ' data-nearly-full' : ''}>${e(imageUsageText(imageUsage))}</span>
+      </div>`}
       <button type="button" data-action="settings.trash" aria-haspopup="dialog">
         <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
       </button>
@@ -120,6 +131,7 @@ export function backupsHTML({ hasRecoveryCopies, lastExport }) {
     <section class="settings-actions">
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
       ${button('backup.googleTasks', t.googleTasks, null, '', 'aria-haspopup="dialog"')}
+      ${button('backup.markdown', t.exportMarkdown, null, '', 'aria-haspopup="dialog"')}
       ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
     </section>
   </div>`;

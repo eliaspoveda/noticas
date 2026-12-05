@@ -16,6 +16,37 @@ const describeImages = images => !images?.length ? 'No images' : images.length =
 const describeReminder = reminder => !reminder ? 'No reminder'
   : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
 
+// A pointer to a shared list (model.js) is never asked about: nothing on it is the person's own wording. When both
+// devices changed one of its fields, this device's stands, except for the parts below.
+function settle(previous, current, latest) {
+  return same(current, latest) || same(latest, previous) || !same(current, previous) ? current : latest;
+}
+// Entries with an ID, or the values of a map, combined one by one.
+function settleEach(previous = {}, current = {}, latest = {}) {
+  const merged = {};
+  for (const key of new Set([...Object.keys(current), ...Object.keys(latest)])) {
+    const value = settle(previous[key], current[key], latest[key]);
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+const byId = entries => Object.fromEntries((entries ?? []).map(entry => [entry.id, entry]));
+// What is pinned for a shared list: the higher epoch floor always stands, so no device brings back a lower one,
+// and the owner's record of the people on the list is combined entry by entry.
+function mergePins(previous, current, latest) {
+  if (!current || !latest) return current ?? latest;
+  const pins = { ...latest, ...current, epoch: Math.max(current.epoch, latest.epoch) };
+  if (current.members || latest.members) pins.members = Object.values(settleEach(byId(previous?.members), byId(current.members), byId(latest.members)));
+  return pins;
+}
+// The person's own reminders for a shared list's tasks, by task.
+function mergeOwnReminders(previous, current, latest) {
+  const merged = settleEach(previous, current, latest);
+  return Object.keys(merged).length ? merged : undefined;
+}
+const pointerFields = { shared: mergePins, reminders: mergeOwnReminders };
+const isPointer = record => record?.kind === 'list' && record.fields.sharedId !== undefined;
+
 function indexWorkspace(workspace) {
   const records = new Map();
   const orders = new Map();
@@ -234,6 +265,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
     const deletedTrash = fromDevice ? trashMaps[2] : trashMaps[1];
     if (unchanged(original, surviving, id)) continue;
     const survivor = fromDevice || fromCloud;
+    if (isPointer(survivor)) {
+      // A pointer goes only on purpose: the list was left, or is gone. A list one device shared while the other
+      // deleted it stays, since its items are in the shared list now.
+      overrides.set(id, isPointer(before) ? deleted : surviving);
+      continue;
+    }
     const changed = ids.filter(affected => {
       if (!inside(surviving, affected, id)) return false;
       const before = original.records.get(affected);
@@ -278,8 +315,10 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
       const parent = value(`parent:${id}`, title, fieldNames.parent, before?.parent, fromDevice.parent, fromCloud.parent,
         parentId => name(local.records.get(parentId)?.item ?? remote.records.get(parentId)?.item ?? { name: 'Workspace' }));
       const keys = new Set([...Object.keys(fromDevice.fields), ...Object.keys(fromCloud.fields)]);
+      const pointer = isPointer(fromDevice) || isPointer(fromCloud);
       const fields = Object.fromEntries([...keys].map(field => [field, stamps.has(field)
         ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : pointer ? (pointerFields[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         : value(`field:${id}:${field}`, title,
           Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
           before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],

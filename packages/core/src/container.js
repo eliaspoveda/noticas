@@ -19,7 +19,7 @@
 
 /**
  * @typedef {{ content: any, revision: string | null, generation: number, pending: string | null, sent: string | null,
- *   base?: { revision: string, content: any }, gone?: boolean }} ContainerRecord
+ *   base?: { revision: string | null, content: any }, gone?: boolean }} ContainerRecord
  * @typedef {{ mode: 'waiting' | 'synced' | 'error' | 'gone', error?: any }} ContainerStatus
  */
 
@@ -166,7 +166,7 @@ export function createContainer({
     const previous = record?.content ?? null;
     if (!record || !record.revision) {
       // The first copy this device holds. Anything saved here before it is kept as a change to upload.
-      if (record?.pending) return combine(revision, content, generation, null);
+      if (record?.pending) return combine(revision, content, generation, record.base?.content ?? null);
       set({ content, revision, generation, pending: null, sent: null });
       setStatus('synced');
       tell({ content, previous });
@@ -270,6 +270,8 @@ export function createContainer({
     get content() { return record?.content ?? null; },
     get hasRecord() { return Boolean(record); },
     get hasPendingChanges() { return Boolean(record?.pending) && !record.gone; },
+    /** Whether the contents come from the cloud's row, and not only from what was saved here before it was read. */
+    get known() { return Boolean(record?.revision); },
     /** The cloud revision the contents match, or null while there are changes to upload. */
     get syncedRevision() { return record && !record.pending ? record.revision : null; },
     get generation() { return record?.generation ?? 0; },
@@ -277,11 +279,14 @@ export function createContainer({
     /**
      * Saves changed contents on this device and uploads them at the next check.
      * @param {any} content
+     * @param {any} [started] before this device has read the cloud's row: the version these contents were changed
+     *   from, which the cloud's is merged against when it arrives
      */
-    save(content) {
+    save(content, started) {
       if (stopped) return false;
       const from = record ?? { content: null, revision: null, generation: 0, pending: null, sent: null };
-      const base = from.revision && !from.pending ? { revision: from.revision, content: from.content } : from.base;
+      const base = from.revision && !from.pending ? { revision: from.revision, content: from.content }
+        : from.base ?? (started && !from.revision ? { revision: null, content: started } : undefined);
       dirty = true;
       set({ ...from, content, pending: crypto.randomUUID(), base });
       setStatus('waiting');

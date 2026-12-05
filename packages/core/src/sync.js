@@ -494,6 +494,17 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get conflict() { return conflict; },
     storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale, adopt,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
+    /**
+     * Keeps a copy of a shared list among this device's recovery copies, as a workspace that holds only that list.
+     * Returns false when the device has no room for it.
+     */
+    keepListRecovery(id, name, workspace) {
+      const storageId = `${recoveryPrefix}list.${id}`;
+      try {
+        storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), backup: serializeBackup(workspace) }));
+        return true;
+      } catch { return false; }
+    },
     /** Adds a container to every round from the next one on. One with the same ID is replaced. */
     attach(container) {
       containers.set(container.id, container);

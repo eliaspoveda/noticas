@@ -5,18 +5,21 @@ import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
+import { attachImageField, imageAddHTML, imageTilesHTML } from './image-views.js';
 
 /**
  * @param {{
- *   dialog: HTMLDialogElement, listName: string, note: { title: string, details: string }, isNew: boolean,
- *   focusText: boolean, save: (fields: { title: string, details: string }, options: { create: boolean }) => boolean,
+ *   dialog: HTMLDialogElement, listName: string, note: { title: string, details: string, images?: any[] }, isNew: boolean,
+ *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
+ *   saveImages: (images: any[]) => boolean, library: any,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  * }} options
- * `save` stores the note and says whether it could; `create` is true until the note exists. `onClose` hears whether
- * the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
+ * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
+ * created with the images added so far. `saveImages` stores the images of a note that exists. `onClose` hears
+ * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed.
  */
-export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, onClose }) {
+export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose }) {
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
@@ -25,9 +28,11 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
         <button type="button" class="icon-button" data-note-delete aria-label="${t.deleteNote}">${icon('trash')}</button>
       </header>
       <div class="note-screen-body">
+        ${imageTilesHTML}
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
       </div>
+      <div class="image-field">${imageAddHTML}</div>
       ${workspaceLimitHTML}
     </div>`;
   dialog.setAttribute('aria-label', isNew ? t.addNote : note.title || t.noteText);
@@ -46,13 +51,40 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   let closed = false;
 
   const fields = () => ({ title: title.value.trim(), details: details.value.trim() });
+  // An image makes a note worth keeping, as words do.
+  const imageField = attachImageField({
+    field: /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-surface')), scope: dialog, library, images: note.images ?? [], signal,
+    change(images) {
+      if (!stored) return createNote(fields(), images);
+      if (!images.length && !stored.title && !stored.details) return removeLastImage();
+      if (!saveImages(images)) return false;
+      edited = true;
+      return true;
+    },
+  });
+  const empty = next => !next.title && !next.details && !imageField.images().length;
+
+  function createNote(next, images) {
+    if (!save({ ...next, ...(images.length ? { images } : {}) }, { create: true })) return false;
+    stored = next;
+    edited = true;
+    return true;
+  }
+
+  // A note that was only its last image goes with it: closing deletes the note, which Undo brings back whole.
+  function removeLastImage() {
+    queueMicrotask(() => close({ remove: true }));
+    return false;
+  }
 
   // Saves what is typed so far. An empty note is left alone: closing decides whether it goes.
   function flush() {
     const next = fields();
-    if (!next.title && !next.details) return true;
+    if (empty(next)) return true;
     if (stored && next.title === stored.title && next.details === stored.details) return true;
-    if (!save(next, { create: !stored })) return false;
+    // Emptied of its words, a note with images keeps them.
+    if (!stored) return createNote(next, imageField.images());
+    if (!save(next, { create: false })) return false;
     stored = next;
     edited = true;
     return true;
@@ -66,7 +98,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
     events.abort();
     dialog.close();
     dialog.replaceChildren();
-    onClose({ saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || (!next.title && !next.details)) });
+    onClose({ saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) });
     return true;
   }
 

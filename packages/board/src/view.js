@@ -5,6 +5,7 @@ import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from 
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
+import { imagesHTML } from './image-views.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -232,6 +233,7 @@ export function taskHTML(task, listId, parentId) {
         ${iconButton('task.menu', p.menu(task.title), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </div>
       ${taskFieldHTML(task, 'details')}
+      ${imagesHTML(task.images)}
       ${reminderChipHTML(task)}
     </div>
   </article>`;
@@ -249,7 +251,8 @@ export function noteTextHTML(details) {
 export function noteHTML(note, listId) {
   const name = itemName(note);
   const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
-  const text = note.details ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${note.title ? '' : open}</p>` : '';
+  // A note that is only images keeps an empty line of text, which holds the control that opens it.
+  const text = note.details || !note.title ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${note.title ? '' : open}</p>` : '';
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">
     <span class="task-highlight" aria-hidden="true"></span>
@@ -259,6 +262,7 @@ export function noteHTML(note, listId) {
         ${iconButton('task.menu', p.menu(name), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </div>
       ${note.title ? text : ''}
+      ${imagesHTML(note.images)}
     </div>
   </article>`;
 }

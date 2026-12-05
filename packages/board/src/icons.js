@@ -30,6 +30,7 @@ const paths = {
   bell: '<path d="M18 14.5v-5a6 6 0 0 0-12 0v5l-1.5 2h15z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   repeat: '<path d="m17 3 3 3-3 3"/><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M7 21l-3-3 3-3"/><path d="M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15"/><circle cx="9" cy="10" r="1.5"/><path d="m4 17 5-4 4 3 3-2.5 4.5 3.5"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
   check,
   'task-check': check,

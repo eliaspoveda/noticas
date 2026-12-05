@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -452,9 +453,13 @@ public final class MainActivity extends Activity {
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
             if (fileChooser != null) fileChooser.onReceiveValue(null);
             fileChooser = result;
+            // Add image asks for pictures, several at once; restoring a backup asks for one file of any kind.
+            boolean images = false;
+            for (String type : params.getAcceptTypes()) images |= type != null && type.startsWith("image/");
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*");
+                    .setType(images ? "image/*" : "*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             try {
                 startActivityForResult(picker, OPEN_BACKUP);
             } catch (ActivityNotFoundException unavailable) {
@@ -630,7 +635,7 @@ public final class MainActivity extends Activity {
         if (code == OPEN_BACKUP && fileChooser != null) {
             ValueCallback<Uri[]> callback = fileChooser;
             fileChooser = null;
-            callback.onReceiveValue(file == null ? null : new Uri[]{file});
+            callback.onReceiveValue(chosenFiles(result, data, file));
         } else if (code == SAVE_BACKUP) {
             if (file != null && exportPending) {
                 Uri destination = file;
@@ -640,6 +645,18 @@ public final class MainActivity extends Activity {
                 exportPending = false;
             }
         }
+    }
+
+    // The files chosen in Android Files: one arrives as the intent's data, several as its clip.
+    private static Uri[] chosenFiles(int result, Intent data, Uri file) {
+        ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
+        if (clip == null) return file == null ? null : new Uri[]{file};
+        List<Uri> files = new ArrayList<>();
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            Uri uri = clip.getItemAt(i).getUri();
+            if (uri != null && "content".equals(uri.getScheme())) files.add(uri);
+        }
+        return files.isEmpty() ? null : files.toArray(new Uri[0]);
     }
 
     private void writeBackup(Uri file) {

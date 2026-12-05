@@ -14,12 +14,15 @@ const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
 /**
  * @param {{
  *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
- *   online?: () => boolean, full?: () => void, storage?: Storage | null,
+ *   online?: () => boolean, full?: () => void, storage?: Storage | null, waitingChanged?: () => void,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `full` runs when an
- * upload is refused because the account's image storage is full.
+ * upload is refused because the account's image storage is full. `waitingChanged` runs when the number of pictures
+ * waiting to be uploaded changes.
  */
-export function createImageLibrary({ owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, storage = null }) {
+export function createImageLibrary({
+  owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, storage = null, waitingChanged = () => {},
+}) {
   const store = createImageStore(owner);
   /** Object URLs of the images shown so far, by image ID. @type {Map<string, string>} */
   const urls = new Map();
@@ -32,6 +35,13 @@ export function createImageLibrary({ owner, files = null, workspace, online = ()
   const added = new Map();
   let indexed = null, index = new Map();
   let uploading = false, again = false, toldFull = false;
+  // Pictures in the workspace that are kept here and not yet on the server.
+  let waiting = 0;
+  const setWaiting = count => {
+    if (count === waiting) return;
+    waiting = count;
+    waitingChanged();
+  };
   const collectedKey = `noticas.account.${owner}.images-checked`;
 
   /** The reference for an image ID, from the workspace or from this session's additions. */
@@ -95,20 +105,24 @@ export function createImageLibrary({ owner, files = null, workspace, online = ()
 
   /** Uploads the images added here that the workspace refers to. Safe to call at any time. */
   async function upload() {
-    if (!files || !online()) return;
+    if (!files) return;
     if (uploading) { again = true; return; }
     uploading = true;
     try {
       do {
         again = false;
         const referenced = workspaceImages(workspace());
-        for (const entry of await store.list()) {
+        const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id));
+        setWaiting(due.length);
+        // Offline, the pictures wait, and are counted so the app can say so.
+        if (!online()) break;
+        for (const entry of due) {
           const image = referenced.get(entry.id);
-          if (!entry.pending || !image) continue;
           const kept = await store.get(entry.id);
-          if (!kept) continue;
+          if (!kept || !image) continue;
           await files.upload(image.id, await encryptImage(image, kept.bytes));
           await store.setPending(image.id, false);
+          setWaiting(waiting - 1);
           toldFull = false;
         }
       } while (again);
@@ -192,6 +206,8 @@ export function createImageLibrary({ owner, files = null, workspace, online = ()
 
   return {
     add, url, find, upload, collect, picture, restore,
+    /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */
+    waiting: () => waiting,
     /** The address of an image already shown in this session. */
     shown: id => urls.get(id),
     /** Lets images that could not be loaded be tried again, as when the connection returns. */

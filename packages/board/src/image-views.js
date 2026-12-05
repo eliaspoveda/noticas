@@ -4,20 +4,39 @@ import { MAX_IMAGES_PER_ITEM } from './core.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { UnreadableImageError } from './image-shrink.js';
+import { playSound } from './sounds.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
+// How long a removed picture can be brought back from the Undo left in its place.
+const UNDO_REMOVE_MS = 5000;
 
-/** The strip of images on a card, cropped to the card's height for images; a click opens the whole image. */
-export function imagesHTML(images) {
-  if (!images?.length) return '';
-  const shown = images.slice(0, CARD_IMAGES);
-  const more = images.length - shown.length;
-  return `<div class="task-images" data-count="${shown.length}">${shown.map((image, index) => `<button type="button"
+/**
+ * The strip of images on a card, cropped to the card's height for images; a click opens the whole image. `waiting`
+ * pictures still being prepared show as placeholders after them, in the places left. A card being edited gives each
+ * image shown a remove button (`removable`).
+ */
+export function imagesHTML(images, waiting = 0, removable = false) {
+  if (!images?.length && !waiting) return '';
+  const list = images ?? [];
+  const shown = list.slice(0, CARD_IMAGES);
+  const placeholders = Math.min(waiting, CARD_IMAGES - shown.length);
+  const more = list.length - shown.length;
+  const tile = (image, index) => `<button type="button"
     class="task-image" data-action="image.open" data-image-id="${e(image.id)}" aria-haspopup="dialog"
-    aria-label="${e(p.openImage(index + 1, images.length))}" style="--image-ratio:${Number(image.width)}/${Number(image.height)}"><img
+    aria-label="${e(p.openImage(index + 1, list.length))}" style="--image-ratio:${Number(image.width)}/${Number(image.height)}"><img
     data-image="${e(image.id)}" alt="" draggable="false">${more && index === shown.length - 1
-    ? `<span class="task-image-more" aria-hidden="true">+${more}</span>` : ''}</button>`).join('')}</div>`;
+    ? `<span class="task-image-more" aria-hidden="true">+${more}</span>` : ''}</button>`;
+  return `<div class="task-images" data-count="${shown.length + placeholders}"${waiting ? ` aria-busy="true"` : ''}>${shown.map((image, index) => removable
+    ? `<span class="task-image-frame">${tile(image, index)}<button type="button" class="task-image-remove"
+      data-remove-image="${e(image.id)}" aria-label="${e(p.removeImage(index + 1, list.length))}">${icon('close')}</button></span>`
+    : tile(image, index)).join('')}${
+    '<span class="task-image is-preparing" aria-hidden="true"></span>'.repeat(placeholders)}</div>`;
+}
+
+/** How many of `files` will be prepared for an item that has `current` images: as many as it has room for. */
+export function imagesToPrepare(files, current = []) {
+  return Math.max(0, Math.min(files.length, MAX_IMAGES_PER_ITEM - current.length));
 }
 
 /**
@@ -128,14 +147,16 @@ export function markImageDrop(target, label = '') {
 
 /**
  * Adds pictures to a note's or task's images. Returns the new list and how many were added, with a message when
- * some could not be.
+ * some could not be. `progress` hears the list so far, and how many pictures are still being prepared, after each.
  * @param {ReturnType<typeof import('./image-library.js').createImageLibrary>} library
  * @param {Blob[]} files
  * @param {import('./core.js').ImageRef[]} current
+ * @param {(images: import('./core.js').ImageRef[], waiting: number) => void} [progress]
  */
-export async function addImageFiles(library, files, current = []) {
+export async function addImageFiles(library, files, current = [], progress = () => {}) {
   const images = [...current];
   let error = '';
+  let waiting = imagesToPrepare(files, current);
   for (const file of files) {
     if (images.length >= MAX_IMAGES_PER_ITEM) {
       error = t.imageLimit;
@@ -143,6 +164,7 @@ export async function addImageFiles(library, files, current = []) {
     }
     try { images.push(await library.add(file)); }
     catch (failure) { error = failure instanceof UnreadableImageError ? t.imageUnreadable : t.imageFailed; }
+    progress([...images], waiting = Math.max(0, waiting - 1));
   }
   return { images, added: images.length - current.length, error };
 }
@@ -276,40 +298,98 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   const addButton = given ?? /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
   const error = /** @type {HTMLElement} */ (field.querySelector('.image-field-error'));
 
-  function render() {
-    tiles.innerHTML = current.map((image, index) => `<button type="button" class="image-tile"
-      data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(index + 1, current.length))}"><img
-      data-image="${e(image.id)}" alt="" draggable="false"></button>`).join('');
-    tiles.hidden = !current.length;
-    addButton.hidden = current.length >= MAX_IMAGES_PER_ITEM;
+  // A picture just removed leaves an Undo tile in its place for a few seconds.
+  /** @type {{ image: import('./core.js').ImageRef, index: number, timer: ReturnType<typeof setTimeout> } | null} */
+  let removed = null;
+
+  // Pictures still being prepared show as placeholder tiles after the others.
+  function render(list = current, waiting = 0) {
+    const shown = list.map((image, index) => `<div class="image-tile-frame"><button type="button" class="image-tile"
+      data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(index + 1, list.length))}"><img
+      data-image="${e(image.id)}" alt="" draggable="false"></button><button type="button" class="image-tile-remove"
+      data-remove-image="${e(image.id)}" aria-label="${e(p.removeImage(index + 1, list.length))}">${icon('close')}</button></div>`);
+    if (removed && list === current) {
+      shown.splice(Math.min(removed.index, shown.length), 0, `<button type="button" class="image-tile image-tile-undo"
+        data-undo-image aria-label="${t.undoRemoveImage}">${t.undo}</button>`);
+    }
+    tiles.innerHTML = shown.join('') + '<span class="image-tile is-preparing" aria-hidden="true"></span>'.repeat(waiting);
+    tiles.toggleAttribute('aria-busy', Boolean(waiting));
+    tiles.hidden = !list.length && !waiting && !removed;
+    addButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
+  }
+
+  function forgetRemoved() {
+    if (removed) clearTimeout(removed.timer);
+    removed = null;
   }
 
   function set(next) {
     if (!change(next)) return false;
+    forgetRemoved();
     current = next;
     render();
     return true;
+  }
+
+  // Removes a picture at once, leaving Undo in its place; the next change or a few seconds end the chance.
+  function remove(image) {
+    const index = current.findIndex(item => item.id === image.id);
+    if (index < 0 || !set(current.filter(item => item.id !== image.id))) return false;
+    removed = { image, index, timer: setTimeout(() => {
+      const hadFocus = tiles.contains(document.activeElement);
+      forgetRemoved();
+      render();
+      if (hadFocus && !signal.aborted) (addButton.hidden ? tiles.querySelector('button') : addButton)?.focus({ preventScroll: true });
+    }, UNDO_REMOVE_MS) };
+    render();
+    return true;
+  }
+
+  function restore() {
+    if (!removed) return;
+    const { image, index } = removed;
+    const next = [...current];
+    next.splice(Math.min(index, next.length), 0, image);
+    if (next.length > MAX_IMAGES_PER_ITEM || !set(next)) return;
+    playSound('image');
+    /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-image-id="${CSS.escape(image.id)}"]`))?.focus({ preventScroll: true });
   }
 
   async function add(files) {
     if (!files.length) return;
     error.hidden = true;
     addButton.disabled = true;
-    const result = await addImageFiles(library, files, current);
+    render(current, imagesToPrepare(files, current));
+    const result = await addImageFiles(library, files, current, (list, waiting) => {
+      if (!signal.aborted) render(list, waiting);
+    });
     addButton.disabled = false;
     if (signal.aborted) return;
+    render();
     if (result.added && !set(result.images)) result.error = t.imageFailed;
+    else if (result.added) playSound('image');
     error.textContent = result.error;
     error.hidden = !result.error;
   }
 
   addButton.addEventListener('click', async () => add(await pickImages()), { signal });
   tiles.addEventListener('click', event => {
-    const tile = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('.image-tile'));
+    const target = /** @type {HTMLElement} */ (event.target);
+    const removeButton = /** @type {HTMLElement | null} */ (target.closest('[data-remove-image]'));
+    if (removeButton) {
+      const image = current.find(item => item.id === removeButton.dataset.removeImage);
+      if (image && remove(image)) /** @type {HTMLElement | null} */ (tiles.querySelector('[data-undo-image]'))?.focus({ preventScroll: true });
+      return;
+    }
+    if (target.closest('[data-undo-image]')) {
+      restore();
+      return;
+    }
+    const tile = /** @type {HTMLElement | null} */ (target.closest('.image-tile:not(.is-preparing)'));
     if (!tile) return;
     showImageViewer({
       library, images: current, index: current.findIndex(image => image.id === tile.dataset.imageId), returnTo: addButton,
-      remove: image => set(current.filter(item => item.id !== image.id)),
+      remove,
     });
   }, { signal });
   scope.addEventListener('paste', event => {
@@ -338,7 +418,10 @@ export function attachImageField({ field, scope, addButton: given = null, librar
       error.hidden = false;
     }
   }, { signal });
-  signal.addEventListener('abort', () => markImageDrop(null));
+  signal.addEventListener('abort', () => {
+    markImageDrop(null);
+    forgetRemoved();
+  });
   render();
   return { images: () => current, add };
 }

@@ -24,9 +24,13 @@ const STREAK_MS = 1200;
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
+/** @type {string | null} */
 let session = null;
+/** @type {AudioContext | null} */
 let context = null;
+/** @type {GainNode | null} */
 let output = null;
+/** @type {AudioBuffer | null} */
 let noiseBuffer = null;
 // After this long without a sound the audio device is released, which saves battery on phones.
 // The next press wakes it again before its sound plays.
@@ -85,14 +89,15 @@ function audio() {
     output = context.createGain();
     output.connect(context.destination);
   }
-  output.gain.value = volume * soundLevel();
+  const ac = context;
+  /** @type {GainNode} */ (output).gain.value = volume * soundLevel();
   // Browsers start audio suspended until a tap or key press; every sound here follows one.
-  if (context.state !== 'running') context.resume().catch(() => {});
+  if (ac.state !== 'running') ac.resume().catch(() => {});
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (context.state === 'running') context.suspend().catch(() => {});
+    if (ac.state === 'running') ac.suspend().catch(() => {});
   }, IDLE_MS);
-  return context;
+  return ac;
 }
 
 /**
@@ -147,9 +152,10 @@ function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = leng
 
 function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length * 0.3 }) {
   if (!noiseBuffer) {
-    noiseBuffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.5), ac.sampleRate);
-    const samples = noiseBuffer.getChannelData(0);
+    const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.5), ac.sampleRate);
+    const samples = buffer.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    noiseBuffer = buffer;
   }
   const start = startTime(ac, at);
   const source = ac.createBufferSource();
@@ -251,6 +257,13 @@ const sounds = {
     tone(ac, { from: 466, to: 196, glide: 0.18, length: 0.22, gain: 0.4, attack: 0.005 });
     tone(ac, { from: 698, to: 294, glide: 0.18, length: 0.2, gain: 0.2, attack: 0.005 });
     whoosh(ac, { from: 1600, to: 300, length: 0.2, gain: 0.22 });
+  },
+  // A picture added to a note or task: a quick brush of air as it slides in, landing on two bright notes a fifth
+  // apart, lighter than the pop of a new task.
+  image(ac) {
+    whoosh(ac, { from: 1400, to: 3600, length: 0.07, gain: 0.28, q: 1, attack: 0.02 });
+    tone(ac, { type: 'triangle', at: 0.05, from: 1318, length: 0.12, gain: 0.3, attack: 0.003 });
+    tone(ac, { type: 'triangle', at: 0.1, from: 1976, length: 0.22, gain: 0.26, attack: 0.003 });
   },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {

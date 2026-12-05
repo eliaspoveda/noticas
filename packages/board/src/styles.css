@@ -3331,6 +3331,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
    from the notes around it. A note with no title keeps its text at the usual weight. */
 .task.note h3 { font-weight:600 }
+/* The title stands a little apart from the text it heads, though less than the text's own paragraphs stand from
+   each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
+:root .task.note { --task-detail-spacing:var(--space-1) }
 /* The gap a dragged note will land in is the page between the cards, not an empty card. */
 .task.note.task-drop-placeholder { background:transparent }
 /* A note edited in place: its title and text become fields at the size they show at, where a task's details
@@ -3622,6 +3625,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* A note has more room above its title than a task. */
 .task.note>.image-field-add {
   inset-block-start:calc(var(--space-4) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)))
+}
+/* A saved note keeps its menu in the corner while it is edited, with Add image beside it, as in the note editor. */
+.note-editing:has(>.task-text>.task-title>[data-action="task.menu"])>.image-field-add {
+  inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px + var(--task-menu-size))
 }
 .task:has(>.image-field-add:not([hidden])) .task-field:has(>[name="title"]) { padding-inline-end:28px }
 

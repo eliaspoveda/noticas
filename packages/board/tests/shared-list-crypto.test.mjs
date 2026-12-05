@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  decryptSharedList, encryptSharedList, importSigningPublicKey, ListGrantError, makeListGrant, MAX_SHARED_LIST_BYTES,
+  decryptSharedList, encryptSharedList, importSigningPublicKey, InvalidSharedListError, ListGrantError, makeListGrant, MAX_SHARED_LIST_BYTES,
   MAX_SHARED_LIST_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, newAccountKeyPair, newListKey, newSigningKeyPair, newWorkspaceKey,
   NewerWorkspaceError, openAccountPrivateKey, openListGrant, openSigningPrivateKey, StaleListEpochError, verifyListGrant,
   WorkspaceLimitError,
@@ -147,6 +147,29 @@ test('a shared list is held to its size limit, and the largest one fits the enve
   await assert.rejects(decryptSharedList(key, { ...row, ciphertext: `${ciphertext}A` }), WorkspaceLimitError);
 });
 
+test('contents that open with the list key and are not readable have an error of their own', async () => {
+  const { key, epoch } = await newListKey();
+  const listId = crypto.randomUUID(), revision = crypto.randomUUID();
+  // What a device holding the key can save without going through encryptSharedList.
+  const saved = async bytes => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const additionalData = new TextEncoder().encode(`noticas.shared-list.v1:${listId}:${revision}:1:${epoch}`);
+    const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes);
+    return { listId, revision, epoch, ciphertext: `v2.1.${Buffer.from(iv).toString('base64url')}.${Buffer.from(sealed).toString('base64url')}` };
+  };
+  const text = value => new TextEncoder().encode(value);
+  assert.deepEqual((await decryptSharedList(key, await saved(text('{"name":"Groceries"}')))).list, { name: 'Groceries' });
+  await assert.rejects(decryptSharedList(key, await saved(text('not json'))), InvalidSharedListError);
+  await assert.rejects(decryptSharedList(key, await saved(text('{"name":'))), InvalidSharedListError);
+  await assert.rejects(decryptSharedList(key, await saved(new Uint8Array())), InvalidSharedListError);
+  await assert.rejects(decryptSharedList(key, await saved(Uint8Array.of(0x7b, 0x22, 0xff, 0x22, 0x7d))), InvalidSharedListError, 'text that is not UTF-8');
+
+  // Another key, or contents changed on the way, fail as before: that is not this error.
+  const row = await saved(text('not json'));
+  await assert.rejects(decryptSharedList((await newListKey()).key, row), error => !(error instanceof InvalidSharedListError));
+  await assert.rejects(decryptSharedList(key, { ...row, ciphertext: alteredPart(row.ciphertext, 3) }), error => !(error instanceof InvalidSharedListError));
+});
+
 test('a ciphertext from below the epoch floor is refused before it is opened', async () => {
   const { key } = await newListKey(3);
   const version = { listId: crypto.randomUUID(), revision: crypto.randomUUID(), generation: 1, epoch: 3 };
@@ -286,4 +309,23 @@ test('a grant from below the epoch floor is refused, and a newer one is accepted
   // The old grant relabelled as the new epoch is not what the owner signed.
   await assert.rejects(verifyListGrant({ ...received, epoch: 2, epochFloor: 2 }), ListGrantError);
   await assert.rejects(verifyListGrant({ ...received, epochFloor: 0 }));
+});
+
+test('a grant nobody signed is refused as that, even from below the epoch floor', async () => {
+  const { member, key, subject, received } = await sharedList();
+  const intruder = await account();
+  const random = bytes => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString('base64url');
+
+  // A row the server made up, well-formed and at an epoch below the floor: no key of the owner's, old or new.
+  const madeUp = { ...received, wrappedKey: `v1.${intruder.publicKey.slice(3)}.${random(12)}.${random(48)}`, signature: `v1.${random(64)}`, epochFloor: 2 };
+  await assert.rejects(verifyListGrant(madeUp), ListGrantError);
+  await assert.rejects(openListGrant({ ...madeUp, privateKey: member.privateKey }), ListGrantError);
+  // The same for one signed with another key, and for the owner's own grant with any signed field changed.
+  const forged = await makeListGrant({ ...subject, listKey: key, signingKey: intruder.signingKey });
+  await assert.rejects(verifyListGrant({ ...received, ...forged, epochFloor: 2 }), ListGrantError);
+  await assert.rejects(verifyListGrant({ ...received, role: 'viewer', epochFloor: 2 }), ListGrantError);
+  await assert.rejects(verifyListGrant({ ...received, wrappedKey: alteredPart(received.wrappedKey, 3), epochFloor: 2 }), ListGrantError);
+
+  // Only a grant the owner did sign is called old.
+  await assert.rejects(verifyListGrant({ ...received, epochFloor: 2 }), StaleListEpochError);
 });

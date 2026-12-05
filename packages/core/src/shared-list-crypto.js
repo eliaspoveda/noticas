@@ -32,6 +32,16 @@ export class StaleListEpochError extends Error {
   constructor() { super('This shared list key is older than the one already in use.'); }
 }
 
+/**
+ * A shared list whose contents opened with its key and can't be read: someone who holds the key saved them, so
+ * the key is right and the list is not. Anyone who can edit a list can save such contents for everyone on it, so
+ * a device shows that one list as unavailable and carries on with the rest. It is not NewerWorkspaceError, which
+ * asks for an update of Noticas: here another person's device is the likelier cause.
+ */
+export class InvalidSharedListError extends Error {
+  constructor() { super('This shared list’s contents can’t be read.'); }
+}
+
 /** A grant that the pinned owner didn't sign as it stands, or that isn't a grant at all. */
 export class ListGrantError extends Error {
   constructor(message = 'This shared list key was not issued by the list’s owner.') { super(message); }
@@ -87,7 +97,7 @@ export async function encryptSharedList(key, version, list) {
 
 /**
  * Opens a shared list's row. Returns its contents, which the caller still has to check as it checks any data
- * written by someone else, and its generation.
+ * written by someone else, and its generation. Contents that are not JSON at all throw InvalidSharedListError.
  * @param {CryptoKey} key the list key of the row's epoch
  * @param {{ listId: string, revision: string, epoch: number, ciphertext: string }} row
  * @param {number} epochFloor the highest epoch this device has accepted for the list
@@ -108,7 +118,10 @@ export async function decryptSharedList(key, { listId, revision, epoch, cipherte
   const generation = Number(generationText);
   const plaintext = await crypto.subtle.decrypt(
     listParameters(fromBase64url(iv), { listId, revision, generation, epoch }), key, fromBase64url(payload));
-  return { list: JSON.parse(decoder.decode(plaintext)), generation };
+  let list;
+  try { list = JSON.parse(decoder.decode(plaintext)); }
+  catch { throw new InvalidSharedListError(); }
+  return { list, generation };
 }
 
 // A grant's wrapped key carries the one-time public key it was wrapped with: `v1.<ephemeral key>.<iv>.<key>`.
@@ -170,7 +183,9 @@ export async function makeListGrant({ listKey, signingKey, ...subject }) {
 
 /**
  * Checks that the pinned owner signed a grant exactly as it stands: this list, epoch, recipient and role, and this
- * wrapped key. Throws StaleListEpochError below the epoch floor and ListGrantError for any other grant to refuse.
+ * wrapped key. Throws ListGrantError for a grant the owner didn't sign, and StaleListEpochError for one the owner
+ * did sign for an epoch below the floor. The signature is checked first, so a row the server made up is never
+ * reported as an old key of the owner's.
  * @param {{
  *   listId: string, ownerId: string, ownerSigningKey: string, recipientId: string, recipientPublicKey: string,
  *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number,
@@ -182,11 +197,11 @@ export async function verifyListGrant({ ownerSigningKey, wrappedKey, signature, 
   if (!isGrantSubject(subject) || !signed || typeof wrappedKey !== 'string' || !wrappedKeyPattern.test(wrappedKey)) {
     throw new ListGrantError();
   }
-  if (subject.epoch < epochFloor) throw new StaleListEpochError();
   const key = await importSigningPublicKey(ownerSigningKey);
   if (!await crypto.subtle.verify(signing, key, fromBase64url(signed[1]), signedGrant(subject, wrappedKey))) {
     throw new ListGrantError();
   }
+  if (subject.epoch < epochFloor) throw new StaleListEpochError();
 }
 
 /**

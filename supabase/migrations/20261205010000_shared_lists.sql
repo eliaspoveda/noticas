@@ -400,7 +400,9 @@ end $$;
 -- Invites an address to a list, and returns the account and public key behind that exact address, or nothing
 -- when it has no account yet or that account has no key pair. There is no other way to look up a key, so every
 -- lookup leaves an invite the other person sees and counts toward the caller's daily limit. Asking again while
--- the invite is open returns the same answer without a new invite.
+-- the invite is open returns the same answer without a new invite, and gives the invite the role asked for
+-- now: the owner can change their mind until the grant is made, also after the person has said yes, since the
+-- role is the owner's to choose and can change later as well.
 create function public.noticas_invite_to_list(p_list_id uuid, p_email text, p_role text)
 returns table (user_id uuid, public_key text) language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -449,6 +451,9 @@ begin
       set role = excluded.role, invited_by = excluded.invited_by, accepted_by = null,
         created_at = now(), expires_at = excluded.expires_at;
     insert into public.noticas_list_invite_tally (user_id) values (caller);
+  else
+    update public.noticas_list_invites i set role = p_role
+    where i.list_id = p_list_id and i.email = address and i.role <> p_role;
   end if;
 
   return query
@@ -609,6 +614,18 @@ returns void language sql security definer set search_path = '' as $$
   delete from public.noticas_list_notices n where n.user_id = (select auth.uid()) and n.list_id = p_list_id;
 $$;
 
+-- Who sent an invite, for the invited account and nobody else: the sender's address, while the invite is open
+-- and addressed to the caller, or accepted by the caller and waiting for its grant. Until the grant arrives the
+-- person's app can't open the list to name it, and says who invited them.
+create function public.noticas_list_invite_sender(p_list_id uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select u.email::text
+  from public.noticas_list_invites i join auth.users u on u.id = i.invited_by
+  where i.list_id = p_list_id and i.expires_at > now()
+    and (i.accepted_by = (select auth.uid())
+      or (i.accepted_by is null and i.email = (select public.noticas_own_email())))
+$$;
+
 -- The key a list's owner signs grants with, for the people on the list. Their devices pin it with the owner's
 -- ID when they accept the list, and check every later grant against the pin, not against this.
 create function public.noticas_list_owner_signing_key(p_list_id uuid) returns text
@@ -674,6 +691,7 @@ revoke all on function public.noticas_leave_list(uuid) from public, anon;
 revoke all on function public.noticas_delete_shared_list(uuid) from public, anon;
 revoke all on function public.noticas_clear_list_notice(uuid) from public, anon;
 revoke all on function public.noticas_list_owner_signing_key(uuid) from public, anon;
+revoke all on function public.noticas_list_invite_sender(uuid) from public, anon;
 grant execute on function public.noticas_create_shared_list(uuid, uuid, text, text, text) to authenticated;
 grant execute on function public.noticas_save_shared_list(uuid, uuid, uuid, integer, text) to authenticated;
 grant execute on function public.noticas_rotate_list_key(uuid, uuid, uuid, integer, text, jsonb, uuid[]) to authenticated;
@@ -685,6 +703,7 @@ grant execute on function public.noticas_leave_list(uuid) to authenticated;
 grant execute on function public.noticas_delete_shared_list(uuid) to authenticated;
 grant execute on function public.noticas_clear_list_notice(uuid) to authenticated;
 grant execute on function public.noticas_list_owner_signing_key(uuid) to authenticated;
+grant execute on function public.noticas_list_invite_sender(uuid) to authenticated;
 
 -- Expired invites go daily, with the grants nobody answered in time and the tally entries too old to count.
 -- An unanswered grant handed out the key, so the trigger marks its list for a change of key; nobody is told,

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   emptyState, parseBackup, serializeBackup, transition, validateState,
-  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, WorkspaceLimitError,
+  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, TRASH_DAYS, TRASH_LIMIT, WorkspaceLimitError,
   decryptWorkspace, encryptWorkspace, newWorkspaceKey,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
@@ -86,4 +86,63 @@ test('two valid device snapshots can exceed count or byte limits when combined',
   assert.deepEqual(parseBackup(serializeBackup(left)), left);
   assert.deepEqual(parseBackup(serializeBackup(right)), right);
   assert.match(mergeWorkspace(common, left, right).limit, /1 MiB/);
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const remove = (state, listId, taskId, now) => transition(state, { type: 'task.delete', listId, taskId, now });
+const trashIds = state => state.trash.map(entry => entry.entity.id);
+
+test('the trash keeps deletions for 30 days, up to the last 200, and keeps older entries that have no time', () => {
+  const start = Date.UTC(2027, 0, 1);
+  let board = workspace(category('home', [list('today', 3)]));
+  // A deletion saved before deletions had a time stays until it is pushed out.
+  board.trash.push({ kind: 'task', entity: { id: 'saved-earlier', title: 'Task', details: '', done: false }, index: 0, categoryId: 'home', listId: 'today' });
+  board = remove(board, 'today', 'today-0', start);
+  assert.equal(board.trash.at(-1).deleted, start);
+  board = remove(board, 'today', 'today-1', start + (TRASH_DAYS - 1) * DAY);
+  assert.ok(validateState(board));
+  // Any later change drops what has been in the trash for 30 days.
+  board = transition(board, { type: 'haptics', enabled: false, now: start + TRASH_DAYS * DAY });
+  assert.deepEqual(trashIds(board), ['saved-earlier', 'today-1']);
+  assert.deepEqual(transition(board, { type: 'undo', now: start + TRASH_DAYS * DAY }).categories[0].lists[0].tasks.map(task => task.id), ['today-1', 'today-2']);
+
+  let full = workspace(category('home', [list('many', TRASH_LIMIT + 1)]));
+  for (let i = 0; i <= TRASH_LIMIT; i++) full = remove(full, 'many', `many-${i}`, start);
+  assert.equal(full.trash.length, TRASH_LIMIT);
+  assert.equal(full.trash[0].entity.id, 'many-1');
+  assert.ok(validateState(full));
+  assert.equal(validateState({ ...full, trash: [{ ...full.trash[0], deleted: 'yesterday' }] }), false);
+});
+
+test('the trash gives way, oldest first, rather than stop a change that would pass the size limit', () => {
+  const big = 'x'.repeat(10_000);
+  let board = workspace(category('home', [list('old', 60), list('new')]));
+  for (const task of board.categories[0].lists[0].tasks) task.details = big;
+  for (let i = 0; i < 40; i++) board = remove(board, 'old', `old-${i}`, Date.UTC(2027, 0, 1) + i);
+  assert.equal(board.trash.length, 40);
+  // Live data and trash together pass 1 MiB well before 60 new tasks; each one still goes in.
+  for (let i = 0; i < 60; i++) board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big });
+  assert.equal(board.categories[0].lists[1].tasks.length, 60);
+  assert.ok(board.trash.length > 0 && board.trash.length < 40);
+  // What is left is the most recent deletions, in order.
+  assert.deepEqual(trashIds(board), items(40, i => `old-${i}`).slice(-board.trash.length));
+  assert.ok(Buffer.byteLength(serializeBackup(board)) <= MAX_WORKSPACE_BYTES);
+  // With nothing left in the trash to give way, the limit stops the change as before.
+  board = { ...board, trash: [] };
+  assert.throws(() => { for (let i = 60; i < 120; i++) board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big }); }, /1 MiB/);
+});
+
+test('a deletion one device let go of after 30 days is not a change for the other to be asked about', () => {
+  const start = Date.UTC(2027, 0, 1), later = start + TRASH_DAYS * DAY;
+  let base = remove(workspace(category('home', [list('today', 3)])), 'today', 'today-0', start);
+  delete base.trash[0].deleted;
+  base = remove(base, 'today', 'today-1', start);
+  // The device lets the 30-day-old deletion go with its next change. The cloud restores the deletion before it,
+  // which moves that one's place in the list: on its own, a change to an entry the device removed.
+  const device = transition(base, { type: 'task.edit', listId: 'today', taskId: 'today-2', title: 'Edited', now: later });
+  const cloud = transition(base, { type: 'undo', deletedId: 'today-0', now: later - DAY });
+  assert.ok(mergeWorkspace(base, device, cloud, new Map(), start).issues);
+  const { workspace: merged } = mergeWorkspace(base, device, cloud, new Map(), later);
+  assert.deepEqual(merged.categories[0].lists[0].tasks.map(task => [task.id, task.title]), [['today-0', 'Task'], ['today-2', 'Edited']]);
+  assert.deepEqual(merged.trash, []);
 });

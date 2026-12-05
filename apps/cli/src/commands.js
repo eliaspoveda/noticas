@@ -2,7 +2,7 @@
 // same transitions the app uses, so a change made here is one the app could have made.
 import { parseArgs } from 'node:util';
 import {
-  groupTasks, isNotesList, isReminderDate, searchTasks, taskChildren, transition, TRASH_LIMIT, uid,
+  groupTasks, isNotesList, isReminderDate, searchTasks, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
 } from '../../../packages/core/src/core.js';
 import { CATEGORY_ICONS, suggestCategoryIcon } from '../../../packages/board/src/category-icons.js';
 import { CommandError } from './account.js';
@@ -109,13 +109,15 @@ export function execute(state, argv, context = {}) {
     if (values.as) names.set(values.as, id);
     return { id: shortIds(next)(id) };
   }
-  // The trash keeps the last few deletions; one more pushes the oldest out for good.
+  // The trash has room for so many deletions; one more can push the oldest out for good.
   function deleted(action) {
-    const full = state.trash.length >= TRASH_LIMIT ? state.trash[0] : null;
+    const before = next.trash;
     apply(action);
+    const kept = new Set(next.trash.map(entry => entry.entity.id));
+    const dropped = before.filter(entry => !kept.has(entry.entity.id)).length;
     return {
       deleted: true, restoreWith: 'noticas restore',
-      ...(full && { note: `The trash holds ${TRASH_LIMIT} deletions. The oldest one was removed for good to make room.` }),
+      ...(dropped && { note: `The trash keeps deletions for ${TRASH_DAYS} days, up to the last ${TRASH_LIMIT}. ${dropped === 1 ? 'The oldest one was' : `The ${dropped} oldest were`} removed for good to make room.` }),
     };
   }
 

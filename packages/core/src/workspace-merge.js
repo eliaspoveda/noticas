@@ -1,4 +1,4 @@
-import { assertWorkspaceLimits, itemName, TRASH_LIMIT, validateState } from './model.js';
+import { fitWorkspaceLimits, itemName, TRASH_LIMIT, trashExpired, validateState } from './model.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -196,11 +196,13 @@ function nestedSummary(entry) {
   return null;
 }
 
-export function mergeWorkspace(base, device, cloud, choices = new Map()) {
+export function mergeWorkspace(base, device, cloud, choices = new Map(), now = Date.now()) {
   const indexes = [base, device, cloud].map(indexWorkspace);
   const [original, local, remote] = indexes;
   const ids = [...new Set([...original.records.keys(), ...local.records.keys(), ...remote.records.keys()])];
-  const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash.map(entry => [entry.entity.id, entry])));
+  // A deletion the trash no longer keeps is left out on every side, so one device dropping it is no change to combine.
+  const trashMaps = [base, device, cloud].map(workspace => new Map(workspace.trash
+    .filter(entry => !trashExpired(entry, now)).map(entry => [entry.entity.id, entry])));
   const issues = [];
   function choose(issue) {
     const choice = choices.get(issue.id);
@@ -356,7 +358,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map()) {
     trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),
     haptics,
   };
-  try { assertWorkspaceLimits(workspace); }
+  try { fitWorkspaceLimits(workspace, now); }
   catch (error) {
     if (error instanceof WorkspaceLimitError) return { limit: error.message };
     throw error;

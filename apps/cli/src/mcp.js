@@ -9,7 +9,7 @@ const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const instructions = `Noticas holds the person's tasks and notes: categories contain lists, and a list holds tasks (with optional \
 subtasks and reminders) or notes. Everything is named by an ID, and the first characters of one are enough. Call "show" \
 first to learn the IDs. "change" applies its commands as one change: all of them or none. Deleted things go to the \
-trash and "restore" brings them back, but the trash keeps only the last 20 deletions.`;
+trash, which keeps them for 30 days, up to the last 200 deletions, and "restore" brings them back.`;
 
 const changes = usages.filter(usage => !/^(show|search|trash|note) /.test(`${usage} `));
 

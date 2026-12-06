@@ -731,6 +731,24 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-change :is([type="radio"],textarea) { margin:0 }
 .sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
 .sync-combine { display:flex; gap:var(--space-1-5); align-items:center; min-height:44px; cursor:pointer }
+/* Deleting a category that holds shared lists: each list with what can happen to it, each answer saying what it
+   means for the other people on the list. */
+.category-shared { min-width:0; margin:0; padding:var(--space-2) 0 var(--space-3); border:0; border-bottom:1px solid var(--line) }
+.category-shared legend { max-width:100%; padding:0; overflow-wrap:anywhere; font-weight:600 }
+.category-shared legend small { font-weight:400; color:var(--muted) }
+.category-shared>.dialog-description { margin:var(--space-1) 0 0 }
+.category-shared-option { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:var(--space-2); padding-block-end:var(--space-1-5); cursor:pointer }
+.category-shared-option [type="radio"] { margin:0 }
+.category-shared-option:has(:disabled) { cursor:default }
+.category-shared-option:has(:disabled) .category-shared-label { color:var(--muted) }
+.category-shared-label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); min-height:40px }
+.category-shared-option small { grid-column:2; margin-block-start:calc(var(--space-1) * -1); color:var(--muted); overflow-wrap:anywhere }
+.category-shared select {
+  min-width:0; max-width:100%; min-height:40px; padding:var(--space-1-5) var(--space-2-5); border:0; border-block-end:2px solid transparent;
+  border-radius:0; background:var(--hover); color:var(--ink); font:inherit
+}
+.category-shared select:focus { border-block-end-color:currentColor }
+.category-shared-error { margin:var(--space-1) 0 0 }
 .sync-recoveries { display:grid; gap:var(--space-2) }
 .sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
 .sync-recoveries h3 { font-size:var(--text-lg) }

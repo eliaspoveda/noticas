@@ -161,6 +161,12 @@ No device takes the server's word for who owns a list, so the owner's device sig
 
 The old owner is off the list at once and keeps nothing of it. Everyone else goes on editing. The list changes hands under the key it has, so the new owner's device changes the key the next time Noticas is open on it, as it does when anyone leaves; invites that were waiting, new invites and removals wait for that. A list that had only one other person on it becomes that person's own list again.
 
+### Deleting a category that holds shared lists
+
+A shared list can't go to the trash with its category, so deleting such a category first asks what happens to each shared list in it. Each can move to another category, which changes nothing for anyone else. Someone a list was shared with can also delete it for themself, which is leaving it. Its owner can delete it for themself, when someone can take it over, and the screen names who; or delete it for everyone. Move is picked to start with. A list this device can't read can be moved, left or deleted for everyone, but not passed on, since the handover is signed with the list as it stands. A category whose only list is shared asks as deleting that list does, with moving it as one more button.
+
+The answers are carried out first, the moves before the rest, and the category is deleted only once all of them have gone through. If one fails, the screen says which and why, the category stays, and what went through stays done; the screen then asks only about the lists that are left. Undo brings the category back with its own lists alone, and its message says so. The command line still refuses to delete such a category. `packages/board/src/category-delete.js` works out the choices and carries them out; no database change was needed.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

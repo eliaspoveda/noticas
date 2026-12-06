@@ -1,6 +1,7 @@
 import { aboutHTML } from './about.js';
 import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { createImageStore } from './image-store.js';
+import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
   deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
@@ -127,6 +128,8 @@ async function clearAccountData(id) {
   try { clearDeletedWorkspace(id); } catch { notice = 'local-data-remains'; }
   try { await removeDeviceKey(id); } catch { notice = 'local-data-remains'; }
   try { await createImageStore(id).clear(); } catch { notice = 'local-data-remains'; }
+  // The shared lists this device held, which are kept opened like the workspace.
+  try { await clearRecords(id); } catch { notice = 'local-data-remains'; }
   return notice;
 }
 

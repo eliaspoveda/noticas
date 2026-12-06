@@ -1,0 +1,225 @@
+// The contents of a shared list, and how two people's versions of one are brought together.
+//
+// A shared list is saved as one encrypted row (shared-list-crypto.js). Inside it is
+// `{ version, name, kind?, tasks, trash, at? }`: the list's name, whether it holds notes, its items in order, and
+// its own trash, the deletions everyone on the list can restore. Items are what a list in the workspace holds,
+// without reminders, which stay each person's own.
+//
+// Everything in a shared list was written by someone else who holds its key, so it is checked like an imported
+// file when it arrives (`readSharedList`), and a list that fails is shown as unavailable while the rest of the
+// board carries on.
+//
+// Between people nobody is asked to settle a clash. Each field of an item carries the time it was last changed,
+// in the item's `at`, set by the device that made the change (`stampSharedList`), and `mergeSharedList` follows
+// one fixed rule for every clash, so every device ends up with the same list:
+// - both changed the same field: the newer edit wins, by those times;
+// - one deleted an item, the other edited it: the edit wins and the item stays;
+// - one deleted a parent task, the other edited one of its subtasks: the subtask stays, as a task of its own;
+// - both moved or regrouped the same task: the newer move wins;
+// - both reordered the list: the order already saved stays, and items only this device has go beside their neighbours;
+// - both changed the trash: every deletion from both is kept, then trimmed as the trash trims itself;
+// - an item that doesn't fit the list's kind takes the list's form;
+// - the merged list would pass a limit: the oldest deletions give way first, and if that isn't enough the saved
+//   list stays as it is and what this device added is handed back (`overflow`);
+// - anything else that can't be combined: the saved list wins (`content` is null).
+import { fitToList, LIST_NAME_LIMIT, SHARED_LIST_VERSION, TRASH_LIMIT, trashExpired, validateList } from './model.js';
+import { InvalidSharedListError, MAX_SHARED_LIST_BYTES } from './shared-list-crypto.js';
+import { isNewerVersion, NewerWorkspaceError } from './workspace-backup.js';
+import { placeMissing } from './workspace-merge.js';
+
+const MAX_ITEMS = 500;
+const encoder = new TextEncoder();
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
+
+/** When a field of an item was last changed. An item's `at._` stands for every field without a time of its own. */
+const timeOf = (item, field) => item.at?.[field] ?? item.at?._ ?? 0;
+const fieldsOf = item => Object.keys(item).filter(field => field !== 'id' && field !== 'at');
+const edited = (item, original) => [...new Set([...fieldsOf(item), ...fieldsOf(original)])].some(field => !same(item[field], original[field]));
+
+/** Whether contents fit a shared list: its number of items and the size of its row. */
+export function sharedListFits(content) {
+  if (content.tasks.length > MAX_ITEMS) return false;
+  const text = JSON.stringify(content);
+  return text.length <= MAX_SHARED_LIST_BYTES && encoder.encode(text).byteLength <= MAX_SHARED_LIST_BYTES;
+}
+
+// Times as another device wrote them. A clock that runs ahead would win every clash until the real time caught
+// up with it, so a time later than now counts as now from the moment this device first sees it.
+function times(value, now) {
+  if (!isObject(value)) return undefined;
+  const at = {};
+  for (const [field, time] of Object.entries(value)) {
+    if (Number.isSafeInteger(time) && time >= 0) at[field] = Math.min(time, now);
+  }
+  return Object.keys(at).length ? at : undefined;
+}
+
+function readItem(value, now) {
+  if (!isObject(value) || typeof value.title !== 'string' || typeof value.details !== 'string') throw new InvalidSharedListError();
+  // A reminder is each person's own and is never kept in the shared list.
+  const { reminder, at: _, ...item } = value;
+  const at = times(value.at, now);
+  return at ? { ...item, at } : item;
+}
+
+/**
+ * Checks the contents of a shared list that have just been decrypted, and returns them ready to use: items take
+ * the list's form, times from a clock that runs ahead are capped, and the trash is trimmed as it trims itself.
+ * Throws InvalidSharedListError for contents that are not a list, and NewerWorkspaceError for a later format.
+ */
+export function readSharedList(value, now = Date.now()) {
+  if (!isObject(value)) throw new InvalidSharedListError();
+  if (isNewerVersion(value.version, SHARED_LIST_VERSION)) throw new NewerWorkspaceError();
+  if (value.version !== SHARED_LIST_VERSION || typeof value.name !== 'string' || !value.name.trim() || value.name.length > LIST_NAME_LIMIT
+    || (value.kind !== undefined && value.kind !== 'notes') || !Array.isArray(value.tasks) || !Array.isArray(value.trash)
+    || value.tasks.length > MAX_ITEMS) {
+    throw new InvalidSharedListError();
+  }
+  const tasks = value.tasks.map(item => readItem(item, now));
+  // An item that doesn't fit the list's kind, as an untitled note in a task list, takes the list's form.
+  fitToList({ kind: value.kind }, tasks, now);
+  const trash = value.trash.map(entry => {
+    if (!isObject(entry) || entry.kind !== 'task') throw new InvalidSharedListError();
+    /** @type {Record<string, any>} */
+    const read = { kind: 'task', entity: readItem(entry.entity, now), index: entry.index };
+    if (entry.children !== undefined) {
+      if (!Array.isArray(entry.children)) throw new InvalidSharedListError();
+      if (entry.children.length) read.children = entry.children.map(child => readItem(child, now));
+    }
+    if (entry.deleted !== undefined) read.deleted = entry.deleted;
+    return read;
+  }).filter(entry => !trashExpired(entry, now)).slice(-TRASH_LIMIT);
+  const list = { id: 'list', name: value.name, tasks, ...(value.kind && { kind: value.kind }) };
+  if (!validateList(list, trash)) throw new InvalidSharedListError();
+  const unknown = Object.fromEntries(Object.entries(value).filter(([field]) => !knownFields.has(field)));
+  const at = times(value.at, now);
+  const content = { ...unknown, version: SHARED_LIST_VERSION, name: value.name, tasks, trash, ...(value.kind && { kind: value.kind }), ...(at && { at }) };
+  if (!sharedListFits(content)) throw new InvalidSharedListError();
+  return content;
+}
+
+/**
+ * Marks what this device changed: each field of an item that differs from `previous` gets the time of the change,
+ * and an item that is new here, added, moved in or brought back from the trash, counts as changed all over. A
+ * time never goes back: an edit made on a clock that runs behind still counts as later than the one it replaced.
+ * Fields of the contents this Noticas doesn't know are carried over from `previous`.
+ */
+export function stampSharedList(previous, next, now = Date.now()) {
+  const before = new Map((previous?.tasks ?? []).map(item => [item.id, item]));
+  const tasks = next.tasks.map(({ at: _, ...item }) => {
+    const old = before.get(item.id);
+    if (!old) return { ...item, at: { _: now } };
+    let at = old.at;
+    for (const field of new Set([...fieldsOf(item), ...fieldsOf(old)])) {
+      if (!same(item[field], old[field])) at = { ...at, [field]: Math.max(now, timeOf(old, field) + 1) };
+    }
+    return at ? { ...item, at } : item;
+  });
+  const unknown = Object.fromEntries(Object.entries(previous ?? {}).filter(([field]) => !knownFields.has(field)));
+  const { at: _, ...content } = next;
+  let at = previous?.at;
+  if (previous && next.name !== previous.name) at = { ...at, name: Math.max(now, (previous.at?.name ?? 0) + 1) };
+  return { ...unknown, ...content, tasks, ...(at && { at }) };
+}
+
+// The later edit wins; equal times break the same way on every device.
+const newer = (mine, theirs, mineAt, theirsAt) => mineAt > theirsAt
+  || (mineAt === theirsAt && JSON.stringify(mine ?? null) > JSON.stringify(theirs ?? null));
+
+/**
+ * Combines this device's version of a shared list with the one saved in the cloud, given the saved version both
+ * started from (null when it is not known). Nobody is asked: see the rules at the top of this file.
+ * @returns {{ content: any, replaced?: { id: string, field: string, value: any }[], overflow?: any[] }}
+ * `replaced` lists the text this device changed that a newer edit replaced, so the person can be shown it.
+ */
+export function mergeSharedList(base, device, cloud, now = Date.now()) {
+  const live = content => new Map((content?.tasks ?? []).map(item => [item.id, item]));
+  const [original, local, remote] = [base, device, cloud].map(live);
+  const replaced = [];
+
+  function mergeItem(id, before, mine, theirs) {
+    const item = { id };
+    const born = theirs.at?._ ?? mine.at?._;
+    const at = born === undefined ? {} : { _: born };
+    for (const field of new Set([...fieldsOf(theirs), ...fieldsOf(mine)])) {
+      let from = theirs;
+      if (!same(mine[field], theirs[field]) && !(before && same(mine[field], before[field]))) {
+        if (before && same(theirs[field], before[field])) from = mine;
+        else if (newer(mine[field], theirs[field], timeOf(mine, field), timeOf(theirs, field))) from = mine;
+        else if (field === 'title' || field === 'details') replaced.push({ id, field, value: mine[field] });
+      }
+      if (from[field] !== undefined) item[field] = from[field];
+      const time = timeOf(from, field);
+      if (time !== (born ?? 0)) at[field] = time;
+    }
+    if (Object.keys(at).length) item.at = at;
+    return item;
+  }
+
+  const merged = new Map();
+  for (const id of new Set([...remote.keys(), ...local.keys()])) {
+    const before = original.get(id), mine = local.get(id), theirs = remote.get(id);
+    if (mine && theirs) merged.set(id, mergeItem(id, before, mine, theirs));
+    // Added on one side, or edited there while the other deleted it: the edit wins and the item stays.
+    else if (mine) { if (!before || edited(mine, before)) merged.set(id, { ...mine }); }
+    else if (!before || edited(theirs, before)) merged.set(id, { ...theirs });
+  }
+
+  const orders = [base, device, cloud].map(content => (content?.tasks ?? []).map(item => item.id).filter(id => merged.has(id)));
+  // Where both reordered the list, the order already saved stays; a reorder made on this device alone is kept.
+  // Either way, what only the other side has goes in beside the item it follows there.
+  const [before, mine, theirs] = orders;
+  const everywhere = new Set(before.filter(id => mine.includes(id) && theirs.includes(id)));
+  const moved = order => order.filter(id => everywhere.has(id)).some((id, index) => id !== before.filter(other => everywhere.has(other))[index]);
+  const order = moved(mine) && !moved(theirs) ? placeMissing(mine, theirs) : placeMissing(theirs, mine);
+  const tasks = order.map(id => merged.get(id));
+  // A subtask whose parent was deleted while it was edited stays as a task of its own.
+  for (const item of tasks) {
+    if (item.parentId !== undefined && !merged.has(item.parentId)) {
+      delete item.parentId;
+      if (item.at) {
+        const { parentId: _, ...at } = item.at;
+        item.at = at;
+      }
+    }
+  }
+  fitToList({ kind: cloud.kind }, tasks, now);
+
+  // Every deletion from both is kept. One that either side took out of the trash, by restoring it or by deleting
+  // it for good, stays out.
+  const deletions = content => new Map((content?.trash ?? []).map(entry => [entry.entity.id, entry]));
+  const [trashBefore, trashHere, trashThere] = [base, device, cloud].map(deletions);
+  const kept = [...trashThere].filter(([id]) => !base || !trashBefore.has(id) || trashHere.has(id)).map(([, entry]) => entry);
+  for (const [id, entry] of trashHere) if (!trashThere.has(id) && !trashBefore.has(id)) kept.push(entry);
+  const seen = new Set(merged.keys());
+  const trash = kept.map((entry, index) => ({ entry, index })).sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.index - b.index)
+    .flatMap(({ entry }) => {
+      // An item that stays in the list, or is already in an earlier deletion, is not kept twice.
+      if (seen.has(entry.entity.id) || trashExpired(entry, now)) return [];
+      seen.add(entry.entity.id);
+      const children = entry.children?.filter(child => !seen.has(child.id) && seen.add(child.id));
+      const { children: _, ...rest } = entry;
+      return [children?.length ? { ...rest, children } : rest];
+    }).slice(-TRASH_LIMIT);
+
+  let name = cloud.name, at = cloud.at;
+  if (device.name !== cloud.name && !(base && device.name === base.name)
+    && ((base && cloud.name === base.name) || newer(device.name, cloud.name, device.at?.name ?? 0, cloud.at?.name ?? 0))) {
+    name = device.name;
+    at = { ...at, name: device.at?.name ?? 0 };
+  }
+
+  const { at: _, ...rest } = cloud;
+  let content = { ...rest, name, tasks, trash, ...(at && { at }) };
+  // The oldest deletions give way first.
+  while (!sharedListFits(content) && content.trash.length) content = { ...content, trash: content.trash.slice(Math.ceil(content.trash.length / 4)) };
+  if (!sharedListFits(content)) {
+    // The saved list stays as it is, and what this device added is handed back for a list of the person's own.
+    return { content: cloud, overflow: device.tasks.filter(item => !original.has(item.id) && !remote.has(item.id)) };
+  }
+  const list = { id: 'list', name: content.name, tasks: content.tasks, ...(content.kind && { kind: content.kind }) };
+  if (!validateList(list, content.trash)) return { content: null };
+  return replaced.length ? { content, replaced } : { content };
+}

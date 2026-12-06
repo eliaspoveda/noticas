@@ -133,6 +133,9 @@ async function status(folder, io) {
     result.canSee = scope
       ? `Only these categories: ${workspace.workspace.categories.filter(category => scope.includes(category.id)).map(category => category.name).join(', ') || 'none that still exist'}. ${CHANGE_LIMIT}`
       : `The whole workspace. ${LIMIT}`;
+    if (workspace.sharedLists) {
+      result.sharedLists = `${workspace.sharedLists === 1 ? 'One list you share with other people is' : `${workspace.sharedLists} lists you share with other people are`} kept in sync here. Commands and AI agents don’t show or change shared lists.`;
+    }
     await workspace.close();
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
@@ -142,10 +145,10 @@ async function status(folder, io) {
 }
 
 // Saves a changed workspace, keeping a backup of the one it replaces.
-async function commit(folder, workspace, before, after, output) {
+async function commit(folder, workspace, before, after, output, options) {
   if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
   keepBackup(folder, before);
-  const saved = await workspace.save(after);
+  const saved = await workspace.save(after, options);
   if (saved === 'conflict') {
     throw new CommandError('The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.');
   }
@@ -223,7 +226,7 @@ function backupCommand(folder, argv, io) {
       }
     }
     const result = restored.pictures.size ? { restored: true, images: restored.pictures.size, uploaded } : { restored: true };
-    return commit(folder, workspace, workspace.workspace, restored.workspace, result);
+    return commit(folder, workspace, workspace.workspace, restored.workspace, result, { restoring: true });
   });
 }
 

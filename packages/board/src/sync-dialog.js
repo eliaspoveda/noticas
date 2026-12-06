@@ -39,8 +39,11 @@ function returnToPanel(dialog, control, restore) {
   };
 }
 
+// What a recovery copy is a copy of: one side of a choice between two workspaces, or a shared list.
+const recoveryName = ({ side, name }) => side === 'list' ? `Shared list “${name || 'List'}”` : side === 'cloud' ? 'Cloud copy' : 'Device copy';
+
 function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back }) {
-  const copy = recovery.side === 'cloud' ? 'Cloud copy' : 'Device copy';
+  const copy = recoveryName(recovery);
   const savedAt = new Date(recovery.savedAt).toLocaleString();
   open(compactDialogHTML('Remove recovery copy?', `
     <p class="dialog-description">${e(copy)} · ${e(savedAt)}</p>
@@ -52,9 +55,9 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
   cancel.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick = back;
   cancel.focus();
 
-  dialog.querySelector('#confirm-remove-recovery').onclick = () => {
+  dialog.querySelector('#confirm-remove-recovery').onclick = async () => {
     try {
-      sync.removeRecovery(recovery.id);
+      await sync.removeRecovery(recovery.id);
     } catch {
       const error = dialog.querySelector('[role="alert"]');
       error.hidden = false;
@@ -163,9 +166,9 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
   const recoveries = sync.recoveries();
   const content = recoveries.length ? `<section class="sync-recoveries" aria-label="${t.recoveryCopies}">
       <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} on the previous page. Backup files are plain text.</p>
-      ${recoveries.map(({ side, savedAt }, i) => `<div class="sync-copy"><div>
-        <strong>${side === 'cloud' ? 'Cloud copy' : 'Device copy'}</strong>
-        <small>${e(new Date(savedAt).toLocaleString())}</small></div>
+      ${recoveries.map((recovery, i) => `<div class="sync-copy"><div>
+        <strong>${e(recoveryName(recovery))}</strong>
+        <small>${e(new Date(recovery.savedAt).toLocaleString())}</small></div>
         <button type="button" class="text-button" data-recovery="${i}">Download</button>
         <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
       </div>`).join('')}

@@ -1,0 +1,71 @@
+// Sharing a list with other people, as the app shows it: whether sharing is turned on for this device, the Share
+// list page, and the words for what can go wrong. The lists themselves are core's shared-lists.js.
+import { copy as t, phrases as p, escapeHTML as e } from './text.js';
+import { button, compactDialogHTML } from './view.js';
+
+const FLAG = 'noticas.shared-lists';
+const read = () => { try { return localStorage.getItem(FLAG); } catch { return null; } };
+
+/**
+ * Shared lists are being tested and are off unless turned on for this device: open Noticas once with
+ * `?shared-lists=on` in the address (`=off` turns them off again), or press the version in About five times.
+ * With them off nobody is offered sharing, and nothing asks the server about shared lists; a list that was
+ * shared while they were on keeps working.
+ */
+export const sharingEnabled = () => read() === 'on';
+export function setSharing(on) {
+  try {
+    if (on) localStorage.setItem(FLAG, 'on');
+    else localStorage.removeItem(FLAG);
+  } catch { /* It stays as it was. */ }
+  return sharingEnabled();
+}
+
+// The address can carry the switch, so a browser needs no hidden gesture. It is taken out of the address again.
+try {
+  const url = new URL(location.href);
+  const choice = url.searchParams.get('shared-lists');
+  if (choice !== null) {
+    setSharing(choice === 'on');
+    url.searchParams.delete('shared-lists');
+    history.replaceState(history.state, '', url);
+  }
+} catch { /* Without an address to read, the switch stays as it was. */ }
+
+/** What to tell the person when sharing fails. `error` is core's SharedListError, or anything else thrown. */
+export function sharingError(error) {
+  return t.sharingErrors[error?.code] ?? t.sharingErrors.failed;
+}
+
+const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, unknown: '' };
+
+/**
+ * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
+ * while they are being read; `owner` says whether this account owns the list.
+ */
+export function shareDialogHTML({ list, shared, owner, people, from }) {
+  const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
+      ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
+    : people.length ? people.map(person => `<li class="share-person"><span>${e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small></li>`).join('')
+    : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
+    </ul>`;
+  const invite = shared && !owner ? '' : `<label class="share-invite"><span>${t.shareEmailLabel}</span>
+      <input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">
+    </label>
+    <p class="dialog-description">${t.shareAddressesNote}</p>`;
+  const body = `${shared && !owner ? `<p class="dialog-description">${e(from ? p.sharedBy(from) : t.sharedWithYou)}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
+    ${peopleList}${invite}
+    <p role="alert" class="danger-text share-error" hidden></p>`;
+  const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
+    : `${shared ? `<button type="button" class="text-button danger-text share-delete" id="share-delete">${t.shareDeleteForEveryone}</button>` : ''}
+      ${button('dialog.close', shared ? t.done : t.cancel, null, 'secondary-button')}
+      <button type="submit" class="primary-button" id="share-submit">${shared ? t.shareInvite : t.shareButton}</button>`;
+  return compactDialogHTML(shared ? p.shareTitleShared(list.name) : t.shareTitle, body, actions, { form: !(shared && !owner) });
+}
+
+/** Asks before a shared list is deleted for everyone on it. */
+export function shareDeleteHTML(list) {
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
+    <button type="button" class="danger-button" id="confirm-share-delete">${t.shareDeleteConfirm}</button>`;
+  return compactDialogHTML(t.shareDeleteTitle, `<p class="dialog-description">${e(p.shareDeleteScope(list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+}

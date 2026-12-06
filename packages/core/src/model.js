@@ -2,6 +2,8 @@
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { isReminder, nextReminder, reminderValue } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
+import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
+import { isAccountPublicKey } from './workspace-crypto.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -221,7 +223,7 @@ function toTask(item) {
 }
 
 // Items take the form of the list they land in.
-function fitToList(list, items, now) {
+export function fitToList(list, items, now) {
   for (const item of items) {
     if (isNotesList(list)) toNote(item, now);
     else toTask(item);
@@ -233,6 +235,89 @@ function setListKind(list, kind, now) {
   else delete list.kind;
   fitToList(list, list.tasks, now);
 }
+
+// A list shared with other people. Its items and its deletions are kept in a shared list of their own, one
+// encrypted row that everyone on the list reads and saves (shared-list.js), and the workspace holds a pointer:
+// the list with a `sharedId`, no items, and under `shared` what this account pinned when the list reached it,
+// the owner's account and signing key and the highest key epoch accepted. A pointer keeps the list's place among
+// the person's own categories and lists, its last known name, and their own reminders for its tasks by task ID.
+//
+// The board the apps work on is the workspace with every pointer filled in from its shared list: the list's
+// items sit in `tasks` like any other list's, and its deletions in the trash, marked `shared` with the list's
+// `sharedId`. Everything here that changes a workspace therefore works on shared lists too, and `splitBoard`
+// takes the result apart again: what goes into the workspace, and what goes into each shared list.
+const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+export const isSharedList = list => typeof list?.sharedId === 'string';
+/** The newest shape of a shared list's contents this Noticas reads. */
+export const SHARED_LIST_VERSION = 1;
+export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right now.';
+
+// A reminder on a shared task is one person's own alert: it never repeats, since completing a repeating task
+// makes the next one for everybody.
+const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
+
+const withoutReminder = ({ reminder, ...task }) => task;
+
+/** What a shared list on the board holds for everyone on it, as it is saved in the shared list itself. */
+export function sharedListContent(list, trash) {
+  /** @type {Record<string, any>} */
+  const content = {
+    version: SHARED_LIST_VERSION, name: list.name,
+    tasks: list.tasks.map(withoutReminder),
+    // A reminder is the person's own, also on a task they deleted.
+    trash: trash.filter(entry => entry.shared === list.sharedId).map(({ categoryId, listId, shared, ...entry }) => ({
+      ...entry, entity: withoutReminder(entry.entity), ...(entry.children && { children: entry.children.map(withoutReminder) }),
+    })),
+  };
+  if (list.kind) content.kind = list.kind;
+  if (list.at) content.at = list.at;
+  return content;
+}
+
+/** A pointer filled in with its shared list's contents, as the board shows it. `pointer` is the workspace's. */
+export function fillSharedList(pointer, content) {
+  const { reminders = {}, ...list } = pointer;
+  /** @type {Record<string, any>} */
+  const filled = {
+    ...list, name: content.name,
+    tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done && content.kind !== 'notes'
+      ? { ...task, reminder: reminders[task.id] } : task),
+  };
+  if (content.kind) filled.kind = content.kind;
+  else delete filled.kind;
+  if (content.at) filled.at = content.at;
+  delete filled.unavailable;
+  return filled;
+}
+
+/**
+ * Takes a board apart: the workspace as it is saved, with each shared list reduced to its pointer, and the
+ * contents of each shared list by `sharedId`. A list the board couldn't show (`unavailable`) has no contents here
+ * and keeps its pointer as it was.
+ * @returns {{ workspace: any, lists: Map<string, any> }}
+ */
+export function splitBoard(board) {
+  const lists = new Map();
+  const categories = board.categories.map(category => !category.lists.some(isSharedList) ? category : {
+    ...category,
+    lists: category.lists.map(list => {
+      if (!isSharedList(list)) return list;
+      const { at, unavailable, tasks, ...pointer } = list;
+      pointer.tasks = [];
+      if (unavailable) return pointer;
+      lists.set(list.sharedId, sharedListContent(list, board.trash));
+      const reminders = Object.fromEntries(tasks.filter(task => task.reminder && !task.done).map(task => [task.id, ownReminder(task.reminder)]));
+      if (Object.keys(reminders).length) pointer.reminders = reminders;
+      else delete pointer.reminders;
+      return pointer;
+    }),
+  });
+  if (!lists.size && !board.trash.some(entry => entry.shared) && categories.every((category, index) => category === board.categories[index])) {
+    return { workspace: board, lists };
+  }
+  return { workspace: stampVersion({ ...board, categories, trash: board.trash.filter(entry => !entry.shared) }), lists };
+}
+
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 40;
 // As long as Google Tasks allows, so every title moved from there fits whole.
@@ -264,6 +349,8 @@ export function workspaceCountError(workspace) {
     for (const list of lists) {
       if (!Array.isArray(list?.tasks)) continue;
       if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.`;
+      // A shared list's items are not in the workspace, so they don't count toward its total.
+      if (isSharedList(list)) continue;
       tasks += list.tasks.length;
       if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`;
     }
@@ -271,10 +358,19 @@ export function workspaceCountError(workspace) {
   return '';
 }
 
+// On a board, the workspace and each shared list are saved apart, so each has its own size limit. An error for a
+// shared list names it in `shared`.
 export function assertWorkspaceLimits(workspace) {
   const message = workspaceCountError(workspace);
   if (message) throw new WorkspaceLimitError(message);
-  encodeWorkspaceData(serializeBackup(workspace));
+  const { workspace: personal, lists } = splitBoard(workspace);
+  encodeWorkspaceData(serializeBackup(personal));
+  for (const [id, content] of lists) {
+    const text = JSON.stringify(content);
+    if (text.length > MAX_SHARED_LIST_BYTES || encoder.encode(text).byteLength > MAX_SHARED_LIST_BYTES) {
+      throw Object.assign(new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR), { shared: id });
+    }
+  }
 }
 
 /**
@@ -283,21 +379,35 @@ export function assertWorkspaceLimits(workspace) {
  * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped.
  */
 export function fitWorkspaceLimits(workspace, now = Date.now()) {
-  const kept = workspace.trash.filter(entry => !trashExpired(entry, now)).slice(-TRASH_LIMIT);
+  // The workspace and each shared list keep their own trash, each with its own limits.
+  const counts = new Map();
+  for (const entry of workspace.trash) counts.set(entry.shared, (counts.get(entry.shared) ?? 0) + 1);
+  const kept = workspace.trash.filter(entry => {
+    const later = counts.get(entry.shared) - 1;
+    counts.set(entry.shared, later);
+    return !trashExpired(entry, now) && later < TRASH_LIMIT;
+  });
   if (kept.length !== workspace.trash.length) workspace.trash = kept;
   for (;;) {
+    let shared;
     try { return assertWorkspaceLimits(workspace); }
     catch (error) {
-      if (!(error instanceof WorkspaceLimitError) || error.message !== WORKSPACE_SIZE_ERROR || !workspace.trash.length) throw error;
+      const size = error instanceof WorkspaceLimitError && [WORKSPACE_SIZE_ERROR, SHARED_LIST_SIZE_ERROR].includes(error.message);
+      shared = /** @type {any} */ (error).shared;
+      if (!size || !workspace.trash.some(entry => entry.shared === shared)) throw error;
     }
-    // Measuring the whole workspace again for each entry would be slow, so drop as many as the excess suggests,
-    // then measure again.
-    let excess = encoder.encode(serializeBackup(workspace)).byteLength - MAX_WORKSPACE_BYTES, dropped = 0;
-    while (dropped < workspace.trash.length && (dropped === 0 || excess > 0)) {
-      excess -= encoder.encode(JSON.stringify(workspace.trash[dropped])).byteLength + 1;
-      dropped++;
+    // Measuring it all again for each entry would be slow, so drop as many as the excess suggests, then measure again.
+    const { workspace: personal, lists } = splitBoard(workspace);
+    let excess = shared === undefined ? encoder.encode(serializeBackup(personal)).byteLength - MAX_WORKSPACE_BYTES
+      : encoder.encode(JSON.stringify(lists.get(shared))).byteLength - MAX_SHARED_LIST_BYTES;
+    const dropped = new Set();
+    for (const entry of workspace.trash) {
+      if (entry.shared !== shared) continue;
+      if (dropped.size && excess <= 0) break;
+      excess -= encoder.encode(JSON.stringify(entry)).byteLength + 1;
+      dropped.add(entry);
     }
-    workspace.trash = workspace.trash.slice(dropped);
+    workspace.trash = workspace.trash.filter(entry => !dropped.has(entry));
   }
 }
 
@@ -306,8 +416,13 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 2 added images. A version that came before them would refuse a note that is only an image as damaged, and
 // would show the others without their images, so a workspace says it is version 2 while it holds any image and
 // version 1 otherwise: only a workspace with images asks an older Noticas to update. Nothing saved needs converting.
-export const WORKSPACE_VERSION = 2;
-const versionOf = workspace => hasImages(workspace) ? 2 : 1;
+//
+// Version 3 added shared lists. A version that came before them would show a pointer as an empty list of the
+// person's own and let it be filled, renamed and deleted, so a workspace says it is version 3 while it holds a
+// pointer: only an account with a shared list asks an older Noticas to update.
+export const WORKSPACE_VERSION = 3;
+const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
+const versionOf = workspace => hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -421,6 +536,17 @@ export function transition(current, action) {
     return index;
   }
 
+  // A shared list the board can't show has no items here to change, and nothing may be put into it.
+  const destination = action.toListId === undefined ? null
+    : categories.find(c => c.id === (action.toCategoryId || category?.id))?.lists.find(c => c.id === action.toListId);
+  if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(kind|restore|rename|delete-completed)$/.test(action.type)) {
+    throw new Error(SHARED_LIST_UNAVAILABLE);
+  }
+  const deletedEntry = action.type === 'undo' && (action.deletedId === undefined ? trash.at(-1) : trash.find(entry => entry.entity.id === action.deletedId));
+  if (deletedEntry?.shared && categories.some(c => c.lists.some(peer => peer.sharedId === deletedEntry.shared && peer.unavailable))) {
+    throw new Error(SHARED_LIST_UNAVAILABLE);
+  }
+
   switch (action.type) {
     case 'category.add': {
       const id = action.id || uid();
@@ -448,6 +574,8 @@ export function transition(current, action) {
     case 'category.move': if (category) move(categories, category, action.index); break;
     case 'category.delete': {
       if (!category) break;
+      // A shared list is not this person's alone to delete, and would not come back with the category.
+      if (category.lists.some(isSharedList)) throw new Error('Move this category’s shared lists to another category first.');
       const index = remove('category', categories, category);
       if (state.selectedId === category.id) state.selectedId = (categories[index] ?? categories.at(-1))?.id ?? null;
       break;
@@ -459,10 +587,11 @@ export function transition(current, action) {
       category.lists.push(added);
       break;
     }
-    case 'list.kind': if (list && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
+    // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
+    case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {
       // Undo for a change of kind puts the list's items back as they were.
-      if (!list || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
+      if (!list || isSharedList(list) || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
       if (action.kind === 'notes') list.kind = 'notes';
       else delete list.kind;
       list.tasks = structuredClone(action.tasks);
@@ -471,7 +600,21 @@ export function transition(current, action) {
     }
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
     case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
-    case 'list.delete': if (list) remove('list', category.lists, list, { categoryId: category.id }); break;
+    case 'list.delete': {
+      if (!list) break;
+      // A shared list leaves the board through `list.unpin`, once whoever asked has dealt with the shared list itself.
+      if (isSharedList(list)) throw new Error('A shared list can’t be moved to the trash.');
+      remove('list', category.lists, list, { categoryId: category.id });
+      break;
+    }
+    // Takes a shared list off this person's board: its pointer goes, with their reminders for its tasks. The shared
+    // list itself is untouched, and its deletions stay in it.
+    case 'list.unpin': {
+      if (!list || !isSharedList(list)) break;
+      category.lists.splice(category.lists.indexOf(list), 1);
+      state.trash = trash.filter(entry => entry.shared !== list.sharedId);
+      break;
+    }
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
     case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
@@ -579,7 +722,10 @@ export function transition(current, action) {
       // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
       const children = taskChildren(list.tasks, item.id);
       list.tasks = list.tasks.filter(task => !children.includes(task));
-      remove('task', list.tasks, item, { categoryId: category.id, listId: list.id, ...(children.length && { children }) });
+      // What is deleted from a shared list goes to that list's own trash.
+      remove('task', list.tasks, item, {
+        categoryId: category.id, listId: list.id, ...(children.length && { children }), ...(isSharedList(list) && { shared: list.sharedId }),
+      });
       break;
     }
     case 'task.move': {
@@ -652,9 +798,13 @@ export function transition(current, action) {
       // Deletes for good: one deletion with what was deleted inside it, or with no deletedId the whole trash.
       // Deletions that could only come back into a purged list or category go with it.
       if (action.deletedId === undefined) {
-        trash.length = 0;
+        // A shared list's deletions are everyone's; only the lists named in `owned` have theirs deleted for good.
+        state.trash = trash.filter(entry => entry.shared && !action.owned?.includes(entry.shared));
         break;
       }
+      // One deletion from a shared list goes for good only for that list's owner.
+      const named = trash.find(entry => entry.entity.id === action.deletedId);
+      if (named?.shared && !action.owned?.includes(named.shared)) break;
       const purged = new Set();
       const gone = new Set([action.deletedId]);
       for (let grew = true; grew;) {
@@ -685,6 +835,13 @@ export function transition(current, action) {
     case 'haptics': state.haptics = Boolean(action.enabled); break;
     default: throw new Error(`Unknown action: ${action.type}`);
   }
+  // An item that has landed in a shared list keeps the person's reminder as their own alert, without a repeat.
+  for (const peerCategory of state.categories) {
+    for (const peer of peerCategory.lists) {
+      if (!isSharedList(peer)) continue;
+      for (const task of peer.tasks) if (task.reminder?.repeat || task.reminder?.next) task.reminder = ownReminder(task.reminder);
+    }
+  }
   fitWorkspaceLimits(state, now);
   return stampVersion(state);
 }
@@ -702,14 +859,39 @@ export function validateState(s) {
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
     && (t.reminder === undefined || isReminder(t.reminder));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'));
+  // A pointer to a shared list names it and holds what was pinned for it; see isSharedList.
+  const pointerOk = c => typeof c.sharedId === 'string' && uuidPattern.test(c.sharedId) && !!c.shared && typeof c.shared === 'object'
+    && typeof c.shared.owner === 'string' && uuidPattern.test(c.shared.owner) && isAccountPublicKey(c.shared.signingKey)
+    && Number.isSafeInteger(c.shared.epoch) && c.shared.epoch >= 1 && c.shared.epoch <= MAX_LIST_EPOCH
+    && (c.shared.members === undefined || Array.isArray(c.shared.members))
+    && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
+      && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+    && (c.sharedId === undefined || pointerOk(c));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
-  if (!s || ![1, WORKSPACE_VERSION].includes(s.version) || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
-  if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || s.trash.length > TRASH_LIMIT) return false;
+  if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
+  if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash)) return false;
+  // The workspace's deletions and each shared list's are counted apart.
+  const deletions = new Map();
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0 || !stamp(t.deleted)) return false;
+    if (t.shared !== undefined && (typeof t.shared !== 'string' || t.kind !== 'task')) return false;
+    deletions.set(t.shared, (deletions.get(t.shared) ?? 0) + 1);
+    if (deletions.get(t.shared) > TRASH_LIMIT) return false;
     if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity, true) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'
       || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
+}
+
+/**
+ * Whether a list and its deletions are valid on their own, as a shared list's contents are checked when they
+ * arrive: by the rules every list follows, with IDs that are distinct within the list.
+ */
+export function validateList(list, trash = []) {
+  const category = uid();
+  return validateState({
+    version: 1, selectedId: null, haptics: true, categories: [{ id: category, name: 'Shared', lists: [list] }],
+    trash: trash.map(entry => ({ ...entry, categoryId: category, listId: list.id })),
+  });
 }

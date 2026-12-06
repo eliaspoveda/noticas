@@ -532,6 +532,7 @@ export function showTaskScreen({
   reminderButton.addEventListener('click', () => {
     showReminderPicker({
       trigger: reminderButton, title: title.value.trim() || saved.title || t.newTask, reminder, hint: reminderHint, save: setReminder,
+      repeats: !list?.sharedId,
     });
   }, { signal });
   removeReminder.addEventListener('click', () => {

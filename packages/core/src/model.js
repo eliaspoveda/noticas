@@ -778,6 +778,21 @@ export function transition(current, action) {
       const parentList = parentCategory?.lists.find(c => c.id === entry.listId);
       const items = entry.kind === 'category' ? categories : entry.kind === 'list' ? parentCategory?.lists : parentList?.tasks;
       if (!items) throw new Error('Restore the containing category or list first.');
+      if (entry.replaced) {
+        // A text that lost a clash in a shared list goes back into the item it was the text of, in place of the
+        // text that is there now. `values` gives other text to put there instead, as when both are kept.
+        const live = parentList.tasks.find(task => task.id === entry.replaced.id);
+        if (live) {
+          const given = action.values ?? { [entry.replaced.field]: entry.entity[entry.replaced.field] };
+          const text = { title: live.title, details: live.details, ...(typeof given.title === 'string' && { title: given.title }), ...(typeof given.details === 'string' && { details: given.details }) };
+          const value = isNotesList(parentList) ? noteValue(text, Boolean(live.images?.length)) : taskValue(text);
+          if (value.title !== live.title || value.details !== live.details) Object.assign(live, value, isNotesList(parentList) ? { edited: now } : {});
+          trash.splice(entryIndex, 1);
+          break;
+        }
+        // The item is gone: the text comes back as an item of its own.
+        delete entry.replaced;
+      }
       let index = entry.index;
       // A deleted parent task comes back with its child tasks right after it.
       const restored = [entry.entity, ...(entry.kind === 'task' ? entry.children ?? [] : [])];
@@ -876,6 +891,8 @@ export function validateState(s) {
   for (const t of s.trash) {
     if (!t || !Number.isInteger(t.index) || t.index < 0 || !stamp(t.deleted)) return false;
     if (t.shared !== undefined && (typeof t.shared !== 'string' || t.kind !== 'task')) return false;
+    // A replaced text names the item and the field it was the text of.
+    if (t.replaced !== undefined && (t.kind !== 'task' || typeof t.replaced?.id !== 'string' || !['title', 'details'].includes(t.replaced.field))) return false;
     deletions.set(t.shared, (deletions.get(t.shared) ?? 0) + 1);
     if (deletions.get(t.shared) > TRASH_LIMIT) return false;
     if (t.kind === 'category' ? !catOk(t.entity) : t.kind === 'list' ? !listOk(t.entity) || typeof t.categoryId !== 'string' : t.kind === 'task' ? !taskOk(t.entity, true) || typeof t.categoryId !== 'string' || typeof t.listId !== 'string'

@@ -27,6 +27,9 @@ function blockedReason(state, entry) {
   return container ? p.restoreFirst(container.entity.name) : t.trashContainerGone;
 }
 
+// A replaced text is named by the text itself, its first line when it is long.
+const replacedName = entry => String(entry.entity[entry.replaced.field] ?? '').trim().split('\n')[0].slice(0, 120) || itemName(entry.entity);
+
 export function trashEntryDetails(state, entry) {
   const blocked = blockedReason(state, entry);
   const categoryName = allCategories(state).find(category => category.id === entry.categoryId)?.name;
@@ -44,9 +47,10 @@ export function trashEntryDetails(state, entry) {
   const list = allLists(state).find(list => list.id === entry.listId);
   const note = isNotesList(list) || (!entry.entity.title && Boolean(entry.entity.details));
   const subtasks = entry.children?.length ? p.subtaskCount(entry.children.length) : '';
-  // A deletion from a shared list is shown under that list's name, and marked as everyone's.
+  // A deletion from a shared list is shown under that list's name, and marked as everyone's. A text that lost
+  // to a newer edit there is shown as what it is: restoring it puts it back into its task or note.
   return {
-    kind: note ? t.trashNote : t.trashTask, name: itemName(entry.entity), blocked,
+    kind: entry.replaced ? t.trashReplaced : note ? t.trashNote : t.trashTask, name: entry.replaced ? replacedName(entry) : itemName(entry.entity), blocked,
     where: [[categoryName, list?.name].filter(Boolean).join(' › '), entry.shared ? t.trashShared : '', subtasks].filter(Boolean).join(' · '),
   };
 }

@@ -7,6 +7,7 @@ function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
   return `<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
+    ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', description) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
 

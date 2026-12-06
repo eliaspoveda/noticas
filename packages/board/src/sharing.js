@@ -69,3 +69,29 @@ export function shareDeleteHTML(list) {
     <button type="button" class="danger-button" id="confirm-share-delete">${t.shareDeleteConfirm}</button>`;
   return compactDialogHTML(t.shareDeleteTitle, `<p class="dialog-description">${e(p.shareDeleteScope(list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
+
+/**
+ * The review of text this person and someone else on a shared list changed without having seen the other's
+ * change. Each of `items` is one clash: the item's name, the field, both texts, which of them is in the list now
+ * (`kept`), and under `both` the two put together, left out when they wouldn't fit.
+ */
+export function clashReviewHTML(items) {
+  const fields = items.map(({ name, field, mine, theirs, kept, both }, i) => {
+    const group = `clash-${i}`;
+    const option = (side, label, value) => `<label><span><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}> ${label}</span>
+        <span class="sync-change-value">${e(value || t.clashEmpty)}</span></label>`;
+    const combine = both === undefined ? '' : field === 'details'
+      ? `<label class="sync-combine"><input type="radio" name="${group}" value="both"> ${t.clashBoth}</label>
+        <textarea name="${group}-text" aria-label="${e(p.clashBothLabel(name))}" maxlength="10000" rows="6" disabled hidden>${e(both)}</textarea>`
+      : `<label class="sync-combine"><input type="radio" name="${group}" value="both"> ${t.clashBothTitle}</label>`;
+    return `<fieldset class="sync-change">
+      <legend>${e(name)} · ${field === 'title' ? t.clashTitle : t.clashDetails}</legend>
+      <div class="sync-change-options">${option('mine', t.clashYours, mine)}${option('theirs', t.clashTheirs, theirs)}</div>
+      ${combine}
+    </fieldset>`;
+  }).join('');
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="submit" class="primary-button">${t.clashApply}</button>`;
+  return compactDialogHTML(t.reviewChanges, `<p class="dialog-description">${t.clashIntro}</p>${fields}
+    <p role="alert" class="danger-text share-error" hidden></p>`, actions, { wide: true, form: true });
+}

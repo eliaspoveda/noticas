@@ -344,6 +344,7 @@ export function createSharedLists({
           say({ kind: 'emptied', sharedId, name: change.previous.name, kept: keepRecovery(change.previous.name, change.previous) });
         }
         settle(sharedId, change);
+        ownReplaced(sharedId, change);
         dropReminders(sharedId, change.previous, change.content);
         tell();
       },
@@ -592,6 +593,49 @@ export function createSharedLists({
     } catch { return false; }
   }
 
+  // The text this device wrote into shared lists lately, by a short mark of each, so it knows its own when
+  // someone else's device reports having replaced it unseen. Kept on the device, beside the workspace.
+  const OWN_TEXTS = 60;
+  const markOf = text => {
+    let mark = 2166136261;
+    for (let index = 0; index < text.length; index++) mark = Math.imul(mark ^ text.charCodeAt(index), 16777619);
+    return `${text.length.toString(36)}.${(mark >>> 0).toString(36)}`;
+  };
+  const readTexts = () => {
+    const noted = sync.readNote('texts');
+    return Array.isArray(noted) ? noted.filter(text => text && typeof text.list === 'string' && typeof text.id === 'string') : [];
+  };
+  function rememberTexts(sharedId, previous, stamped) {
+    const before = new Map((previous?.tasks ?? []).map(item => [item.id, item]));
+    const written = [];
+    for (const item of stamped.tasks) {
+      const old = before.get(item.id);
+      if (!old) continue;
+      for (const field of ['title', 'details']) {
+        if (old[field] !== item[field] && item[field]?.trim()) written.push({ list: sharedId, id: item.id, field, mark: markOf(item[field]) });
+      }
+    }
+    if (!written.length) return;
+    const again = text => written.some(other => other.list === text.list && other.id === text.id && other.field === text.field);
+    sync.writeNote('texts', [...readTexts().filter(text => !again(text)), ...written].slice(-OWN_TEXTS));
+  }
+  // A replaced text that has just arrived and is this device's own: another person's device found the clash,
+  // so this person is told where their text went.
+  function ownReplaced(sharedId, { content, previous, notes }) {
+    const texts = readTexts();
+    if (!content || !texts.some(text => text.list === sharedId)) return;
+    const had = new Set((previous?.trash ?? []).map(entry => entry.entity.id));
+    const own = entry => text => text.list === sharedId && text.id === entry.replaced.id && text.field === entry.replaced.field
+      && text.mark === markOf(String(entry.entity[entry.replaced.field] ?? ''));
+    const arrived = content.trash.filter(entry => entry.replaced && !had.has(entry.entity.id) && texts.some(own(entry)));
+    if (!arrived.length) return;
+    sync.writeNote('texts', texts.filter(text => !arrived.some(entry => own(entry)(text))));
+    // A clash this device found itself has been said already.
+    const said = new Set((notes?.clashes ?? []).map(clash => clash.entry));
+    const told = arrived.filter(entry => !said.has(entry.entity.id));
+    if (told.length) say({ kind: 'replaced', sharedId, name: content.name, entry: told[0].entity.id, count: told.length });
+  }
+
   /**
    * What a merge left out of a shared list is not dropped without a word.
    * @param {string} sharedId
@@ -600,7 +644,8 @@ export function createSharedLists({
   function settle(sharedId, { notes, lost }) {
     const pointer = pointerOf(sync.workspace, sharedId);
     const name = lists.get(sharedId)?.container.content?.name ?? pointer?.name ?? '';
-    if (notes?.replaced?.length) say({ kind: 'replaced', sharedId, name, replaced: notes.replaced });
+    // This device and someone else changed the same text unseen: its person is the one asked which to keep.
+    if (notes?.clashes?.length) say({ kind: 'clash', sharedId, name, clashes: notes.clashes });
     if (notes?.overflow?.length) {
       // The list had no room for what this device added: it goes into a personal list next to it.
       const items = notes.overflow.map(({ at, ...item }) => item);
@@ -772,6 +817,7 @@ export function createSharedLists({
       if (!entry?.shown || !pointerOf(workspace, sharedId)) continue;
       const stamped = stampSharedList(entry.shown, content, now());
       if (same(stamped, entry.shown)) continue;
+      rememberTexts(sharedId, entry.shown, stamped);
       const latest = entry.container.content;
       if (latest === entry.shown) {
         entry.container.save(stamped);

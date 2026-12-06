@@ -336,8 +336,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function reviewCloud(workspace, revision, generation) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
-    // An interrupted write may have reached the cloud before a later revision replaced it.
-    const canMerge = !older && record.base && !record.sent;
+    // An upload that was sent and never answered may or may not be under the cloud's copy, and nothing tells which.
+    // Merging from the base it was made on is right if it never arrived, and if it did, both sides hold what it
+    // changed, which merges as the same change made twice. The cost: something it added and another device has
+    // since deleted comes back.
+    const canMerge = !older && record.base;
     const merge = canMerge ? combine(record.base.workspace, record.workspace, workspace) : {};
     if (merge.workspace) return merge.workspace;
     conflict = {

@@ -220,3 +220,61 @@ test('sync reports each upload this device made, and the revision it matches', a
   assert.equal(uploads.length, 1);
   assert.equal(device.syncedRevision, cloud.row.revision);
 });
+
+// The record a device is left with when it sent an upload and never heard back.
+const interrupted = (start, workspace, edited = workspace) => {
+  const sent = crypto.randomUUID();
+  return {
+    workspace: edited, revision: start.revision, generation: 1, sent, pending: edited === workspace ? sent : crypto.randomUUID(),
+    base: { revision: start.revision, workspace: exampleWorkspace() },
+  };
+};
+
+test('an upload that was interrupted merges with what another device saved since, without asking', async t => {
+  await t.test('when the upload arrived and the other device saved on top of it', async t => {
+    const { key, cloud, open, waitForCloud } = await setup(t);
+    const start = await cloud.write(exampleWorkspace());
+    const sent = add(exampleWorkspace(), 'phone');
+    await cloud.write(sent);
+    await cloud.write(add(sent, 'laptop'));
+    const device = await open(interrupted(start, sent));
+    await waitForCloud(device);
+    assert.equal(device.conflict, null);
+    assert.deepEqual(taskIds(device.workspace), new Set(['draft', 'review', 'phone', 'laptop']));
+    assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+  });
+
+  await t.test('when the upload never arrived', async t => {
+    const { key, cloud, open, waitForCloud } = await setup(t);
+    const start = await cloud.write(exampleWorkspace());
+    await cloud.write(add(exampleWorkspace(), 'laptop'));
+    const device = await open(interrupted(start, add(exampleWorkspace(), 'phone')));
+    await waitForCloud(device);
+    assert.equal(device.conflict, null);
+    assert.deepEqual(taskIds(device.workspace), new Set(['draft', 'review', 'phone', 'laptop']));
+    assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+  });
+
+  await t.test('when the device was edited again after the upload was sent', async t => {
+    const { key, cloud, open, waitForCloud } = await setup(t);
+    const start = await cloud.write(exampleWorkspace());
+    const sent = add(exampleWorkspace(), 'phone');
+    await cloud.write(sent);
+    await cloud.write(add(sent, 'laptop'));
+    const device = await open(interrupted(start, sent, add(sent, 'evening')));
+    await waitForCloud(device);
+    assert.equal(device.conflict, null);
+    assert.deepEqual(taskIds(device.workspace), new Set(['draft', 'review', 'phone', 'laptop', 'evening']));
+    assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+  });
+
+  await t.test('and still asks about a field both devices changed', async t => {
+    const { cloud, open, waitFor } = await setup(t);
+    const start = await cloud.write(exampleWorkspace());
+    const rename = (workspace, title) => transition(workspace, { type: 'task.edit', listId: 'today', taskId: 'draft', title, details: '' });
+    await cloud.write(rename(exampleWorkspace(), 'Laptop title'));
+    const device = await open(interrupted(start, rename(exampleWorkspace(), 'Phone title')));
+    await waitFor(device, 'conflict');
+    assert.deepEqual(device.conflict.issues.map(issue => issue.field), ['Title']);
+  });
+});

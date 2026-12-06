@@ -359,7 +359,6 @@ export const copy = {
   clashTitle: 'Title', clashDetails: 'Details', clashEmpty: 'Empty', clashShown: 'in the list now', trashReplaced: 'Replaced text',
   clashIntro: 'You and someone else on this list changed the same text before either of you had seen the other’s change. Choose what to keep. Until you do, the text that is not in the list waits in Recently deleted.',
   clashSettled: 'These changes have already been settled.',
-  sharingOn: 'Shared lists are on for this device. They are still being tested.', sharingOff: 'Shared lists are off for this device.',
   // The link in an invite email that stops further ones.
   inviteStopTitle: 'Stop invite emails?', inviteStopConfirm: 'Stop emails',
   inviteStopScope: 'The address this link was sent to will get no more emails from Noticas when someone invites it to a list. Nobody is told.',

@@ -212,13 +212,16 @@ test('a personal task with the ID of a shared one gets an ID of its own, the sam
   assert.ok(validateState(his.board));
   assert.deepEqual(his.list('Groceries').tasks.map(item => item.id), ['milk']);
   assert.deepEqual(his.board.categories[0].lists[0].tasks.map(item => [item.id, item.parentId]), [['milk-1', undefined], ['sub', 'milk-1']]);
-  // The new ID is saved with the next change, and another device arrives at the same one meanwhile.
+  // Another device arrives at the same ID, and the reminders of both name the task by it.
   const second = await device(t, server, sam);
   await his.round();
   await second.round();
   assert.deepEqual(second.board.categories[0].lists[0].tasks.map(item => item.id), ['milk-1', 'sub']);
+  assert.deepEqual(his.shared.peek().categories[0].lists[0].tasks.map(item => item.id), ['milk-1', 'sub']);
+  // The new ID is the board's alone: a change is saved under the ID the workspace has for the task.
   his.act({ type: 'task.toggle', categoryId: category, listId: own, taskId: 'milk-1' });
-  assert.deepEqual(his.sync.workspace.categories[0].lists[0].tasks.map(item => item.id), ['milk-1', 'sub']);
+  assert.deepEqual(his.sync.workspace.categories[0].lists[0].tasks.map(item => [item.id, item.parentId, item.done]), [['milk', undefined, true], ['sub', 'milk', true]]);
+  assert.deepEqual(his.board.categories[0].lists[0].tasks.map(item => [item.id, item.parentId]), [['milk-1', undefined], ['sub', 'milk-1']]);
   assert.equal(pointer(his.sync.workspace, list.id).tasks.length, 0);
 });
 

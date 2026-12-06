@@ -401,7 +401,9 @@ export const phrases = {
   shareDeleteScope: list => `“${list}” and everything in it will be gone for everyone it is shared with. This can’t be undone.`,
   invited: (from, list) => from ? `${from} shared “${list}” with you.` : `Someone shared “${list}” with you.`,
   inviteAccepted: list => `“${list}” is now on your board.`,
-  sharedGone: (list, kept) => `You no longer have access to “${list}”.${kept ? ' A copy is in Recovery copies.' : ''}`,
+  sharedGone: (list, kept, unsent) => `You no longer have access to “${list}”.${!kept ? '' : unsent
+    ? ' A copy with the changes this device had not sent is in Recovery copies.' : ' A copy is in Recovery copies.'}`,
+  sharedGoneNoRoom: list => `You no longer have access to “${list}”. This device has no room to keep a copy of it, so the list stays on this device until it has: free some storage, then open Noticas again.`,
   sharedReplaced: (list, text) => `A newer edit in “${list}” replaced yours: “${text}”`,
   sharedOverflow: (list, count, placed) => placed
     ? `“${list}” is full. ${count === 1 ? 'The item you added is' : `The ${count} items you added are`} in a list of your own next to it.`

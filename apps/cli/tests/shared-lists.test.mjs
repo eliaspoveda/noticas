@@ -6,9 +6,9 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { base64url } from '../../../packages/core/src/core.js';
+import { base64url, memoryRecordStore } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
-import { device, makeSharedList, pin, task } from '../../../packages/board/tests/shared-lists-devices.mjs';
+import { device, makeSharedList, memoryStorage, pin, task } from '../../../packages/board/tests/shared-lists-devices.mjs';
 import { serverConfig } from '../src/account.js';
 import { writePrivateFile } from '../src/files.js';
 import { secretStore } from '../src/secrets.js';
@@ -83,4 +83,38 @@ test('the command line syncs a shared list, keeps it out of its commands, and pu
   await app.round();
   assert.equal(app.board.categories[0].id, category);
   assert.deepEqual(app.list('Groceries').tasks.map(item => [item.title, item.done]), [['milk', true], ['eggs', false]]);
+});
+
+test('the command line leaves sharing that was interrupted in the app for the app to finish', async t => {
+  const server = sharedListsServer();
+  const pat = await server.account('pat@example.com');
+  const storage = memoryStorage(), store = memoryRecordStore();
+  const app = await device(t, server, pat, { storage, store });
+  const category = app.board.categories[0].id;
+  app.act({ type: 'list.add', categoryId: category, name: 'Trip', id: 'trip' });
+  app.act({ type: 'task.add', categoryId: category, listId: 'trip', id: 'tickets', title: 'Tickets' });
+  // The app starts sharing the list and loses its connection before the shared list is made.
+  server.failure = call => call.rpc === 'noticas_create_shared_list' ? { message: 'Failed to fetch' } : undefined;
+  await assert.rejects(app.shared.share('trip'));
+  server.failure = null;
+  await app.round();
+  app.sync.stop();
+  app.shared.stop();
+  const noted = workspace => workspace.categories.flatMap(each => each.lists).find(each => each.id === 'trip');
+  assert.ok(noted(app.sync.workspace).sharing.id);
+
+  // A command runs meanwhile. It holds no pictures to put into the list's folder, so the list stays as it is.
+  const cli = await computer(t, pat);
+  const shown = (await cli.run('show')).json;
+  const trip = shown.categories.flatMap(each => each.lists).find(each => each.name === 'Trip');
+  assert.deepEqual(trip.tasks.map(item => item.title), ['Tickets'], 'still a list of her own, with its items');
+  assert.equal((await cli.run('task', 'add', trip.id, 'Passport')).code, 0);
+  assert.deepEqual(server.tables.noticas_shared_lists, [], 'the command line made no shared list');
+
+  // The app finishes it when it next starts, with what the command added.
+  const again = await device(t, server, pat, { storage, store });
+  for (let count = 0; count < 20 && !again.list('Trip').sharedId; count++) await again.round(1);
+  await again.round();
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  assert.deepEqual(again.titles('Trip').sort(), ['Passport', 'Tickets']);
 });

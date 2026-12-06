@@ -186,9 +186,12 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
   });
   // Every device that syncs holds the shared lists: each is a container beside the workspace, kept in a file here.
+  // A list that is gone, and sharing that was interrupted in the app, are left to the apps: this command can't
+  // show a notice or a recovery copy, and holds no pictures to put into a shared list's folder.
   let accountKeys = null;
   const shared = createSharedLists({
     sync, client, owner: account.id, store: fileRecordStore(join(folder, 'lists')), online: () => reachable, leaves: false,
+    finishesSharing: false,
     accountKeys() {
       accountKeys ??= ensureAccountKeyPairs(client, data.session?.user, key).catch(failure => { accountKeys = null; throw failure; });
       return accountKeys;

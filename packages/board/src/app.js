@@ -637,6 +637,8 @@ function refreshStatus() {
   if (canReload) dragController?.cancel();
   refreshSyncStatus();
   refreshRecoveryReminder();
+  // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
+  refreshShareInvite();
   refreshReleaseNotice();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
@@ -2904,7 +2906,7 @@ function openAccountDetails(action, content) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function showBackups(returnAction) {
-  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(sync?.recoveries().length), lastExport: backups.lastExport() }), returnAction ? 'back' : 'forward');
+  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(recoveryCopies.recoveries().length), lastExport: backups.lastExport() }), returnAction ? 'back' : 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
   focusSettingsRow(returnAction);
 }
@@ -4521,7 +4523,7 @@ document.addEventListener('click', event => {
       });
       break;
     case 'backup.recovery':
-      showRecoveryCopies({ sync, dialog, download: backups.download,
+      showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.download,
         open: content => openBackupsPanel(action, content),
         confirm: content => openSettingsSurface(content, 'forward'),
         restore: content => openSettingsSurface(content, 'back'),
@@ -4785,7 +4787,7 @@ function takeSharedLists() {
 }
 // What happened to a shared list that the person should know about.
 function sharedListNotice(notice) {
-  const message = notice.kind === 'gone' ? p.sharedGone(notice.name, notice.kept)
+  const message = notice.kind === 'gone' ? (notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
     : notice.kind === 'replaced' ? p.sharedReplaced(notice.name, String(notice.replaced[0].value).slice(0, 300))
     : notice.kind === 'overflow' ? p.sharedOverflow(notice.name, notice.count, notice.placed)
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
@@ -4794,6 +4796,12 @@ function sharedListNotice(notice) {
   toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
   announce(message);
 }
+// The recovery copies on this device: the ones beside the workspace, and the copies of shared lists that had to
+// go into the larger store the lists themselves are kept in.
+const recoveryCopies = {
+  recoveries: () => [...sync?.recoveries() ?? [], ...shared?.recoveries() ?? []].sort((a, b) => b.savedAt - a.savedAt),
+  removeRecovery: id => id.startsWith('recovery.') ? shared.removeRecovery(id) : sync.removeRecovery(id),
+};
 // The board without its shared lists, for backups and exports, which hold the person's own lists for now.
 function ownLists(board) {
   if (!board.categories.some(category => category.lists.some(isSharedList))) return board;
@@ -4895,9 +4903,10 @@ function showShare(listId) {
     if (!address.trim() || submit.disabled) return;
     submit.disabled = true;
     try {
-      // The list is shared first; an invite that then fails leaves it shared with nobody yet.
-      sharedId ??= await shared.share(listId);
-      await shared.invite(sharedId, address);
+      // A list of the person's own becomes a shared one only when the invite goes through: an address nobody
+      // uses Noticas with leaves it as it was.
+      if (sharedId) await shared.invite(sharedId, address);
+      else sharedId = await shared.share(listId, { email: address });
       announce(t.shareInvited);
       people = null;
       draw();

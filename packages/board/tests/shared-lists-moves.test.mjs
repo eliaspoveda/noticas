@@ -167,3 +167,69 @@ test('a shared list’s pictures belong in the list’s folder, and its contents
   assert.equal(await folder(stranger).download(picture.id), null);
   await assert.rejects(folder(stranger).upload(another.id, file), error => error instanceof ImageQuotaError && error.shared === true);
 });
+
+test('a reminder that arrives before its task is kept until the task does', async t => {
+  const { server, pat, sam, hers, his, list } = await pair(t);
+  const laptop = await device(t, server, sam);
+  await laptop.round();
+  const category = his.board.categories[0].id;
+  // He adds a task with a reminder on his phone. The workspace, with the reminder, gets through; the list doesn't.
+  his.act({ type: 'task.add', categoryId: category, listId: his.list('Groceries').id, id: 'cake', title: 'Cake' });
+  his.act({ type: 'task.reminder', categoryId: category, listId: his.list('Groceries').id, taskId: 'cake', reminder: { date: '2030-03-04', time: '08:00' } });
+  server.failure = call => call.rpc === 'noticas_save_shared_list' ? { message: 'Failed to fetch' } : undefined;
+  await his.round();
+  server.failure = null;
+  assert.equal(server.tables.noticas_workspaces.length > 0, true);
+  // Pat changes the list meanwhile, so his laptop receives a version of it without the new task.
+  hers.act({ type: 'task.add', categoryId: hers.board.categories[0].id, listId: hers.list('Groceries').id, id: 'bread', title: 'Bread' });
+  await hers.round();
+  await laptop.round();
+  assert.deepEqual(laptop.titles('Groceries'), ['Bread', 'milk']);
+  assert.deepEqual(pointer(laptop.sync.workspace, list.id).reminders, { cake: { date: '2030-03-04', time: '08:00' } }, 'the reminder waits for its task');
+  // A change on the laptop uploads its workspace: the reminder is still in it.
+  laptop.act({ type: 'task.add', categoryId: laptop.board.categories[0].id, listId: laptop.board.categories[0].lists[0].id, id: 'own', title: 'Own' });
+  await laptop.round();
+  // The phone's list gets through, and the reminder is on the task on both devices.
+  await his.round();
+  await laptop.round();
+  assert.deepEqual(laptop.list('Groceries').tasks.find(item => item.id === 'cake').reminder, { date: '2030-03-04', time: '08:00' });
+  assert.deepEqual(his.list('Groceries').tasks.find(item => item.id === 'cake').reminder, { date: '2030-03-04', time: '08:00' });
+  // Someone finishing the task still takes the reminder away.
+  await hers.round();
+  hers.act({ type: 'task.toggle', categoryId: hers.board.categories[0].id, listId: hers.list('Groceries').id, taskId: 'cake' });
+  await hers.round();
+  await laptop.round();
+  assert.equal(pointer(laptop.sync.workspace, list.id).reminders, undefined);
+  void pat;
+});
+
+test('a move that has reached the list and not yet the workspace leaves no second copy on another device', async t => {
+  const { server, pat, hers, category, own } = await pair(t);
+  hers.act({ type: 'task.add', categoryId: category, listId: own, id: 'cake', title: 'Cake' });
+  await hers.round();
+  const laptop = await device(t, server, pat);
+  await laptop.round();
+  // She moves the task into the shared list on her phone: the list uploads, and the connection drops before the workspace does.
+  server.calls.length = 0;
+  hers.act({ type: 'task.move', categoryId: category, listId: own, taskId: 'cake', toListId: hers.list('Groceries').id, index: 0 });
+  await hers.round(1);
+  assert.deepEqual(saves(server), ['list']);
+  // Her laptop holds the task on both sides for now, the personal one under an ID of the board's own.
+  await laptop.round();
+  const personal = () => laptop.board.categories[0].lists.find(each => each.id === own).tasks.map(item => item.id);
+  assert.deepEqual(laptop.list('Groceries').tasks.map(item => item.id), ['cake', 'milk']);
+  assert.deepEqual(personal(), ['cake-1']);
+  // Any change on the laptop saves the board: the workspace still knows the task by its own ID.
+  const other = laptop.board.categories[0].lists.find(each => each.id !== own && !each.sharedId).id;
+  laptop.act({ type: 'task.add', categoryId: category, listId: other, id: 'tea', title: 'Tea' });
+  assert.deepEqual(laptop.sync.workspace.categories[0].lists.find(each => each.id === own).tasks.map(item => item.id), ['cake']);
+  assert.deepEqual(personal(), ['cake-1'], 'the board still tells the two apart');
+  await laptop.round();
+  // The phone's workspace gets through: the task is in the shared list alone, on both devices.
+  await hers.round(5);
+  await laptop.round();
+  assert.deepEqual(personal(), []);
+  assert.deepEqual(laptop.list('Groceries').tasks.map(item => item.id), ['cake', 'milk']);
+  assert.deepEqual(ownTitles(laptop.sync.workspace).filter(title => title === 'Cake'), []);
+  assert.deepEqual(ownTitles(hers.sync.workspace).filter(title => title === 'Cake'), []);
+});

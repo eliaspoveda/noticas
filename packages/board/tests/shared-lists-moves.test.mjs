@@ -233,3 +233,63 @@ test('a move that has reached the list and not yet the workspace leaves no secon
   assert.deepEqual(ownTitles(laptop.sync.workspace).filter(title => title === 'Cake'), []);
   assert.deepEqual(ownTitles(hers.sync.workspace).filter(title => title === 'Cake'), []);
 });
+
+// Pat's Groceries and Party, both shared with Sam and on both their boards.
+async function twoLists(t) {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const groceries = await makeSharedList(server, pat, [sam], { name: 'Groceries', tasks: [task('milk'), task('cake')] });
+  const party = await makeSharedList(server, pat, [sam], { name: 'Party', tasks: [task('balloons')] });
+  const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam)]);
+  for (const target of [hers, his]) {
+    pin(target, groceries);
+    pin(target, party);
+    await target.round();
+  }
+  return { server, groceries, party, hers, his };
+}
+const at = (target, name) => [target.board.categories[0].id, target.list(name).id];
+
+test('a task moved between two shared lists while someone edits it stays in both, and neither list becomes unavailable', async t => {
+  const { groceries, party, hers, his } = await twoLists(t);
+  // Pat moves the cake to Party; Sam, who hasn't seen that, renames it in Groceries and saves first.
+  const [category, from] = at(hers, 'Groceries');
+  hers.act({ type: 'task.move', categoryId: category, listId: from, taskId: 'cake', toListId: hers.list('Party').id, index: 0 });
+  his.act({ type: 'task.edit', categoryId: at(his, 'Groceries')[0], listId: at(his, 'Groceries')[1], taskId: 'cake', title: 'Chocolate cake', details: '' });
+  await his.round();
+  await hers.round();
+  await his.round();
+  for (const target of [hers, his]) {
+    target.board = target.shared.board();
+    assert.deepEqual([target.list('Groceries').unavailable, target.list('Party').unavailable], [undefined, undefined]);
+    assert.deepEqual(target.titles('Groceries'), ['milk', 'Chocolate cake']);
+    assert.deepEqual(target.titles('Party'), ['cake', 'balloons']);
+    const ids = target.board.categories.flatMap(each => each.lists.flatMap(list => list.tasks.map(item => item.id)));
+    assert.equal(new Set(ids).size, ids.length, 'one ID names one thing on the board');
+  }
+  // The copy in Party is changed and then deleted under its board ID; each list keeps its own ID for it.
+  const copy = hers.list('Party').tasks[0].id;
+  assert.notEqual(copy, 'cake');
+  const [, partyId] = at(hers, 'Party');
+  hers.act({ type: 'task.edit', categoryId: category, listId: partyId, taskId: copy, title: 'Lemon cake', details: '' });
+  await hers.round();
+  assert.deepEqual(hers.shared.list(party.id).content.tasks.map(item => [item.id, item.title]), [['cake', 'Lemon cake'], ['balloons', 'balloons']]);
+  assert.deepEqual(hers.shared.list(groceries.id).content.tasks.map(item => [item.id, item.title]), [['milk', 'milk'], ['cake', 'Chocolate cake']]);
+  // A reminder on the copy is hers, kept by the list's own ID, and shows on the copy alone.
+  hers.act({ type: 'task.reminder', categoryId: category, listId: partyId, taskId: copy, reminder: { date: '2031-01-02' } });
+  assert.deepEqual(pointer(hers.sync.workspace, party.id).reminders, { cake: { date: '2031-01-02' } });
+  hers.board = hers.shared.board();
+  assert.deepEqual([hers.list('Party').tasks[0].reminder, hers.list('Groceries').tasks[1].reminder], [{ date: '2031-01-02' }, undefined]);
+  hers.act({ type: 'task.delete', categoryId: category, listId: partyId, taskId: copy });
+  await hers.round();
+  await his.round();
+  his.board = his.shared.board();
+  assert.deepEqual([his.titles('Groceries'), his.titles('Party')], [['milk', 'Chocolate cake'], ['balloons']]);
+  // What Party deleted waits in its trash, and Groceries, which still has the task, stays available.
+  assert.equal(his.list('Groceries').unavailable, undefined);
+  assert.deepEqual(his.board.trash.map(entry => [entry.shared, entry.entity.title]), [[party.id, 'Lemon cake']]);
+  // Restored from there, it comes back into Party.
+  his.act({ type: 'undo', deletedId: his.board.trash[0].entity.id });
+  await his.round();
+  assert.deepEqual(his.shared.list(party.id).content.tasks.map(item => [item.id, item.title]), [['cake', 'Lemon cake'], ['balloons', 'balloons']]);
+});

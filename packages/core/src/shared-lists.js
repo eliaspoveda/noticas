@@ -281,6 +281,61 @@ const idsOf = content => [
   ...content.trash.flatMap(entry => [entry.entity.id, ...(entry.children ?? []).map(child => child.id)]),
 ];
 
+// A shared list's contents with every ID changed by `rename`, wherever one item names another.
+function renamedContent(content, rename) {
+  const item = each => {
+    const copy = { ...each, id: rename(each.id) };
+    if (each.parentId !== undefined) copy.parentId = rename(each.parentId);
+    if (each.reminder?.next !== undefined) copy.reminder = { ...each.reminder, next: rename(each.reminder.next) };
+    return copy;
+  };
+  return {
+    ...content,
+    tasks: content.tasks.map(item),
+    trash: content.trash.map(entry => ({
+      ...entry, entity: item(entry.entity),
+      ...(entry.children ? { children: entry.children.map(item) } : {}),
+      ...(entry.replaced ? { replaced: { ...entry.replaced, id: rename(entry.replaced.id) } } : {}),
+    })),
+  };
+}
+
+// The same holds between two shared lists: a task moved from one to the other while someone else edited it is
+// kept in both, since the edit wins over the move's removal. Each list keeps its own copy. On the board an item of
+// a list whose ID an earlier list, or a list or category of the person's own, already uses is shown under another
+// ID, the same on every device of the person's; `back` takes each such ID back to the list's own when the board
+// is saved. A list whose contents use one ID twice can't be shown.
+function arrange(workspace, contentOf) {
+  const used = new Set(workspace.categories.flatMap(category => [category.id, ...category.lists.map(list => list.id)]));
+  const shown = new Map();
+  for (const { list } of pointersOf(workspace)) {
+    const { content, reason } = contentOf(list);
+    if (reason) { shown.set(list.sharedId, { reason }); continue; }
+    const ids = idsOf(content);
+    if (new Set(ids).size !== ids.length) { shown.set(list.sharedId, { reason: 'clash' }); continue; }
+    const taken = ids.filter(id => used.has(id));
+    if (!taken.length) {
+      for (const id of ids) used.add(id);
+      shown.set(list.sharedId, { content, shown: content, back: null });
+      continue;
+    }
+    const known = new Set([...used, ...ids]);
+    const given = new Map(), back = new Map();
+    for (const id of taken) {
+      let next;
+      for (let count = 1; !next || known.has(next); count++) next = id.length > 70 ? `${id.slice(0, 60)}-${count}` : `${id}-${count}`;
+      known.add(next);
+      given.set(id, next);
+      back.set(next, id);
+    }
+    const renamed = renamedContent(content, id => given.get(id) ?? id);
+    for (const id of idsOf(renamed)) used.add(id);
+    const reminders = list.reminders && Object.fromEntries(Object.entries(list.reminders).map(([id, reminder]) => [given.get(id) ?? id, reminder]));
+    shown.set(list.sharedId, { content, shown: renamed, back, ...(reminders ? { reminders } : {}) });
+  }
+  return shown;
+}
+
 // Every task of the person's own in a workspace, deleted ones included.
 function eachPersonalTask(workspace, visit) {
   for (const category of workspace.categories) for (const list of category.lists) list.tasks.forEach(visit);
@@ -436,6 +491,8 @@ export function createSharedLists({
   const carried = new Set();
   /** The IDs the board gave personal tasks, each with the workspace's own for it. @type {Map<string, string>} */
   const renamed = new Map();
+  /** For each shared list, the IDs the board gave its items, each with the list's own for it. @type {Map<string, Map<string, string>>} */
+  const boardIds = new Map();
   /** Lists being taken off the board because they are gone. */
   const leaving = new Set();
   /** The recovery copies kept in the record store, for want of room beside the workspace. @type {Map<string, any>} */
@@ -1036,31 +1093,30 @@ export function createSharedLists({
       return workspace;
     }
     // Which lists can be shown, and with which IDs.
-    const used = new Set(workspace.categories.flatMap(category => [category.id, ...category.lists.map(list => list.id)]));
-    const shown = new Map();
+    const shown = arrange(workspace, list => {
+      const entry = /** @type {any} */ (lists.get(list.sharedId));
+      const reason = unavailable(entry);
+      return reason ? { reason } : { content: entry.container.content };
+    });
+    boardIds.clear();
     for (const { list } of pointers) {
       const entry = /** @type {any} */ (lists.get(list.sharedId));
-      let reason = unavailable(entry);
-      const content = entry.container.content;
-      const ids = reason ? [] : idsOf(content);
-      // An ID another shared list uses, or a list or category of the person's own, can't be shown twice.
-      if (!reason && (new Set(ids).size !== ids.length || ids.some(id => used.has(id)))) reason = 'clash';
-      if (!reason) for (const id of ids) used.add(id);
+      const { content, reason, back } = shown.get(list.sharedId);
       entry.shown = reason ? null : content;
       entry.reason = reason === 'clash' ? unavailable(entry) : reason;
-      shown.set(list.sharedId, reason ? { reason } : { content });
+      if (back) boardIds.set(list.sharedId, back);
     }
-    const sharedIds = new Set([...shown.values()].flatMap(({ content }) => content ? idsOf(content) : []));
+    const sharedIds = new Set([...shown.values()].flatMap(({ shown: content }) => content ? idsOf(content) : []));
     const personal = separatePersonalIds(workspace, sharedIds, renamed);
     const trashes = [personal.trash];
     const categories = personal.categories.map(category => !category.lists.some(isSharedList) ? category : {
       ...category,
       lists: category.lists.map(list => {
         if (!isSharedList(list)) return list;
-        const { content, reason } = shown.get(list.sharedId);
+        const { shown: content, reason, reminders } = shown.get(list.sharedId);
         if (reason) return { ...list, tasks: [], unavailable: reason };
         trashes.push(content.trash.map(entry => ({ ...entry, categoryId: category.id, listId: list.id, shared: list.sharedId })));
-        return fillSharedList({ ...list, tasks: [] }, content);
+        return fillSharedList({ ...list, tasks: [], ...(reminders ? { reminders } : {}) }, content);
       }),
     });
     lastBoard = { ...personal, categories, trash: trashes.length > 1 ? mergeTrash(trashes) : personal.trash };
@@ -1073,19 +1129,19 @@ export function createSharedLists({
    */
   function peek(workspace = sync.workspace) {
     if (!pointersOf(workspace).length) return workspace;
-    const contentOf = list => {
+    // Every item goes by the ID the board shows it under, so a reminder names the same task everywhere.
+    const shown = arrange(workspace, list => {
       const entry = lists.get(list.sharedId);
-      return entry && !unavailable(entry) ? entry.container.content : null;
-    };
-    // A personal task goes by the ID the board shows it under, so a reminder names the same task everywhere.
-    const personal = separatePersonalIds(workspace, pointersOf(workspace).flatMap(({ list }) => { const content = contentOf(list); return content ? idsOf(content) : []; }));
+      return entry && !unavailable(entry) ? { content: entry.container.content } : { reason: 'unavailable' };
+    });
+    const personal = separatePersonalIds(workspace, [...shown.values()].flatMap(({ shown: content }) => content ? idsOf(content) : []));
     return {
       ...personal,
       categories: personal.categories.map(category => !category.lists.some(isSharedList) ? category : {
         ...category,
         lists: category.lists.map(list => {
-          const content = isSharedList(list) ? contentOf(list) : null;
-          return content ? fillSharedList({ ...list, tasks: [] }, content) : list;
+          const { shown: content, reminders } = isSharedList(list) ? shown.get(list.sharedId) : {};
+          return content ? fillSharedList({ ...list, tasks: [], ...(reminders ? { reminders } : {}) }, content) : list;
         }),
       }),
     };
@@ -1096,7 +1152,22 @@ export function createSharedLists({
    * that list. Returns whether everything was saved on this device.
    */
   function save(next, preferenceOnly = false) {
-    const { workspace: parted, lists: contents } = splitBoard(next);
+    const { workspace: split0, lists: shownContents } = splitBoard(next);
+    // Each item of a shared list is saved under the list's own ID, whatever the board showed it under.
+    const contents = new Map([...shownContents].map(([sharedId, content]) => {
+      const back = boardIds.get(sharedId);
+      return [sharedId, back ? renamedContent(content, id => back.get(id) ?? id) : content];
+    }));
+    const parted = !boardIds.size ? split0 : {
+      ...split0,
+      categories: split0.categories.map(category => !category.lists.some(list => isSharedList(list) && boardIds.has(list.sharedId)) ? category : {
+        ...category,
+        lists: category.lists.map(list => {
+          const back = isSharedList(list) && list.reminders && boardIds.get(list.sharedId);
+          return back ? { ...list, reminders: Object.fromEntries(Object.entries(list.reminders).map(([id, reminder]) => [back.get(id) ?? id, reminder])) } : list;
+        }),
+      }),
+    };
     // The board shows a personal task that shares its ID with a shared one under another ID. The workspace keeps
     // its own: saved under the board's, the task would stay behind as a second copy when a move that was still
     // on its way takes the first out of the workspace.

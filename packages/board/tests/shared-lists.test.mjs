@@ -222,7 +222,7 @@ test('a personal task with the ID of a shared one gets an ID of its own, the sam
   assert.equal(pointer(his.sync.workspace, list.id).tasks.length, 0);
 });
 
-test('two shared lists that use the same ID are not both shown', async t => {
+test('two shared lists that use the same ID are both shown, the second under an ID of the board’s', async t => {
   const server = sharedListsServer();
   const pat = await server.account();
   const first = await makeSharedList(server, pat, [], { name: 'First' });
@@ -231,8 +231,9 @@ test('two shared lists that use the same ID are not both shown', async t => {
   pin(hers, first);
   pin(hers, second);
   await hers.round();
-  assert.deepEqual(hers.titles('First'), ['milk']);
-  assert.equal(hers.list('Second').unavailable, 'clash');
+  assert.deepEqual([hers.titles('First'), hers.titles('Second')], [['milk'], ['milk']]);
+  assert.equal(hers.list('Second').unavailable, undefined);
+  assert.notEqual(hers.list('Second').tasks[0].id, 'milk');
   assert.ok(validateState(hers.board));
 });
 

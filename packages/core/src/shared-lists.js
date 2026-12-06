@@ -8,7 +8,7 @@
 //
 // What is pinned for a list, its owner, the owner's signing key and the epoch floor, is this module's to keep:
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
-import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid } from './model.js';
+import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
@@ -105,12 +105,8 @@ export function listFromCopy(raw) {
   return { id: uid(), name: source.name, tasks, ...(source.kind ? { kind: source.kind } : {}) };
 }
 
-/**
- * A shared list as a list of its owner's own, for their trash when they delete it for everyone: its items as the
- * board showed them, with the owner's reminders. Items get new IDs only where the workspace already uses theirs.
- */
-function listForTrash(workspace, pointer, content) {
-  const { sharedId, shared, reminders, unavailable, at: stamp, ...list } = fillSharedList(pointer, content);
+// Every ID a workspace uses, in its categories and in its trash, apart from a shared list's pointer and deletions.
+function idsIn(workspace, pointer) {
   const taken = new Set(workspace.categories.flatMap(category => [category.id, ...category.lists.flatMap(each => [each.id, ...each.tasks.map(item => item.id)])]));
   for (const entry of workspace.trash ?? []) {
     if (entry.shared === pointer.sharedId) continue;
@@ -121,8 +117,19 @@ function listForTrash(workspace, pointer, content) {
     for (const child of entry.children ?? []) taken.add(child.id);
   }
   taken.delete(pointer.id);
-  const clash = list.tasks.some(item => taken.has(item.id));
-  const ids = new Map(list.tasks.map(item => [item.id, clash ? uid() : item.id]));
+  return taken;
+}
+
+/**
+ * A shared list as a list of its owner's own, when they delete it for everyone or take it back because nobody else
+ * is on it: its items as the board showed them, with the owner's reminders. Items get new IDs only where the
+ * workspace already uses theirs; `renamed` says whether they did.
+ */
+function listOfOwn(workspace, pointer, content) {
+  const { sharedId, shared, reminders, unavailable, at: stamp, ...list } = fillSharedList(pointer, content);
+  const taken = idsIn(workspace, pointer);
+  const renamed = list.tasks.some(item => taken.has(item.id));
+  const ids = new Map(list.tasks.map(item => [item.id, renamed ? uid() : item.id]));
   list.tasks = list.tasks.map(({ at, ...item }) => {
     /** @type {Record<string, any>} */
     const copy = { ...structuredClone(item), id: ids.get(item.id) };
@@ -130,7 +137,7 @@ function listForTrash(workspace, pointer, content) {
     else delete copy.parentId;
     return copy;
   });
-  return list;
+  return { list, renamed };
 }
 
 // A workspace whose pointer to a shared list is gone and, when `list` is given, whose trash holds the list instead.
@@ -141,6 +148,32 @@ function trashSharedList(workspace, sharedId, list, at) {
   const next = changeList(workspace, sharedId, () => null);
   const trash = (next.trash ?? []).filter(entry => entry.shared !== sharedId);
   return { ...next, trash: list ? [...trash, { kind: 'list', entity: list, index, categoryId: category.id, deleted: at }] : trash };
+}
+
+/**
+ * A workspace in which a shared list is its owner's own again, where its pointer was, with the items it held. The
+ * list carries a note that its shared list is still to be deleted, as a list does that was shared for an invite
+ * that never went through, so a device that stops before deleting it finishes later. With `deletions`, what was
+ * deleted inside the list goes into the workspace's trash, where its IDs allow.
+ */
+function takenBack(workspace, sharedId, content, at, deletions = true) {
+  const category = workspace.categories.find(each => each.lists.some(peer => peer.sharedId === sharedId));
+  if (!category) return workspace;
+  const pointer = category.lists.find(peer => peer.sharedId === sharedId);
+  const { list, renamed } = listOfOwn(workspace, pointer, content);
+  const { owner, signingKey, epoch } = pointer.shared;
+  const next = changeList(workspace, sharedId, () => ({ ...list, sharing: { id: sharedId, shared: { owner, signingKey, epoch }, hold: true, at } }));
+  const taken = idsIn(workspace, pointer);
+  for (const item of list.tasks) taken.add(item.id);
+  const own = ({ at: stamp, ...item }) => item;
+  const carried = renamed || !deletions ? [] : content.trash.flatMap(({ replaced, ...entry }) => {
+    const items = [entry.entity, ...entry.children ?? []];
+    if (replaced || entry.deleted === undefined || items.some(item => taken.has(item.id))) return [];
+    for (const item of items) taken.add(item.id);
+    return [{ ...entry, entity: own(entry.entity), ...(entry.children ? { children: entry.children.map(own) } : {}), categoryId: category.id, listId: list.id }];
+  });
+  const trash = [...(next.trash ?? []).filter(entry => entry.shared !== sharedId), ...carried].sort((a, b) => a.deleted - b.deleted);
+  return { ...next, trash };
 }
 
 // Every ID a shared list's contents use.
@@ -261,7 +294,7 @@ function mergeTrash(groups) {
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
  *   leaves?: boolean, finishesSharing?: boolean, rotates?: boolean,
- *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string) => Promise<void> } | null,
+ *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string, options?: { all?: boolean }) => Promise<void> } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
@@ -970,15 +1003,34 @@ export function createSharedLists({
     const [before, mine, theirs] = [base, device, cloud].map(index);
     const moves = [];
     const sides = { device, cloud };
+    let settled = false;
+    const stands = (side, list) => {
+      const other = side === 'cloud' ? 'device' : 'cloud';
+      sides[other] = changeListById(sides[other], list.id, () => list);
+      settled = true;
+    };
     for (const [id, list] of mine) {
       const other = theirs.get(id);
-      if (!other || isSharedList(list) === isSharedList(other)) continue;
-      const [pointer, plain, side] = isSharedList(list) ? [list, other, 'cloud'] : [other, list, 'device'];
+      if (!other) continue;
       const started = before.get(id);
+      if (isSharedList(list) && isSharedList(other)) {
+        // Taken back and shared again on one side, while the other still has the pointer to the shared list
+        // that is gone: the newer pointer stands whole, with nothing of the old one's pins.
+        if (list.sharedId !== other.sharedId) stands(started?.sharedId === other.sharedId ? 'device' : 'cloud', started?.sharedId === other.sharedId ? list : other);
+        continue;
+      }
+      if (isSharedList(list) === isSharedList(other)) continue;
+      const [pointer, plain, side] = isSharedList(list) ? [list, other, 'cloud'] : [other, list, 'device'];
+      if (started && isSharedList(started) && started.sharedId === pointer.sharedId) {
+        // The pointer was there before the two parted, so the list was not shared since: its owner took it back,
+        // or deleted it for everyone and restored it. It stands as the owner's own, with the items it came back with.
+        stands(side, plain);
+        continue;
+      }
       moves.push({ sharedId: pointer.sharedId, started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name, kind: pointer.kind });
       sides[side] = changeListById(sides[side], id, () => ({ ...pointer }));
     }
-    if (!moves.length) return null;
+    if (!moves.length && !settled) return null;
     return {
       ...sides,
       merged() {
@@ -1287,16 +1339,19 @@ export function createSharedLists({
         const gone = new Set([...going, ...left].map(member => member.id));
         if (!gone.size) return;
         edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => {
-          const kept = members.filter(member => !gone.has(member.id));
-          if (kept.length) return { ...pinned, members: kept };
-          return pinned;
+          // A record left empty says that the list had people on it and has none now: it is then taken back.
+          return { ...pinned, members: members.filter(member => !gone.has(member.id)) };
         }));
         tell();
       };
       // Another of the owner's devices has already changed the key and taken these people off: only this
       // device's record was behind.
-      if (!entry.due && !going.some(member => onList.has(member.id))) {
+      // Nobody is left once these people are let go of, and nobody has to be taken off: the list needs no new
+      // key, since it is about to be its owner's own again.
+      const empties = record.length === going.length + left.length;
+      if ((!entry.due || empties) && !going.some(member => onList.has(member.id))) {
         forget();
+        await takeBack(sharedId);
         return true;
       }
       const next = await newListKey(granted.epoch + 1);
@@ -1333,9 +1388,66 @@ export function createSharedLists({
       raiseFloor(sharedId, next.epoch);
       sync.wake();
       tell();
+      await takeBack(sharedId);
       return true;
     })().finally(() => rotating.delete(sharedId));
     rotating.set(sharedId, work);
+    return work;
+  }
+
+  // The pointer of a list this account owns whose record says that it had people on it and has none now.
+  const alone = sharedId => {
+    const pointer = pointerOf(sync.workspace, sharedId);
+    return pointer && pointer.shared.owner === owner && Array.isArray(pointer.shared.members) && !pointer.shared.members.length ? pointer : null;
+  };
+  const takingBack = new Map();
+  /**
+   * Takes back a list this account owns once nobody else is on it: the list is the owner's own again, where it
+   * was, with its items, its pictures and what was deleted in it, and the shared list is deleted from the server.
+   * It is done only when this device holds the list as the server has it and the server shows nobody else on it.
+   * The workspace takes the list first, with a note that the shared list is still to be deleted, so a device that
+   * stops in between loses nothing and finishes later. Resolves with whether the list was taken back.
+   * @returns {Promise<boolean>}
+   */
+  function takeBack(sharedId) {
+    const running = takingBack.get(sharedId);
+    if (running) return running;
+    const entry = lists.get(sharedId);
+    if (!rotates || stopped || !entry || !alone(sharedId) || held.has(sharedId)) return Promise.resolve(false);
+    held.add(sharedId);
+    const work = (async () => {
+      const { container } = entry;
+      // One look at the server at least: after a change of key the list is read back under the new one first.
+      for (let round = 0; round < 3 && (!round || !container.syncedRevision); round++) await container.check({ round: {} });
+      const [rows, heads] = await Promise.all([ask(client.from('noticas_list_members').select('user_id').eq('list_id', sharedId)), fetchHeads()]);
+      const content = container.content;
+      const pointer = alone(sharedId);
+      if (!pointer || !content || !container.syncedRevision || heads.rows.get(sharedId)?.revision !== container.syncedRevision) return false;
+      if ((rows ?? []).some(row => row.user_id !== owner) || lists.get(sharedId) !== entry || stopped) return false;
+      const at = now();
+      // What was deleted in the list comes along unless the workspace has no room for it.
+      const fits = deletions => validateState(stampVersion(takenBack(sync.workspace, sharedId, content, at, deletions)));
+      const deletions = fits(true);
+      if (!deletions && !fits(false)) return false;
+      // The pictures go into the owner's own folder before the list's folder goes, every one of them.
+      const items = [...content.tasks, ...deletions ? content.trash.flatMap(each => [each.entity, ...each.children ?? []]) : []];
+      if (images?.take) await images.take(items, sharedId, { all: true });
+      if (!alone(sharedId) || content !== container.content) return false;
+      entry.kept = true;
+      if (!edit(workspace => takenBack(workspace, sharedId, content, at, deletions))) {
+        entry.kept = false;
+        return false;
+      }
+      await removeFromServer(sharedId);
+      edit(workspace => changeListById(workspace, pointer.id, ({ sharing, ...list }) => sharing?.id === sharedId ? list : { ...list, sharing }));
+      return true;
+    })().catch(() => false).finally(() => {
+      takingBack.delete(sharedId);
+      held.delete(sharedId);
+      track(sync.workspace);
+      tell();
+    });
+    takingBack.set(sharedId, work);
     return work;
   }
 
@@ -1348,9 +1460,11 @@ export function createSharedLists({
     if (!rotates || stopped || !entry || rotating.has(sharedId) || held.has(sharedId)) return;
     const holder = pointerOf(sync.workspace, sharedId);
     if (!holder || holder.shared.owner !== owner) return;
-    if (!entry.due && !(holder.shared.members ?? []).some(member => member.removing)) return;
+    const due = entry.due || (holder.shared.members ?? []).some(member => member.removing);
+    if (!due && !alone(sharedId)) return;
     if (now() - (entry.rotated ?? -Infinity) < ROTATE_AGAIN) return;
-    rotate(sharedId).then(done => { entry.rotated = done ? undefined : now(); }, () => { entry.rotated = now(); });
+    // A list nobody else is on any more is taken back; one that people have gone from gets a new key first.
+    (due ? rotate(sharedId) : takeBack(sharedId)).then(done => { entry.rotated = done ? undefined : now(); }, () => { entry.rotated = now(); });
   }
 
   /**
@@ -1369,7 +1483,9 @@ export function createSharedLists({
     // A change of key that was already under way may have read the record before it said so.
     await rotating.get(sharedId)?.catch(() => {});
     try { await rotate(sharedId); } catch { /* It waits for the next round. */ }
-    const done = !(pinnedOf(owned(sharedId)).members ?? []).some(member => member.id === memberId);
+    // The list may be the owner's own again by now, when this was the last person on it.
+    const holder = holderOf(sync.workspace, sharedId);
+    const done = !holder || !(pinnedOf(holder).members ?? []).some(member => member.id === memberId);
     if (!done) sync.wake();
     return done;
   }
@@ -1472,7 +1588,7 @@ export function createSharedLists({
     try {
       const entry = lists.get(sharedId);
       const content = entry?.container.content ?? null;
-      const kept = content ? listForTrash(sync.workspace, pointer, content) : null;
+      const kept = content ? listOfOwn(sync.workspace, pointer, content).list : null;
       // The list's folder goes with the list, so the pictures are copied out of it before anything is deleted.
       if (kept && images?.take) {
         try { await images.take(kept.tasks, sharedId); } catch (error) { throw sharedListError(error); }
@@ -1490,7 +1606,7 @@ export function createSharedLists({
   }
 
   return {
-    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, remove, leave, rotate,
+    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, remove, leave, rotate, takeBack,
     canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,

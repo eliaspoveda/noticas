@@ -335,15 +335,16 @@ export function createImageLibrary({
    * Copies the pictures of a shared list's items from the list's folder into the account's own, as before the
    * list's owner deletes it for everyone and keeps it in Recently deleted. A full storage stops that picture, not
    * the others: what this device keeps of it is uploaded once the list's folder is gone and there is room again.
-   * Rejects when the server could not be reached.
+   * Rejects when the server could not be reached, and with `all`, when there is no room for a picture: a list
+   * that is taken back without being asked for waits until every picture of it can come along.
    */
-  async function take(items, sharedId) {
+  async function take(items, sharedId, { all = false } = {}) {
     for (const item of items) {
       for (const image of item.images ?? []) {
         try {
           await place(image, '', [sharedId]);
         } catch (error) {
-          if (!(error instanceof ImageQuotaError)) throw error;
+          if (all || !(error instanceof ImageQuotaError)) throw error;
           await store.setPending(image.id, true).catch(() => {});
           reportFull(error);
         }

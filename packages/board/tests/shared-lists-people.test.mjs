@@ -3,9 +3,10 @@
 // key the person who went still holds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decryptSharedList, SharedListError } from '../src/core.js';
+import { decryptSharedList, memoryRecordStore, SharedListError, validateState } from '../src/core.js';
+import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
-import { device } from './shared-lists-devices.mjs';
+import { device, memoryStorage } from './shared-lists-devices.mjs';
 
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
 const rejectsWith = (promise, code) => assert.rejects(promise, error => error instanceof SharedListError && error.code === code);
@@ -194,4 +195,160 @@ test('the screens for removing someone and for deleting a list for yourself say 
   for (const page of [gone, unread]) assert.ok(!page.includes('undefined'));
   assert.match(gone, /they keep no copy\. For 30 days you can restore it from Recently deleted/);
   assert.match(unread, /nobody keeps a copy\. This can’t be undone\./);
+});
+
+// Pat's Groceries, shared with Sam alone, who has it on his board.
+async function sharedWithOne(t, options = {}) {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all(['pat', 'sam'].map(name => server.account(`${name}@example.com`)));
+  const [hers, his] = await Promise.all([device(t, server, pat, options), device(t, server, sam)]);
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'eggs', title: 'eggs' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  hers.act({ type: 'task.reminder', categoryId: category, listId: 'groceries', taskId: 'eggs', reminder: { date: '2030-01-01' } });
+  await hers.round();
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await his.shared.accept((await his.shared.invites())[0], his.board.categories[0].id);
+  await his.round();
+  await hers.round();
+  const add = (target, title) => target.act({ type: 'task.add', categoryId: target.board.categories.find(each => each.lists.some(list => list.sharedId === id)).id, listId: target.list('Groceries').id, title, id: title });
+  const saved = target => target.sync.workspace.categories.flatMap(each => each.lists).find(list => list.id === 'groceries');
+  return { server, pat, sam, hers, his, category, id, add, saved };
+}
+
+test('removing the only person on a list makes it the owner’s own list again, where it was', async t => {
+  const { server, sam, hers, his, category, id, add, saved } = await sharedWithOne(t);
+  add(his, 'bread');
+  his.act({ type: 'task.delete', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, taskId: 'milk' });
+  await his.round();
+  await hers.round();
+  const where = hers.board.categories[0].lists.findIndex(list => list.id === 'groceries');
+
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  // The shared list is gone from the server, and the list is hers alone: its items, her reminder, nothing pinned.
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  assert.equal(hers.shared.pins(id), null);
+  const mine = saved(hers);
+  assert.deepEqual([mine.sharedId, mine.shared, mine.sharing, mine.reminders], [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(mine.tasks.map(item => [item.id, item.reminder]), [['bread', undefined], ['eggs', { date: '2030-01-01' }]]);
+  assert.equal(mine.tasks.some(item => 'at' in item), false);
+  assert.equal(hers.sync.workspace.categories[0].lists.findIndex(list => list.id === 'groceries'), where);
+  assert.ok(validateState(hers.sync.workspace));
+  assert.equal(hers.sync.workspace.version, 1);
+  await hers.round();
+  assert.deepEqual([hers.list('Groceries').sharedId, hers.titles('Groceries')], [undefined, ['bread', 'eggs']]);
+  assert.deepEqual([hers.notices, hers.sync.recoveries(), hers.shared.recoveries(), await hers.store.ids()], [[], [], [], []]);
+  // What was deleted in the list is in her Recently deleted, and restores into the list.
+  assert.deepEqual(hers.sync.workspace.trash.map(entry => [entry.kind, entry.entity.id, entry.listId, entry.categoryId, entry.shared]), [['task', 'milk', 'groceries', category, undefined]]);
+  hers.act({ type: 'undo', deletedId: 'milk' });
+  assert.deepEqual(hers.titles('Groceries').sort(), ['bread', 'eggs', 'milk']);
+
+  // He was taken off it, which is what he is told, and keeps nothing.
+  await his.round();
+  assert.equal(his.list('Groceries'), undefined);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'removed']]);
+  assert.deepEqual([his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], []]);
+
+  // Shared again, it is a new shared list.
+  const again = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  assert.notEqual(again, id);
+  assert.deepEqual(saved(hers).shared.members.map(member => member.email), ['sam@example.com']);
+});
+
+test('a list its only other person leaves is taken back by the owner’s device, and nobody is told', async t => {
+  const { server, hers, his, id, add, saved } = await sharedWithOne(t);
+  add(his, 'bread');
+  await his.shared.leave(id);
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  for (let count = 0; count < 10 && server.tables.noticas_shared_lists.length; count++) await hers.round(1);
+  await hers.round();
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  assert.deepEqual([saved(hers).sharedId, saved(hers).sharing, hers.titles('Groceries')], [undefined, undefined, ['bread', 'milk', 'eggs']]);
+  assert.deepEqual([hers.notices, server.tables.noticas_list_notices], [[], []]);
+});
+
+test('another of the owner’s devices takes a list that was taken back as a list of their own, without being asked', async t => {
+  const { server, pat, sam, hers, id, saved } = await sharedWithOne(t);
+  const laptop = await device(t, server, pat);
+  assert.equal(laptop.list('Groceries').sharedId, id);
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  await hers.round();
+  await laptop.round();
+  await laptop.round();
+  assert.deepEqual([saved(laptop).sharedId, saved(laptop).shared, laptop.titles('Groceries')], [undefined, undefined, ['milk', 'eggs']]);
+  assert.deepEqual([laptop.notices, laptop.sync.recoveries(), laptop.shared.recoveries(), laptop.sync.issues ?? []], [[], [], [], []]);
+  assert.ok(validateState(laptop.sync.workspace));
+  await hers.round();
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
+});
+
+test('a device that let go of its pointer when the shared list went still gets the list that was taken back', async t => {
+  const { sam, hers, id } = await sharedWithOne(t);
+  const before = structuredClone(hers.sync.workspace);
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  await hers.round();
+  // The other device found the shared list gone first, and took its pointer off the board.
+  const without = { ...before, categories: before.categories.map(category => ({ ...category, lists: category.lists.filter(list => list.sharedId !== id) })) };
+  for (const [device, cloud] of [[without, hers.sync.workspace], [hers.sync.workspace, without]]) {
+    const { workspace, issues } = mergeWorkspace(before, structuredClone(device), structuredClone(cloud));
+    assert.equal(issues, undefined, 'nobody is asked whether to keep the list');
+    const list = workspace.categories.flatMap(category => category.lists).find(each => each.id === 'groceries');
+    assert.deepEqual([list.sharedId, list.shared, list.tasks.map(item => item.id)], [undefined, undefined, ['milk', 'eggs']]);
+  }
+});
+
+test('a list is not taken back while its pictures can’t all be copied to its owner, and is once they can', async t => {
+  let full = true;
+  const taken = [];
+  const images = {
+    copy: async () => {}, empty: async () => {}, ready: () => true,
+    take: async (items, sharedId, options) => { taken.push(options); if (full) throw new Error('Image storage is full.'); },
+  };
+  const { server, sam, hers, id, saved } = await sharedWithOne(t, { images });
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  // He is off the list, and it stays a shared list with nobody on it until its pictures can come along.
+  assert.deepEqual(server.tables.noticas_list_members.map(row => row.role), ['owner']);
+  assert.equal(saved(hers).sharedId, id);
+  assert.deepEqual(saved(hers).shared.members, []);
+  assert.deepEqual(taken, [{ all: true }]);
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
+  full = false;
+  assert.equal(await hers.shared.takeBack(id), true);
+  assert.deepEqual([server.tables.noticas_shared_lists, saved(hers).sharedId], [[], undefined]);
+});
+
+test('a device that stops after taking a list back and before deleting the shared list finishes when the app next starts', async t => {
+  const storage = memoryStorage(), store = memoryRecordStore();
+  let clock = Date.now();
+  const { server, pat, sam, hers, id, saved } = await sharedWithOne(t, { storage, store, now: () => clock });
+  server.failure = call => call.rpc === 'noticas_delete_shared_list' ? { message: 'Failed to fetch' } : null;
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  // The list is hers again already, with a note that its shared list is still on the server.
+  assert.deepEqual([saved(hers).sharedId, saved(hers).sharing?.id, saved(hers).tasks.map(item => item.id)], [undefined, id, ['milk', 'eggs']]);
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  await hers.round();
+  hers.sync.stop();
+  hers.shared.stop();
+  server.failure = null;
+  clock += 10 * 60_000;
+  const next = await device(t, server, pat, { storage, store, now: () => clock });
+  for (let count = 0; count < 10 && server.tables.noticas_shared_lists.length; count++) await next.round(1);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  await next.round();
+  assert.deepEqual([saved(next).sharing, next.titles('Groceries')], [undefined, ['milk', 'eggs']]);
+});
+
+test('a list taken back and shared again reaches the owner’s other device as the new shared list', async t => {
+  const { server, pat, sam, hers, id, saved } = await sharedWithOne(t);
+  const laptop = await device(t, server, pat);
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  const again = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await hers.round();
+  // The laptop never saw the list as her own in between: its pointer is to the shared list that is gone.
+  await laptop.round();
+  await laptop.round();
+  assert.deepEqual([saved(laptop).sharedId, saved(laptop).shared.epoch, laptop.shared.pins(again).epoch], [again, 1, 1]);
+  assert.deepEqual(laptop.titles('Groceries'), ['milk', 'eggs']);
+  assert.deepEqual([laptop.notices, laptop.sync.recoveries(), laptop.shared.recoveries()], [[], [], []]);
 });

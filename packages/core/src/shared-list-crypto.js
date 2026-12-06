@@ -229,3 +229,62 @@ export async function openListGrant({ privateKey, ...grant }) {
   }
   return { key, epoch: grant.epoch, role: grant.role };
 }
+
+// A handover is what a list's owner signs when the list passes to someone else. It can hold ten people's
+// addresses and keys many times over; the database keeps the same limit.
+const MAX_HANDOVER_BYTES = 32768;
+const MAX_HANDOVER_MEMBERS = 20;
+// The first line names the format and its version, as a grant's does.
+const signedHandover = payload => encoder.encode(`noticas.list-handover.signature.v1\n${payload}`);
+const isHandoverMember = member => !!member && typeof member === 'object' && typeof member.id === 'string' && member.id.length <= 400
+  && typeof member.email === 'string' && member.email.length <= 320 && ['editor', 'viewer'].includes(member.role)
+  && (member.pending === undefined ? isId(member.id) && isAccountPublicKey(member.publicKey) : Number.isFinite(member.pending));
+function isHandover(handover) {
+  return !!handover && typeof handover === 'object' && handover.v === 1 && isId(handover.list) && isEpoch(handover.epoch)
+    && isId(handover.from) && isId(handover.to) && handover.from !== handover.to && isAccountPublicKey(handover.signingKey)
+    && Array.isArray(handover.members) && handover.members.length <= MAX_HANDOVER_MEMBERS && handover.members.every(isHandoverMember)
+    // The new owner is one of the people the list was shared with, and can edit it.
+    && handover.members.some(member => member.id === handover.to && member.pending === undefined && member.role === 'editor');
+}
+
+/**
+ * Passes a list on: its owner signs who owns it from now on, the key that person signs with, and the people on
+ * the list as the owner's record has them, which is what the new owner's device gives the next key by. The
+ * list's key doesn't change hands here: the new owner holds it already, and changes it.
+ * @param {{
+ *   signingKey: CryptoKey, listId: string, epoch: number, fromOwner: string, toOwner: string, toSigningKey: string,
+ *   members: { id: string, email: string, role: string, publicKey?: string, pending?: number, emailed?: boolean }[],
+ * }} handover `signingKey` is the owner's private signing key, `epoch` the list's key epoch now, and
+ *   `toSigningKey` the new owner's public signing key as their account stores it
+ * @returns {Promise<{ payload: string, signature: string }>} what the database keeps, as it is
+ */
+export async function makeListHandover({ signingKey, listId, epoch, fromOwner, toOwner, toSigningKey, members }) {
+  const handover = {
+    v: 1, list: listId, epoch, from: fromOwner, to: toOwner, signingKey: toSigningKey,
+    members: members.map(({ id, email, role, publicKey, pending, emailed }) => pending === undefined
+      ? { id, email, role, publicKey } : { id, email, role, pending, ...(emailed === undefined ? {} : { emailed }) }),
+  };
+  const payload = JSON.stringify(handover);
+  if (!isHandover(handover) || encoder.encode(payload).byteLength > MAX_HANDOVER_BYTES) throw new Error('Invalid shared list handover.');
+  const signature = await crypto.subtle.sign(signing, signingKey, signedHandover(payload));
+  return { payload, signature: `v1.${base64url(new Uint8Array(signature))}` };
+}
+
+/**
+ * Checks that the owner pinned for a list signed a handover exactly as it stands, for this list and from
+ * themself, and returns what it says. Throws ListGrantError for anything else: the server alone can't give a
+ * list a new owner.
+ * @param {{ payload: string, signature: string, listId: string, fromOwner: string, fromSigningKey: string }} handover
+ *   `fromOwner` and `fromSigningKey` are the ones pinned for the list, not ones the server names now
+ * @returns {Promise<{ epoch: number, to: string, signingKey: string, members: any[] }>}
+ */
+export async function openListHandover({ payload, signature, listId, fromOwner, fromSigningKey }) {
+  const signed = typeof signature === 'string' && signaturePattern.exec(signature);
+  if (!signed || typeof payload !== 'string' || payload.length > MAX_HANDOVER_BYTES) throw new ListGrantError();
+  const key = await importSigningPublicKey(fromSigningKey);
+  if (!await crypto.subtle.verify(signing, key, fromBase64url(signed[1]), signedHandover(payload))) throw new ListGrantError();
+  let handover;
+  try { handover = JSON.parse(payload); } catch { throw new ListGrantError(); }
+  if (!isHandover(handover) || handover.list !== listId || handover.from !== fromOwner) throw new ListGrantError();
+  return { epoch: handover.epoch, to: handover.to, signingKey: handover.signingKey, members: handover.members };
+}

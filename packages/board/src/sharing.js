@@ -92,6 +92,21 @@ export function listLeaveHTML(list) {
 }
 
 /**
+ * Asks a shared list's owner how to delete it: for themself alone, which passes the list to `heir`, or for
+ * everyone. `heir` is who the list would pass to, with `name` and `email`; null when nobody can take it, and
+ * undefined while that is being asked or when it couldn't be, which `error` then says.
+ */
+export function listDeleteOwnedHTML(list, heir, error = '') {
+  const forMe = heir ? `<button type="button" class="danger-button" id="confirm-list-hand-over">${t.listLeaveConfirm}</button>` : '';
+  const forEveryone = `<button type="button" class="${heir ? 'text-button danger-text share-delete' : 'danger-button'}" id="list-delete-everyone">${t.shareDeleteForEveryone}</button>`;
+  const actions = heir ? `${forEveryone}${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}${forMe}`
+    : `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}${forEveryone}`;
+  const body = heir ? `<p class="dialog-description" id="list-hand-over-scope">${e(p.listHandOverScope(p.person(heir.name, heir.email)))}</p><p class="dialog-description">${t.listHandOverEveryone}</p>`
+    : `<p class="dialog-description" id="list-hand-over-scope">${heir === null ? t.listHandOverNobody : error ? t.listHandOverUnknown : t.listHandOverLoading}</p>`;
+  return compactDialogHTML(p.listDeleteOwnedTitle(list.name), `${body}<p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`, actions);
+}
+
+/**
  * The review of text this person and someone else on a shared list changed without having seen the other's
  * change. Each of `items` is one clash: the item's name, the field, both texts, which of them is in the list now
  * (`kept`), and under `both` the two put together, left out when they wouldn't fit.

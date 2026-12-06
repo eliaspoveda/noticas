@@ -5,10 +5,15 @@
 // key were pinned on the list's pointer when the list reached this account, with the highest key epoch accepted
 // so far, the epoch floor. A row that names another owner, a grant the pinned owner didn't sign as it stands, and
 // a row or grant from below the floor are all refused, and the list shows as unavailable until that changes.
+//
+// A list changes owner only by a handover its owner signed (the list_handovers migration). A device that finds
+// the server naming another owner reads the list's handovers and follows them from the owner it has pinned,
+// each one checked against the key pinned before it, and pins the owner they lead to. Without such a chain to
+// the owner the server names, the list is refused as before.
 import { createContainer } from './container.js';
 import { mergeSharedList, readSharedList } from './shared-list.js';
 import {
-  decryptSharedList, encryptSharedList, InvalidSharedListError, ListGrantError, openListGrant, StaleListEpochError,
+  decryptSharedList, encryptSharedList, InvalidSharedListError, ListGrantError, openListGrant, openListHandover, StaleListEpochError,
 } from './shared-list-crypto.js';
 import { NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 
@@ -19,17 +24,20 @@ export const sharedListErrorIsPermanent = error => Boolean(error?.code || error?
 /**
  * @param {{
  *   id: string, owner: string, client: any, store: import('./record-store.js').RecordStore,
- *   pins: () => { owner: string, signingKey: string, epoch: number } | null,
+ *   pins: () => { owner: string, signingKey: string, epoch: number, handedOver?: { owner: string, signingKey: string, epoch: number } } | null,
+ *   repin: (pin: any, members: any[]) => void,
  *   accountKeys: (context: any) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
  *   heads: (context: any) => Promise<Map<string, any>>,
  *   raiseFloor: (epoch: number) => void,
  *   now?: () => number,
  * } & Record<string, any>} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
+ * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
  * `heads` gives each list's row without its contents, for one round of checks. `raiseFloor` saves a higher epoch
- * floor on the pointer. The rest is passed on to the container.
+ * floor on the pointer, and `repin` a new owner with the people the handover names; `pins` answers with it from
+ * then on. The rest is passed on to the container.
  */
-export function createSharedListContainer({ id, owner, client, store, pins, accountKeys, heads, raiseFloor, now = Date.now, ...options }) {
+export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, now = Date.now, ...options }) {
   /** The list key in use and the epoch it belongs to. @type {{ epoch: number, key: CryptoKey, role: string } | null} */
   let granted = null;
 
@@ -43,9 +51,12 @@ export function createSharedListContainer({ id, owner, client, store, pins, acco
     if (error) throw error;
     if (!grant) return false;
     const account = await accountKeys(context);
+    // A list changes hands under the key it has, and its new owner gives out the next one: the grants of the
+    // epoch of the handover are the previous owner's, every later one the pinned owner's.
+    const signer = pin.handedOver && grant.epoch === pin.handedOver.epoch ? pin.handedOver : pin;
     // Checked against the pinned owner and the floor before the key is used for anything.
     const opened = await openListGrant({
-      privateKey: account.privateKey, listId: id, ownerId: pin.owner, ownerSigningKey: pin.signingKey, recipientId: owner,
+      privateKey: account.privateKey, listId: id, ownerId: signer.owner, ownerSigningKey: signer.signingKey, recipientId: owner,
       recipientPublicKey: account.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key,
       signature: grant.signature, epochFloor: pin.epoch,
     });
@@ -61,13 +72,42 @@ export function createSharedListContainer({ id, owner, client, store, pins, acco
     return true;
   }
 
+  // The server names an owner other than the pinned one: the handovers from the pinned owner on are followed to
+  // the one it names, and that owner is pinned. Each is one the owner pinned before it signed, at an epoch no
+  // lower than the floor and later than the handover before it, so an old handover is never followed again
+  // after the list came back to someone.
+  async function follow(pin, ownerId) {
+    const { data, error } = await client.from('noticas_list_handovers').select('epoch,from_owner,to_owner,payload,signature').eq('list_id', id);
+    if (error) throw error;
+    const rows = data ?? [];
+    let current = pin, members = [], after = pin.epoch - 1;
+    for (let steps = 0; current.owner !== ownerId; steps++) {
+      const next = rows.filter(row => row.from_owner === current.owner && row.epoch > after).sort((a, b) => a.epoch - b.epoch)[0];
+      if (!next || steps >= rows.length) throw new ListGrantError();
+      const handover = await openListHandover({
+        payload: next.payload, signature: next.signature, listId: id, fromOwner: current.owner, fromSigningKey: current.signingKey,
+      });
+      if (handover.epoch !== next.epoch || handover.to !== next.to_owner) throw new ListGrantError();
+      after = handover.epoch;
+      members = handover.members;
+      current = {
+        owner: handover.to, signingKey: handover.signingKey, epoch: Math.max(current.epoch, handover.epoch),
+        handedOver: { owner: current.owner, signingKey: current.signingKey, epoch: handover.epoch },
+      };
+    }
+    repin(current, members);
+    return current;
+  }
+
   const remote = {
     async head(context) {
       const row = (await heads(context)).get(id);
       if (!row) return null;
-      const pin = pins();
-      // A server that points the list at another owner is caught here, and one that serves an older key below.
-      if (!pin || row.owner_id !== pin.owner) throw new ListGrantError();
+      const pinned = pins();
+      if (!pinned) throw new ListGrantError();
+      // A server that points the list at an owner the pinned one didn't hand it to is caught here, and one that
+      // serves an older key below.
+      const pin = row.owner_id === pinned.owner ? pinned : await follow(pinned, row.owner_id);
       if (row.epoch < pin.epoch) throw new StaleListEpochError();
       if (granted?.epoch !== row.epoch && !await openGrant(row.epoch, context)) return null;
       return { revision: row.revision, epoch: row.epoch };

@@ -153,6 +153,14 @@ An account can have a name, which is optional. It shows in the sidebar and in Se
 
 The name is saved with the account as `noticas_name`, beside its keys, and is not encrypted: the server writes it into the emails. An account can put anything in that field, so nothing reads it directly. The `account_names` migration hands it out, and only a name that fits the rules: up to 50 characters, with no address and nothing a mail program would turn into a link (`accountName` in `packages/core` holds the same rules for the apps). `noticas_list_names` gives a list's people each other's names once they have accepted it, and gives the owner's name to someone invited. An invited person is named to nobody until they accept, so inviting an address doesn't tell who is behind it.
 
+### A shared list changes owner
+
+The owner of a shared list can delete it for themself alone (List options › Delete list…). The list then passes to the person who has been on it longest among those who can take it: they have accepted it and can edit it, own fewer than 20 shared lists, and have room in their 100 MiB for the list's pictures, which sit in the list's folder and from then on count toward them. The screen names that person before the owner decides. When nobody can take the list, it can only be deleted for everyone.
+
+No device takes the server's word for who owns a list, so the owner's device signs a handover: the new owner, the key the new owner signs with, and the people on the list. The `list_handovers` migration keeps it, checks that it names the list as the database knows it, and changes the owner; `noticas_list_heir` says who the list would pass to. A device that finds a new owner on a list reads the handovers and follows them from the owner it has pinned, each one checked against the key pinned before it (`shared-list-sync.js`). A new owner without such a chain is refused, as before.
+
+The old owner is off the list at once and keeps nothing of it. Everyone else goes on editing. The list changes hands under the key it has, so the new owner's device changes the key the next time Noticas is open on it, as it does when anyone leaves; invites that were waiting, new invites and removals wait for that. A list that had only one other person on it becomes that person's own list again.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

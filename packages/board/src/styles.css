@@ -3396,6 +3396,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   position:relative; z-index:1; pointer-events:none
 }
 .note-text-lines a { pointer-events:auto }
+/* A task's description is a note on the task, not the task itself, so its card shows only its first three lines. */
+.task:not(.note) p.task-field>.note-text-lines { --note-text-lines:3 }
 /* Blank lines show as this gap, not as lines of their own that would use up the lines a note shows. */
 .note-paragraph { display:block }
 .note-paragraph+.note-paragraph { margin-block-start:var(--space-1-5) }

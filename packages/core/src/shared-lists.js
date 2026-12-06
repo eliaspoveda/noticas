@@ -1777,7 +1777,7 @@ export function createSharedLists({
    * first, since a list changes hands at rest. The owner's device signs the handover, which names the new owner,
    * the key they sign with as the server gives it now, trusted this once as a public key is when someone is
    * invited, and the people on the list from the owner's record. Everyone's devices check it against the owner
-   * they have pinned. Throws 'no-heir' when nobody can take the list, 'heir-changed' when it would now pass to
+   * they have pinned. The new owner is then told, as a push or by email (`notify`). Throws 'no-heir' when nobody can take the list, 'heir-changed' when it would now pass to
    * someone other than `heirId`, and 'not-now' when the list could not be brought to rest.
    */
   async function handOver(sharedId, heirId) {
@@ -1812,7 +1812,12 @@ export function createSharedLists({
         const { error } = await client.rpc('noticas_hand_over_list', {
           p_list_id: sharedId, p_to: next.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
         }).then(answer => answer, failure => ({ error: failure }));
-        if (!error) break;
+        if (!error) {
+          // The list is theirs from here on. Their devices find out when Noticas is next open, and the key waits
+          // for that, so they are told now. Asking can't undo or hold up the handover.
+          notify(sharedId, 'owned', next.id);
+          break;
+        }
         // Someone left or was added, or the key changed, while this was being put together: once more from the top.
         if (error.code !== 'NS001' || attempt >= 2) throw sharedListError(error);
       }

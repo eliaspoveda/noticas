@@ -220,7 +220,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const others = tables.noticas_list_members.filter(row => row.list_id === p_list_id && row.user_id !== caller).map(row => row.user_id);
       const named = handover.members.filter(each => each.pending === undefined).map(each => each.id);
       if (others.some(id => !named.includes(id)) || named.some(id => !others.includes(id))) throw refusal('NS001', 'The people on this list have changed');
-      tables.noticas_list_handovers.push({ list_id: p_list_id, epoch: saved.epoch, from_owner: caller, to_owner: heir.user_id, payload: p_payload, signature: p_signature });
+      tables.noticas_list_handovers.push({ list_id: p_list_id, epoch: saved.epoch, from_owner: caller, to_owner: heir.user_id, payload: p_payload, signature: p_signature, created_at: now() });
       saved.owner_id = heir.user_id;
       removeMember(own, caller);
       for (const invite of tables.noticas_list_invites) if (invite.list_id === p_list_id) invite.invited_by = heir.user_id;
@@ -398,6 +398,18 @@ export function sharedListsServer({ now = Date.now } = {}) {
           if (list(body.listId)?.owner_id !== caller || !row || row.role === 'owner' || !row.accepted_at || row.ready_told_at) return { data: { sent: false }, error: null };
           row.ready_told_at = now();
           server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
+          return { data: { sent: 'email' }, error: null };
+        }
+        // The notice of the handover_notices migration: for a handover the caller made in the last hour, to the
+        // person it names while they own the list, once, and once an hour between the same two people.
+        if (body.notice === 'owned') {
+          const handover = tables.noticas_list_handovers.find(row => row.list_id === body.listId && row.from_owner === caller && row.to_owner === body.userId
+            && !row.told_at && row.created_at > now() - 60 * 60 * 1000 && list(body.listId)?.owner_id === body.userId);
+          if (!handover) return { data: { sent: false }, error: null };
+          const recent = tables.noticas_list_handovers.some(row => row.from_owner === caller && row.to_owner === body.userId && row.told_at > now() - 60 * 60 * 1000);
+          handover.told_at = now();
+          if (recent) return { data: { sent: false }, error: null };
+          server.mail.notices.push({ kind: 'owned', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
         const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email

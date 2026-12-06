@@ -352,3 +352,56 @@ test('the screen for deleting a list you shared says who it passes to, or that n
   assert.match(asking, /Checking who the list would pass to…/);
   assert.match(failed, /<p role="alert" class="danger-text share-error">Couldn’t reach Noticas\.<\/p>/);
 });
+
+// The new owner is told the list is theirs: the old owner's device asks the invite-email function right after the
+// handover, and the server sends one notice, which names the old owner and not the list.
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const ask = (account, listId, userId) => account.client.functions.invoke('invite-email', { body: { listId, notice: 'owned', userId } }).then(({ data }) => data);
+
+test('the new owner is told the list is theirs, once, by name, and nobody else is', async t => {
+  const { server, pat, others: [sam, kim], hers, id } = await shared(t);
+  server.users.get(pat.id).name = 'Pat Smith';
+  await hers.shared.handOver(id, sam.id);
+  await tick();
+  assert.deepEqual(server.calls.filter(call => call.invoke).map(call => [call.caller, call.body]), [[pat.id, { listId: id, notice: 'owned', userId: sam.id }]]);
+  assert.deepEqual(server.mail.notices, [{ kind: 'owned', to: 'sam@example.com', from: 'pat@example.com', name: 'Pat Smith' }]);
+  // Asked again, it doesn't go again.
+  assert.deepEqual(await ask(pat, id, sam.id), { sent: false });
+  // Nobody who made no handover gets one sent, for themself or anyone else, and the old owner can't send one to someone else.
+  assert.deepEqual(await Promise.all([ask(kim, id, sam.id), ask(kim, id, kim.id), ask(sam, id, sam.id), ask(pat, id, kim.id)]), Array(4).fill({ sent: false }));
+  assert.equal(server.mail.notices.length, 1);
+});
+
+test('the one other person on a list is told too, by address when the old owner has no name', async t => {
+  const { server, others: [sam], hers, id } = await shared(t, ['sam']);
+  await hers.shared.handOver(id, sam.id);
+  await tick();
+  assert.deepEqual(server.mail.notices, [{ kind: 'owned', to: 'sam@example.com', from: 'pat@example.com' }]);
+});
+
+test('a notice that can’t be sent leaves the handover in place', async t => {
+  const { server, others: [sam], hers, id, row } = await shared(t);
+  server.mail.down = true;
+  await hers.shared.handOver(id, sam.id);
+  await tick();
+  assert.deepEqual([row().owner_id, hers.list('Groceries'), pointer(hers.sync.workspace, id), server.mail.notices], [sam.id, undefined, undefined, []]);
+  assert.equal(server.tables.noticas_list_handovers.length, 1);
+  assert.ok(server.calls.some(call => call.invoke && call.body.notice === 'owned'));
+});
+
+test('several lists passed to the same person within an hour are one notice', async t => {
+  const { server, others: [sam], hers, theirs: [his], id } = await shared(t, ['sam']);
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Books', id: 'books' });
+  await hers.round();
+  const books = await hers.shared.share('books', { email: sam.email });
+  const [offer] = await his.shared.invites();
+  await his.shared.accept(offer, his.board.categories[0].id);
+  await his.round();
+  await hers.round();
+  await hers.shared.handOver(id, sam.id);
+  await hers.shared.handOver(books, sam.id);
+  await tick();
+  assert.deepEqual(server.mail.notices.map(notice => notice.to), ['sam@example.com']);
+  assert.ok(server.tables.noticas_list_handovers.every(row => row.told_at), 'each handover counts as told');
+});

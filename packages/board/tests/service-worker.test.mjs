@@ -148,7 +148,7 @@ test('an open window asking which release the worker serves gets its version, an
   assert.deepEqual(answers, ['a'.repeat(24)]);
 });
 
-test('a push about a shared list says who accepted, or whose list is ready, on a browser signed in to the account', async () => {
+test('a push about a shared list says who accepted, whose list is ready, or who passed one on, on a browser signed in to the account', async () => {
   const worker = await loadWorker({ keys: { 'pat-id': {} } });
   const notice = { v: 1, kind: 'share', owner: 'pat-id', from: 'sam@example.com' };
   assert.deepEqual(await worker.push({ ...notice, notice: 'accepted' }), {
@@ -157,7 +157,13 @@ test('a push about a shared list says who accepted, or whose list is ready, on a
   assert.deepEqual(await worker.push({ ...notice, notice: 'ready' }), {
     shown: [['Your shared list is ready', 'The list from sam@example.com is ready. Open Noticas to see it.']], unsubscribed: false,
   });
+  // A list passed on by its owner says who passed it.
+  assert.deepEqual(await worker.push({ ...notice, notice: 'owned' }), {
+    shown: [['A shared list is yours now', 'sam@example.com passed a shared list to you. Open Noticas to take it over.']], unsubscribed: false,
+  });
   // Someone with a name is called by it.
+  assert.deepEqual((await worker.push({ ...notice, notice: 'owned', name: 'Sam Lee' })).shown,
+    [['A shared list is yours now', 'Sam Lee passed a shared list to you. Open Noticas to take it over.']]);
   assert.deepEqual((await worker.push({ ...notice, notice: 'accepted', name: 'Sam Lee' })).shown,
     [['Invite accepted', 'Sam Lee accepted your invite. Open Noticas to finish sharing the list.']]);
 });

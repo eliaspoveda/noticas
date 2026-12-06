@@ -178,6 +178,17 @@ function ticks(ac, opening, gap) {
   tone(ac, { at: gap, from: second, length: 0.018, gain: 0.18 - softer, attack: 0.001 });
 }
 
+// Two distinct clicks, each a short knock with a crisp edge of noise, like a latch, rather than two soft pitched blips
+// that run together. The second is the brighter one when opening and the duller one when closing.
+function clicks(ac, opening, gap) {
+  const [first, second] = opening ? [1500, 2300] : [2300, 1500];
+  const softer = opening ? 0 : 0.03;
+  for (const [at, from] of [[0, first], [gap, second]]) {
+    tone(ac, { at, from, to: from * 0.85, length: 0.012, gain: 0.24 - softer, attack: 0.001 });
+    whoosh(ac, { at, from: from * 2.4, to: from * 2, length: 0.01, gain: 0.2 - softer, q: 1.6, attack: 0.001 });
+  }
+}
+
 function tap(ac) {
   tone(ac, { type: 'triangle', from: 1046, length: 0.04, gain: 0.25 });
 }
@@ -300,11 +311,11 @@ const sounds = {
     tone(ac, { at: 0.19, from: 820, to: 640, length: 0.03, gain: 0.24, attack: 0.001 });
     whoosh(ac, { at: 0.19, from: 1900, to: 1500, length: 0.016, gain: 0.2, q: 1.4, attack: 0.001 });
   },
-  // A list's Completed section opening: a quiet tick as it starts and a brighter one as it settles, which its 300ms
+  // A list's Completed section opening: a click as it starts and a brighter one as it settles, which its 300ms
   // ease-out reaches by about 220ms (--completed-open in styles.css).
-  completedOpen(ac) { ticks(ac, true, 0.22); },
-  // Closing: the same ticks falling, a little softer, over its quicker 240ms fold (--completed-close).
-  completedClose(ac) { ticks(ac, false, 0.19); },
+  completedOpen(ac) { clicks(ac, true, 0.22); },
+  // Closing: the same clicks falling, a little softer, over its quicker 240ms fold (--completed-close).
+  completedClose(ac) { clicks(ac, false, 0.19); },
   // Search opening: the same two ticks rising as its field opens out of the lens, which takes 120ms beside the
   // category tabs (--duration-quick) and a little longer as the phone's search screen fades in.
   searchOpen(ac) { ticks(ac, true, 0.13); },

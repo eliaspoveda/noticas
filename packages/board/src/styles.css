@@ -3830,7 +3830,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .share-people { margin:0 0 var(--space-3); padding:0; list-style:none }
 .share-person { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
 .share-person span { min-width:0; overflow-wrap:anywhere }
-.share-person small { flex-shrink:0; color:var(--muted) }
+.share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
+.share-person .text-button { flex-shrink:0; text-decoration:underline }
 .share-invite { display:grid; gap:var(--space-2); margin-bottom:var(--space-3) }
 .share-invite input { width:100% }
 .share-error { margin:var(--space-2) 0 0 }

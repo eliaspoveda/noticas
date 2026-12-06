@@ -331,6 +331,26 @@ export function createImageLibrary({
     }
   }
 
+  /**
+   * Copies the pictures of a shared list's items from the list's folder into the account's own, as before the
+   * list's owner deletes it for everyone and keeps it in Recently deleted. A full storage stops that picture, not
+   * the others: what this device keeps of it is uploaded once the list's folder is gone and there is room again.
+   * Rejects when the server could not be reached.
+   */
+  async function take(items, sharedId) {
+    for (const item of items) {
+      for (const image of item.images ?? []) {
+        try {
+          await place(image, '', [sharedId]);
+        } catch (error) {
+          if (!(error instanceof ImageQuotaError)) throw error;
+          await store.setPending(image.id, true).catch(() => {});
+          reportFull(error);
+        }
+      }
+    }
+  }
+
   /** Removes every file of a shared list's folder, as before the list is deleted for everyone. */
   async function empty(sharedId) {
     const folder = filesOf(sharedId);
@@ -400,7 +420,7 @@ export function createImageLibrary({
   }
 
   return {
-    add, url, find, upload, collect, collectList, copy, empty, moved, picture, restore,
+    add, url, find, upload, collect, collectList, copy, take, empty, moved, picture, restore,
     /** Whether a folder has every picture this device still owes it: a list's contents wait for them. */
     ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */

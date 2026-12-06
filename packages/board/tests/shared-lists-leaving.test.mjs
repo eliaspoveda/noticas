@@ -193,11 +193,13 @@ test('a list deleted for everyone leaves nothing on the devices of the people it
   await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
   await laptop.round();
   assert.equal(laptop.list('Groceries'), undefined);
-  assert.deepEqual(laptop.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  assert.deepEqual(laptop.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.reason]), [['gone', 'Groceries', false, 'list_deleted']]);
   // The phone learns from his workspace that the list is gone: he is told, since it takes his changes with it.
+  // Why it went was said on the laptop, which cleared the server's note of it.
   await phone.round();
   assert.equal(phone.list('Groceries'), undefined);
-  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.reason]), [['gone', 'Groceries', false, null]]);
+  assert.deepEqual(server.tables.noticas_list_notices, []);
   for (const each of [phone, laptop]) {
     assert.deepEqual([each.sync.recoveries(), each.shared.recoveries(), await each.store.ids()], [[], [], []]);
   }
@@ -210,6 +212,6 @@ test('the device that finds a list deleted for everyone keeps none of it, unsent
   await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
   await phone.round();
   assert.equal(phone.list('Groceries'), undefined);
-  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.kept, notice.deleted]), [['gone', false, true]]);
+  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'list_deleted']]);
   assert.deepEqual([phone.sync.recoveries(), phone.shared.recoveries(), await phone.store.ids()], [[], [], []]);
 });

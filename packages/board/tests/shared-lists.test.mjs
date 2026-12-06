@@ -189,7 +189,7 @@ test('a list its owner deleted for everyone leaves the other person’s board, a
   assert.equal(his.list('Groceries'), undefined);
   assert.equal(pointer(his.sync.workspace, list.id), undefined);
   assert.equal(his.sync.workspace.version, 1);
-  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.reason]), [['gone', 'Groceries', false, 'list_deleted']]);
   assert.deepEqual([his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], []]);
   // The workspace without the pointer is all that was left to upload.
   assert.equal(his.sync.hasPendingChanges, false);

@@ -431,8 +431,8 @@ export function createInlineEditing({
       // stands apart from it, so it keeps them in its own card.
       // An editor reused while it was still folding away may still hold the last edit's tools.
       const editorCard = subtaskEditor.querySelector('.task-subtask-editor');
-      editorCard?.querySelector(':scope>.task-reminder-prompt')?.remove();
-      if (!editingSubtask) editorCard?.append(toolsPrompt);
+      editorCard?.querySelector?.(':scope>.task-reminder-prompt')?.remove();
+      if (!editingSubtask) editorCard?.append?.(toolsPrompt);
       if (!reduce.matches) {
         subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       }

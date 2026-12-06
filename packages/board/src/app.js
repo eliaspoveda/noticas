@@ -4382,12 +4382,8 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
-    // A still click on a list's title renames it; a press that moves drags the list, and the drag swallows its click.
-    const listTitle = event.target.closest('.list-title-drag');
-    if (listTitle && !dragController?.isDragging()) {
-      editListTitle(listTitle.closest('[data-list]').dataset.list);
-      return;
-    }
+    // A list's title only drags the list: renaming is in its menu (and F2), so a stray click can't open the name.
+    if (event.target.closest('.list-title-drag')) return;
     if (!event.target.closest('a, button, input, label, textarea')) {
       const card = event.target.closest('[data-task]');
       // The space around a note being edited belongs to its text.

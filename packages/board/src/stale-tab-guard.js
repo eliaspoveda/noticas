@@ -23,8 +23,8 @@ export function blocksStaleEdit({ type, key, target }) {
   if (type === 'click') {
     const action = target.closest('[data-action]')?.dataset?.action;
     if (action) return staleEditActions.has(action);
-    // A plain click on a card opens it for editing, and one on a list's title renames the list; links in task text still open.
-    return Boolean(target.closest('[data-task], .list-title-drag')) && !target.closest('a');
+    // A plain click on a card opens it for editing; links in task text still open.
+    return Boolean(target.closest('[data-task]')) && !target.closest('a');
   }
   if (type === 'contextmenu') return Boolean(target.closest('.category-tab'));
   if (type === 'keydown') {

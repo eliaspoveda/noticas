@@ -12,6 +12,8 @@ export const IMAGE_EDGE = 1600;
 export const MAX_IMAGE_BYTES = 1_000_000;
 // The storage rules on the server enforce the same quota for each account.
 export const IMAGE_QUOTA_BYTES = 100 * 1024 * 1024;
+// However small its files, an account keeps at most this many; the server counts them like the bytes.
+export const MAX_IMAGE_FILES = 2000;
 // Past this, a device says once that the account's image storage is nearly full.
 export const IMAGE_NEARLY_FULL_BYTES = IMAGE_QUOTA_BYTES * 0.9;
 export const IMAGE_BUCKET = 'noticas-images';
@@ -152,6 +154,13 @@ export function createImageFiles({ client, owner, folder = owner }) {
     return Number(data) || 0;
   }
 
+  /** The number of image files the account keeps on the server. */
+  async function fileCount() {
+    const { data, error } = await client.rpc('noticas_image_files');
+    if (error) throw error;
+    return Number(data) || 0;
+  }
+
   return {
     usage,
     /** Uploads an encrypted file. A file already there is left as it is: an image never changes. */
@@ -170,6 +179,7 @@ export function createImageFiles({ client, owner, folder = owner }) {
         let used = null;
         try { used = await usage(); } catch { /* Report the refusal as it came. */ }
         if (used !== null && used >= IMAGE_QUOTA_BYTES) throw new ImageQuotaError();
+        if (used !== null && await fileCount().catch(() => 0) >= MAX_IMAGE_FILES) throw new ImageQuotaError();
       }
       throw error;
     },

@@ -23,7 +23,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     /** Set to a function of a request that returns an error to answer it with. */
     failure: null,
     schedules: new Map(),
-    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600 },
+    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
@@ -73,6 +73,13 @@ export function sharedListsServer({ now = Date.now } = {}) {
     const owned = new Set([account, ...tables.noticas_shared_lists.filter(row => row.owner_id === account).map(row => row.id)]);
     return [...files].reduce((sum, [name, file]) => sum + (owned.has(name.split('/')[0]) ? file.bytes.length : 0), 0);
   };
+  const imageFilesOf = account => {
+    const owned = new Set([account, ...tables.noticas_shared_lists.filter(row => row.owner_id === account).map(row => row.id)]);
+    return [...files.keys()].filter(name => owned.has(name.split('/')[0])).length;
+  };
+  // The image_file_limit migration: an account's storage takes another file while under both limits.
+  const imageRoom = account => imageFilesOf(account) < server.limits.imageFiles && imageBytesOf(account) < server.limits.imageBytes;
+  const folderFiles = folder => [...files.keys()].filter(name => name.startsWith(`${folder}/`)).length;
   const folderBytes = folder => [...files].reduce((sum, [name, file]) => sum + (name.startsWith(`${folder}/`) ? file.bytes.length : 0), 0);
   // The list_handovers migration: who an owned list would pass to, the person longest on it who can take it.
   const heirOf = (listId, caller) => {
@@ -82,7 +89,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
       .filter(row => row.list_id === listId && row.user_id !== caller && row.accepted_at && row.role === 'editor'
         && users.get(row.user_id)?.signingPublicKey
         && tables.noticas_shared_lists.filter(each => each.owner_id === row.user_id).length < server.limits.owned
-        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes)
+        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes
+        && imageFilesOf(row.user_id) + folderFiles(listId) <= server.limits.imageFiles)
       .sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.user_id < b.user_id ? -1 : 1);
     return first ? { user_id: first.user_id, signing_key: users.get(first.user_id).signingPublicKey } : null;
   };
@@ -292,6 +300,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       return invite ? emailOf(invite.invited_by) ?? null : null;
     },
     noticas_image_bytes: caller => imageBytesOf(caller),
+    noticas_image_files: caller => imageFilesOf(caller),
     noticas_replace_reminder_schedule(caller, { p_revision, p_reminders }) {
       server.schedules.set(caller, { revision: p_revision, reminders: p_reminders });
       return null;
@@ -360,7 +369,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
     return {
       upload: (name, blob) => answer({ caller, storage: 'upload', name }, () => null).then(async result => {
         if (result.error) return result;
-        if (!canChange(name)) return { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
+        const owner = list(folderOf(name))?.owner_id ?? folderOf(name);
+        if (!canChange(name) || !imageRoom(owner)) return { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
         if (files.has(name)) return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
         files.set(name, { bytes: new Uint8Array(await blob.arrayBuffer()), created_at: new Date(now()).toISOString() });
         return { data: { path: name }, error: null };

@@ -1,12 +1,32 @@
 // A saved note or task opens as a page that grows out of its card on the board and shrinks back into it, the card's
-// face fading into the page's as they change shape, so the two read as one thing (styles.css times it). A page with
-// no card on screen, such as one for something being deleted, rises into place and sinks away instead.
+// face fading into the page's as they change shape, so the two read as one thing (styles.css times it). Its checkbox,
+// title and text don't fade with the face: each travels on its own from its place on the card to its place on the
+// page, so they are seen moving there. A page with no card on screen, such as one for something being deleted,
+// rises into place and sinks away instead.
 import { reduce } from './board-motion.js';
 
 const MOVING = 'card-page';
 // Tidies up after the motion under way, if there is one, so it can't undo a newer one as it ends.
 /** @type {(() => void) | null} */
 let endMoving = null;
+
+// The parts that travel on their own: their names, then where each is on a card and on its page.
+const PARTS = [
+  ['card-page-check', ':scope > .task-check', '.task-screen-title .task-check'],
+  ['card-page-title', '.task-title > h3.task-field', 'textarea[name="title"]'],
+  ['card-page-text', '.task-text > p.task-field, .task-title > p.note-text', 'textarea[name="details"]'],
+];
+
+/** The parts of a card or page that are there to travel: a page's empty field has nothing on the card to meet.
+ * @param {Element | null} element @returns {[string, HTMLElement][]} */
+function parts(element) {
+  if (!element) return [];
+  const card = element.matches('.task');
+  return PARTS.flatMap(([name, onCard, onPage]) => {
+    const part = /** @type {HTMLElement | null} */ (element.querySelector(card ? onCard : onPage));
+    return part && !(part instanceof HTMLTextAreaElement && !part.value) ? [[name, part]] : [];
+  });
+}
 
 /** @param {Element | null | undefined} element */
 export function onScreen(element) {
@@ -48,14 +68,31 @@ export function moveCardPage(update, from, to, { closing, under }) {
   };
   const fromFill = fill(from);
   style(from, 'viewTransitionName', MOVING);
+  const name = (part, value) => {
+    style(part, 'viewTransitionName', value);
+    style(part, 'viewTransitionClass', value && 'card-page-part');
+  };
+  const fromParts = new Map(parts(from));
+  for (const [partName, part] of fromParts) name(part, partName);
   if (closing) style(under(), 'visibility', 'hidden');
   root.classList.add('card-page-moving');
   root.classList.toggle('card-page-closing', closing);
   const transition = document.startViewTransition(() => {
     style(from, 'viewTransitionName', '');
+    for (const part of fromParts.values()) name(part, '');
     update();
     const end = to();
     style(end, 'viewTransitionName', MOVING);
+    // Only with somewhere to come from: a page rising on its own brings its parts with it.
+    if (from) {
+      for (const [partName, part] of parts(end)) {
+        name(part, partName);
+        // Text grows or shrinks between the card's size and the page's as it goes, so the two meet at one size.
+        const start = fromParts.get(partName);
+        const scale = start && parseFloat(getComputedStyle(part).fontSize) / parseFloat(getComputedStyle(start).fontSize);
+        if (scale && partName !== 'card-page-check' && !ended) root.style.setProperty(`--${partName}-scale`, String(scale));
+      }
+    }
     // The card hidden under the page is the one it goes back into, unless the board drew it afresh.
     if (closing) style(end, 'visibility', '');
     if (!closing) style(under(), 'visibility', 'hidden');
@@ -70,10 +107,11 @@ export function moveCardPage(update, from, to, { closing, under }) {
     if (ended) return;
     ended = true;
     if (endMoving === finish) endMoving = null;
-    for (const element of touched) element.style.viewTransitionName = element.style.visibility = '';
+    for (const element of touched) element.style.viewTransitionName = element.style.viewTransitionClass = element.style.visibility = '';
     root.classList.remove('card-page-moving', 'card-page-closing');
     root.style.removeProperty('--card-page-from');
     root.style.removeProperty('--card-page-to');
+    for (const [partName] of PARTS) root.style.removeProperty(`--${partName}-scale`);
   };
   endMoving = finish;
   void transition.finished.then(finish, finish);

@@ -296,13 +296,15 @@ export function taskDraftHTML() {
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
-        <div class="task-reminder-row">
-          <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
-          <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
-        </div>
         <div class="task-subtask-inputs"></div>
+        <div class="task-edit-tools">
+          ${imageAddHTML}
+          <div class="task-reminder-row">
+            <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
+            <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
+          </div>
+        </div>
       </div>
-      ${imageAddHTML}
     </article>
   </div>`;
 }

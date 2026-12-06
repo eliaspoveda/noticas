@@ -14,6 +14,7 @@ import {
 import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
+import { imageAddHTML } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
@@ -121,14 +122,15 @@ function taskEditInput(task, field) {
   return input;
 }
 
-// While a card is edited, a reminder row sits under its details, like in the task sheet.
+// While a card is edited, a row of its tools sits at the foot of the edit, under Add subtask when it has one: Add image
+// and Add reminder, as icons, the reminder's date beside its bell once one is set.
 function showInlineReminderRow(card, task) {
   let row = card.querySelector(':scope>.task-reminder-prompt');
   if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-reminder-row">
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${imageAddHTML}<div class="task-reminder-row">
       <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
         ${icon('bell')}<span></span></button>
-      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div></div>`);
+      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div></div></div>`);
     row = card.lastElementChild;
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
@@ -192,7 +194,7 @@ export function insertSubtaskCards(list, subtasks, listElement, editor) {
  */
 export function createInlineEditing({
   state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved,
-  refreshSortedTaskCards,
+  refreshSortedTaskCards, imagesFull, pickImagesFor,
 }) {
   // The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
   function watchInlineReminder(card, events, finish, { title, reminder, save }) {
@@ -305,10 +307,11 @@ export function createInlineEditing({
       titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
       announce(message);
     };
+    let pickingImages = false;
     function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
       if (activeEdit() !== finish) return;
-      // Choosing a reminder moves focus into its picker; the edit stays open until it closes.
-      if (reminderPickerOpen()) return;
+      // Choosing a reminder moves focus into its picker, and pictures into the file picker; the edit stays open meanwhile.
+      if (reminderPickerOpen() || pickingImages) return;
       const latest = findTask();
       if (!latest) return;
       const value = titleInput.value.trim();
@@ -393,6 +396,29 @@ export function createInlineEditing({
       save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
         { render: false, message: reminder ? 'Reminder set.' : 'Reminder removed.' }),
     });
+    // Add image adds pictures to the saved task at once, as its menu's Add image does, and keeps the edit open.
+    const toolsPrompt = card.querySelector(':scope>.task-reminder-prompt');
+    const imageButton = /** @type {HTMLButtonElement} */ (toolsPrompt.querySelector('.image-field-add'));
+    const showImageButton = () => { imageButton.hidden = imagesFull(findTask()); };
+    showImageButton();
+    events.addControl(imageButton);
+    // The field last typed in gets the focus back once the pictures are chosen.
+    let lastField = input;
+    for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
+    imageButton.addEventListener('click', async event => {
+      event.stopPropagation();
+      const focused = lastField;
+      pickingImages = true;
+      await pickImagesFor(card, imageButton);
+      pickingImages = false;
+      if (activeEdit() !== finish) return;
+      showImageButton();
+      focused.focus({ preventScroll: true });
+    }, { signal: events.signal });
+    imageButton.addEventListener('blur', () => setTimeout(() => {
+      const focused = document.activeElement;
+      if (!pickingImages && !reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+    }, 0), { signal: events.signal });
     const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
     detailsInput.addEventListener('input', () => {
       stopDetailsMotion();
@@ -401,6 +427,12 @@ export function createInlineEditing({
     if (subtaskEditor) {
       readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
       subtaskEditor.inert = false;
+      // The tools sit under Add subtask, ending the panel the task and its subtasks make. An edited subtask's editor
+      // stands apart from it, so it keeps them in its own card.
+      // An editor reused while it was still folding away may still hold the last edit's tools.
+      const editorCard = subtaskEditor.querySelector('.task-subtask-editor');
+      editorCard?.querySelector(':scope>.task-reminder-prompt')?.remove();
+      if (!editingSubtask) editorCard?.append(toolsPrompt);
       if (!reduce.matches) {
         subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       }

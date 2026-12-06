@@ -3058,7 +3058,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board-outgoing,.list-tabs-outgoing { display:none }
   .drag-ghost { will-change:auto }
 }
-/* Reminders */
+/* Reminders. A reminder, its bell and its date, takes the colour of the task's description, as one more line of it. */
 .reminder-chip {
   /* No outline: an icon and text like the task's other lines. The side padding, pulled back by the
      margin, keeps the bell in line with the text and gives the hover highlight room. A block (not inline) box
@@ -3066,7 +3066,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      reaching up over the title), and the bottom margin tucks the tap area's lower padding into the row's own,
      so the next task sits its usual distance away. */
   display:flex; width:fit-content; gap:var(--space-1-5); max-width:calc(100% + 8px); min-height:28px; margin-block:var(--reminder-chip-offset) calc(-1 * var(--space-1)); margin-inline-start:calc(-1 * var(--space-2));
-  padding:3px var(--space-2); border:0; color:var(--task-ink);
+  padding:3px var(--space-2); border:0; color:var(--task-detail-ink);
   font-size:var(--text-sm); line-height:18px; position:relative; z-index:2; cursor:pointer
 }
 .reminder-chip svg { width:15px; height:15px }
@@ -3084,7 +3084,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .reminder-chip-row {
   /* Centres the chip's 28px tap area on where a note's line would sit under the title. */
   --reminder-chip-offset:calc(var(--task-detail-spacing) + var(--task-detail-line-height) / 2 - 14px);
-  display:flex; align-items:center; width:fit-content; max-width:100%; min-width:0; color:var(--task-ink)
+  display:flex; align-items:center; width:fit-content; max-width:100%; min-width:0; color:var(--task-detail-ink)
 }
 .reminder-chip-row:has(>.reminder-chip.is-overdue) { color:var(--task-title-error) }
 .task.completed .reminder-chip-row { color:var(--subtle) }
@@ -3279,7 +3279,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   margin-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap) - var(--task-ring-offset) - var(--space-2))
 }
 .task-inline-reminder>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.task-inline-reminder.has-value { color:var(--ink) }
+.task-inline-reminder.has-value { color:var(--task-detail-ink) }
 /* Inside the highlighted task panel a second box reads as clutter, so hover only brightens the row. */
 .task-inline-reminder::after { display:none }
 .task-inline-reminder { transition:color var(--hover-highlight-transition) }
@@ -3304,7 +3304,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-reminder-row>.task-inline-reminder.has-value { flex:0 1 auto; width:auto }
 .task-reminder-row>.task-inline-reminder.is-overdue { color:var(--task-title-error) }
 /* The remove button takes the reminder's colour, also on hover. */
-.task-reminder-row:has(>.task-inline-reminder.has-value) { color:var(--ink) }
+.task-reminder-row:has(>.task-inline-reminder.has-value) { color:var(--task-detail-ink) }
 .task-reminder-row:has(>.task-inline-reminder.is-overdue) { color:var(--task-title-error) }
 .task-reminder-row>.task-inline-reminder-clear.icon-button,
 .mouse-hover .task-reminder-row>.task-inline-reminder-clear.icon-button:hover { color:inherit }

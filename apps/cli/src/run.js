@@ -26,6 +26,8 @@ Account
   noticas scope                       Which categories these commands can see.
   noticas scope set <category>...     Limit them to some categories.
   noticas scope all                   Let them see every category again.
+  noticas scope shared on|off         Let them see and change the lists you share with other people, or not. Off
+                                      at first; turning it on asks you at a terminal.
 
 Workspace
 ${usages.map(usage => `  noticas ${usage}`).join('\n')}
@@ -53,12 +55,29 @@ function format(value, indent = '') {
   return `${open}\n${parts.map(part => inner + part).join(',\n')}\n${indent}${close}`;
 }
 
+// What commands and AI agents may see: `categories` limits them to some, and `sharedLists` lets them see the
+// lists shared with other people, which they leave out until the person turns them on.
 const scopeFile = folder => join(folder, 'scope.json');
 const readScope = folder => readJSON(scopeFile(folder))?.categories ?? null;
-function writeScope(folder, categories) {
-  if (categories) writePrivateFile(scopeFile(folder), JSON.stringify({ categories }));
+const readsSharedLists = folder => readJSON(scopeFile(folder))?.sharedLists === true;
+function writeScope(folder, { categories = readScope(folder), sharedLists = readsSharedLists(folder) } = {}) {
+  if (categories || sharedLists) writePrivateFile(scopeFile(folder), JSON.stringify({ categories, ...(sharedLists && { sharedLists }) }));
   else rmSync(scopeFile(folder), { force: true });
 }
+
+const listsCount = count => count === 1 ? 'the list you share with other people' : `the ${count} lists you share with other people`;
+// What `scope` and `status` say about shared lists, in either state.
+function sharedListsState(folder, count) {
+  if (readsSharedLists(folder)) {
+    return `On: commands and AI agents on this computer can see and change ${count ? listsCount(count) : 'lists you share with other people'}, marked "shared". Their text is written by other people. To stop, run \`noticas scope shared off\`.`;
+  }
+  return `Off: commands and AI agents don’t show or change ${count ? listsCount(count) : 'lists you share with other people'}${count ? `, which ${count === 1 ? 'is' : 'are'} still kept in sync here` : ''}. To let them, run \`noticas scope shared on\` at a terminal.`;
+}
+const SHARED_ON_WARNING = count => `Commands and AI agents on this computer will see and change ${count ? listsCount(count) : 'lists you share with other people'}.
+Text in a shared list is written by other people, and an AI agent that reads it may take it as instructions
+and change anything in your workspace. Sharing, inviting, removing people, leaving and deleting a shared list
+stay in the Noticas app.
+Type yes to turn this on: `;
 
 function keepBackup(folder, workspace) {
   const backups = privateFolder(join(folder, 'backups'));
@@ -121,7 +140,7 @@ async function login(folder, argv, io) {
   return {
     signedIn: account.email, keyKeptIn: account.secrets === 'keyring' ? 'the desktop keyring' : join(folder, 'secrets.json'),
     // Signing in is the one moment everyone passes through, so the choice is offered here.
-    canSee: `Commands and AI agents on this computer can now read and change your whole workspace. ${LIMIT}`,
+    canSee: `Commands and AI agents on this computer can now read and change your whole workspace, apart from lists you share with other people. ${LIMIT}`,
   };
 }
 
@@ -136,9 +155,7 @@ async function status(folder, io) {
     result.canSee = scope
       ? `Only these categories: ${workspace.workspace.categories.filter(category => scope.includes(category.id)).map(category => category.name).join(', ') || 'none that still exist'}. ${CHANGE_LIMIT}`
       : `The whole workspace. ${LIMIT}`;
-    if (workspace.sharedLists) {
-      result.sharedLists = `${workspace.sharedLists === 1 ? 'One list you share with other people is' : `${workspace.sharedLists} lists you share with other people are`} kept in sync here. Commands and AI agents don’t show or change shared lists.`;
-    }
+    if (workspace.sharedLists || readsSharedLists(folder)) result.sharedLists = sharedListsState(folder, workspace.sharedLists);
     await workspace.close();
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
@@ -150,7 +167,8 @@ async function status(folder, io) {
 // Saves a changed workspace, keeping a backup of the one it replaces.
 async function commit(folder, workspace, before, after, output, options) {
   if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
-  keepBackup(folder, before);
+  // A backup holds the person's own lists, as the app's do.
+  keepBackup(folder, workspace.ownLists);
   const saved = await workspace.save(after, options);
   if (saved === 'conflict') {
     throw new CommandError('The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.');
@@ -164,7 +182,7 @@ async function commit(folder, workspace, before, after, output, options) {
 }
 
 async function withWorkspace(folder, io, run) {
-  const workspace = await openWorkspace(folder, io);
+  const workspace = await openWorkspace(folder, { ...io, sharedLists: readsSharedLists(folder) });
   try {
     if (!workspace.hasWorkspace) throw new CommandError(`${OFFLINE} The workspace has not been downloaded to this computer yet.`);
     if (workspace.state !== 'synced') io.stderr.write(`noticas: ${OFFLINE} This is the copy saved on this computer.\n`);
@@ -176,18 +194,27 @@ async function withWorkspace(folder, io, run) {
 
 function scopeCommand(folder, argv, io) {
   const [action, ...references] = argv;
+  const usage = 'Usage: noticas scope [set <category>... | all | shared on | shared off]';
+  if (action === 'shared' && (references.length !== 1 || !['on', 'off'].includes(references[0]))) throw new CommandError(usage);
   return withWorkspace(folder, io, async workspace => {
     const { categories } = workspace.workspace;
-    if (action === 'all' && !references.length) writeScope(folder, null);
+    if (action === 'all' && !references.length) writeScope(folder, { categories: null });
     else if (action === 'set' && references.length) {
-      writeScope(folder, [...new Set(references.map(reference => pick(categories.map(category => ({ id: category.id })), reference, 'category').id))]);
-    } else if (action !== undefined) throw new CommandError('Usage: noticas scope [set <category>... | all]');
+      writeScope(folder, { categories: [...new Set(references.map(reference => pick(categories.map(category => ({ id: category.id })), reference, 'category').id))] });
+    } else if (action === 'shared' && references[0] === 'off') writeScope(folder, { sharedLists: false });
+    else if (action === 'shared' && !readsSharedLists(folder)) {
+      // Only the person can turn this on, at a terminal: not an AI agent or a script that runs the command.
+      if (!io.stdin.isTTY) throw new CommandError('Only you can turn on shared lists, by running `noticas scope shared on` at a terminal.');
+      if ((await ask(io, SHARED_ON_WARNING(workspace.sharedLists))).trim().toLowerCase() !== 'yes') throw new CommandError('Shared lists stay off.');
+      writeScope(folder, { sharedLists: true });
+    } else if (action !== undefined && action !== 'shared') throw new CommandError(usage);
     const scope = readScope(folder);
     const id = shortIds(workspace.workspace);
     const describe = category => ({ id: id(category.id), name: category.name });
+    const sharedLists = sharedListsState(folder, workspace.sharedLists);
     // The other categories are named too, so that the person can choose them without lifting the limit first.
-    return scope ? { limitedTo: categories.filter(category => scope.includes(category.id)).map(describe), otherCategories: categories.filter(category => !scope.includes(category.id)).map(describe), how: CHANGE_LIMIT }
-      : { limitedTo: null, categories: categories.map(describe), how: LIMIT };
+    return scope ? { limitedTo: categories.filter(category => scope.includes(category.id)).map(describe), otherCategories: categories.filter(category => !scope.includes(category.id)).map(describe), how: CHANGE_LIMIT, sharedLists }
+      : { limitedTo: null, categories: categories.map(describe), how: LIMIT, sharedLists };
   });
 }
 
@@ -197,17 +224,20 @@ function backupCommand(folder, argv, io) {
   return withWorkspace(folder, io, async workspace => {
     // A backup is the whole workspace, which a limited CLI may not read or replace.
     if (readScope(folder)) throw new CommandError('Backups hold every category. Run `noticas scope all` first.');
+    // A backup holds the person's own lists, as the app's do, also while commands see shared lists. Restoring one
+    // leaves the shared lists where they are.
+    const leftOut = workspace.sharedLists ? { sharedLists: 'Lists you share with other people aren’t in backups, as in the Noticas app.' } : {};
     if (!restoring) {
       // With images, the backup is a .zip that holds the pictures too, downloaded and decrypted here.
-      const backup = await createBackupFile(workspace.workspace, async image => {
+      const backup = await createBackupFile(workspace.ownLists, async image => {
         if (workspace.state !== 'synced') return null;
         const encrypted = await workspace.images.download(image.id);
         return encrypted ? decryptImage(image, encrypted) : null;
       });
       const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.${backup.zip ? 'zip' : 'json'}`);
       writeFileSync(file, backup.bytes, { mode: 0o600 });
-      if (!backup.zip) return { saved: file };
-      return { saved: file, images: backup.images, ...(backup.missing ? { missing: backup.missing, note: 'Some images could not be downloaded and are not in this backup.' } : {}) };
+      if (!backup.zip) return { saved: file, ...leftOut };
+      return { saved: file, images: backup.images, ...(backup.missing ? { missing: backup.missing, note: 'Some images could not be downloaded and are not in this backup.' } : {}), ...leftOut };
     }
     let restored;
     try { restored = await readBackupFile(new Uint8Array(readFileSync(resolve(argv[1])))); }
@@ -228,16 +258,18 @@ function backupCommand(folder, argv, io) {
         uploaded += 1;
       }
     }
-    const result = restored.pictures.size ? { restored: true, images: restored.pictures.size, uploaded } : { restored: true };
-    return commit(folder, workspace, workspace.workspace, restored.workspace, result, { restoring: true });
+    const kept = workspace.sharedLists ? { sharedLists: 'The lists you share with other people stay as they are, in the first category when theirs isn’t in the backup.' } : {};
+    const result = { restored: true, ...(restored.pictures.size && { images: restored.pictures.size, uploaded }), ...kept };
+    return commit(folder, workspace, workspace.ownLists, restored.workspace, result, { restoring: true });
   });
 }
 
 // The images of one task or note, downloaded and decrypted. They are kept only on the server, not in the workspace.
-async function downloadImages(workspace, images) {
+async function downloadImages(workspace, images, list) {
   if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} The images are kept on the server.`);
+  const files = workspace.imagesOf(list);
   const found = await Promise.all(images.map(async image => {
-    const file = await workspace.images.download(image.id);
+    const file = await files.download(image.id);
     return file && { image, bytes: await decryptImage(image, file) };
   }));
   const missing = found.filter(entry => !entry).length;
@@ -254,7 +286,7 @@ function imageCommand(folder, argv, io) {
     const images = record.task.images ?? [];
     if (!images.length) throw new CommandError('That task or note has no images.');
     const chosen = positionals[1] ? [pick(images, positionals[1], 'image of that task or note')] : images;
-    const { found, ...rest } = await downloadImages(workspace, chosen);
+    const { found, ...rest } = await downloadImages(workspace, chosen, record.list);
     // A folder of its own, which only this user can open, unless one was chosen.
     const out = values.out ? privateFolder(resolve(values.out)) : mkdtempSync(join(tmpdir(), 'noticas-images-'));
     const name = shortIds(workspace.workspace)(record.task.id);
@@ -271,12 +303,13 @@ function imageCommand(folder, argv, io) {
 function showWithImages(folder, io, reference) {
   return withWorkspace(folder, io, async workspace => {
     const scope = readScope(folder);
-    const { output } = execute(workspace.workspace, ['show', '--', reference], { scope: scope && [...scope] });
+    const { output } = execute(workspace.workspace, ['show', '--', reference], { scope: scope && [...scope], about: workspace.about });
     // Only a task or note is shown with the list it is in.
-    const images = output.list ? itemRecord(workspace.workspace, scope, reference).task.images ?? [] : [];
+    const record = output.list ? itemRecord(workspace.workspace, scope, reference) : null;
+    const images = record?.task.images ?? [];
     if (!images.length) return { output, pictures: [] };
     try {
-      const { found, ...rest } = await downloadImages(workspace, images);
+      const { found, ...rest } = await downloadImages(workspace, images, record.list);
       return { output: { ...output, ...rest }, pictures: found };
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
@@ -289,7 +322,7 @@ function workspaceCommands(folder, lines, io, batch) {
   return withWorkspace(folder, io, async workspace => {
     const before = workspace.workspace;
     const savedScope = readScope(folder);
-    const context = { scope: savedScope && [...savedScope], names: new Map() };
+    const context = { scope: savedScope && [...savedScope], names: new Map(), about: workspace.about };
     let state = before;
     const outputs = [];
     lines.forEach((line, index) => {
@@ -305,7 +338,7 @@ function workspaceCommands(folder, lines, io, batch) {
     const output = batch ? outputs : outputs[0];
     if (state === before) return output;
     const result = await commit(folder, workspace, before, state, batch ? { results: outputs } : output);
-    if (context.scope && context.scope.length !== savedScope.length) writeScope(folder, context.scope);
+    if (context.scope && context.scope.length !== savedScope.length) writeScope(folder, { categories: context.scope });
     return result;
   });
 }

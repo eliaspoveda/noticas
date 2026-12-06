@@ -13,7 +13,7 @@ if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
+const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
 if (!preview) sharedFiles.set('noticas.apk', androidApk);
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {

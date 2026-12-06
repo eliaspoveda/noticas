@@ -2,6 +2,7 @@
   "id": "./",
   "name": "Noticas",
   "short_name": "Noticas",
+  "description": "A private, beautiful and fun board for tasks and notes. End-to-end encrypted, open source, and runs in the cloud or on your own server.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,0 +1,85 @@
+-- An account keeps at most 2,000 image files next to its 100 MiB, counted like the bytes: its own folder and
+-- the folders of the lists it owns. Before, one-byte files had no limit, and each upload added up all of them.
+--
+-- The storage rules check before the new file counts, and parallel uploads don't see each other's files, so
+-- near a limit they could all pass. A trigger now checks again in the transaction that saves the file, after
+-- taking a lock for the account that owns the folder, so uploads to one account's storage pass the check one
+-- at a time and each sees the files saved before it. An account still passes a limit by at most one file.
+begin;
+
+-- The number of image files an account keeps: its own folder and the folders of the lists it owns.
+create function public.noticas_image_files_of(p_owner uuid) returns bigint
+language sql stable security definer set search_path = '' as $$
+  select count(*)
+  from (
+    select p_owner::text as name
+    union all
+    select l.id::text from public.noticas_shared_lists l where l.owner_id = p_owner
+  ) folder
+  join storage.objects o on o.bucket_id = 'noticas-images'
+    -- Every name that starts with the folder and a slash; '0' is the character after it.
+    and o.name collate "C" >= folder.name || '/' and o.name collate "C" < folder.name || '0'
+$$;
+
+-- The signed-in account's number of files, for a device to tell why an upload was refused.
+create function public.noticas_image_files() returns bigint
+language sql stable security definer set search_path = '' as $$
+  select public.noticas_image_files_of((select auth.uid()))
+$$;
+
+-- Whether an account's image storage takes another file.
+create function public.noticas_image_room(p_owner uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.noticas_image_files_of(p_owner) < 2000 and public.noticas_image_bytes_of(p_owner) < 104857600
+$$;
+
+drop policy "Add own images within the quota" on storage.objects;
+create policy "Add own images within the quota" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'noticas-images'
+    and name ~ ('^' || (select auth.uid())::text || '/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+    -- The policy runs with the caller's rights, so it asks through the functions that count the caller's own.
+    and public.noticas_image_files() < 2000 and public.noticas_image_bytes() < 104857600
+  );
+
+create or replace function public.noticas_can_add_list_image(p_folder text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.noticas_is_list_editor(l.id) and public.noticas_image_room(l.owner_id)
+  from public.noticas_shared_lists l where l.id = public.noticas_image_folder_list(p_folder)
+$$;
+
+-- Runs for every new file of the images bucket, also when Storage writes it with its own rights after the rules
+-- passed. Refuses as the rules do, which Storage answers with 403.
+create function public.noticas_hold_image_quota() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  folder text := split_part(new.name, '/', 1);
+  owner uuid;
+begin
+  select l.owner_id into owner from public.noticas_shared_lists l where l.id::text = folder;
+  if owner is null then
+    -- A folder named for neither a list nor an account belongs to nobody; the rules let no device write there.
+    if folder !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then return new; end if;
+    owner := folder::uuid;
+  end if;
+  -- Held until the transaction ends, so the next upload for this account counts the file saved here.
+  perform pg_advisory_xact_lock(hashtextextended('noticas-images:' || owner::text, 0));
+  if not public.noticas_image_room(owner) then
+    raise exception 'Image storage is full' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+create trigger noticas_hold_image_quota
+  before insert on storage.objects
+  for each row when (new.bucket_id = 'noticas-images')
+  execute function public.noticas_hold_image_quota();
+
+revoke all on function public.noticas_image_files_of(uuid) from public, anon, authenticated;
+revoke all on function public.noticas_image_room(uuid) from public, anon, authenticated;
+revoke all on function public.noticas_hold_image_quota() from public, anon, authenticated;
+revoke all on function public.noticas_image_files() from public, anon;
+grant execute on function public.noticas_image_files() to authenticated;
+
+commit;

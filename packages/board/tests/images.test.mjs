@@ -6,6 +6,7 @@ import { exampleWorkspace } from './fixtures.mjs';
 import {
   transition, validateState, itemName, normalizeWorkspace, parseBackup, serializeBackup, NewerWorkspaceError,
   newImage, encryptImage, decryptImage, workspaceImages, sortImageFiles, UNREFERENCED_IMAGE_MS, MAX_IMAGES_PER_ITEM, createSync, WORKSPACE_VERSION,
+  createImageFiles, ImageQuotaError, MAX_IMAGE_FILES,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { describeItem, describeList } from '../../../apps/cli/src/workspace.js';
@@ -246,4 +247,22 @@ test('Settings shows image storage in megabytes, and the usage a device learns i
   used = IMAGE_NEARLY_FULL_BYTES - 1;
   await library().usage();
   assert.equal(kept.has('noticas.account.a.images-nearly-full'), false);
+});
+
+test('an account keeps at most 2,000 image files however small, and a device says its storage is full', async () => {
+  const { sharedListsServer } = await import('./shared-lists-server.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const server = sharedListsServer();
+  const ana = await server.account('ana@example.com');
+  const files = createImageFiles({ client: ana.client, owner: ana.id });
+  const tiny = new Uint8Array([1]);
+  for (let i = 0; i < MAX_IMAGE_FILES - 1; i++) server.files.set(`${ana.id}/${crypto.randomUUID()}`, { bytes: tiny, created_at: new Date(T).toISOString() });
+  await files.upload(crypto.randomUUID(), tiny);
+  // Far below the bytes quota, the 2,001st file is refused for the number of files.
+  await assert.rejects(files.upload(crypto.randomUUID(), tiny), error => error instanceof ImageQuotaError && !error.shared);
+  assert.equal(server.files.size, MAX_IMAGE_FILES);
+  assert.equal(server.limits.imageFiles, MAX_IMAGE_FILES);
+  const migration = await readFile(new URL('../../../supabase/migrations/20261206230000_image_file_limit.sql', import.meta.url), 'utf8');
+  assert.match(migration, new RegExp(`noticas_image_files_of\\(p_owner\\) < ${MAX_IMAGE_FILES} `));
+  assert.match(migration, new RegExp(`noticas_image_files\\(\\) < ${MAX_IMAGE_FILES} `));
 });

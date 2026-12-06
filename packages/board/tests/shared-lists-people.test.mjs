@@ -352,3 +352,43 @@ test('a list taken back and shared again reaches the owner’s other device as t
   assert.deepEqual(laptop.titles('Groceries'), ['milk', 'eggs']);
   assert.deepEqual([laptop.notices, laptop.sync.recoveries(), laptop.shared.recoveries()], [[], [], []]);
 });
+
+// Every state a device's board shows the list in, in order.
+function watch(target) {
+  const seen = [];
+  let board = target.board;
+  Object.defineProperty(target, 'board', {
+    get: () => board,
+    set(next) {
+      board = next;
+      const list = next.categories.flatMap(category => category.lists).find(each => each.id === 'groceries');
+      const state = !list ? 'missing' : list.unavailable ? 'unavailable' : list.sharedId ? 'shared' : 'own';
+      if (seen.at(-1) !== state) seen.push(state);
+    },
+  });
+  return seen;
+}
+
+test('a list that is taken back never leaves the board of either of the owner’s devices on the way', async t => {
+  for (const how of ['leave', 'remove']) {
+    const { server, pat, sam, hers, his, id, saved } = await sharedWithOne(t);
+    his.act({ type: 'task.delete', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, taskId: 'milk' });
+    await his.round();
+    await hers.round();
+    const laptop = await device(t, server, pat);
+    const [first, second] = [watch(hers), watch(laptop)];
+    // Both of her devices are open and look at the server at the same time.
+    if (how === 'leave') await his.shared.leave(id);
+    else await Promise.all([hers.shared.remove(id, sam.id), laptop.round(1)]);
+    for (let count = 0; count < 8; count++) await Promise.all([hers.round(1), laptop.round(1)]);
+    for (const [target, seen] of [[hers, first], [laptop, second]]) {
+      assert.deepEqual(seen.filter(state => state !== 'shared'), ['own'], `${how}: the list went from shared to the owner’s own and was never away`);
+      assert.deepEqual([saved(target).sharedId, saved(target).sharing, saved(target).tasks.map(item => item.id)], [undefined, undefined, ['eggs']]);
+      assert.deepEqual(target.sync.workspace.trash.map(entry => entry.entity.id), ['milk'], 'what was deleted in the list is kept once');
+      assert.equal(target.sync.status.mode, 'synced', 'nobody is asked anything');
+      assert.deepEqual([target.notices, target.sync.recoveries(), target.shared.recoveries()], [[], [], []]);
+      assert.ok(validateState(target.sync.workspace));
+    }
+    assert.deepEqual(server.tables.noticas_shared_lists, []);
+  }
+});

@@ -2809,7 +2809,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-ring-offset:calc(var(--task-circle-gap) + 8.5px);
     --task-detail-size:var(--text-xs);
     --task-detail-line-height:16px;
-    --task-detail-spacing:0px;
+    --task-detail-spacing:var(--space-1);
     --note-text-lines:9
   }
   :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head,.completed-toggle) {

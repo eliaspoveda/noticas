@@ -9,9 +9,9 @@
 -- Now the owner asks one person, any of the people on the list who have accepted it and can edit. Their device
 -- signs the handover when it asks, as it did for the handover itself, and the request keeps it for 7 days. The
 -- person's device checks the signature against the owner it has pinned before it offers the request, and their
--- yes sends back the signature it checked. The owner changes in the same step as the yes, only for that
--- signature and only while the handover still matches the list: at rest, at the epoch it names, with exactly
--- the people it names. So a handover the new owner's device would refuse never goes through, and nobody owns a
+-- yes sends back the handover and the signature it checked. The owner changes in the same step as the yes, only
+-- for that handover and signature, both, and only while the handover still matches the list: at rest, at the
+-- epoch it names, with exactly the people it names. So a handover the new owner's device would refuse never goes through, and nobody owns a
 -- list they did not agree to take. noticas_hand_over_list, which handed a list over on the owner's word alone,
 -- is dropped.
 --
@@ -174,11 +174,12 @@ $$;
 
 -- The answer of the person asked to take a list over. No ends the request. Yes needs room for the list in
 -- their limits: NL001 when they own as many shared lists as an account may, NL005 when their image storage has
--- no room for the list's files. It is kept, and the list is theirs at once when `p_signature` is the
--- handover's, which is what their device checked, and the handover still matches the list. Answers 'declined',
--- 'taken', or 'waiting' when the yes is kept and the owner's device has to sign the handover again.
--- NS005: no open request for the caller.
-create function public.noticas_answer_list_handover(p_list_id uuid, p_accept boolean, p_signature text)
+-- no room for the list's files. It is kept, and the list is theirs at once when `p_payload` and `p_signature`
+-- are the handover's, both, which is what their device checked, and the handover still matches the list. The
+-- signature alone is not enough: the owner can replace the handover while keeping the signature, and a
+-- handover nobody's device checked never goes through. Answers 'declined', 'taken', or 'waiting' when the yes
+-- is kept and the owner's device has to sign the handover again. NS005: no open request for the caller.
+create function public.noticas_answer_list_handover(p_list_id uuid, p_accept boolean, p_signature text, p_payload text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
   caller uuid := auth.uid();
@@ -210,7 +211,7 @@ begin
     raise exception 'Image storage is full' using errcode = 'NL005';
   end if;
   update public.noticas_list_handover_requests r set accepted_at = coalesce(r.accepted_at, now()) where r.list_id = p_list_id;
-  if p_signature is distinct from request.signature
+  if p_signature is distinct from request.signature or p_payload is distinct from request.payload
     or public.noticas_list_handover_problem(p_list_id, request.from_owner, caller, request.epoch, request.payload) is not null then
     return 'waiting';
   end if;
@@ -370,9 +371,9 @@ end $$;
 
 revoke all on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text) from public, anon;
 revoke all on function public.noticas_withdraw_list_handover(uuid) from public, anon;
-revoke all on function public.noticas_answer_list_handover(uuid, boolean, text) from public, anon;
+revoke all on function public.noticas_answer_list_handover(uuid, boolean, text, text) from public, anon;
 grant execute on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text) to authenticated;
 grant execute on function public.noticas_withdraw_list_handover(uuid) to authenticated;
-grant execute on function public.noticas_answer_list_handover(uuid, boolean, text) to authenticated;
+grant execute on function public.noticas_answer_list_handover(uuid, boolean, text, text) to authenticated;
 
 commit;

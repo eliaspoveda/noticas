@@ -266,7 +266,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !(row.list_id === p_list_id && row.from_owner === caller));
       return null;
     },
-    noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature }) {
+    noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature, p_payload }) {
       if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');
       const saved = list(p_list_id);
       const asked = request(p_list_id);
@@ -282,7 +282,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
         throw refusal('NL005', 'Image storage is full');
       }
       asked.accepted_at ??= now();
-      if (p_signature !== asked.signature || handoverProblem(p_list_id, asked.from_owner, caller, asked.epoch, asked.payload)) return 'waiting';
+      if (p_signature !== asked.signature || p_payload !== asked.payload || handoverProblem(p_list_id, asked.from_owner, caller, asked.epoch, asked.payload)) return 'waiting';
       tables.noticas_list_handovers.push({
         list_id: p_list_id, epoch: asked.epoch, from_owner: asked.from_owner, to_owner: caller, payload: asked.payload, signature: asked.signature, created_at: now(),
       });

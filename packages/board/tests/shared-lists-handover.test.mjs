@@ -537,11 +537,29 @@ test('a request whose handover the owner didn’t sign is never offered or answe
   assert.equal(server.calls.some(call => call.rpc === 'noticas_answer_list_handover'), false);
 });
 
+test('a yes counts only for the handover the person’s device checked, not for another one under the same signature', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  // The owner asks again with the same signature over a handover that says something else, which no device can check.
+  const { epoch, payload, signature } = server.tables.noticas_list_handover_requests[0];
+  const other = JSON.stringify({ ...JSON.parse(payload), extra: 'unchecked' });
+  const { error } = await pat.client.rpc('noticas_ask_to_take_list', { p_list_id: id, p_to: sam.id, p_epoch: epoch, p_payload: other, p_signature: signature });
+  assert.equal(error, null);
+  // His yes names what his device checked, which is not what is stored now: it is kept, and nothing changes hands.
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  assert.deepEqual([row().owner_id, server.tables.noticas_list_handovers.length], [pat.id, 0]);
+  // His device doesn't send it again for a handover it can't check.
+  await his.round();
+  await his.round();
+  assert.equal(row().owner_id, pat.id);
+});
+
 test('the list changes hands only by the yes of the person asked', async t => {
   const { server, pat, others: [sam, kim], hers, theirs: [his], id, row } = await shared(t);
   await hers.shared.askToTakeOver(id, sam.id);
-  const { signature } = server.tables.noticas_list_handover_requests[0];
-  const answer = account => account.client.rpc('noticas_answer_list_handover', { p_list_id: id, p_accept: true, p_signature: signature }).then(({ error }) => error?.code);
+  const { signature, payload } = server.tables.noticas_list_handover_requests[0];
+  const answer = account => account.client.rpc('noticas_answer_list_handover', { p_list_id: id, p_accept: true, p_signature: signature, p_payload: payload }).then(({ error }) => error?.code);
   assert.deepEqual(await Promise.all([answer(kim), answer(pat)]), ['NS005', 'NS005']);
   assert.equal(row().owner_id, pat.id);
   await his.shared.withdrawHandover?.(id).catch(() => {});

@@ -4,8 +4,9 @@ import { type Deliver, inviteAddress, isListId, sendInviteEmail, type Store } fr
 import { isNoticeKind, type NoticeStore, type Push, sendShareNotice } from './share-notice.ts';
 
 // The owner's app calls POST, signed in, after it invites an address that has no account: { listId, email }.
-// The apps also call it, signed in, for the two notices of share-notice.ts: { listId, notice: 'accepted' } from
-// the person who said yes, and { listId, notice: 'ready', userId } from the owner whose device made the grant.
+// The apps also call it, signed in, for the notices of share-notice.ts: { listId, notice: 'accepted' } from
+// the person who said yes, and { listId, notice: 'ready', userId } from the owner whose device made the grant,
+// and { listId, notice: 'owned', userId } from an owner whose device just handed the list to that person.
 // A stop link calls POST with ?stop=<token> and no sign-in: from the page that asks first, or from a mail
 // program's own unsubscribe button.
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {

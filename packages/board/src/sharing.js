@@ -43,10 +43,11 @@ const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvit
 /**
  * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
  * while they are being read; `owner` says whether this account owns the list.
- * `from` is who shared a list that is someone else's, and `askName` adds a field for this account's own name,
+ * `from` is who owns a list that is someone else's, `handedOver` whether it changed hands since this account got
+ * it, and `askName` adds a field for this account's own name,
  * for an account that has none.
  */
-export function shareDialogHTML({ list, shared, owner, people, from, askName = false }) {
+export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false }) {
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
     : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
@@ -60,7 +61,7 @@ export function shareDialogHTML({ list, shared, owner, people, from, askName = f
       <input id="share-own-name" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="${ACCOUNT_NAME_LIMIT}">
     </label>` : ''}
     <p class="dialog-description">${t.shareAddressesNote}</p>`;
-  const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(from ? p.sharedBy(from) : t.sharedWithYou)}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
+  const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
     ${peopleList}${invite}
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')

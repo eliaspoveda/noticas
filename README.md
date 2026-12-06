@@ -159,7 +159,7 @@ The owner of a shared list can delete it for themself alone (List options › De
 
 No device takes the server's word for who owns a list, so the owner's device signs a handover: the new owner, the key the new owner signs with, and the people on the list. The `list_handovers` migration keeps it, checks that it names the list as the database knows it, and changes the owner; `noticas_list_heir` says who the list would pass to. A device that finds a new owner on a list reads the handovers and follows them from the owner it has pinned, each one checked against the key pinned before it (`shared-list-sync.js`). A new owner without such a chain is refused, as before.
 
-The old owner is off the list at once and keeps nothing of it. Everyone else goes on editing. The list changes hands under the key it has, so the new owner's device changes the key the next time Noticas is open on it, as it does when anyone leaves; invites that were waiting, new invites and removals wait for that. A list that had only one other person on it becomes that person's own list again.
+The old owner is off the list at once and keeps nothing of it. Everyone else goes on editing, and the list's Share page tells them who owns it now rather than who shared it. The list changes hands under the key it has, so the new owner's device changes the key the next time Noticas is open on it, as it does when anyone leaves; invites that were waiting, new invites and removals wait for that. A list that had only one other person on it becomes that person's own list again.
 
 ### Deleting a category that holds shared lists
 

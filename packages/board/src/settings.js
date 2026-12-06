@@ -217,6 +217,19 @@ export function positionAccountPanel(dialog, trigger) {
   }
 }
 
+/** Sizes the desktop popover to the Settings menu, which it keeps for every page until it closes: no space is left
+ * below the menu, and the panel never grows or shrinks between pages. Taller pages scroll. */
+export function fitAccountPanel(dialog) {
+  const page = dialog.querySelector('.compact-dialog-body>.settings-page');
+  if (!page) return;
+  const body = page.parentElement;
+  const { paddingTop, paddingBottom } = getComputedStyle(body);
+  const heading = body.previousElementSibling?.offsetHeight ?? 0;
+  const border = dialog.offsetHeight - dialog.clientHeight;
+  const height = heading + parseFloat(paddingTop) + page.offsetHeight + parseFloat(paddingBottom) + border;
+  dialog.style.setProperty('--account-panel-fit', `${Math.ceil(height)}px`);
+}
+
 export function attachThemePicker(dialog) {
   const status = dialog.querySelector('.theme-status');
   const report = saved => { status.textContent = saved ? '' : t.themeSaveFailed; };

@@ -1172,7 +1172,8 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
      as it does while a scrollbar could still appear or disappear. That kept dragging choppy. */
   scrollbar-gutter:stable;
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
-  padding-bottom:calc(max(calc(var(--space-3) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  --list-body-end:calc(max(calc(var(--space-3) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  padding-bottom:var(--list-body-end);
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   /* The list itself is clear: its cards sit below its header with the page showing between them. */
   margin:var(--space-2) calc(-1 * var(--list-inset)) 0
@@ -1228,6 +1229,8 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   .board { --list-gutter:var(--list-scrollbar-width) }
   .list-body { scrollbar-width:auto; scrollbar-color:auto }
   .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
+  .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
   .list-body::-webkit-scrollbar-thumb {
     background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:0;
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)

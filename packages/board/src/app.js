@@ -4852,7 +4852,8 @@ function sharedListNotice(notice) {
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name) : '';
   if (!message) return;
-  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
+  // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
+  toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
   announce(message);
 }
 // Asks which text to keep where this person and someone else changed the same one unseen. The newer edit is

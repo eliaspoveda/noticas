@@ -8,7 +8,7 @@ import {
   newImage, encryptImage, decryptImage, workspaceImages, sortImageFiles, UNREFERENCED_IMAGE_MS, MAX_IMAGES_PER_ITEM, createSync, WORKSPACE_VERSION,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
-import { describeItem } from '../../../apps/cli/src/workspace.js';
+import { describeItem, describeList } from '../../../apps/cli/src/workspace.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const T = 1_800_000_000_000;
@@ -121,10 +121,15 @@ test('a note moved to a task list or a repeating task done again keeps its image
   assert.ok(validateState(state));
 });
 
-test('the command line says how many images an item has', () => {
-  const state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [image(), image()] });
+test('the command line says how many images an item has in a list, and lists them for an item shown on its own', () => {
+  const a = image(), b = image();
+  const state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
   const category = state.categories[0];
-  assert.equal(describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'draft') }, id => id).images, 2);
+  // Among the items of its list it says how many it has.
+  assert.equal(describeList(list(state, 'today'), id => id).tasks.find(task => task.id === 'draft').images, 2);
+  // On its own it lists them by the start of their IDs, with their sizes.
+  assert.deepEqual(describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'draft') }, id => id).images,
+    [a, b].map(each => ({ id: each.id.slice(0, 8), width: 1600, height: 900 })));
   assert.ok(!('images' in describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'review') }, id => id)));
 });
 

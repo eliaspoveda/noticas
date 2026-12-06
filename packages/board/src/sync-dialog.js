@@ -55,9 +55,9 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
   cancel.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick = back;
   cancel.focus();
 
-  dialog.querySelector('#confirm-remove-recovery').onclick = () => {
+  dialog.querySelector('#confirm-remove-recovery').onclick = async () => {
     try {
-      sync.removeRecovery(recovery.id);
+      await sync.removeRecovery(recovery.id);
     } catch {
       const error = dialog.querySelector('[role="alert"]');
       error.hidden = false;

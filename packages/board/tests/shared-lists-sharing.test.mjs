@@ -252,3 +252,171 @@ test('the owner deletes a list for everyone: it leaves both boards, and the othe
   assert.equal(his.sync.recoveries().length, 1);
   assert.deepEqual(his.notices.map(notice => notice.kind), ['gone']);
 });
+
+const noted = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);
+// What a device does with a shared list's folder, in the order it did it among the requests to the server.
+function folders(server) {
+  const done = [];
+  return {
+    done,
+    images: {
+      copy: async (items, sharedId) => { done.push(['copy', sharedId, server.calls.map(call => call.rpc).filter(name => /invite_to_list|add_list_member/.test(name ?? ''))]); },
+      empty: async sharedId => { done.push(['empty', sharedId]); },
+      ready: () => true,
+    },
+  };
+}
+
+test('a list shared in order to invite someone stays the person’s own when the invite can’t go through', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const { done, images } = folders(server);
+  const hers = await device(t, server, pat, { images });
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  await hers.round();
+
+  // A mistyped address: nobody uses Noticas with it.
+  await rejectsWith(hers.shared.share('groceries', { email: 'smm@example.com' }), 'no-account');
+  assert.deepEqual(server.tables.noticas_shared_lists, [], 'the shared list made for the invite is deleted again');
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+  assert.deepEqual(done.map(([what]) => what), ['empty'], 'no picture was copied for an invite that could not go');
+  assert.equal(noted(hers).sharing, undefined);
+  assert.equal(noted(hers).sharedId, undefined);
+  assert.deepEqual(noted(hers).tasks.map(item => item.title), ['milk']);
+  assert.equal(hers.sync.workspace.version, 1);
+  await hers.round();
+  assert.deepEqual(await hers.store.ids(), []);
+  assert.deepEqual(hers.notices, []);
+
+  // Someone whose key is not the one first trusted for them is refused the same way.
+  hers.act({ type: 'list.add', categoryId: category, name: 'Chores', id: 'chores' });
+  await hers.shared.share('chores', { email: 'sam@example.com' });
+  server.users.get(sam.id).publicKey = (await server.account()).keys.publicKey;
+  await rejectsWith(hers.shared.share('groceries', { email: 'sam@example.com' }), 'key-changed');
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  assert.equal(noted(hers).sharing, undefined);
+  assert.deepEqual(noted(hers).tasks.map(item => item.title), ['milk']);
+});
+
+test('a list shared with an invite becomes a shared list once the person holds their grant, pictures first', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const { done, images } = folders(server);
+  const [hers, his] = await Promise.all([device(t, server, pat, { images }), device(t, server, sam)]);
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  assert.equal(pointer(hers.sync.workspace, id).id, 'groceries');
+  assert.deepEqual(pointer(hers.sync.workspace, id).shared.members.map(member => [member.email, member.role]), [['sam@example.com', 'editor']]);
+  assert.equal(noted(hers).sharing, undefined);
+  // The pictures went into the folder after the address was found to be someone's, and before the grant.
+  assert.deepEqual(done, [['copy', id, ['noticas_invite_to_list']]]);
+  assert.deepEqual((await hers.shared.people(id)).map(person => [person.email, person.state]), [['sam@example.com', 'invited']]);
+  const [offer] = await his.shared.invites();
+  assert.equal(offer.name, 'Groceries');
+  // Inviting the same person again changes nothing.
+  await hers.shared.share('groceries', { email: 'sam@example.com' });
+  assert.equal(pointer(hers.sync.workspace, id).shared.members.length, 1);
+});
+
+test('a list left half shared for an invite is taken back when the app next starts, not finished with nobody on it', async t => {
+  const server = sharedListsServer();
+  const pat = await server.account('pat@example.com');
+  const storage = memoryStorage(), store = memoryRecordStore();
+  let clock = Date.now();
+  const first = await device(t, server, pat, { storage, store, now: () => clock });
+  const category = first.board.categories[0].id;
+  first.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  first.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  // The connection drops once the list has been made: neither the invite nor taking the list back gets through.
+  server.failure = call => ['noticas_invite_to_list', 'noticas_delete_shared_list'].includes(call.rpc) ? { message: 'Failed to fetch' } : undefined;
+  await rejectsWith(first.shared.share('groceries', { email: 'sam@example.com' }), 'offline');
+  server.failure = null;
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  assert.equal(noted(first).sharing.hold, true);
+  assert.deepEqual(noted(first).tasks.map(item => item.title), ['milk'], 'the list is still hers, with its items');
+  await first.round();
+  first.sync.stop();
+  first.shared.stop();
+
+  // Started again right away, the note may still be another device at work, and is left alone.
+  const soon = await device(t, server, pat, { storage, store, now: () => clock });
+  await soon.round();
+  assert.equal(noted(soon).sharing.hold, true);
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  soon.sync.stop();
+  soon.shared.stop();
+
+  clock += 10 * 60_000;
+  const later = await device(t, server, pat, { storage, store, now: () => clock });
+  for (let count = 0; count < 20 && noted(later).sharing; count++) await later.round(1);
+  assert.equal(noted(later).sharing, undefined);
+  assert.equal(noted(later).sharedId, undefined);
+  assert.deepEqual(noted(later).tasks.map(item => item.title), ['milk']);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  await later.round();
+  assert.deepEqual(await store.ids(), []);
+  assert.deepEqual(later.notices, []);
+});
+
+test('an invite that fails leaves nobody recorded on the list and no invite open', async t => {
+  const { server, sam, hers } = await people(t);
+  const id = await hers.shared.share('groceries');
+  const members = () => pointer(hers.sync.workspace, id).shared.members;
+
+  // The server refuses the grant.
+  server.failure = call => call.rpc === 'noticas_add_list_member' ? { code: '22023', message: 'Invalid grant' } : undefined;
+  await rejectsWith(hers.shared.invite(id, 'sam@example.com'), 'failed');
+  server.failure = null;
+  assert.equal(members(), undefined);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+  assert.deepEqual(await hers.shared.people(id), []);
+
+  // The grant can't be made on this device: nothing was recorded for it.
+  const keys = hers.account.keys;
+  hers.account.keys = { ...keys, signingKey: keys.privateKey };
+  await assert.rejects(hers.shared.invite(id, 'sam@example.com'));
+  hers.account.keys = keys;
+  assert.equal(members(), undefined);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+
+  // The connection drops and the server says the grant is not there: undone as well.
+  server.failure = call => call.rpc === 'noticas_add_list_member' ? { message: 'Failed to fetch' } : undefined;
+  await rejectsWith(hers.shared.invite(id, 'sam@example.com'), 'offline');
+  server.failure = null;
+  assert.equal(members(), undefined);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+
+  // The connection drops after the grant was stored: the person is on the list, and stays in the record.
+  let dropped = false;
+  server.failure = call => {
+    if (call.rpc !== 'noticas_add_list_member' || dropped) return undefined;
+    dropped = true;
+    queueMicrotask(() => { server.failure = null; ok(hers.account.client.rpc(call.rpc, call.args)); });
+    return { message: 'Failed to fetch' };
+  };
+  await hers.shared.invite(id, 'sam@example.com');
+  assert.deepEqual(members().map(member => member.id), [sam.id]);
+  assert.deepEqual((await hers.shared.people(id)).map(person => person.state), ['invited']);
+});
+
+test('when it can’t be told whether a grant was stored, the person stays in the owner’s record', async t => {
+  const { server, sam, hers } = await people(t);
+  const id = await hers.shared.share('groceries');
+  // Nothing gets through after the invite was recorded.
+  let down = false;
+  server.failure = call => {
+    down ||= call.rpc === 'noticas_add_list_member';
+    return down ? { message: 'Failed to fetch' } : undefined;
+  };
+  await rejectsWith(hers.shared.invite(id, 'sam@example.com'), 'offline');
+  server.failure = null;
+  assert.deepEqual(pointer(hers.sync.workspace, id).shared.members.map(member => member.id), [sam.id]);
+  assert.deepEqual((await hers.shared.people(id)).map(person => person.state), ['missing']);
+  // Inviting them again finishes it.
+  await hers.shared.invite(id, 'sam@example.com');
+  assert.deepEqual((await hers.shared.people(id)).map(person => person.state), ['invited']);
+});

@@ -270,6 +270,8 @@ export function createContainer({
     get content() { return record?.content ?? null; },
     get hasRecord() { return Boolean(record); },
     get hasPendingChanges() { return Boolean(record?.pending) && !record.gone; },
+    /** Whether this device holds changes the cloud never took, also for a row that is gone. */
+    get unsent() { return Boolean(record?.pending); },
     /** The cloud's copy that the changes waiting to upload started from, or null when nothing waits or it isn't known. */
     get pendingBase() { return record?.pending ? record.base?.content ?? null : null; },
     /** Whether the contents come from the cloud's row, and not only from what was saved here before it was read. */

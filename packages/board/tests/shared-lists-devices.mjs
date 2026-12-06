@@ -20,7 +20,7 @@ export function memoryStorage() {
  * One device of an account. `board` is what its app shows; `act` changes it as the app's dispatch does, and
  * `round` runs one check against the server.
  */
-export async function device(t, server, account, { storage = memoryStorage(), store = memoryRecordStore(), now = Date.now, canApply = () => true, images = null } = {}) {
+export async function device(t, server, account, { storage = memoryStorage(), store = memoryRecordStore(), now = Date.now, canApply = () => true, images = null, lists = {} } = {}) {
   const notices = [];
   /** @type {any} */
   const self = { account, storage, store, notices, board: null, uploads: 0 };
@@ -34,7 +34,7 @@ export async function device(t, server, account, { storage = memoryStorage(), st
   const shared = createSharedLists({
     sync, client: account.client, owner: account.id, store, accountKeys: async () => account.keys, now, online: () => true,
     changed: () => { self.board = shared.board(); },
-    notice: notice => notices.push(notice), images,
+    notice: notice => notices.push(notice), images, ...lists,
   });
   t.after(() => { sync.stop(); shared.stop(); });
   Object.assign(self, {

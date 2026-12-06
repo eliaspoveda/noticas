@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
   transition, validateState, itemName, normalizeWorkspace, parseBackup, serializeBackup, NewerWorkspaceError,
-  newImage, encryptImage, decryptImage, workspaceImages, sortImageFiles, UNREFERENCED_IMAGE_MS, MAX_IMAGES_PER_ITEM, createSync,
+  newImage, encryptImage, decryptImage, workspaceImages, sortImageFiles, UNREFERENCED_IMAGE_MS, MAX_IMAGES_PER_ITEM, createSync, WORKSPACE_VERSION,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { describeItem } from '../../../apps/cli/src/workspace.js';
@@ -75,7 +75,7 @@ test('a workspace is version 2 only while it holds an image, so only then is an 
   state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [] });
   assert.equal(state.version, 1);
   // What the version before images does with a version 2 workspace: it reads its own highest version as 1.
-  assert.throws(() => normalizeWorkspace({ ...state, version: 3 }), NewerWorkspaceError);
+  assert.throws(() => normalizeWorkspace({ ...state, version: WORKSPACE_VERSION + 1 }), NewerWorkspaceError);
 });
 
 test('every image the workspace refers to is found, in lists and in deleted tasks, lists and categories', () => {

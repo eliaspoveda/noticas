@@ -1,7 +1,7 @@
 // The images of the open workspace on this device: adding one, showing one, uploading what was added here and
 // clearing away what nothing refers to any more. The files themselves are described in core's images.js.
 import {
-  decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS, workspaceImages,
+  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS,
 } from './core.js';
 import { createImageStore } from './image-store.js';
 import { shrinkImage } from './image-shrink.js';
@@ -14,19 +14,32 @@ const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
 /**
  * @param {{
  *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
- *   online?: () => boolean, full?: () => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
+ *   listFiles?: ((sharedId: string) => ReturnType<typeof import('./core.js').createImageFiles>) | null,
+ *   online?: () => boolean, full?: (shared: boolean) => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
  *   waitingChanged?: () => void,
  * }} options
- * `files` is the account's storage on the server; without it images stay on this device. `full` runs when an
- * upload is refused because the account's image storage is full. `nearlyFull` runs once when uploads take the
+ * `files` is the account's storage on the server; without it images stay on this device. `listFiles` gives the
+ * folder of a shared list, where the pictures of its items are kept; `workspace` is the board, shared lists
+ * included. `full` runs when an upload is refused because image storage is full: the account's own, or, with
+ * `shared`, that of a shared list's owner. `nearlyFull` runs once when uploads take the
  * account past IMAGE_NEARLY_FULL_BYTES, and again only after it has dropped below. `waitingChanged` runs when the
  * number of pictures waiting to be uploaded changes.
  */
 export function createImageLibrary({
-  owner, files = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
+  owner, files = null, listFiles = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
   waitingChanged = () => {},
 }) {
   const store = createImageStore(owner);
+  /** The folders of shared lists, by list ID. @type {Map<string, ReturnType<typeof import('./core.js').createImageFiles>>} */
+  const folders = new Map();
+  // The files of a folder: '' is the account's own, anything else a shared list's.
+  const filesOf = folder => {
+    if (!folder) return files;
+    if (!listFiles) return null;
+    let made = folders.get(folder);
+    if (!made) folders.set(folder, made = listFiles(folder));
+    return made;
+  };
   /** Object URLs of the images shown so far, by image ID. @type {Map<string, string>} */
   const urls = new Map();
   /** @type {Map<string, Promise<string | null>>} */
@@ -37,7 +50,7 @@ export function createImageLibrary({
   /** @type {Map<string, import('./core.js').ImageRef>} */
   const added = new Map();
   let indexed = null, index = new Map();
-  let uploading = false, again = false, toldFull = false, soon = false;
+  let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
   const setWaiting = count => {
@@ -49,6 +62,10 @@ export function createImageLibrary({
   // The last usage this device learned, so Settings can show it at once, and whether it has said storage is nearly full.
   const usageKey = `noticas.account.${owner}.image-bytes`;
   const warnedKey = `noticas.account.${owner}.images-nearly-full`;
+  // Pictures whose item moved between the account's own lists and a shared list, or between two shared lists: each
+  // is `{ id, folder, from }`, a file still to be copied into `folder`. Kept until the copy is made, so a device
+  // that stops in between finishes it.
+  const copiesKey = `noticas.account.${owner}.image-copies`;
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key, value) => {
     try {
@@ -76,14 +93,54 @@ export function createImageLibrary({
     if (used < IMAGE_QUOTA_BYTES) nearlyFull(used);
   }
 
-  /** The reference for an image ID, from the workspace or from this session's additions. */
-  function find(id) {
+  // Every image on the board, with the folders its file belongs in.
+  function onBoard() {
     const current = workspace();
     if (indexed !== current) {
-      index = workspaceImages(current);
+      index = boardImages(current);
       indexed = current;
     }
-    return index.get(id) ?? added.get(id);
+    return index;
+  }
+
+  /** The reference for an image ID, from the workspace or from this session's additions. */
+  const find = id => onBoard().get(id)?.image ?? added.get(id);
+
+  /** @returns {{ id: string, folder: string, from: string, refused?: boolean }[]} */
+  function readCopies() {
+    try {
+      const copies = JSON.parse(read(copiesKey) ?? '[]');
+      return Array.isArray(copies) ? copies.filter(copy => typeof copy?.id === 'string' && typeof copy.folder === 'string') : [];
+    } catch { return []; }
+  }
+  const writeCopies = copies => write(copiesKey, copies.length ? JSON.stringify(copies) : null);
+
+  // The encrypted file of an image, from this device's copy or from a folder that holds it.
+  async function encrypted(image, sources) {
+    const kept = await store.get(image.id).catch(() => undefined);
+    if (kept) return encryptImage(image, kept.bytes);
+    for (const folder of sources) {
+      const file = await filesOf(folder)?.download(image.id);
+      if (file) return file;
+    }
+    return null;
+  }
+
+  // Puts an image's file in a folder. Returns false when no copy of it could be found.
+  async function place(image, folder, sources) {
+    const to = filesOf(folder);
+    if (!to) return true;
+    const file = await encrypted(image, sources.filter(source => source !== folder));
+    if (!file) return false;
+    await to.upload(image.id, file);
+    return true;
+  }
+
+  function reportFull(error) {
+    if (error.shared ? toldSharedFull : toldFull) return;
+    if (error.shared) toldSharedFull = true;
+    else toldFull = true;
+    full(Boolean(error.shared));
   }
 
   const remember = (id, bytes) => {
@@ -92,11 +149,20 @@ export function createImageLibrary({
     return url;
   };
 
+  // The file as the server keeps it, from whichever folder the board says holds it.
+  async function download(image) {
+    if (!online()) return null;
+    for (const folder of onBoard().get(image.id)?.folders ?? ['']) {
+      const file = await filesOf(folder)?.download(image.id);
+      if (file) return file;
+    }
+    return null;
+  }
+
   async function fetchImage(image) {
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return remember(image.id, kept.bytes);
-    if (!files || !online()) return null;
-    const file = await files.download(image.id);
+    const file = await download(image);
     if (!file) return null;
     const bytes = await decryptImage(image, file);
     await store.put(image.id, bytes.buffer, false).catch(() => { /* It still shows; it is fetched again next time. */ });
@@ -144,28 +210,50 @@ export function createImageLibrary({
     try {
       do {
         again = false;
-        const referenced = workspaceImages(workspace());
+        const referenced = onBoard();
         const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id));
-        setWaiting(due.length);
+        // A copy is only owed while the board still has the image in that folder.
+        const copies = readCopies().filter(copy => referenced.get(copy.id)?.folders.includes(copy.folder));
+        setWaiting(due.length + copies.length);
         // Offline, the pictures wait, and are counted so the app can say so.
-        if (!online()) break;
+        if (!online()) { writeCopies(copies); break; }
         for (const entry of due) {
-          const image = referenced.get(entry.id);
+          const known = referenced.get(entry.id);
           const kept = await store.get(entry.id);
-          if (!kept || !image) continue;
-          await files.upload(image.id, await encryptImage(image, kept.bytes));
-          await store.setPending(image.id, false);
+          if (!kept || !known) continue;
+          try {
+            for (const folder of known.folders) await filesOf(folder)?.upload(known.image.id, await encryptImage(known.image, kept.bytes));
+          } catch (error) {
+            // A full storage stops this picture, not the ones that go to another folder.
+            if (!(error instanceof ImageQuotaError)) throw error;
+            reportFull(error);
+            continue;
+          }
+          await store.setPending(known.image.id, false);
           sent = true;
           setWaiting(waiting - 1);
-          toldFull = false;
+          if (known.folders.includes('')) toldFull = false;
+        }
+        for (const copy of copies) {
+          const known = referenced.get(copy.id);
+          try {
+            // A picture nobody holds any more can't be copied, and is not waited for.
+            await place(known.image, copy.folder, [copy.from, ...known.folders, '']);
+          } catch (error) {
+            if (!(error instanceof ImageQuotaError)) throw error;
+            reportFull(error);
+            // Tried again later, without holding the list back.
+            writeCopies(readCopies().map(each => each.id === copy.id && each.folder === copy.folder ? { ...each, refused: true } : each));
+            continue;
+          }
+          writeCopies(readCopies().filter(each => each.id !== copy.id || each.folder !== copy.folder));
+          sent = true;
+          setWaiting(Math.max(0, waiting - 1));
         }
       } while (again);
     } catch (error) {
       // Anything else is tried again at the next sync.
-      if (error instanceof ImageQuotaError && !toldFull) {
-        toldFull = true;
-        full();
-      }
+      if (error instanceof ImageQuotaError) reportFull(error);
     } finally {
       uploading = false;
     }
@@ -183,34 +271,102 @@ export function createImageLibrary({
       const last = Number(storage?.getItem(collectedKey));
       if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
     } catch { /* Check now. */ }
-    const referenced = workspaceImages(synced);
-    const { remove, missing } = sortImageFiles(await files.list(), referenced, now);
-    if (remove.length) {
-      await files.remove(remove);
-      void usage();
-    }
+    // The account's own folder holds the pictures of its own lists; a shared list's are in the list's folder.
+    const referenced = new Map([...boardImages(synced)].filter(([, { folders }]) => folders.includes('')).map(([id, { image }]) => [id, image]));
+    const lost = await clearFolder(files, referenced, now);
     const kept = await store.list();
-    const here = new Set(kept.map(entry => entry.id));
-    let lost = false;
-    for (const id of missing) {
-      if (!here.has(id)) continue;
-      await store.setPending(id, true);
-      lost = true;
-    }
-    // A draft's images are not in the workspace yet, so only old copies go.
-    const stale = kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
+    // A draft's images are not in the workspace yet, so only old copies go. While a shared list can't be shown,
+    // nothing says which pictures it holds, so every copy stays.
+    const hidden = workspace().categories.some(category => category.lists.some(list => list.unavailable));
+    const stale = hidden ? [] : kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
     if (stale.length) await store.remove(stale.map(entry => entry.id));
     soon = false;
     try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
     if (lost) await upload();
   }
 
+  // Removes a folder's files that nothing refers to, and marks for upload the ones it lacks that are kept here.
+  async function clearFolder(folder, referenced, now) {
+    const { remove, missing } = sortImageFiles(await folder.list(), referenced, now);
+    if (remove.length) {
+      await folder.remove(remove);
+      void usage();
+    }
+    const here = new Set((await store.list()).map(entry => entry.id));
+    let lost = false;
+    for (const id of missing) {
+      if (!here.has(id)) continue;
+      await store.setPending(id, true);
+      lost = true;
+    }
+    return lost;
+  }
+
+  /**
+   * The same for a shared list's folder, given the list's contents as this device and the server both hold them:
+   * files that neither the list nor its trash refers to go once they are a day old. For someone who can edit the
+   * list; at most once a day for each list unless `force`.
+   */
+  async function collectList(sharedId, content, { force = false, now = Date.now() } = {}) {
+    const folder = filesOf(sharedId);
+    if (!folder || !online()) return;
+    const key = `${collectedKey}.${sharedId}`;
+    if (!force && now - Number(read(key)) < COLLECT_EVERY_MS) return;
+    const referenced = new Map();
+    for (const item of [...content.tasks, ...content.trash.flatMap(entry => [entry.entity, ...entry.children ?? []])]) {
+      for (const image of item.images ?? []) referenced.set(image.id, image);
+    }
+    const lost = await clearFolder(folder, referenced, now);
+    write(key, String(now));
+    if (lost) await upload();
+  }
+
+  /**
+   * Copies the pictures of items into a shared list's folder, as when a list is shared. Resolves once the folder
+   * holds every one that could be found, and rejects when the server could not be reached or refused one.
+   */
+  async function copy(items, sharedId) {
+    for (const item of items) {
+      for (const image of item.images ?? []) await place(image, sharedId, ['']);
+    }
+  }
+
+  /** Removes every file of a shared list's folder, as before the list is deleted for everyone. */
+  async function empty(sharedId) {
+    const folder = filesOf(sharedId);
+    if (!folder) return;
+    const kept = await folder.list();
+    if (kept.length) await folder.remove(kept.map(file => file.id));
+  }
+
+  /**
+   * Notes the pictures that a change to the board moved into another folder, as when an item moves between the
+   * person's own lists and a shared list, and copies them there.
+   */
+  function moved(previous, next) {
+    if (!files) return;
+    const before = boardImages(previous);
+    const copies = readCopies();
+    let found = false;
+    for (const [id, { folders: now }] of boardImages(next)) {
+      const was = before.get(id)?.folders;
+      if (!was) continue;
+      for (const folder of now) {
+        if (was.includes(folder) || copies.some(copy => copy.id === id && copy.folder === folder)) continue;
+        copies.push({ id, folder, from: was[0] });
+        found = true;
+      }
+    }
+    if (!found) return;
+    writeCopies(copies);
+    void upload();
+  }
+
   /** The picture itself, from this device or the server; null when it can't be had now. @returns {Promise<Uint8Array | null>} */
   async function picture(image) {
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return new Uint8Array(kept.bytes);
-    if (!files || !online()) return null;
-    const file = await files.download(image.id);
+    const file = await download(image);
     return file ? decryptImage(image, file) : null;
   }
 
@@ -244,7 +400,9 @@ export function createImageLibrary({
   }
 
   return {
-    add, url, find, upload, collect, picture, restore,
+    add, url, find, upload, collect, collectList, copy, empty, moved, picture, restore,
+    /** Whether a folder has every picture this device still owes it: a list's contents wait for them. */
+    ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */
     collectSoon() { soon = true; },
     /** How many pictures in the workspace are kept here and not yet uploaded, as of the last upload attempt. */

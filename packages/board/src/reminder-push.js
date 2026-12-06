@@ -83,6 +83,18 @@ export function createSchedulePublisher({ publish, delay = 1500 }) {
       }
       if (owed) schedule();
     },
+    /**
+     * When what the reminders depend on changed without the workspace being uploaded, as when a shared list did.
+     * `revision` is set while the workspace matches the cloud; otherwise its upload publishes.
+     */
+    changed(revision, workspace) {
+      if (!revision) return;
+      current = { revision, workspace };
+      if (published && published.revision === revision && published.signature === scheduleSignature(workspace)) return;
+      reconciled = true;
+      owed = current;
+      schedule();
+    },
     /** Publishes what the cloud has now, for example once this browser has subscribed. */
     refresh() {
       published = null;
@@ -179,6 +191,7 @@ export function createReminderPush({ client, owner, receive }) {
     get receiving() { return receiving && !stopped && Notification.permission === 'granted'; },
     uploaded: publisher.uploaded,
     synced: publisher.synced,
+    changed: publisher.changed,
     /** After the person allows notifications. */
     receiveReminders,
     /** Stops push reminders for this account on this browser. */

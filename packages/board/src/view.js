@@ -318,11 +318,14 @@ export function listHTML(list, expanded, emptyHint = '') {
   const { active, completed, parents } = notes ? { active: [], completed: [], parents: new Map() }
     : sortedTaskGroups(list.tasks, list.sortOrder);
   const attrs = `data-id="${list.id}"`;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${list.sortOrder || 'manual'}" aria-label="${e(list.name)}">
+  // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
+  const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
+  const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${list.sortOrder || 'manual'}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
-        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${button('task.add', notes ? t.addNote : t.addTask, 'plus', 'task-add-button', attrs)}
+        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedMark}</h2>
+      ${button('task.add', notes ? t.addNote : t.addTask, 'plus', 'task-add-button', `${attrs}${unavailable ? ' disabled' : ''}`)}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
     <div class="list-body">
@@ -332,7 +335,8 @@ export function listHTML(list, expanded, emptyHint = '') {
       <div class="list-content">
         <div class="task-list">${notes ? notesInOrder(list).map(note => noteHTML(note, list.id)).join('')
     : active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
-        ${list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
+        ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
+    : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
           <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
@@ -378,6 +382,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           <span id="release-notice-text">${t.releaseReady}</span>
           ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
+        </div>
+        <div id="share-invite" role="note" hidden>
+          <span id="share-invite-text"></span>
+          ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
+          ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
         </div>
         <div id="notification-prompt" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>

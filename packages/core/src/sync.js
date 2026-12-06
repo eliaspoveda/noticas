@@ -33,12 +33,18 @@ function parseRecord(raw) {
   return record;
 }
 
+// The engine drives a set of containers: the workspace, and whatever else is attached to it, such as one container
+// for each shared list. Each container has its own revision, generation, base copy and pending changes. The
+// workspace is the first of them and is checked first in every round; its record stays in `storage`, where it has
+// always been. The others follow in the same round, once the device has a connection and the workspace key, and
+// one that fails never stops the workspace or the rest. See container.js for the containers that are attached.
+//
 // `uploaded` runs with each workspace this device placed in the cloud, its revision and the
 // revision it replaced. `online` says whether the device has a network; outside a browser the caller supplies it.
 // `settled` runs with the workspace after a check that found this device and the cloud holding the same one, with
 // nothing waiting to upload: the moment to act on what the whole account holds, such as clearing unused files.
 /** @param {{ uploaded?: (change: { revision: string, previous: string | null, workspace: any }) => void, settled?: (workspace: any) => void, online?: () => boolean } & Record<string, any>} options */
-export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine }) {
+export function createSync({ storage, owner, client, verifySession, applyWorkspace, canApply, changed, uploaded = () => {}, settled = () => {}, checking = () => {}, readKey = deviceKey, online = () => navigator.onLine, beforeMerge = null, canUpload = () => true }) {
   const storageKey = workspaceStorageKey(owner);
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
@@ -62,6 +68,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
   let refreshRequest;
+  // The containers beside the workspace, by ID, in the order they were attached.
+  /** @type {Map<string, { id: string, check: (context: { key: CryptoKey, round: object }) => Promise<void>, hasPendingChanges?: boolean, stop?: () => void }>} */
+  const containers = new Map();
   // Set when the key opened no cloud snapshot: reading it again would give the same key.
   let keyRejected = false;
   // Reads of the key that failed in a row, when the first of them failed, and the browser's last error.
@@ -315,12 +324,21 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
   }
 
+  // `beforeMerge` may hand back the two sides changed, where what one of them holds now lives in another
+  // container, and is told when they have been combined.
+  function combine(base, device, cloud, choices) {
+    const sides = beforeMerge?.(base, device, cloud);
+    const merge = mergeWorkspace(base, sides?.device ?? device, sides?.cloud ?? cloud, choices);
+    if (merge.workspace) sides?.merged?.();
+    return merge;
+  }
+
   function reviewCloud(workspace, revision, generation) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
     // An interrupted write may have reached the cloud before a later revision replaced it.
     const canMerge = !older && record.base && !record.sent;
-    const merge = canMerge ? mergeWorkspace(record.base.workspace, record.workspace, workspace) : {};
+    const merge = canMerge ? combine(record.base.workspace, record.workspace, workspace) : {};
     if (merge.workspace) return merge.workspace;
     conflict = {
       workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
@@ -328,6 +346,21 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     };
     setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
     return null;
+  }
+
+  // The other containers take their turn after the workspace. They open with keys the workspace key unlocks, so
+  // they wait for it, and for a connection and a session, which the workspace's own check has confirmed when it ran.
+  async function checkContainers(sessionChecked) {
+    if (!containers.size || stopped || !key || !online()) return;
+    try {
+      if (!sessionChecked && verifySession && !await verifySession()) return;
+    } catch { return; }
+    const context = { key, round: {} };
+    for (const container of [...containers.values()]) {
+      if (stopped) return;
+      if (!containers.has(container.id)) continue;
+      try { await container.check(context); } catch { /* One container never stops the others. */ }
+    }
   }
 
   async function run() {
@@ -380,8 +413,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
           if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace: snapshot.workspace } })) return;
           if (snapshot.generation > record.generation && !commit({ ...record, generation: snapshot.generation })) return;
         }
-        if (record.pending) await upload();
-        else if (cloud) setStatus('Synced', 'synced');
+        if (record.pending) {
+          // Held while a container has yet to take what this upload would remove; checked again once it has.
+          if (canUpload()) await upload();
+          else wake(1500);
+        } else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
       } else if (cloud) {
         if (!record.pending && !canApply()) return;
@@ -401,8 +437,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         && status.mode === 'synced') {
         try { settled(record.workspace); } catch { /* The workspace is synced either way. */ }
       }
-      releaseSync();
-      request?.finish();
+      try { await checkContainers(checked); }
+      finally {
+        releaseSync();
+        request?.finish();
+      }
     }
   }
 
@@ -429,7 +468,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function resolveMerge(choices, expected) {
     if (!conflict?.issues || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     const selections = new Map([...conflict.choices, ...choices]);
-    const merge = mergeWorkspace(record.base.workspace, record.workspace, conflict.workspace, selections);
+    const merge = combine(record.base.workspace, record.workspace, conflict.workspace, selections);
     if (!merge.workspace) {
       conflict = { ...conflict, issues: merge.issues, choices: selections, limit: merge.limit, complex: !merge.issues && !merge.limit };
       setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
@@ -456,8 +495,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   return {
     get workspace() { return record.workspace; },
+    /** The cloud's workspace that the changes waiting to upload started from, or null when nothing waits or it isn't known. */
+    get pendingBase() { return record.pending ? record.base?.workspace ?? null : null; },
     get hasWorkspace() { return hasWorkspace; },
-    get hasPendingChanges() { return Boolean(record.pending); },
+    // Whether anything waits to be uploaded, in the workspace or in a container attached to it.
+    get hasPendingChanges() { return Boolean(record.pending) || [...containers.values()].some(container => container.hasPendingChanges); },
     // The cloud revision this device's workspace matches, or null while it has changes to upload.
     get syncedRevision() { return record.pending || readOnly ? null : record.revision; },
     get status() { return status; },
@@ -466,8 +508,49 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get conflict() { return conflict; },
     storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale, adopt,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
+    /**
+     * Keeps a copy of a shared list among this device's recovery copies, as a workspace that holds only that list.
+     * Returns false when the device has no room for it.
+     */
+    keepListRecovery(id, name, workspace) {
+      const storageId = `${recoveryPrefix}list.${id}`;
+      try {
+        storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), backup: serializeBackup(workspace) }));
+        return true;
+      } catch { return false; }
+    },
+    /**
+     * A small note kept beside the workspace on this device, for a change that spans the workspace and a container
+     * and is not finished yet. `null` removes it. Returns false when the device has no room for it.
+     */
+    writeNote(name, value) {
+      try {
+        if (value === null) storage.removeItem(`${storageKey}.${name}`);
+        else storage.setItem(`${storageKey}.${name}`, JSON.stringify(value));
+        return true;
+      } catch { return false; }
+    },
+    readNote(name) {
+      try { return JSON.parse(storage.getItem(`${storageKey}.${name}`) ?? 'null'); } catch { return null; }
+    },
+    /** Adds a container to every round from the next one on. One with the same ID is replaced. */
+    attach(container) {
+      containers.set(container.id, container);
+      wake();
+    },
+    /** Takes a container out of the rounds and stops it. */
+    detach(id) {
+      const container = containers.get(id);
+      containers.delete(id);
+      try { container?.stop?.(); } catch { /* It is gone either way. */ }
+    },
+    /** The attached container with this ID, if any. */
+    container: id => containers.get(id),
     stop() {
       stopped = true;
+      for (const container of containers.values()) {
+        try { container.stop?.(); } catch { /* The rest still stop. */ }
+      }
       clearTimeout(timer);
       refreshRequest?.finish();
       refreshRequest = null;

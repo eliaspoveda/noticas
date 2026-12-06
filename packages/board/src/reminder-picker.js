@@ -45,15 +45,16 @@ export function closeReminderPicker() {
 /**
  * Opens the floating reminder panel next to `trigger`.
  * `save(reminder | null)` returns false when the change can't be saved, which keeps the panel open.
+ * `repeats` is whether a repeat is offered: not in a shared list, where a reminder is one person's own alert.
  */
-export function showReminderPicker({ trigger, title, reminder, save, hint = '', onClose }) {
+export function showReminderPicker({ trigger, title, reminder, save, hint = '', onClose, repeats = !trigger?.closest?.('[data-shared]') }) {
   openPicker?.close();
   const today = localDate();
   const initialDate = reminder?.date ?? today;
   const draft = {
     date: initialDate,
     time: reminder?.time ?? '',
-    repeat: reminder?.repeat ? { ...reminder.repeat } : null,
+    repeat: repeats && reminder?.repeat ? { ...reminder.repeat } : null,
   };
   let month = initialDate.slice(0, 7);
   let focusDate = initialDate;
@@ -87,7 +88,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
           <div id="${ids}-times" class="reminder-clock" role="group" aria-label="Choose a time" hidden></div>
         </div>
       </div>
-      <div class="reminder-row reminder-repeat-row">
+      <div class="reminder-row reminder-repeat-row"${repeats ? '' : ' hidden'}>
         ${icon('repeat')}
         <button type="button" class="reminder-repeat-button" data-reminder="repeat"></button>
         <button type="button" class="icon-button reminder-field-clear" data-reminder="clear-repeat" aria-label="Don’t repeat" hidden>${icon('close')}</button>

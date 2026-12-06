@@ -278,12 +278,23 @@ async function refreshAndroidWorkspace() {
 // kind: 'confirm' for a finished action, 'pickup' when a held item lifts, 'step' when a drag or swipe
 // crosses into another list or group, 'slot' each time dragging makes the other items move aside, 'reject' when an action is refused,
 // 'threshold' when a pull to refresh lets go, and 'tick' for anything lighter.
+// A light tick right after another pulse is the same tap felt twice, so it is skipped.
+let lastPulse = -Infinity;
 function pulse(kind = 'tick') {
   if (android && state.haptics && document.visibilityState === 'visible') {
+    const now = performance.now();
+    if (kind === 'tick' && now - lastPulse < 80) return;
+    lastPulse = now;
     try { android.androidHaptic(kind); } catch { /* Haptics are never required for an interaction. */ }
   }
 }
 setReminderPickerHaptics(() => pulse());
+// Every button a finger taps answers with a light tick, Settings rows and menu entries included; an action that
+// finishes something adds its own firmer one. A click, not a touch, so scrolling across buttons stays quiet.
+const tappable = 'button:not(:disabled),[role="button"],[role="tab"],[role="menuitem"],[role="option"],summary,a[href],label:has(input:not(:disabled))';
+document.addEventListener('click', event => {
+  if (/** @type {PointerEvent} */ (event).pointerType === 'touch' && event.target instanceof Element && event.target.closest(tappable)) pulse();
+}, { capture: true, passive: true });
 function writeWorkspace(workspace, preferenceOnly) {
   if (sync) {
     const ok = shared.save(workspace, preferenceOnly && !storageError);
@@ -4449,6 +4460,7 @@ document.addEventListener('click', event => {
     case 'list.delete-completed': deleteCompletedTasks(id); break;
     case 'task.add': {
       toasts.dismissUndo();
+      playSound('addOpen');
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else if (id && isNotesList(current()?.lists.find(list => list.id === id))) editNoteInline({ listId: id });
       else if (id) addTask(id);

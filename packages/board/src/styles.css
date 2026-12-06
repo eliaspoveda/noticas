@@ -2951,10 +2951,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .add-task-fab svg { width:24px; height:24px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
   .add-task-fab:active { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
-  /* Out of the way while something is dragged or typed, so it never covers a drop spot or a field. */
-  :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost)) .add-task-fab,
+  /* Out of the way while something is typed, so it never covers a field. While something is dragged it stays in sight
+     but lets the drag pass through it. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .add-task-fab {
     opacity:0; translate:0 8px; pointer-events:none
+  }
+  :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost)) .add-task-fab {
+    pointer-events:none
   }
   /* Once a list scrolls, its last task and the Completed toggle can scroll up past the button. */
   /* The room kept for the button sits below the card, so the card still ends just under the last row. */

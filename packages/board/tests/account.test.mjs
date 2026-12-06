@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reauthenticate, signOutAccount } from '../src/account.js';
+import { reauthenticate, signOutAccount, signOutPrompt } from '../src/account.js';
 import { copy } from '../src/text.js';
 import { createSync, transition, workspaceStorageKey } from '../src/core.js';
 import { exampleWorkspace } from './fixtures.mjs';
@@ -146,4 +146,11 @@ test('signing out stops push reminders while the session still works, without wa
 
   const failing = () => { throw new Error('offline'); };
   assert.equal(await signOutAccount(auth, () => true, () => {}, failing), null);
+});
+
+test('the sign-out screen warns when changes or pictures on this device have not synced', () => {
+  assert.deepEqual(signOutPrompt({ pendingChanges: false, waitingImages: 0 }), { unsynced: false, detail: copy.signOutDetail, confirm: copy.signOut });
+  for (const state of [{ pendingChanges: true, waitingImages: 0 }, { pendingChanges: false, waitingImages: 2 }]) {
+    assert.deepEqual(signOutPrompt(state), { unsynced: true, detail: copy.signOutUnsynced, confirm: copy.signOutAnyway });
+  }
 });

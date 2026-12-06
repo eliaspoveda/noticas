@@ -40,6 +40,13 @@ export async function endLogin(login) {
   await login.auth.dispose?.();
 }
 
+// What the sign-out screen says and offers. With changes or pictures that have not reached the cloud, it says they
+// stay on this device, since signing out stops sync here until the same account signs in again.
+export function signOutPrompt({ pendingChanges = false, waitingImages = 0 } = {}) {
+  const unsynced = Boolean(pendingChanges) || waitingImages > 0;
+  return { unsynced, detail: unsynced ? t.signOutUnsynced : t.signOutDetail, confirm: unsynced ? t.signOutAnyway : t.signOut };
+}
+
 // `beforeSignOut` can stop server-side work for this device while the session still works.
 export async function signOutAccount(auth, prepareToLeave, onSignedOut, beforeSignOut) {
   if (!prepareToLeave()) return t.accountSaveBeforeSignOut;

@@ -199,6 +199,8 @@ export const copy = {
   nameOffline: 'Connect to the internet to save your name.', nameFailed: 'Couldn’t save your name. Try again.',
   shareYourName: 'Your name (optional)',
   signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to see your tasks.',
+  signOutUnsynced: 'Some changes on this device haven’t synced yet. They stay on this device and sync when you sign in here again. Until then your other devices won’t have them.',
+  signOutAnyway: 'Sign out anyway',
   signOutFailed: 'Couldn’t sign out', signOutRetry: 'Check your connection and try again.',
   accountSaveBeforeSignOut: 'Save your changes before signing out. If saving still fails, export a backup from Settings.',
   deleteAccount: 'Delete account', deleteAccountTitle: 'Delete account?', deletingAccount: 'Deleting…',

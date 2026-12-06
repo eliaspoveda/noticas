@@ -43,7 +43,7 @@ import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoFiel
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
-import { account } from './account.js';
+import { account, signOutPrompt } from './account.js';
 import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
@@ -3059,15 +3059,29 @@ function openSettingsPanel(action, content) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
 function confirmSignOut() {
-  const description = `<p class="dialog-description">${t.signOutDetail}</p>
+  // Open edits are saved first, so they count among what has yet to sync.
+  if (sync) saveOpenEdits();
+  const prompt = () => signOutPrompt({ pendingChanges: sync?.hasPendingChanges, waitingImages });
+  const shown = prompt();
+  const description = `<p class="dialog-description" id="sign-out-detail">${shown.detail}</p>
     <p class="danger-text" role="alert" hidden></p>`;
   const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
-    <button type="button" class="primary-button" id="confirm-sign-out">${t.signOut}</button>`;
+    <button type="button" class="primary-button" id="confirm-sign-out">${shown.confirm}</button>`;
   openAccountDetails('account.signOut', compactDialogHTML(t.signOutTitle, description, actions, { headerBack: true }));
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const cancel = dialog.querySelector('#cancel-sign-out');
   const confirm = dialog.querySelector('#confirm-sign-out');
   const alert = dialog.querySelector('[role="alert"]');
+  const detail = dialog.querySelector('#sign-out-detail');
+  // Sync is tried once more while the screen is up, and the warning goes if everything got through.
+  if (shown.unsynced) {
+    void Promise.all([sync?.refresh(), images.upload().catch(() => {})]).then(() => {
+      if (!detail.isConnected || accountActionPending) return;
+      const next = prompt();
+      detail.textContent = next.detail;
+      confirm.textContent = next.confirm;
+    });
+  }
   cancel.onclick = back.onclick;
   cancel.focus();
   confirm.onclick = async () => {

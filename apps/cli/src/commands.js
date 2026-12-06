@@ -2,12 +2,12 @@
 // same transitions the app uses, so a change made here is one the app could have made.
 import { parseArgs } from 'node:util';
 import {
-  groupTasks, isNotesList, isReminderDate, searchTasks, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
+  groupTasks, isNotesList, isReminderDate, isSharedList, searchTasks, SHARED_LIST_UNAVAILABLE, splitBoard, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
 } from '../../../packages/core/src/core.js';
 import { CATEGORY_ICONS, suggestCategoryIcon } from '../../../packages/board/src/category-icons.js';
 import { CommandError } from './account.js';
 import {
-  describeCategory, describeItem, describeList, describeTrash, pick, records, shortIds, visibleCategories, visibleTrash,
+  describeCategory, describeItem, describeList, describeShared, describeTrash, pick, records, SHARED_NOTE, sharedListName, shortIds, visibleCategories, visibleTrash,
 } from './workspace.js';
 
 const text = { type: /** @type {const} */ ('string') };
@@ -68,8 +68,9 @@ function indexAmong(others, where, anchor) {
  * Runs one command against a workspace.
  * @param {any} state the workspace
  * @param {string[]} argv the command and its arguments
- * @param {{ scope?: string[] | null, names?: Map<string, string> }} [context] `scope` limits the CLI to some
- *   categories and gains any category the command adds; `names` carries the IDs a batch has named so far.
+ * @param {{ scope?: string[] | null, names?: Map<string, string>, about?: (list: any) => { role: string | null, mine: boolean } }} [context]
+ *   `scope` limits the CLI to some categories and gains any category the command adds; `names` carries the IDs a
+ *   batch has named so far; `about` says what this account is on a shared list, when shared lists are shown.
  * @returns {{ state: any, output: any, changed: boolean }}
  */
 export function execute(state, argv, context = {}) {
@@ -102,7 +103,7 @@ export function execute(state, argv, context = {}) {
   function apply(action) {
     const selected = next.selectedId;
     try { next = transition(next, action); }
-    catch (error) { throw new CommandError(error.message); }
+    catch (error) { throw new CommandError(error.message === SHARED_LIST_UNAVAILABLE ? UNAVAILABLE_CHANGE : error.message); }
     if (next.selectedId !== selected && next.categories.some(entry => entry.id === selected)) next = { ...next, selectedId: selected };
   }
   function added(id) {
@@ -179,30 +180,79 @@ export function execute(state, argv, context = {}) {
   const output = command.run({
     values, positionals, find, category, list, item, address, apply, added, deleted, moveItem,
     get state() { return next; },
-    scope, context, id: () => shortIds(next),
+    scope, context, id: () => shortIds(next), about: context.about,
   });
+  if (next !== state) checkSharedLists(state, next, context.about);
   return { state: next, output, changed: next !== state };
+}
+
+const UNAVAILABLE_CHANGE = 'That shared list isn’t available on this computer right now, so it can’t be changed. Try again later, or open it in the Noticas app.';
+const sharedKind = list => `${sharedListName(list)} is shared with other people, so it stays a ${isNotesList(list) ? 'notes' : 'tasks'} list.`;
+const sharedListsOf = state => new Map(state.categories.flatMap(category => category.lists).filter(isSharedList).map(list => [list.sharedId, list]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Refuses a change to a shared list that the apps wouldn't make for this person: to a list that hasn't loaded or
+ * can't be read, which the board holds without its items; to the items of a list they can only view; to the kind
+ * of a list, which nobody changes once it is shared.
+ * Everything else goes to the engine, which saves each list on its own.
+ */
+function checkSharedLists(before, after, about) {
+  const was = sharedListsOf(before);
+  if (!was.size) return;
+  const now = sharedListsOf(after);
+  const contents = [splitBoard(before).lists, splitBoard(after).lists];
+  for (const [sharedId, list] of was) {
+    const next = now.get(sharedId);
+    // Deleting a shared list, or the category that holds one, is refused before it gets here.
+    if (!next) throw new CommandError(`${sharedListName(list)} is shared with other people, so it can only be deleted or left in the Noticas app.`);
+    if (list.unavailable) {
+      if (next.name !== list.name || next.kind !== list.kind || next.tasks.length) {
+        throw new CommandError(UNAVAILABLE_CHANGE.replace('That shared list', `${sharedListName(list)}, a shared list,`));
+      }
+      continue;
+    }
+    const [from, to] = contents.map(lists => lists.get(sharedId));
+    const items = content => content && { name: content.name, kind: content.kind, tasks: content.tasks };
+    if (!same(items(from), items(to))) {
+      if (about?.(list).role === 'viewer') throw new CommandError(`${sharedListName(list)} was shared with you to view only, so its tasks and notes can’t be changed. Your own reminders on its tasks can.`);
+      if (from?.kind !== to?.kind) throw new CommandError(sharedKind(list));
+    }
+  }
+}
+
+// A reminder on a task in a shared list is the person's own and never repeats: the model drops the repeat, so
+// asking for one is refused rather than dropped without a word.
+function noRepeatIn(list, reminder) {
+  if (reminder?.repeat && isSharedList(list)) {
+    throw new CommandError(`A reminder on a task in a shared list is yours alone and doesn’t repeat, so ${sharedListName(list)} can’t hold a repeating one. Give it a date without --every, --unit, --weekdays, --until or --count.`);
+  }
 }
 
 const commands = {
   show: {
     usage: 'show [<id>] [--completed] [--brief]', most: 1, options: { completed: flag, brief: flag },
-    run({ values, positionals, find, state, scope, id }) {
-      const options = { completed: values.completed, brief: values.brief };
-      if (!positionals.length) return { categories: visibleCategories(state, scope()).map(entry => describeCategory(entry, id(), options)) };
+    run({ values, positionals, find, state, scope, id, about }) {
+      const options = { completed: values.completed, brief: values.brief, about };
+      // Whatever shows a shared list says whose text it is.
+      const noted = (output, lists) => lists.some(isSharedList) ? { note: SHARED_NOTE, ...output } : output;
+      if (!positionals.length) {
+        const categories = visibleCategories(state, scope());
+        return noted({ categories: categories.map(entry => describeCategory(entry, id(), options)) }, categories.flatMap(entry => entry.lists));
+      }
       const record = find(positionals[0]);
-      if (record.kind === 'category') return describeCategory(record.category, id(), options);
-      if (record.kind === 'list') return { ...describeList(record.list, id(), options), category: { id: id()(record.category.id), name: record.category.name } };
-      return describeItem(record, id());
+      if (record.kind === 'category') return noted(describeCategory(record.category, id(), options), record.category.lists);
+      if (record.kind === 'list') return noted({ ...describeList(record.list, id(), options), category: { id: id()(record.category.id), name: record.category.name } }, [record.list]);
+      return noted(describeItem(record, id(), about), [record.list]);
     },
   },
   search: {
     usage: 'search <words>', least: 1, most: Infinity,
-    run({ positionals, state, scope, id }) {
+    run({ positionals, state, scope, id, about }) {
       const visible = { categories: visibleCategories(state, scope()) };
       return searchTasks(visible, positionals.join(' ')).map(({ category, list, task, excerpt }) => ({
         id: id()(task.id), ...(task.title && { title: task.title }), ...(excerpt && { excerpt }), ...(task.done && { done: true }),
-        list: { id: id()(list.id), name: list.name }, category: { id: id()(category.id), name: category.name },
+        list: { id: id()(list.id), name: list.name, ...describeShared(list, about) }, category: { id: id()(category.id), name: category.name },
       }));
     },
   },
@@ -254,7 +304,13 @@ const commands = {
   },
   'category delete': {
     usage: 'category delete <id>', least: 1,
-    run: ({ positionals, category, address, deleted }) => deleted({ type: 'category.delete', ...address(category(positionals[0])) }),
+    run({ positionals, category, address, deleted }) {
+      const record = category(positionals[0]);
+      if (record.category.lists.some(isSharedList)) {
+        throw new CommandError(`“${record.category.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category first, or delete the category in the Noticas app, which asks what happens to each shared list.`);
+      }
+      return deleted({ type: 'category.delete', ...address(record) });
+    },
   },
 
   'list add': {
@@ -272,6 +328,9 @@ const commands = {
       if (values.name === undefined && values.kind === undefined && values.sort === undefined) throw new CommandError('Give a new --name, --kind or --sort.');
       if (values.kind !== undefined && !['tasks', 'notes'].includes(values.kind)) throw new CommandError('--kind is tasks or notes.');
       if (values.sort !== undefined && !['manual', 'name'].includes(values.sort)) throw new CommandError('--sort is manual or name.');
+      if (values.kind !== undefined && isSharedList(record.list) && values.kind !== (isNotesList(record.list) ? 'notes' : 'tasks')) {
+        throw new CommandError(sharedKind(record.list));
+      }
       if (values.name !== undefined) apply({ type: 'list.rename', ...address(record), name: values.name });
       if (values.kind !== undefined) apply({ type: 'list.kind', ...address(record), kind: values.kind });
       if (values.sort !== undefined) apply({ type: 'list.sort', ...address(record), sortOrder: values.sort });
@@ -294,7 +353,11 @@ const commands = {
   },
   'list delete': {
     usage: 'list delete <id>', least: 1,
-    run: ({ positionals, list, address, deleted }) => deleted({ type: 'list.delete', ...address(list(positionals[0])) }),
+    run({ positionals, list, address, deleted }) {
+      const record = list(positionals[0]);
+      if (isSharedList(record.list)) throw new CommandError(`${sharedListName(record.list)} is shared with other people, so it can only be deleted or left in the Noticas app.`);
+      return deleted({ type: 'list.delete', ...address(record) });
+    },
   },
   'list clear-completed': {
     usage: 'list clear-completed <id>', least: 1,
@@ -303,7 +366,8 @@ const commands = {
       const removed = record.list.tasks.filter(task => task.done).length;
       apply({ type: 'list.delete-completed', ...address(record) });
       // The app removes these for good as well; only the backup made before the command still has them.
-      return { removed, ...(removed && { note: 'Completed tasks are removed for good, not moved to the trash.' }) };
+      const everyone = isSharedList(record.list) ? ', for everyone on the list,' : '';
+      return { removed, ...(removed && { note: `Completed tasks are removed for good${everyone} not moved to the trash.` }) };
     },
   },
 
@@ -318,6 +382,7 @@ const commands = {
         if (positionals.length !== 1) throw new CommandError('Give the subtask’s title: noticas task add --subtask-of <task> <title>');
         const parent = item(values['subtask-of']);
         if (isNotesList(parent.list)) throw new CommandError('Notes have no subtasks.');
+        noRepeatIn(parent.list, reminder);
         apply({ type: 'task.subtask.add', ...address(parent), id, title: positionals[0], details: values.details ?? '' });
         const created = () => find(id, 'task');
         try { created(); } catch { throw new CommandError('A subtask cannot have subtasks of its own.'); }
@@ -329,6 +394,7 @@ const commands = {
       const record = list(positionals[0]);
       const notes = isNotesList(record.list);
       if (notes && reminder) throw new CommandError('Notes have no reminders.');
+      noRepeatIn(record.list, reminder);
       if (positionals.length < 2 && !(notes && values.details)) throw new CommandError(notes ? 'Give the note a title or --details.' : 'Give the task a title.');
       apply({ type: 'task.add', ...address(record), id, title: positionals[1] ?? '', details: values.details ?? '', ...(reminder && { reminder }) });
       // New tasks and notes go to the top, as in the app, unless a place is given.
@@ -355,6 +421,7 @@ const commands = {
       if (isNotesList(record.list)) throw new CommandError('Notes have no reminders.');
       const reminder = reminderFrom(values, positionals[1], positionals[2]);
       if (Boolean(reminder) === Boolean(values.clear)) throw new CommandError('Give a date as YYYY-MM-DD, or --clear to remove the reminder.');
+      noRepeatIn(record.list, reminder);
       apply({ type: 'task.reminder', ...address(record), reminder: reminder ?? null });
       return { ok: true };
     },
@@ -362,12 +429,18 @@ const commands = {
   'task move': {
     usage: 'task move <id> [--list <id> | --subtask-of <task>] [--before <id> | --after <id> | --first | --last]',
     least: 1, options: { list: text, 'subtask-of': text, ...place },
-    run({ values, positionals, item, moveItem }) {
+    run({ values, positionals, item, moveItem, find }) {
       const where = chosenPlace(values);
       if (!where && values.list === undefined && values['subtask-of'] === undefined) {
         throw new CommandError('Say where: --list <id>, --subtask-of <task>, --before <id>, --after <id>, --first or --last.');
       }
-      moveItem(item(positionals[0]), values, where);
+      const record = item(positionals[0]);
+      moveItem(record, values, where);
+      // As in the app, a task that lands in a shared list keeps its reminder as the person's own, without the repeat.
+      const landed = find(record.task.id, 'task');
+      if (record.task.reminder?.repeat && !landed.task.reminder?.repeat && isSharedList(landed.list)) {
+        return { ok: true, note: `Its reminder no longer repeats: a reminder on a task in a shared list is yours alone.` };
+      }
       return { ok: true };
     },
   },

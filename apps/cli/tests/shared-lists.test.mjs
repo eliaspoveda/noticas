@@ -54,7 +54,7 @@ test('the command line syncs a shared list, keeps it out of its commands, and pu
   const names = shown.categories.flatMap(each => each.lists.map(each => each.name));
   assert.equal(names.includes('Groceries'), false, 'a shared list is not shown');
   assert.equal(JSON.stringify(shown).includes('milk'), false);
-  assert.match((await cli.run('status')).json.sharedLists, /One list you share with other people is kept in sync here/);
+  assert.match((await cli.run('status')).json.sharedLists, /^Off: commands and AI agents don’t show or change the list you share with other people, which is still kept in sync here\./);
   assert.equal(readdirSync(join(cli.folder, 'lists')).length, 1, 'the list is held on this computer');
 
   // A change the command line makes replaces the whole schedule: the reminder on the shared task stays in it.

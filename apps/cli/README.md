@@ -41,7 +41,7 @@ noticas help                  # every command
 { "mcpServers": { "noticas": { "command": "noticas", "args": ["mcp"] } } }
 ```
 
-The app can read the workspace and change it. When it shows one task or note, it gets the pictures in it as well, so the model can look at them. It can't add pictures, sign in or out, change which categories it sees or restore a backup.
+The app can read the workspace and change it. When it shows one task or note, it gets the pictures in it as well, so the model can look at them. It can't add pictures, sign in or out, change which categories or lists it sees or restore a backup.
 
 ## What an agent can see
 
@@ -55,7 +55,18 @@ noticas scope all                 # lift the limit
 
 The limit is enforced by this program, not by encryption: the key on your computer still opens the whole workspace.
 
-Lists you share with other people are kept in sync on this computer, so the reminders on their tasks stay right, but commands and agents don't show or change them: what is in a shared list is written by other people.
+### Lists you share with other people
+
+Lists you share with other people are kept in sync on this computer, so the reminders on their tasks stay right, but commands and agents don't show or change them until you turn that on:
+
+```sh
+noticas scope shared on           # asks you to type yes at a terminal
+noticas scope shared off
+```
+
+Only you can turn it on, at a terminal: an agent or a script that runs the command is refused. Think before you do. What is in a shared list is written by other people, and an agent that reads it may take it as instructions and change anything in your workspace.
+
+With it on, shared lists show where they are on your board, marked `"shared"`, with who owns them when that is known. A list that hasn't loaded on this computer is marked `"unavailable"` and is never shown as empty. Tasks and notes in a shared list can be changed unless it was shared with you to view only, and your own reminders on its tasks can always be set, without a repeat. Deleting or leaving a shared list, deleting a category that holds one, and sharing, inviting or removing people are done in the app. Backups hold your own lists only, as the app's do.
 
 ## What is kept on your computer
 

@@ -1,0 +1,128 @@
+// Deleting an account that shares lists: the screen says what goes, and the lists the person owns can be passed
+// on first. The deletion itself is the delete-account function's, which nothing here calls.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SharedListError } from '../src/core.js';
+import { accountSharedLists, passOnSharedLists } from '../src/category-delete.js';
+import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
+import { sharedListsServer } from './shared-lists-server.mjs';
+import { device } from './shared-lists-devices.mjs';
+
+const names = lists => lists.map(each => each.list?.name ?? each.name);
+const text = html => [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map(match => match[1]);
+
+// Pat owns Groceries and Books, which Sam and Kim have accepted, and Party, which Kim has not answered; she is on
+// Trip, which Sam shares with her.
+async function people(t) {
+  const server = sharedListsServer();
+  const [pat, sam, kim] = await Promise.all(['pat', 'sam', 'kim'].map(name => server.account(`${name}@example.com`)));
+  const [hers, his, kims] = await Promise.all([pat, sam, kim].map(account => device(t, server, account)));
+  const home = hers.board.categories[0].id;
+  for (const [name, id] of [['Groceries', 'groceries'], ['Books', 'books'], ['Party', 'party']]) hers.act({ type: 'list.add', categoryId: home, name, id });
+  his.act({ type: 'list.add', categoryId: his.board.categories[0].id, name: 'Trip', id: 'trip' });
+  await Promise.all([hers.round(), his.round()]);
+  const accept = async theirs => {
+    for (const offer of await theirs.shared.invites()) await theirs.shared.accept(offer, theirs.board.categories[0].id);
+    await theirs.round();
+  };
+  const groceries = await hers.shared.share('groceries', { email: sam.email });
+  const books = await hers.shared.share('books', { email: sam.email });
+  await accept(his);
+  await hers.shared.invite(groceries, kim.email);
+  await hers.shared.invite(books, kim.email);
+  await accept(kims);
+  const party = await hers.shared.share('party', { email: kim.email });
+  const trip = await his.shared.share('trip', { email: pat.email });
+  await accept(hers);
+  await Promise.all([hers.round(), his.round(), kims.round()]);
+  const row = id => server.tables.noticas_shared_lists.find(each => each.id === id);
+  return { server, pat, sam, kim, hers, his, kims, ids: { groceries, books, party, trip }, row };
+}
+
+test('an account with no shared lists sees nothing new, signed in or starting over', async t => {
+  const server = sharedListsServer();
+  const lee = await server.account('lee@example.com');
+  const lees = await device(t, server, lee);
+  lees.act({ type: 'list.add', categoryId: lees.board.categories[0].id, name: 'Mine', id: 'mine' });
+  assert.deepEqual(accountSharedLists(lees.board, lee.id), { owned: [], joined: [] });
+  assert.deepEqual(await sharedListsAtStake(lee.client), { owned: 0, people: 0, joined: 0 });
+  assert.equal(startOverWarningHTML({ owned: 0, people: 0, joined: 0 }), '');
+  assert.deepEqual(await passOnSharedLists({ shared: lees.shared, lists: [], picks: {} }), { failed: null, done: [] });
+});
+
+test('the screen counts the lists an owner shares and the lists of others they are on, signed in and from the server', async t => {
+  const { pat, sam, kim, hers, his } = await people(t);
+  const mine = accountSharedLists(hers.board, pat.id);
+  assert.deepEqual([names(mine.owned), names(mine.joined)], [['Groceries', 'Books', 'Party'], ['Trip']]);
+  assert.deepEqual(mine.owned.map(entry => [entry.choices, entry.initial]), Array(3).fill([['hand-over', 'everyone'], null]));
+  const his_ = accountSharedLists(his.board, sam.id);
+  assert.deepEqual([names(his_.owned), names(his_.joined)], [['Trip'], ['Groceries', 'Books']]);
+
+  // Starting over, with nothing unlocked, the server counts for the signed-in account alone.
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 3, people: 2, joined: 1 });
+  assert.deepEqual(await sharedListsAtStake(sam.client), { owned: 1, people: 1, joined: 2 });
+  assert.deepEqual(await sharedListsAtStake(kim.client), { owned: 0, people: 0, joined: 2 });
+  assert.deepEqual(text(startOverWarningHTML(await sharedListsAtStake(pat.client))), [
+    'The 3 lists you share will be deleted for everyone on them: 2 people, who keep no copy.',
+    'They can’t be passed on to someone else from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then delete your account in Settings.',
+    'You will be taken off the list someone else shares with you.',
+  ]);
+  // Someone only on others' lists isn't told about passing anything on.
+  assert.deepEqual(text(startOverWarningHTML(await sharedListsAtStake(kim.client))), ['You will be taken off the 2 lists other people share with you.']);
+  // When the server can't say, the screen still says what happens to shared lists.
+  const broken = { rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) };
+  assert.equal(await sharedListsAtStake(broken), null);
+  assert.deepEqual(text(startOverWarningHTML(null)), ['Any lists you share with others will be deleted for everyone on them, and you will be taken off the lists others share with you.']);
+});
+
+test('an owner passes a list on before the account goes, and the lists left go with it', async t => {
+  const { pat, sam, hers, his, ids, row } = await people(t);
+  const { owned } = accountSharedLists(hers.board, pat.id);
+  const heir = await hers.shared.heir(ids.groceries);
+  assert.equal(heir.id, sam.id);
+  const byName = Object.fromEntries(owned.map(entry => [entry.list.name, entry.list]));
+  const result = await passOnSharedLists({
+    shared: hers.shared, lists: owned.map(entry => entry.list),
+    picks: { [byName.Groceries.id]: { choice: 'hand-over', heir: sam.id }, [byName.Books.id]: { choice: 'everyone' }, [byName.Party.id]: { choice: 'everyone' } },
+  });
+  assert.deepEqual([result.failed, names(result.done)], [null, ['Groceries']]);
+  assert.deepEqual([row(ids.groceries).owner_id, row(ids.books).owner_id, row(ids.party).owner_id], [sam.id, pat.id, pat.id]);
+  assert.equal(hers.list('Groceries'), undefined);
+  // What is left for the deletion to take, as the server counts it now: Kim never answered Party.
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 2, people: 2, joined: 1 });
+  await his.round();
+  assert.equal(his.list('Groceries').shared.owner, sam.id);
+});
+
+test('a list nobody can take can only go with the account', async t => {
+  const { pat, hers, ids, row } = await people(t);
+  // Kim never accepted Party, so nobody can take it.
+  assert.equal(await hers.shared.heir(ids.party), null);
+  const party = hers.list('Party');
+  const result = await passOnSharedLists({ shared: hers.shared, lists: [party], picks: { [party.id]: { choice: 'hand-over', heir: 'anyone' } } });
+  assert.ok(result.failed.error instanceof SharedListError);
+  assert.equal(result.failed.error.code, 'no-heir');
+  assert.equal(row(ids.party).owner_id, pat.id);
+  // A list this device can't read can't be passed on either: it can only go.
+  const unread = accountSharedLists({ categories: [{ id: 'a', name: 'A', lists: [{ ...party, unavailable: 'error' }] }] }, pat.id);
+  assert.deepEqual([unread.owned[0].choices, unread.owned[0].initial], [['everyone'], 'everyone']);
+});
+
+test('a handover that fails stops there: what went before stays passed on, and nothing after it is tried', async t => {
+  const { server, pat, sam, hers, ids, row } = await people(t);
+  const lists = accountSharedLists(hers.board, pat.id).owned.map(entry => entry.list);
+  const [groceries, books] = lists;
+  const picks = { [groceries.id]: { choice: 'hand-over', heir: sam.id }, [books.id]: { choice: 'hand-over', heir: sam.id } };
+  server.failure = call => call.rpc === 'noticas_hand_over_list' && call.args.p_list_id === ids.groceries ? { message: 'Failed to fetch' } : null;
+  let result = await passOnSharedLists({ shared: hers.shared, lists, picks });
+  assert.deepEqual([result.failed.list.name, result.failed.error.code, result.done], ['Groceries', 'offline', []]);
+  assert.deepEqual([row(ids.groceries).owner_id, row(ids.books).owner_id], [pat.id, pat.id], 'Books is not tried');
+
+  // The second fails: the first stays passed on.
+  server.failure = call => call.rpc === 'noticas_hand_over_list' && call.args.p_list_id === ids.books ? { message: 'Failed to fetch' } : null;
+  result = await passOnSharedLists({ shared: hers.shared, lists, picks });
+  assert.deepEqual([result.failed.list.name, names(result.done)], ['Books', ['Groceries']]);
+  assert.deepEqual([row(ids.groceries).owner_id, row(ids.books).owner_id], [sam.id, pat.id]);
+
+  server.failure = null;
+});

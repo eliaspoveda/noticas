@@ -45,6 +45,37 @@ export function forgetPendingCode() {
 
 // Sign-in can't work right now: the network or Supabase failed, or Supabase turned down the app's own API key,
 // such as a build that shipped a placeholder key. None of these say anything about the person's email or password.
+/**
+ * What deleting the account takes from the lists it shares, as the server counts it for the account that is
+ * signed in: `owned` lists deleted for everyone, the `people` on them, and the lists of others it is `joined` to.
+ * Null when the server couldn't say. "Delete account and start over" runs with nothing unlocked, so it can't read
+ * the lists themselves.
+ */
+export async function sharedListsAtStake(client) {
+  try {
+    const { data, error } = await client.rpc('noticas_account_shared_lists');
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) return null;
+    const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+    return { owned: count(row.owned_lists), people: count(row.owned_people), joined: count(row.joined_lists) };
+  } catch { return null; }
+}
+
+/**
+ * The warning on the start-over screen: the server's counts, and for an owner that the lists can't be passed on
+ * from here, only after signing in with the notes open. When the count couldn't be read, it says what happens to
+ * any shared lists. Empty for an account that has none.
+ */
+export function startOverWarningHTML(stake) {
+  if (!stake) return `<p class="signin-hint danger-text">${e(t.startOverUnknown)}</p>`;
+  const lines = [
+    stake.owned ? phrases.startOverOwned(stake.owned, stake.people) : '',
+    stake.owned && stake.people ? t.startOverNoPassOn : '',
+    stake.joined ? phrases.startOverJoined(stake.joined) : '',
+  ].filter(Boolean);
+  return lines.map(line => `<p class="signin-hint danger-text">${e(line)}</p>`).join('');
+}
+
 export function authUnavailable(error) {
   return error?.name === 'AuthRetryableFetchError' || error?.status >= 500
     || (error?.status === 401 && /\bapi key\b/i.test(error.message));
@@ -287,9 +318,14 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       },
     });
     const startOver = form.querySelector('#start-over');
-    if (startOver) startOver.onclick = () => {
+    if (startOver) startOver.onclick = async () => {
+      if (startOver.disabled) return;
+      startOver.disabled = true;
+      // The shared lists the account takes with it, as the server counts them.
+      const stake = await sharedListsAtStake(client);
+      if (!form.isConnected) return;
       render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
-        fields: '', submit: t.deleteAccount, email: user.email,
+        fields: startOverWarningHTML(stake), submit: t.deleteAccount, email: user.email,
         back: finish,
         async action(_fields, isCurrent) {
           const { error, notice } = await deleteVerifiedAccount(client, user.id);

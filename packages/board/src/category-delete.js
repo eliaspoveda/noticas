@@ -110,3 +110,36 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
   }
   return { failed: null, done, ready: inCategory().length === 0 };
 }
+
+/**
+ * The shared lists deleting an account takes with it, from the board: `owned`, the lists the account shares with
+ * others, which are deleted for everyone unless passed on first, each an entry as `sharedListChoices` gives one,
+ * with 'hand-over' and 'everyone' as its choices, or only 'everyone' for a list this device can't read; and
+ * `joined`, the lists of other people's it will be taken off. Both are empty for an account with no shared list,
+ * whose Delete account screen stays as it was.
+ */
+export function accountSharedLists(board, accountId) {
+  const lists = board.categories.flatMap(category => category.lists.filter(isSharedList));
+  const owned = lists.filter(list => list.shared?.owner === accountId).map(list => {
+    const readable = !list.unavailable;
+    return { list, owns: true, readable, choices: readable ? ['hand-over', 'everyone'] : ['everyone'], initial: readable ? null : 'everyone', targets: [] };
+  });
+  return { owned, joined: lists.filter(list => list.shared?.owner !== accountId) };
+}
+
+/**
+ * Passes on the lists picked to be, before the account is deleted: `lists` are the owned entries' lists, and
+ * `picks` by list ID, `{ choice: 'hand-over', heir }` for those. The rest are left for the deletion, which takes
+ * them for everyone. One list at a time; it stops at the first that doesn't go through, and those passed on before
+ * it stay passed on. Resolves with `{ failed, done }`: `failed` null, or the list with the `error`.
+ */
+export async function passOnSharedLists({ shared, lists, picks }) {
+  const done = [];
+  for (const list of lists) {
+    const pick = picks[list.id];
+    if (pick?.choice !== 'hand-over') continue;
+    try { await shared.handOver(list.sharedId, pick.heir); } catch (error) { return { failed: { list, error }, done }; }
+    done.push(list);
+  }
+  return { failed: null, done };
+}

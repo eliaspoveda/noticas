@@ -1842,9 +1842,11 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     // Focus stays on the board when the lists replace the loading status.
     const keepFocus = showingLoading && !loading
       && (document.activeElement === document.body || app.contains(document.activeElement));
+    const listsArrived = showingLoading && !loading;
     app.innerHTML = workspaceHTML(state, cat, expandedCompleted, loading);
     showingLoading = Boolean(loading);
     if (keepFocus) app.querySelector('#main').focus({ preventScroll: true });
+    if (listsArrived) fadeInFirstLists();
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();
@@ -2441,6 +2443,14 @@ function attachCategoryIconPicker(grid, { follows }) {
       if (follows) choose(grid.querySelector(`[data-icon="${suggestCategoryIcon(name)}"]`));
     },
   };
+}
+// A device's first lists fade in where the loading status was, with the controls that waited hidden beside it, as a
+// picture fades in over its placeholder, instead of the whole board appearing at once.
+function fadeInFirstLists() {
+  if (reduce.matches) return;
+  for (const element of app.querySelectorAll('#category-panel, .desktop-category-navigation, .category-picker, [data-action="search"]')) {
+    element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out', fill: 'backwards' });
+  }
 }
 // A new list or category grows into place over 260ms, in step with the listAdd or categoryAdd sound.
 const ARRIVAL_MS = 260;

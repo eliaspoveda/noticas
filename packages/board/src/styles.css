@@ -2813,12 +2813,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note)
      is a labelled row of its own under the name, so new users read what it does instead of guessing at a plus.
      It is a card of its own, as wide as the cards below it, so even an empty list stands on the page as a column.
-     The name sits further from it than the cards do from each other, so it reads as the heading of all of them. */
+     It sits right under the name's row, whose own height still parts them a little more than the cards are parted,
+     so the name reads as the heading of all of them while as much of the list as possible stays in view. */
   .list-head h2:has(>.list-title-drag) { display:block }
   /* A shared list's mark sits on the name's line, after it. */
   .list[data-shared] .list-head h2:has(>.list-title-drag) { display:flex; align-items:center }
   .list[data-shared] .list-title-drag { min-width:0 }
-  .list-head { row-gap:var(--space-3) }
   .list-head>.task-add-button {
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
@@ -3672,6 +3672,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* One image keeps its own shape until it would be taller than the crop. */
 .task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }
+/* An opened note shows its picture whole, up to a limit that still cuts very tall pictures short. */
+.note-editing .task-images[data-count="1"] .task-image { max-height:min(70dvh,640px) }
 :is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 :is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
 .task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }

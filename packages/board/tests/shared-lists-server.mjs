@@ -13,7 +13,7 @@ const NOT_ALLOWED = refusal('42501', 'Not allowed to change this list');
 export function sharedListsServer({ now = Date.now } = {}) {
   /** @type {Map<string, any>} */
   const users = new Map();
-  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [] };
+  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [] };
   /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
   const files = new Map();
   /** Every request, for tests that count them. */
@@ -39,10 +39,18 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const emailOf = id => users.get(id)?.email;
   const generationOf = ciphertext => Number(/^v2\.([1-9][0-9]{0,14})\./.exec(ciphertext ?? '')?.[1]);
   const folderHasFiles = folder => [...files.keys()].some(name => name.startsWith(`${folder}/`));
-  const removeMember = row => {
+  // Why a list went away, for the person it went away from, until their app has shown it.
+  const leaveNotice = (userId, listId, reason) => {
+    tables.noticas_list_notices = tables.noticas_list_notices.filter(row => !(row.user_id === userId && row.list_id === listId));
+    tables.noticas_list_notices.push({ user_id: userId, list_id: listId, reason });
+  };
+  // A member row that goes marks the list for a change of key. Someone who had the list on their board and
+  // didn't take themself off it is told.
+  const removeMember = (row, caller) => {
     tables.noticas_list_members.splice(tables.noticas_list_members.indexOf(row), 1);
     const shared = list(row.list_id);
     if (shared) shared.rotation_due = true;
+    if (shared && row.accepted_at && row.role !== 'owner' && caller !== row.user_id && users.has(row.user_id)) leaveNotice(row.user_id, row.list_id, 'removed');
   };
 
   const readable = {
@@ -50,6 +58,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_shared_lists: (row, caller) => isMember(row.id, caller),
     noticas_list_members: (row, caller) => row.user_id === caller || list(row.list_id)?.owner_id === caller,
     noticas_list_invites: (row, caller) => list(row.list_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
+    noticas_list_notices: (row, caller) => row.user_id === caller,
   };
 
   const functions = {
@@ -128,7 +137,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const grant = member(p_list_id, caller);
       const mine = row => row.list_id === p_list_id && (row.accepted_by === caller || (!row.accepted_by && row.email === address));
       if (!p_accept) {
-        if (grant && !grant.accepted_at) removeMember(grant);
+        if (grant && !grant.accepted_at) removeMember(grant, caller);
         tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !mine(row));
         return null;
       }
@@ -148,7 +157,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_leave_list(caller, { p_list_id }) {
       if (list(p_list_id)?.owner_id === caller) throw refusal('22023', 'The owner deletes the list instead');
       const grant = member(p_list_id, caller);
-      if (grant) removeMember(grant);
+      if (grant) removeMember(grant, caller);
       tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.list_id === p_list_id && row.accepted_by === caller));
       return null;
     },
@@ -157,10 +166,42 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!saved) return null;
       if (saved.owner_id !== caller) throw NOT_ALLOWED;
       if (folderHasFiles(p_id)) throw refusal('NS002', 'This list still has images');
+      for (const row of tables.noticas_list_members) {
+        if (row.list_id === p_id && row.user_id !== saved.owner_id && row.accepted_at) leaveNotice(row.user_id, p_id, 'list_deleted');
+      }
       tables.noticas_shared_lists.splice(tables.noticas_shared_lists.indexOf(saved), 1);
       tables.noticas_list_members = tables.noticas_list_members.filter(row => row.list_id !== p_id);
       tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_id);
       return null;
+    },
+    noticas_clear_list_notice(caller, { p_list_id }) {
+      tables.noticas_list_notices = tables.noticas_list_notices.filter(row => !(row.user_id === caller && row.list_id === p_list_id));
+      return null;
+    },
+    noticas_rotate_list_key(caller, { p_id, p_expected_revision, p_new_revision, p_new_epoch, p_ciphertext, p_grants, p_removed }) {
+      const saved = list(p_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (saved.revision === p_new_revision) return [];
+      if (saved.revision !== p_expected_revision) return [{ ...saved }];
+      if (p_new_epoch !== saved.epoch + 1) throw refusal('22023', 'Wrong list key epoch');
+      const generation = generationOf(p_ciphertext);
+      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      const removed = p_removed ?? [];
+      const named = Array.isArray(p_grants) ? p_grants.map(grant => grant.user_id) : null;
+      if (!named || named.length < 1 || named.length > server.limits.people || new Set(named).size !== named.length || !named.includes(caller)
+        || p_grants.some(grant => !['owner', 'editor', 'viewer'].includes(grant.role) || (grant.role === 'owner') !== (grant.user_id === caller)
+          || !grant.wrapped_key || !grant.signature || removed.includes(grant.user_id))
+        || removed.includes(caller) || removed.includes(null)) throw refusal('22023', 'Invalid grants');
+      const rows = tables.noticas_list_members.filter(row => row.list_id === p_id);
+      if (rows.some(row => !removed.includes(row.user_id) && !named.includes(row.user_id)) || named.some(id => !rows.some(row => row.user_id === id))) {
+        throw refusal('NS001', 'The people on this list have changed');
+      }
+      for (const row of rows) if (removed.includes(row.user_id)) removeMember(row, caller);
+      for (const grant of p_grants) {
+        Object.assign(member(p_id, grant.user_id), { epoch: p_new_epoch, role: grant.role, wrapped_key: grant.wrapped_key, signature: grant.signature });
+      }
+      Object.assign(saved, { epoch: p_new_epoch, revision: p_new_revision, generation, ciphertext: p_ciphertext, rotation_due: false });
+      return [];
     },
     noticas_list_owner_signing_key(caller, { p_list_id }) {
       const saved = list(p_list_id);

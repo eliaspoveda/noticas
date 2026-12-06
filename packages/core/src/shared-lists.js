@@ -105,6 +105,44 @@ export function listFromCopy(raw) {
   return { id: uid(), name: source.name, tasks, ...(source.kind ? { kind: source.kind } : {}) };
 }
 
+/**
+ * A shared list as a list of its owner's own, for their trash when they delete it for everyone: its items as the
+ * board showed them, with the owner's reminders. Items get new IDs only where the workspace already uses theirs.
+ */
+function listForTrash(workspace, pointer, content) {
+  const { sharedId, shared, reminders, unavailable, at: stamp, ...list } = fillSharedList(pointer, content);
+  const taken = new Set(workspace.categories.flatMap(category => [category.id, ...category.lists.flatMap(each => [each.id, ...each.tasks.map(item => item.id)])]));
+  for (const entry of workspace.trash ?? []) {
+    if (entry.shared === pointer.sharedId) continue;
+    for (const each of entry.kind === 'category' ? [entry.entity, ...entry.entity.lists ?? []] : [entry.entity]) {
+      taken.add(each.id);
+      for (const item of each.tasks ?? []) taken.add(item.id);
+    }
+    for (const child of entry.children ?? []) taken.add(child.id);
+  }
+  taken.delete(pointer.id);
+  const clash = list.tasks.some(item => taken.has(item.id));
+  const ids = new Map(list.tasks.map(item => [item.id, clash ? uid() : item.id]));
+  list.tasks = list.tasks.map(({ at, ...item }) => {
+    /** @type {Record<string, any>} */
+    const copy = { ...structuredClone(item), id: ids.get(item.id) };
+    if (ids.has(item.parentId)) copy.parentId = ids.get(item.parentId);
+    else delete copy.parentId;
+    return copy;
+  });
+  return list;
+}
+
+// A workspace whose pointer to a shared list is gone and, when `list` is given, whose trash holds the list instead.
+function trashSharedList(workspace, sharedId, list, at) {
+  const category = workspace.categories.find(each => each.lists.some(peer => peer.sharedId === sharedId));
+  if (!category) return workspace;
+  const index = category.lists.findIndex(peer => peer.sharedId === sharedId);
+  const next = changeList(workspace, sharedId, () => null);
+  const trash = (next.trash ?? []).filter(entry => entry.shared !== sharedId);
+  return { ...next, trash: list ? [...trash, { kind: 'list', entity: list, index, categoryId: category.id, deleted: at }] : trash };
+}
+
 // Every ID a shared list's contents use.
 const idsOf = content => [
   ...content.tasks.map(item => item.id),
@@ -222,30 +260,31 @@ function mergeTrash(groups) {
  *   sync: any, client: any, owner: string, store: import('./record-store.js').RecordStore,
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
- *   leaves?: boolean, finishesSharing?: boolean,
- *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean } | null,
+ *   leaves?: boolean, finishesSharing?: boolean, rotates?: boolean,
+ *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string) => Promise<void> } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
  * were merged, a list became available or unavailable, or something pinned was saved in the workspace. The app
  * then takes `board()` again. `notice` hands over what the person should be told. `images`, where pictures are kept
  * as files, copies a list's pictures into the list's folder (`copy(items, sharedId)`), empties that folder
- * (`empty(sharedId)`) and says whether the folder has every picture this device still owes it (`ready(sharedId)`):
- * a list's contents are uploaded only once it has. `leaves` is whether a list that is gone for this account leaves
+ * (`empty(sharedId)`), says whether the folder has every picture this device still owes it (`ready(sharedId)`):
+ * a list's contents are uploaded only once it has, and copies a list's pictures from its folder into the account's
+ * own (`take(items, sharedId)`), as before its owner deletes the list for everyone and keeps it in the trash. `leaves` is whether a list that is gone for this account leaves
  * the board here, with a recovery copy and a notice: the command line, which can show neither, leaves that to the apps.
  * `finishesSharing` is whether this device carries on with sharing that was interrupted on one of the person's
  * devices: the command line, which holds no pictures to put into the list's folder, leaves that to the apps too.
  */
 export function createSharedLists({
   sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null, leaves = true,
-  finishesSharing = true,
+  finishesSharing = true, rotates = true,
 }) {
   /**
    * Each shared list on the board. `shown` is the contents the app's board was last made from, or null when the
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -318,7 +357,7 @@ export function createSharedLists({
   // Every list this account can read, without its contents, once for each round of checks.
   async function fetchHeads() {
     const at = ++fetches;
-    const { data, error } = await client.from('noticas_shared_lists').select('id,owner_id,epoch,revision');
+    const { data, error } = await client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,rotation_due');
     if (error) throw error;
     return { at, rows: new Map(data.map(row => [row.id, row])) };
   }
@@ -337,14 +376,20 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean }} */
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number }} */
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       pins: () => pins(sharedId),
-      heads: context => heads(context, entry, sharedId),
+      heads: async context => {
+        const rows = await heads(context, entry, sharedId);
+        // The server marks a list whose key someone who has gone still holds; the owner's devices change it.
+        entry.due = Boolean(rows.get(sharedId)?.rotation_due);
+        queueMicrotask(() => considerRotation(sharedId));
+        return rows;
+      },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
       wake: delay => sync.wake(delay),
       canUpload: () => canUploadList(sharedId),
@@ -387,14 +432,15 @@ export function createSharedLists({
   // The workspace no longer points to a list this device holds: the person's other device saw that it is gone,
   // or took it off the board. On the owner's devices, what this device changed in it and never sent is kept as
   // a recovery copy before the record goes, and the person is told, as when this device finds the list gone
-  // itself. A list that was shared with this person was deleted for everyone by its owner: nothing of it is
-  // kept, and the person is told when that takes changes of theirs with it.
+  // itself. Of a list that was shared with this person nothing is kept, whether its owner deleted it for
+  // everyone, took this person off it, or the person left it on another device; they are told when that takes
+  // changes of theirs with it.
   async function drop(sharedId, entry) {
     const { container } = entry;
     await container.load();
     const content = container.content;
     if (leaves && !entry.kept && !entry.own && container.unsent && content) {
-      say({ kind: 'gone', sharedId, name: content.name, kept: false, deleted: true });
+      say({ kind: 'gone', sharedId, name: content.name, kept: false, reason: await reasonGone(sharedId) });
     } else if (leaves && !entry.kept && container.unsent && content) {
       const kept = await keepCopy(content.name, content);
       if (!kept) {
@@ -699,9 +745,10 @@ export function createSharedLists({
     try {
       const content = entry.container.content;
       const name = content?.name ?? pointer.name ?? '';
-      // A list is gone because its owner deleted it for everyone, and then nobody else keeps it: no copy is made
-      // on the devices of the people it was shared with. On the owner's own other devices the list goes the same
-      // way, except that what a device changed and never sent is kept as a recovery copy first.
+      // A list is gone for someone it was shared with because its owner deleted it for everyone or took them
+      // off it, and then they keep nothing of it: no copy is made on their devices. On the owner's own other
+      // devices the list goes the same way, except that what a device changed and never sent is kept as a
+      // recovery copy first.
       const own = entry.own = pointer.shared.owner === owner;
       const unsent = own && Boolean(content) && Boolean(entry.container.unsent);
       const kept = unsent && (entry.kept || await keepCopy(name, content));
@@ -715,11 +762,24 @@ export function createSharedLists({
       entry.kept = true;
       if (entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
       if (!edit(workspace => changeList(workspace, sharedId, () => null))) return;
-      if (!own) say({ kind: 'gone', sharedId, name, kept: false, deleted: true });
+      if (!own) say({ kind: 'gone', sharedId, name, kept: false, reason: await reasonGone(sharedId) });
       else if (unsent) say({ kind: 'gone', sharedId, name, kept: true, unsent: true });
     } finally {
       leaving.delete(sharedId);
     }
+  }
+
+  // Why a list went away from this account, as the server noted it for the person's app to say: 'removed' when
+  // the owner took them off the list, 'list_deleted' when the owner deleted it for everyone, 'owner_deleted'
+  // when the owner's account went. The note is cleared once read. Null when there is none, as when the person
+  // left the list themself, or when it can't be read.
+  async function reasonGone(sharedId) {
+    try {
+      const row = await ask(client.from('noticas_list_notices').select('reason').eq('list_id', sharedId).eq('user_id', owner).maybeSingle());
+      if (!row) return null;
+      void client.rpc('noticas_clear_list_notice', { p_list_id: sharedId }).then(() => {}, () => {});
+      return typeof row.reason === 'string' ? row.reason : null;
+    } catch { return null; }
   }
 
   // Why a list can't be shown now, or null when it can.
@@ -1176,10 +1236,166 @@ export function createSharedLists({
     /** @type {any[] | null} */
     let rows = null;
     try { rows = await ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)); } catch { /* Shown without it. */ }
-    return record.map(({ id, email, role }) => {
+    return record.map(({ id, email, role, removing }) => {
       const row = rows?.find(each => each.user_id === id);
-      return { id, email, role, state: !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
+      return { id, email, role, state: removing ? 'removing' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
     });
+  }
+
+  /** Changes of key under way, one for each list. @type {Map<string, Promise<boolean>>} */
+  const rotating = new Map();
+
+  /**
+   * Changes the key of a list this account owns, so that nobody who has gone from it holds the key to what is
+   * written from now on: the contents go up under a new key with the next epoch, with a new grant for everyone
+   * who stays, in one step on the server. The people in the owner's record marked `removing` are taken off the
+   * list in that same step.
+   *
+   * The owner's record decides who gets the new key, never the server's rows: a grant goes only to someone in
+   * the record, to the public key saved there. Someone on the server's list the record doesn't know was added
+   * by another of the owner's devices a moment ago, and the change waits for that record to arrive.
+   *
+   * Resolves with whether the key was changed. False means not now: this device holds changes it has not sent,
+   * someone saved in between, or the record is behind. Whatever made the change due is still there for the next
+   * round to try again.
+   * @returns {Promise<boolean>}
+   */
+  function rotate(sharedId) {
+    const running = rotating.get(sharedId);
+    if (running) return running;
+    const work = (async () => {
+      const entry = lists.get(sharedId);
+      const record = pinnedOf(owned(sharedId)).members ?? [];
+      if (!entry) throw new SharedListError('missing');
+      const { container } = entry;
+      const granted = await container.grant({ round: {} });
+      if (granted?.role !== 'owner') throw new SharedListError('not-owner');
+      const [rows, invited, keys] = await Promise.all([
+        ask(client.from('noticas_list_members').select('user_id').eq('list_id', sharedId)),
+        ask(client.from('noticas_list_invites').select('email,accepted_by').eq('list_id', sharedId)),
+        accountKeys(),
+      ]);
+      const onList = new Set((rows ?? []).map(row => row.user_id));
+      if ([...onList].some(id => id !== owner && !record.some(member => member.id === id))) return false;
+      const going = record.filter(member => member.removing);
+      const staying = record.filter(member => !member.removing && onList.has(member.id));
+      // People in the record who are neither on the list nor invited to it have gone on their own.
+      const asked = member => (invited ?? []).some(invite => invite.email === member.email || invite.accepted_by === member.id);
+      const left = record.filter(member => !member.removing && !onList.has(member.id) && !asked(member));
+      // The record lets go of the people who are off the list.
+      const forget = () => {
+        const gone = new Set([...going, ...left].map(member => member.id));
+        if (!gone.size) return;
+        edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => {
+          const kept = members.filter(member => !gone.has(member.id));
+          if (kept.length) return { ...pinned, members: kept };
+          return pinned;
+        }));
+        tell();
+      };
+      // Another of the owner's devices has already changed the key and taken these people off: only this
+      // device's record was behind.
+      if (!entry.due && !going.some(member => onList.has(member.id))) {
+        forget();
+        return true;
+      }
+      const next = await newListKey(granted.epoch + 1);
+      const grants = await Promise.all([{ id: owner, publicKey: keys.publicKey, role: 'owner' }, ...staying].map(async person => {
+        const grant = await makeListGrant({
+          listKey: next.key, signingKey: keys.signingKey, listId: sharedId, epoch: next.epoch, ownerId: owner, recipientId: person.id,
+          recipientPublicKey: person.publicKey, role: person.role,
+        });
+        return { user_id: person.id, role: person.role, wrapped_key: grant.wrappedKey, signature: grant.signature };
+      }));
+      // The contents go up whole, so they are taken only when this device holds nothing the server lacks. They
+      // are read here, after everything that takes time, and the server refuses them if someone saved since.
+      const expected = container.syncedRevision;
+      const content = container.content;
+      if (!expected || !content || lists.get(sharedId) !== entry || stopped) return false;
+      const revision = uid();
+      const generation = container.generation + 1;
+      const answer = await client.rpc('noticas_rotate_list_key', {
+        p_id: sharedId, p_expected_revision: expected, p_new_revision: revision, p_new_epoch: next.epoch,
+        p_ciphertext: await encryptSharedList(next.key, { listId: sharedId, revision, generation, epoch: next.epoch }, content),
+        p_grants: grants, p_removed: going.map(member => member.id),
+      }).then(result => result, failure => ({ data: null, error: failure }));
+      if (answer.error) {
+        // The people on the list changed while this was being put together. The next round reads them again.
+        if (answer.error.code === 'NS001') return false;
+        throw sharedListError(answer.error);
+      }
+      // The server answers with the row as it stands when someone saved in between.
+      if (Array.isArray(answer.data) ? answer.data.length : answer.data) return false;
+      entry.due = false;
+      forget();
+      // The floor rises with the key, so this device never accepts the old one again; the list is then read
+      // back under the new key like any other change.
+      raiseFloor(sharedId, next.epoch);
+      sync.wake();
+      tell();
+      return true;
+    })().finally(() => rotating.delete(sharedId));
+    rotating.set(sharedId, work);
+    return work;
+  }
+
+  // How long a change of key that didn't go through waits before a round tries it again.
+  const ROTATE_AGAIN = 10_000;
+  // After each look at the server: a list of this account's whose key is due for a change gets one. It is due
+  // when the server says someone has gone from it, and when the owner's record says someone is to be removed.
+  function considerRotation(sharedId) {
+    const entry = lists.get(sharedId);
+    if (!rotates || stopped || !entry || rotating.has(sharedId) || held.has(sharedId)) return;
+    const holder = pointerOf(sync.workspace, sharedId);
+    if (!holder || holder.shared.owner !== owner) return;
+    if (!entry.due && !(holder.shared.members ?? []).some(member => member.removing)) return;
+    if (now() - (entry.rotated ?? -Infinity) < ROTATE_AGAIN) return;
+    rotate(sharedId).then(done => { entry.rotated = done ? undefined : now(); }, () => { entry.rotated = now(); });
+  }
+
+  /**
+   * Takes someone off a list this account owns. The owner's record says so first, so the removal is finished by
+   * whichever of the owner's devices is next able to, also after this one stops; then the list's key is changed
+   * with them left out, which is what takes them off on the server. Resolves with whether that is done: false
+   * means it waits, and `people` shows them as being removed until it is.
+   */
+  async function remove(sharedId, memberId) {
+    const record = pinnedOf(owned(sharedId)).members ?? [];
+    if (!record.some(member => member.id === memberId)) return true;
+    const marked = edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({
+      ...pinned, members: members.map(member => member.id === memberId && !member.removing ? { ...member, removing: now() } : member),
+    })));
+    if (!marked) throw new SharedListError('not-saved');
+    // A change of key that was already under way may have read the record before it said so.
+    await rotating.get(sharedId)?.catch(() => {});
+    try { await rotate(sharedId); } catch { /* It waits for the next round. */ }
+    const done = !(pinnedOf(owned(sharedId)).members ?? []).some(member => member.id === memberId);
+    if (!done) sync.wake();
+    return done;
+  }
+
+  /**
+   * Takes this account off a list someone else shared with it: the list goes from the board on all the person's
+   * devices and nothing of it is kept; everyone else keeps it. What this device changed and had not sent goes
+   * to the list first.
+   */
+  async function leave(sharedId) {
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!pointer) throw new SharedListError('missing');
+    if (pointer.shared.owner === owner) throw new SharedListError('owner-stays');
+    held.add(sharedId);
+    try {
+      const entry = lists.get(sharedId);
+      for (let round = 0; round < 3 && entry?.container.hasPendingChanges; round++) await entry.container.check({ round: {} });
+      await ask(client.rpc('noticas_leave_list', { p_list_id: sharedId }));
+      // The person chose to let go of it: no copy is made, and no notice follows.
+      if (entry) entry.kept = true;
+      if (!edit(workspace => changeList(workspace, sharedId, () => null))) throw new SharedListError('not-saved');
+    } finally {
+      held.delete(sharedId);
+      track(sync.workspace);
+      tell();
+    }
   }
 
   /**
@@ -1244,16 +1460,28 @@ export function createSharedLists({
     await ask(client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: false }));
   }
 
-  /** Deletes a shared list this account owns, for everyone on it. */
+  /**
+   * Deletes a shared list this account owns, for everyone on it. Its owner alone keeps it: the list goes into their
+   * trash as a list of their own, as this device holds it, with its pictures copied into their own folder first.
+   * Resolves with whether it was kept, which it is not when this device can't read the list.
+   */
   async function deleteForEveryone(sharedId) {
-    if (!isSharedList(owned(sharedId))) throw new SharedListError('missing');
+    const pointer = owned(sharedId);
+    if (!isSharedList(pointer)) throw new SharedListError('missing');
     held.add(sharedId);
     try {
-      await removeFromServer(sharedId);
-      // The person chose to delete it, with what this device had not sent: no recovery copy is made of that.
       const entry = lists.get(sharedId);
+      const content = entry?.container.content ?? null;
+      const kept = content ? listForTrash(sync.workspace, pointer, content) : null;
+      // The list's folder goes with the list, so the pictures are copied out of it before anything is deleted.
+      if (kept && images?.take) {
+        try { await images.take(kept.tasks, sharedId); } catch (error) { throw sharedListError(error); }
+      }
+      await removeFromServer(sharedId);
+      // What this device had not sent is in the owner's trash with the rest: no recovery copy is made of it.
       if (entry) entry.kept = true;
-      if (!edit(workspace => changeList(workspace, sharedId, () => null))) throw new SharedListError('not-saved');
+      if (!edit(workspace => trashSharedList(workspace, sharedId, kept, now()))) throw new SharedListError('not-saved');
+      return Boolean(kept);
     } finally {
       held.delete(sharedId);
       track(sync.workspace);
@@ -1262,7 +1490,8 @@ export function createSharedLists({
   }
 
   return {
-    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, canUploadWorkspace,
+    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, remove, leave, rotate,
+    canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,
     /** The shared lists whose contents changed since the app last took the board. */

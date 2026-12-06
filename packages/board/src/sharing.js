@@ -37,7 +37,7 @@ export function sharingError(error) {
   return t.sharingErrors[error?.code] ?? t.sharingErrors.failed;
 }
 
-const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, unknown: '' };
+const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, removing: t.shareStateRemoving, unknown: '' };
 
 /**
  * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
@@ -46,7 +46,8 @@ const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvit
 export function shareDialogHTML({ list, shared, owner, people, from }) {
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
-    : people.length ? people.map(person => `<li class="share-person"><span>${e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small></li>`).join('')
+    : people.length ? people.map(person => `<li class="share-person"><span>${e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
+        ${person.state === 'removing' ? '' : `<button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.email))}">${t.shareRemove}</button>`}</li>`).join('')
     : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
     </ul>`;
   const invite = shared && !owner ? '' : `<label class="share-invite"><span>${t.shareEmailLabel}</span>
@@ -67,7 +68,21 @@ export function shareDialogHTML({ list, shared, owner, people, from }) {
 export function shareDeleteHTML(list) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-delete">${t.shareDeleteConfirm}</button>`;
-  return compactDialogHTML(t.shareDeleteTitle, `<p class="dialog-description">${e(p.shareDeleteScope(list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+  return compactDialogHTML(t.shareDeleteTitle, `<p class="dialog-description">${e((list.unavailable ? p.shareDeleteScopeUnread : p.shareDeleteScope)(list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+}
+
+/** Asks the owner before someone is taken off a shared list. */
+export function shareRemoveHTML(list, person) {
+  const actions = `${button('dialog.back', t.cancel, null, 'secondary-button', 'autofocus')}
+    <button type="button" class="danger-button" id="confirm-share-remove">${t.shareRemove}</button>`;
+  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(p.shareRemoveScope(person.email, list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+}
+
+/** Asks someone a list was shared with before it is deleted for them alone, which takes them off the list. */
+export function listLeaveHTML(list) {
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
+    <button type="button" class="danger-button" id="confirm-list-leave">${t.listLeaveConfirm}</button>`;
+  return compactDialogHTML(p.listLeaveTitle(list.name), `<p class="dialog-description">${p.listLeaveScope}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
 /**

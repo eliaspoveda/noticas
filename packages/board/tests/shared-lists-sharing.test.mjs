@@ -250,7 +250,7 @@ test('the owner deletes a list for everyone: it leaves both boards, and the othe
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
   assert.deepEqual([his.sync.recoveries(), his.shared.recoveries()], [[], []]);
-  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.deleted]), [['gone', false, true]]);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'list_deleted']]);
 });
 
 const noted = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);
@@ -262,6 +262,7 @@ function folders(server) {
     images: {
       copy: async (items, sharedId) => { done.push(['copy', sharedId, server.calls.map(call => call.rpc).filter(name => /invite_to_list|add_list_member/.test(name ?? ''))]); },
       empty: async sharedId => { done.push(['empty', sharedId]); },
+      take: async (items, sharedId) => { done.push(['take', sharedId, items.flatMap(item => (item.images ?? []).map(image => image.id))]); },
       ready: () => true,
     },
   };
@@ -419,4 +420,119 @@ test('when it can’t be told whether a grant was stored, the person stays in th
   // Inviting them again finishes it.
   await hers.shared.invite(id, 'sam@example.com');
   assert.deepEqual((await hers.shared.people(id)).map(person => person.state), ['invited']);
+});
+
+// Pat's Groceries shared with Sam, who has it on his board. `images` are her device's picture folders.
+async function sharedWithSam(t, { images = null } = {}) {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const [hers, his] = await Promise.all([device(t, server, pat, { images: images?.(server) }), device(t, server, sam)]);
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'eggs', title: 'eggs' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  hers.act({ type: 'task.reminder', categoryId: category, listId: 'groceries', taskId: 'eggs', reminder: { date: '2030-01-01' } });
+  await hers.round();
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await his.shared.accept((await his.shared.invites())[0], his.board.categories[0].id);
+  await his.round();
+  await hers.round();
+  const add = (target, title) => target.act({ type: 'task.add', categoryId: target.board.categories.find(each => each.lists.some(list => list.sharedId === id)).id, listId: target.list('Groceries').id, title, id: title });
+  return { server, pat, sam, hers, his, category, id, add };
+}
+
+test('a list deleted for everyone goes to its owner’s Recently deleted as a list of their own, and to nobody else’s', async t => {
+  const { server, hers, his, category, id, add } = await sharedWithSam(t);
+  add(his, 'bread');
+  his.act({ type: 'task.delete', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, taskId: 'milk' });
+  await his.round();
+  await hers.round();
+  // What her device has not sent yet is kept with the rest.
+  add(hers, 'salt');
+  const where = hers.category(hers.board.categories[0].name).lists.findIndex(list => list.id === 'groceries');
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  assert.equal(hers.list('Groceries'), undefined);
+  await hers.round();
+
+  // Her trash holds the list as one of her own: the items as she saw them, her reminder, and nothing of the sharing.
+  assert.equal(hers.sync.workspace.trash.length, 1);
+  const [entry] = hers.sync.workspace.trash;
+  assert.deepEqual([entry.kind, entry.categoryId, entry.index, entry.entity.id, entry.entity.name], ['list', category, where, 'groceries', 'Groceries']);
+  assert.deepEqual(entry.entity.tasks.map(item => [item.id, item.title, item.reminder]), [['salt', 'salt', undefined], ['bread', 'bread', undefined], ['eggs', 'eggs', { date: '2030-01-01' }]]);
+  assert.deepEqual(Object.keys(entry.entity).filter(key => ['sharedId', 'shared', 'reminders', 'at', 'unavailable'].includes(key)), []);
+  assert.equal(entry.entity.tasks.some(item => 'at' in item), false);
+  assert.ok(validateState(hers.sync.workspace));
+  assert.equal(hers.sync.workspace.version, 1);
+  assert.deepEqual([hers.sync.recoveries(), hers.shared.recoveries(), hers.notices], [[], [], []]);
+  // The task Sam deleted from the list is not in her Recently deleted on its own any more.
+  assert.deepEqual(hers.board.trash.map(each => each.entity.id), ['groceries']);
+
+  // Restored, it is a list of her own again, where it was, and nobody else has it.
+  hers.act({ type: 'undo', deletedId: 'groceries' });
+  await hers.round();
+  const restored = hers.list('Groceries');
+  assert.deepEqual([restored.id, restored.sharedId, restored.shared, hers.titles('Groceries')], ['groceries', undefined, undefined, ['salt', 'bread', 'eggs']]);
+  assert.deepEqual(hers.sync.workspace.categories[0].lists.find(list => list.id === 'groceries').tasks.map(item => item.id), ['salt', 'bread', 'eggs']);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+
+  // Sam has lost the list, and nothing of it is in his Recently deleted or kept as a copy.
+  await his.round();
+  assert.equal(his.list('Groceries'), undefined);
+  assert.deepEqual([his.sync.workspace.trash ?? [], his.board.trash ?? [], his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], [], [], []]);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'list_deleted']]);
+});
+
+test('the pictures of a list deleted for everyone are copied to its owner before the list and its folder go', async t => {
+  let done;
+  const { server, hers, id } = await sharedWithSam(t, { images: server => { const made = folders(server); done = made.done; return made.images; } });
+  done.length = 0;
+  const calls = [];
+  server.failure = call => { if (call.rpc === 'noticas_delete_shared_list') done.push(['delete', id]); calls.push(call); };
+  await hers.shared.deleteForEveryone(id);
+  assert.deepEqual(done.map(([what]) => what), ['take', 'empty', 'delete']);
+  assert.equal(hers.sync.workspace.trash.length, 1);
+});
+
+test('a list is not deleted for everyone while its pictures can’t be copied to its owner', async t => {
+  const { server, hers, his, id } = await sharedWithSam(t, {
+    images: () => ({ copy: async () => {}, empty: async () => {}, ready: () => true, take: async () => { throw new TypeError('Failed to fetch'); } }),
+  });
+  await rejectsWith(hers.shared.deleteForEveryone(id), 'offline');
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
+  assert.deepEqual(hers.sync.workspace.trash ?? [], []);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['milk', 'eggs']);
+});
+
+test('a list deleted for everyone whose items share an ID with the owner’s own gets new IDs in Recently deleted', async t => {
+  const { hers, category, id } = await sharedWithSam(t);
+  // Something of her own takes an ID the shared list uses, as after a backup from before the list was shared.
+  hers.act({ type: 'list.add', categoryId: category, name: 'Chores', id: 'chores' });
+  hers.act({ type: 'task.subtask.add', categoryId: category, listId: 'groceries', taskId: 'milk', id: 'oat', title: 'oat' });
+  await hers.round();
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace,
+    categories: workspace.categories.map(each => ({ ...each, lists: each.lists.map(list => list.id === 'chores' ? { ...list, tasks: [task('milk')] } : list) })),
+  })));
+  await hers.shared.deleteForEveryone(id);
+  const [entry] = hers.sync.workspace.trash;
+  const ids = entry.entity.tasks.map(item => item.id);
+  assert.equal(ids.includes('milk'), false);
+  assert.deepEqual(entry.entity.tasks.map(item => item.title), ['milk', 'oat', 'eggs']);
+  assert.equal(entry.entity.tasks[1].parentId, ids[0], 'a subtask still belongs to its task');
+  assert.ok(validateState(hers.sync.workspace));
+});
+
+test('a shared list this device can’t read is deleted for everyone with nothing kept', async t => {
+  const { server, pat, id } = await sharedWithSam(t);
+  // Another of her devices, which has the pointer and never got the list's contents.
+  server.failure = call => call.table === 'noticas_shared_lists' && call.kind === 'select' ? { message: 'Failed to fetch' } : null;
+  const laptop = await device(t, server, pat);
+  assert.equal(laptop.list('Groceries').unavailable !== undefined, true);
+  server.failure = null;
+  laptop.shared.list(id);
+  assert.equal(await laptop.shared.deleteForEveryone(id), false);
+  assert.deepEqual([server.tables.noticas_shared_lists, laptop.sync.workspace.trash ?? []], [[], []]);
 });

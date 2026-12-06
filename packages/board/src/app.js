@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { clashReviewHTML, setSharing, shareDeleteHTML, shareDialogHTML, sharingEnabled, sharingError } from './sharing.js';
+import { clashReviewHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -127,7 +127,10 @@ const shared = sync ? createSharedLists({
   sync, client: account.client, owner: account.id, store: createRecordStore(account.id), accountKeys,
   changed: sharedListsChanged, notice: sharedListNotice,
   // A shared list's pictures are files in the list's own folder.
-  images: { copy: (items, sharedId) => images.copy(items, sharedId), empty: sharedId => images.empty(sharedId), ready: sharedId => images.ready(sharedId) },
+  images: {
+    copy: (items, sharedId) => images.copy(items, sharedId), take: (items, sharedId) => images.take(items, sharedId),
+    empty: sharedId => images.empty(sharedId), ready: sharedId => images.ready(sharedId),
+  },
 }) : null;
 // Every signed-in device publishes reminders for web push. Android shows its own, so only browsers receive them.
 const reminderPush = sync ? createReminderPush({ client: account.client, owner: account.id, receive: !android && webPushSupported() }) : null;
@@ -1990,13 +1993,15 @@ function showMenu(kind, id, trigger, point) {
     const manage = kind === 'category' ? button('category.manage', t.manageCategories, null, '',
       'role="menuitem" aria-haspopup="dialog"') : '';
     // A shared list is not one person's to delete or to turn into another kind: its owner deletes it for everyone
-    // from the Share page, and only they delete its completed tasks for good.
+    // from the Share page, and only they delete its completed tasks for good. Someone it was shared with deletes
+    // it for themself alone, which takes them off the list.
     const sharedList = isSharedList(list);
     const ownsList = !sharedList || list.shared.owner === account.id;
     const deleteCompleted = list && !isNotesList(list) && ownsList && !list.unavailable
       ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '';
-    const deletes = deleteCompleted + (sharedList ? '' : button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs));
+    const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
+      : !ownsList && shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
       + manage
       + (list && shared && sharingEnabled() && !list.unavailable
@@ -4428,6 +4433,7 @@ document.addEventListener('click', event => {
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.share': showShare(id); break;
+    case 'list.leave': confirmLeaveList(id); break;
     case 'shared.review':
       toasts.dismiss(toasts.forTarget(target));
       showClashReview();
@@ -4852,7 +4858,9 @@ function sharedListNotice(notice) {
     // The copy can go back on the board from the page this opens.
     action = { name: 'shared.show-copies', label: t.recoveryShow };
   }
-  const message = notice.kind === 'gone' ? (notice.deleted ? p.sharedDeletedByOwner(notice.name) : notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
+  // Why a list that was shared with this person went: the server's note of it, when there is one.
+  const went = { list_deleted: p.sharedDeletedByOwner, removed: p.sharedRemovedFrom, owner_deleted: p.sharedOwnerGone }[notice.reason];
+  const message = notice.kind === 'gone' ? (went ? went(notice.name) : notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
     // Which of the two is in the list now is for Review to show.
     : notice.kind === 'clash' ? p.sharedClashed(notice.name)
     : notice.kind === 'replaced' ? p.sharedReplaced(notice.name)
@@ -5050,6 +5058,35 @@ function showShare(listId) {
     if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value); };
     const remove = dialog.querySelector('#share-delete');
     if (remove) remove.onclick = confirmDelete;
+    for (const button of dialog.querySelectorAll('[data-remove-person]')) {
+      button.onclick = () => confirmRemove(people.find(person => person.id === button.dataset.removePerson));
+    }
+  }
+  // Takes someone off the list, which changes its key. When that can't be done now it waits, and they show as
+  // being removed.
+  function confirmRemove(person) {
+    if (!person) return;
+    openDialog(shareRemoveHTML(find() ?? list, person), returnTo);
+    dialog.querySelector('[data-action="dialog.back"]').onclick = () => draw();
+    const confirm = dialog.querySelector('#confirm-share-remove');
+    confirm.onclick = async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      try {
+        const done = await shared.remove(sharedId, person.id);
+        const message = done ? t.shareRemoved : t.shareRemoveWaits;
+        people = null;
+        if (dialog.open && dialog.querySelector('#confirm-share-remove')) draw();
+        announce(message);
+        if (!done) toasts.show({ message, wrap: true, timed: true });
+        void loadPeople();
+      } catch (error) {
+        confirm.disabled = false;
+        const alert = dialog.querySelector('[role="alert"]');
+        alert.hidden = false;
+        alert.textContent = sharingError(error);
+      }
+    };
   }
   async function loadPeople() {
     if (!sharedId || !owner()) return;
@@ -5083,10 +5120,11 @@ function showShare(listId) {
       if (confirm.disabled) return;
       confirm.disabled = true;
       try {
-        await shared.deleteForEveryone(sharedId);
+        // The list goes to this person's Recently deleted, unless this device couldn't read it.
+        const message = await shared.deleteForEveryone(sharedId) ? t.sharedDeletedKept : t.sharedDeleted;
         closeDialog(true);
-        toasts.show({ message: t.sharedDeleted, timed: true });
-        announce(t.sharedDeleted);
+        toasts.show({ message, timed: true, wrap: true });
+        announce(message);
       } catch (error) {
         confirm.disabled = false;
         const alert = dialog.querySelector('[role="alert"]');
@@ -5097,6 +5135,29 @@ function showShare(listId) {
   }
   draw();
   void loadPeople();
+}
+// Deletes a list someone else shared with this person, for them alone: they leave it, and everyone else keeps it.
+function confirmLeaveList(listId) {
+  const list = state.categories.flatMap(category => category.lists).find(each => each.id === listId);
+  if (!list?.sharedId || !shared) return;
+  const returnTo = menu?.trigger;
+  openDialog(listLeaveHTML(list), returnTo);
+  const confirm = dialog.querySelector('#confirm-list-leave');
+  confirm.onclick = async () => {
+    if (confirm.disabled) return;
+    confirm.disabled = true;
+    try {
+      await shared.leave(list.sharedId);
+      closeDialog(true);
+      toasts.show({ message: t.sharedLeft, wrap: true, timed: true });
+      announce(t.sharedLeft);
+    } catch (error) {
+      confirm.disabled = false;
+      const alert = dialog.querySelector('[role="alert"]');
+      alert.hidden = false;
+      alert.textContent = sharingError(error);
+    }
+  };
 }
 // A blocked edit points at the reload banner instead of failing silently.
 let lastStaleNotice = 0;

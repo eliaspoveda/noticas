@@ -54,15 +54,14 @@ $$;
 create function public.noticas_hold_image_quota() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
-  folder text := split_part(new.name, '/', 1);
+  folder uuid := public.noticas_image_folder_list(split_part(new.name, '/', 1));
   owner uuid;
 begin
-  select l.owner_id into owner from public.noticas_shared_lists l where l.id::text = folder;
-  if owner is null then
-    -- A folder named for neither a list nor an account belongs to nobody; the rules let no device write there.
-    if folder !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then return new; end if;
-    owner := folder::uuid;
-  end if;
+  -- A folder named for neither a list nor an account belongs to nobody; the rules let no device write there.
+  if folder is null then return new; end if;
+  -- Found by the list's key: a folder compared as text would read every shared list for each upload.
+  select l.owner_id into owner from public.noticas_shared_lists l where l.id = folder;
+  owner := coalesce(owner, folder);
   -- Held until the transaction ends, so the next upload for this account counts the file saved here.
   perform pg_advisory_xact_lock(hashtextextended('noticas-images:' || owner::text, 0));
   if not public.noticas_image_room(owner) then

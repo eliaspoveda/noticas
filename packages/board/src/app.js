@@ -5136,10 +5136,11 @@ function showShare(listId) {
       else sharedId = await shared.share(listId, { email: address });
       // Someone who is not on Noticas yet is invited all the same, and the screen says what that means.
       people = await shared.people(sharedId).catch(() => null);
-      const waits = people?.some(person => person.state === 'pending' && person.email === address.trim().toLowerCase());
+      const waits = people?.find(person => person.state === 'pending' && person.email === address.trim().toLowerCase());
+      const message = !waits ? t.shareInvited : waits.emailed ? t.shareInvitedEmailed : t.shareInvitedPending;
       draw();
-      announce(waits ? t.shareInvitedPending : t.shareInvited);
-      if (waits) toasts.show({ message: t.shareInvitedPending, wrap: true, timed: true });
+      announce(message);
+      if (waits) toasts.show({ message, wrap: true, timed: true });
       return;
     } catch (error) {
       people = sharedId ? people : null;

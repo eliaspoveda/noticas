@@ -24,6 +24,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
     failure: null,
     schedules: new Map(),
     limits: { owned: 20, people: 10, joined: 50 },
+    /** The invite emails sent, the addresses that asked for none, and `down` for a function that can't be reached. */
+    mail: { sent: [], stopped: new Set(), down: false },
   };
 
   const list = id => tables.noticas_shared_lists.find(row => row.id === id);
@@ -317,6 +319,21 @@ export function sharedListsServer({ now = Date.now } = {}) {
       return functions[name](caller, args);
     }),
     storage: { from: () => bucket(caller) },
+    // The invite-email function, with the rules of the list_invite_emails migration.
+    functions: {
+      invoke: async (name, { body } = {}) => {
+        calls.push({ caller, invoke: name, body });
+        if (name !== 'invite-email' || server.mail.down) return { data: null, error: new Error('The function could not be reached') };
+        const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email
+          && row.invited_by === caller && row.expires_at > now() && !row.accepted_by && !row.emailed_at);
+        if (!invite || [...users.values()].some(user => user.email === body.email)) return { data: { sent: false }, error: null };
+        invite.emailed_at = now();
+        const recent = server.mail.sent.some(mail => mail.to === body.email && mail.sender === caller && mail.at > now() - 3 * DAY);
+        if (server.mail.stopped.has(body.email) || recent) return { data: { sent: false }, error: null };
+        server.mail.sent.push({ to: body.email, from: emailOf(caller), sender: caller, at: now() });
+        return { data: { sent: true }, error: null };
+      },
+    },
   });
 
   /**

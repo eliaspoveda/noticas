@@ -65,5 +65,9 @@ verify_jwt = false
 [functions.clear-orphan-images]
 verify_jwt = false
 
+# Called by the owner's app, which it checks itself, and by stop links, which carry no sign-in.
+[functions.invite-email]
+verify_jwt = false
+
 [analytics]
 enabled = false

@@ -13,7 +13,7 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders` and `clear-orphan-images` functions.
+- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
 - [`VERSION`](VERSION): app version.
 
 ## Checks
@@ -105,6 +105,7 @@ apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remote=yvvuhiqhqhaafekhdxvv --use-api
+apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes that expire in ten minutes, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
@@ -131,6 +132,18 @@ Sharing a list between accounts is being built in phases. The first is in place 
 - The `shared_lists` migration adds the tables, the functions that are the only way to change them, and the storage rules for a shared list's images, which sit in a folder named for the list and count toward its owner's 100 MiB. The limits are functions at the top of the migration. Two are placeholders until they are decided: how many lists one account can join, and the size of a shared list, which `shared-list-crypto.js` repeats.
 - `delete-account` also empties the image folders of the lists an account owns. It works with or without the migration, so the two can be deployed in either order.
 - A list isn't deleted while its folder holds files. Files can still outlive their list, when its owner's account is deleted in the moment someone adds a picture, and then they count toward nobody's storage. Once a day `pg_cron` calls `clear-orphan-images`, which removes the files of every folder named for neither an account nor a list. It goes through the Storage API, because deleting the rows in SQL leaves the files behind. The job uses the Vault entries and `NOTICAS_CRON_SECRET` of the reminders setup below, and calls nothing without them. Deploy the function with the migration.
+
+### Invite emails
+
+Someone invited to a shared list at an address that has no account is told by email: who invited them and where to sign up. The owner's app asks the `invite-email` function for it after the invite is made, and the `list_invite_emails` migration decides whether one goes: one email for an invite, one for several lists from the same person within three days, at most three a day to an address, and none to an address that asked for no more. Every email carries a link for that, which opens the site and asks first; mail programs get the same as a one-click unsubscribe. Who was emailed and who asked for no more are kept as hashes of the address. The email names the sender's address and never the list, which the server can't read.
+
+Emails go through [Resend](https://resend.com). One-time setup, after `db push`:
+
+1. In Resend, verify the domain the emails come from and create an API key that can only send.
+2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv RESEND_API_KEY=… NOTICAS_INVITE_FROM='Noticas <invites@…>' NOTICAS_SITE_URL=https://noticas.grupico.com`
+3. Deploy `invite-email` (above).
+
+Until then the function answers that invite emails are not set up, the invite is made all the same, and the app asks again the next time it is opened.
 
 ### Web push reminders
 

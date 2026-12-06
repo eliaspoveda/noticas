@@ -23,6 +23,7 @@ import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
 import { startReleaseWatch } from './release-update.js';
+import { offerInviteEmailStop } from './invite-email-stop.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -654,6 +655,9 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
   if (view === 'create') flows.createAccount(details?.email ?? '', { switchTo: { prompt: t.haveAccount, label: t.signIn } });
   else if (details?.email === undefined && !details?.notice && !message) form.elements.email.focus();
 }
+
+// The link in an invite email that stops further ones asks its question over whatever opens.
+if (!isAndroid) offerInviteEmailStop({ endpoint: `${supabaseUrl}/functions/v1/invite-email` });
 
 const selectedId = selectedAccount();
 if (!isAndroid && isDownloadPage()) showDownload({ signedIn: Boolean(selectedId) });

@@ -383,16 +383,16 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
-        <div id="share-invite" role="note" hidden>
-          <span id="share-invite-text"></span>
-          ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
-          ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
-        </div>
         <div id="notification-prompt" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
+      </div>
+      <div id="share-invite" role="note" hidden>
+        <span id="share-invite-text"></span>
+        ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
       </div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

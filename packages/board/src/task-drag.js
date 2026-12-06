@@ -259,8 +259,20 @@ export function attachTaskDrag({
     drag.targetList = list;
     list?.classList.add('task-drag-target');
   }
+  // The lifted card shows the status it will have where it lands: ticked over Completed, open over the open tasks,
+  // so it is plain before the drop that landing in Completed completes it.
+  function showDropStatus(task, completed) {
+    if (!task.ghost) return;
+    for (const card of [task.ghost, ...task.ghost.querySelectorAll?.('.task') ?? []]) {
+      if (!card.matches?.('.task') || card.matches('.completed') === completed) continue;
+      card.classList.toggle('completed', completed);
+      const box = card.querySelector?.(':scope > .task-check input');
+      if (box) box.checked = completed;
+    }
+  }
   function place(list, completed, index, indent = 0, direction = 1) {
     showTargetList(drag, list);
+    showDropStatus(drag, completed);
     const taskGroup = taskGroupFor(list, completed);
     // A carried card has no slot on this board until it first reaches a list.
     const previous = drag.element.parentElement ? location() : { list: null, taskGroup: null, completed: false, index: -1 };

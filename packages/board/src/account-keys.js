@@ -1,5 +1,5 @@
 import {
-  deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newSigningKeyPair, newWorkspaceKey,
+  accountName, deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newSigningKeyPair, newWorkspaceKey,
   normalizeAccountEmail, openAccountPrivateKey, openSigningPrivateKey, openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
 } from './core.js';
 
@@ -14,10 +14,18 @@ const privateKeyField = 'noticas_private_key';
 // make it yet: ensureAccountKeyPairs adds it.
 const signingPublicKeyField = 'noticas_signing_public_key';
 const signingPrivateKeyField = 'noticas_signing_private_key';
+// What the person chose to be called, shown to the people they share lists with. Unlike the account's lists it
+// is readable by the server, which puts it in the emails it sends for them.
+const nameField = 'noticas_name';
 const passwordContext = email => `noticas.password.v1:${normalizeAccountEmail(email)}`;
 const recoveryContext = owner => `noticas.recovery.v1:${owner}`;
 
 export const minimumPasswordLength = 15;
+
+/** The account's name, or '' when it has none or one that can't be used. */
+export const accountNameOf = user => accountName(user?.user_metadata?.[nameField]) || '';
+/** What saving `name` as the account's name sends to auth. '' takes the name away. */
+export const accountNameUpdate = name => ({ data: { [nameField]: name } });
 
 export function hasPasswordKey(user) {
   return typeof user?.user_metadata?.[passwordEnvelopeField] === 'string';

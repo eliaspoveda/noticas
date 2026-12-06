@@ -1,6 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
-import { account } from './account.js';
+import { account, accountLabel } from './account.js';
 import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
@@ -46,10 +46,19 @@ export function accountAvatarHTML() {
 // Signed-in workspaces show the account avatar as the entry point to settings.
 function settingsButtonHTML(dialogAttrs) {
   if (!account.id) return iconButton('settings', t.settings, 'gear', dialogAttrs, null);
-  // The expanded desktop sidebar shows the email beside the avatar, so the button's name includes it.
-  const label = account.email ? `${t.settings}, ${account.email}` : t.settings;
+  const { label, shown, content } = accountButton();
   return `<button type="button" class="icon-button" data-action="settings" ${dialogAttrs}
-    aria-label="${e(label)}" data-tooltip="${e(account.email || t.settings)}">${accountAvatarHTML()}<span>${e(account.email || t.settings)}</span></button>`;
+    aria-label="${e(label)}" data-tooltip="${e(shown)}">${content}</button>`;
+}
+
+/**
+ * What the account button says. The expanded desktop sidebar shows the account's name beside the avatar, or its
+ * email address while it has no name, so the button's name includes it. `content` is the button's inside.
+ */
+export function accountButton() {
+  const who = accountLabel();
+  const shown = who || t.settings;
+  return { label: who ? `${t.settings}, ${who}` : t.settings, shown, content: `${accountAvatarHTML()}<span>${e(shown)}</span>` };
 }
 
 // While a signed-in device waits for its first lists, only the account button can be used.

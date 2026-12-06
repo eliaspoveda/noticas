@@ -64,6 +64,16 @@ const notices: NoticeStore = {
   },
 };
 
+// The caller's name as the database hands it out, for the emails and pushes that say who they are from.
+// Without one, or when it can't be read, they give the address alone.
+async function nameOf(user: string): Promise<string | null> {
+  try {
+    const { data, error } = await admin.rpc('noticas_account_name', { p_user_id: user });
+    if (error) console.error('An account name was not read', error.code);
+    return typeof data === 'string' && data ? data : null;
+  } catch { return null; }
+}
+
 const deliver: Deliver = async mail => {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -109,7 +119,8 @@ Deno.serve(async request => {
     try {
       const keys = await vapid;
       const push: Push | null = keys ? (subscription, message) => sendPush(subscription, message, keys, { ttl: 86400, urgency: 'normal' }) : null;
-      return Response.json(await sendShareNotice(notices, { push, deliver }, { caller: user.id, listId: body.listId, kind: body.notice, userId }, site), { headers });
+      const request = { caller: user.id, callerName: await nameOf(user.id), listId: body.listId, kind: body.notice, userId };
+      return Response.json(await sendShareNotice(notices, { push, deliver }, request, site), { headers });
     } catch (error) {
       console.error('A notice was not sent', error instanceof Error ? error.message : error);
       return Response.json({ error: 'The notice was not sent' }, { status: 502, headers });
@@ -119,7 +130,8 @@ Deno.serve(async request => {
   if (!isListId(body?.listId) || !email) return Response.json({ error: 'Invalid invite' }, { status: 400, headers });
   if (!resendKey || !sender || !site) return Response.json({ error: 'Invite emails are not set up' }, { status: 503, headers });
   try {
-    return Response.json(await sendInviteEmail(store, deliver, { sender: user.id, listId: body.listId, email }, { site, stopEndpoint }), { headers });
+    const invite = { sender: user.id, senderName: await nameOf(user.id), listId: body.listId, email };
+    return Response.json(await sendInviteEmail(store, deliver, invite, { site, stopEndpoint }), { headers });
   } catch (error) {
     console.error('An invite email was not sent', error instanceof Error ? error.message : error);
     return Response.json({ error: 'The invite email was not sent' }, { status: 502, headers });

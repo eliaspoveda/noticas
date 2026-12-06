@@ -157,6 +157,9 @@ test('a push about a shared list says who accepted, or whose list is ready, on a
   assert.deepEqual(await worker.push({ ...notice, notice: 'ready' }), {
     shown: [['Your shared list is ready', 'The list from sam@example.com is ready. Open Noticas to see it.']], unsubscribed: false,
   });
+  // Someone with a name is called by it.
+  assert.deepEqual((await worker.push({ ...notice, notice: 'accepted', name: 'Sam Lee' })).shown,
+    [['Invite accepted', 'Sam Lee accepted your invite. Open Noticas to finish sharing the list.']]);
 });
 
 test('a push about a shared list names nobody on a browser that is signed out, which stops getting them', async () => {

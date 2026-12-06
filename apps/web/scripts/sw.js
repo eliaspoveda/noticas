@@ -174,7 +174,9 @@ async function openPushedReminder(key, { owner, id, due, payload }) {
 async function showShareNotice(message) {
   const key = await readDeviceKey(message.owner).catch(() => undefined);
   if (key === null) await self.registration.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()).catch(() => {});
-  const from = key && typeof message.from === 'string' && message.from.length <= 320 ? message.from : '';
+  // Their name when they have one, and their address otherwise.
+  const said = typeof message.name === 'string' && message.name ? message.name : message.from;
+  const from = key && typeof said === 'string' && said.length <= 320 ? said : '';
   const icon = new URL('icon-192.png', scope).href;
   const [title, body] = !from ? ['Noticas', 'Open Noticas to see what is new in your shared lists.']
     : message.notice === 'accepted' ? ['Invite accepted', `${from} accepted your invite. Open Noticas to finish sharing the list.`]

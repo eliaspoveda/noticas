@@ -2,6 +2,7 @@
 // list page, and the words for what can go wrong. The lists themselves are core's shared-lists.js.
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
+import { ACCOUNT_NAME_LIMIT } from './core.js';
 
 const FLAG = 'noticas.shared-lists';
 const read = () => { try { return localStorage.getItem(FLAG); } catch { return null; } };
@@ -42,19 +43,24 @@ const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvit
 /**
  * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
  * while they are being read; `owner` says whether this account owns the list.
+ * `from` is who shared a list that is someone else's, and `askName` adds a field for this account's own name,
+ * for an account that has none.
  */
-export function shareDialogHTML({ list, shared, owner, people, from }) {
+export function shareDialogHTML({ list, shared, owner, people, from, askName = false }) {
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
-    : people.length ? people.map(person => `<li class="share-person"><span>${e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
-        ${person.state === 'removing' ? '' : `<button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.email))}">${t.shareRemove}</button>`}</li>`).join('')
+    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
+        ${person.state === 'removing' ? '' : `<button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.name || person.email))}">${t.shareRemove}</button>`}</li>`).join('')
     : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
     </ul>`;
   const invite = shared && !owner ? '' : `<label class="share-invite"><span>${t.shareEmailLabel}</span>
       <input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">
     </label>
+    ${askName ? `<label class="share-invite"><span>${t.shareYourName}</span>
+      <input id="share-own-name" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="${ACCOUNT_NAME_LIMIT}">
+    </label>` : ''}
     <p class="dialog-description">${t.shareAddressesNote}</p>`;
-  const body = `${shared && !owner ? `<p class="dialog-description">${e(from ? p.sharedBy(from) : t.sharedWithYou)}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
+  const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(from ? p.sharedBy(from) : t.sharedWithYou)}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
     ${peopleList}${invite}
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
@@ -75,7 +81,7 @@ export function shareDeleteHTML(list) {
 export function shareRemoveHTML(list, person) {
   const actions = `${button('dialog.back', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-remove">${t.shareRemove}</button>`;
-  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e((person.state === 'pending' ? p.shareCancelScope : p.shareRemoveScope)(person.email, list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(person.state === 'pending' ? p.shareCancelScope(person.email, list.name) : p.shareRemoveScope(p.person(person.name, person.email), list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
 /** Asks someone a list was shared with before it is deleted for them alone, which takes them off the list. */

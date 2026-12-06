@@ -147,6 +147,12 @@ Until then the function answers that invite emails are not set up, the invite is
 
 The same function sends two notices to people who do have an account. Someone who signs up with an invited address can say yes before the list can reach them, because only the owner's device can hand over its key. The owner is then told that they accepted, and to open Noticas; the person is told when the list is ready. A notice goes as a push to the account's browsers where web push is set up (below) and one of them takes it, and as an email otherwise. The `share_notices` migration decides whether one goes: once for an invite, and once an hour between the same two people however many lists there are. A notice names the other person's address and never the list.
 
+### Account names
+
+An account can have a name, which is optional. It shows in the sidebar and in Settings in place of the email address, and the people the account shares lists with see it: on the Share list page and the invite banner beside the address, and alone in notices. Invite and notice emails say "Pat Smith (pat@example.com)", so the address that was checked is always there with the name that was chosen. Someone without a name is offered the field when they share a list, and once after they accept one; Settings › Account has it at any time.
+
+The name is saved with the account as `noticas_name`, beside its keys, and is not encrypted: the server writes it into the emails. An account can put anything in that field, so nothing reads it directly. The `account_names` migration hands it out, and only a name that fits the rules: up to 50 characters, with no address and nothing a mail program would turn into a link (`accountName` in `packages/core` holds the same rules for the apps). `noticas_list_names` gives a list's people each other's names once they have accepted it, and gives the owner's name to someone invited. An invited person is named to nobody until they accept, so inviting an address doesn't tell who is behind it.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

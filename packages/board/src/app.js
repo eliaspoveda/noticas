@@ -11,7 +11,7 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
   categoryPanelHTML, firstTaskHint, noteHTML, resizeTaskInput, showTaskTitleRequired,
-  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
+  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML, accountButton,
 } from './view.js';
 import { icon } from './icons.js';
 import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
@@ -47,7 +47,7 @@ import { fieldProblem, passwordField, prepareAccountForm } from './password-fiel
 import { showRecoveryCopies, showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
-import { showChangeEmail, showChangePassword } from './credential-settings.js';
+import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
@@ -4614,12 +4614,13 @@ document.addEventListener('click', event => {
       break;
     case 'settings': settings(); break;
     case 'account.menu': showAccountMenu(); break;
+    case 'account.name':
     case 'account.changePassword':
     case 'account.changeEmail':
-      (action === 'account.changePassword' ? showChangePassword : showChangeEmail)({
+      ({ 'account.name': showAccountName, 'account.changePassword': showChangePassword, 'account.changeEmail': showChangeEmail })[action]({
         open: content => { openAccountDetails(action, content); return dialog; },
         setPending: pending => { accountActionPending = pending; },
-        done: message => { showAccountMenu(action); announce(message); },
+        done: message => { refreshAccountButton(); showAccountMenu(action); announce(message); },
       });
       break;
     case 'account.signOut': confirmSignOut(); break;
@@ -4890,7 +4891,7 @@ function sharedListNotice(notice) {
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name)
     // A list this person said yes to before it could be named has reached their board.
-    : notice.kind === 'joined' ? p.inviteArrived(notice.from, notice.name) : '';
+    : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
   toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
@@ -5016,7 +5017,9 @@ function refreshShareInvite() {
   if (!banner) return;
   const [offer] = shareOffers;
   const show = Boolean(offer) && sharingEnabled() && !showingRecoveryReminder;
-  if (show) banner.querySelector('#share-invite-text').textContent = offer.unnamed ? p.invitedUnnamed(offer.from) : p.invited(offer.from, offer.name);
+  // Saying yes or no to someone is where it matters who they are: their name comes with their address.
+  const from = show ? p.person(offer.fromName, offer.from) : '';
+  if (show) banner.querySelector('#share-invite-text').textContent = offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
   if (banner.hidden === show) {
     banner.hidden = !show;
     noticesChanged();
@@ -5032,9 +5035,10 @@ async function answerShareInvite(accept) {
     if (accept) await shared.accept(offer, state.selectedId ?? state.categories[0]?.id);
     else await shared.decline(offer);
     shareOffers = shareOffers.filter(each => each !== offer);
-    const message = !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.from) : p.inviteAccepted(offer.name);
+    const message = !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from) : p.inviteAccepted(offer.name);
     toasts.show({ message, timed: true, wrap: true });
     announce(message);
+    if (accept) offerAccountName();
   } catch (error) {
     showActionError(sharingError(error));
     // An invite that is no longer open goes from the banner.
@@ -5044,6 +5048,51 @@ async function answerShareInvite(accept) {
     refreshShareInvite();
     void checkShareInvites(true);
   }
+}
+// The account's name changed: the button that shows it is drawn again.
+function refreshAccountButton() {
+  const { label, shown, content } = accountButton();
+  for (const each of app.querySelectorAll('[data-action="settings"]')) {
+    if (!each.querySelector('.account-avatar')) continue;
+    each.setAttribute('aria-label', label);
+    each.dataset.tooltip = shown;
+    each.innerHTML = content;
+  }
+}
+// Someone who starts sharing lists without a name is offered one, once on each device: the people they share
+// with otherwise see only their address. Settings has the same field at any time.
+const nameOfferedKey = id => `noticas.name-offered.${id}`;
+function offerAccountName() {
+  if (!account.id || account.name || !account.setName || !navigator.onLine || dialog.open) return;
+  try {
+    if (localStorage.getItem(nameOfferedKey(account.id))) return;
+    localStorage.setItem(nameOfferedKey(account.id), '1');
+  } catch { return; }
+  const actions = `${button('dialog.close', t.accountNameLater, null, 'secondary-button')}
+    <button type="submit" class="primary-button">${t.accountNameSave}</button>`;
+  openDialog(compactDialogHTML(t.accountNamePrompt, `<div class="signin-fields">${accountNameFieldHTML('offered-name')}
+    <p role="alert" class="signin-error danger-text"></p></div>`, actions, { form: true }));
+  const form = dialog.querySelector('form');
+  const input = form.querySelector('#offered-name');
+  const submit = form.querySelector('[type="submit"]');
+  input.focus({ preventScroll: true });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    if (!input.value.trim()) return closeDialog(true);
+    submit.disabled = true;
+    const error = await account.setName(input.value);
+    if (!form.isConnected) return;
+    submit.disabled = false;
+    if (error) {
+      form.querySelector('[role="alert"]').textContent = error;
+      input.focus();
+      return;
+    }
+    closeDialog(true);
+    refreshAccountButton();
+    announce(t.accountNameSaved);
+  };
 }
 // Turning sharing on gives the account its key pairs, so others can share with it, and looks for invites.
 function startSharing() {
@@ -5073,15 +5122,23 @@ function showShare(listId) {
   let sharedId = list.sharedId ?? null;
   let people = null;
   const owner = () => !sharedId || find()?.shared?.owner === account.id || !find()?.shared;
-  function draw(error = '', email = '') {
+  // What the person who shared the list is called, read once the page is open.
+  let ownerName = '';
+  function draw(error = '', email = '', ownName = '') {
     const shown = find() ?? list;
-    openDialog(shareDialogHTML({ list: shown, shared: Boolean(sharedId), owner: owner(), people, from: shown.shared?.email }), returnTo);
+    openDialog(shareDialogHTML({
+      list: shown, shared: Boolean(sharedId), owner: owner(), people, from: p.person(ownerName, shown.shared?.email),
+      // Someone without a name can give one as they share: the invite then says who it is from.
+      askName: Boolean(account.setName) && !account.name,
+    }), returnTo);
     const alert = dialog.querySelector('[role="alert"]');
     const input = dialog.querySelector('#share-email');
+    const nameInput = dialog.querySelector('#share-own-name');
     if (alert && error) { alert.hidden = false; alert.textContent = error; }
+    if (nameInput) nameInput.value = ownName;
     if (input) { input.value = email; input.focus({ preventScroll: true }); }
     const form = dialog.querySelector('form');
-    if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value); };
+    if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value, nameInput?.value ?? ''); };
     const remove = dialog.querySelector('#share-delete');
     if (remove) remove.onclick = confirmDelete;
     for (const button of dialog.querySelectorAll('[data-remove-person]')) {
@@ -5121,12 +5178,20 @@ function showShare(listId) {
     if (!sharedId || !owner()) return;
     try { people = await shared.people(sharedId); } catch { people = []; }
     const input = dialog.querySelector('#share-email');
-    if (dialog.open && dialog.querySelector('.share-people')) draw(dialog.querySelector('[role="alert"]')?.textContent ?? '', input?.value ?? '');
+    if (dialog.open && dialog.querySelector('.share-people')) {
+      draw(dialog.querySelector('[role="alert"]')?.textContent ?? '', input?.value ?? '', dialog.querySelector('#share-own-name')?.value ?? '');
+    }
   }
-  async function invite(address) {
+  async function invite(address, ownName = '') {
     const submit = dialog.querySelector('#share-submit');
     if (!address.trim() || submit.disabled) return;
     submit.disabled = true;
+    // The name goes first, so the invite and its email carry it.
+    if (ownName.trim()) {
+      const problem = await account.setName(ownName);
+      if (problem) return draw(problem, address, ownName);
+      refreshAccountButton();
+    }
     // A list that was taken back while this screen was open is shared anew.
     if (sharedId && !shared.pins(sharedId)) sharedId = null;
     try {
@@ -5171,6 +5236,15 @@ function showShare(listId) {
   }
   draw();
   void loadPeople();
+  // A list that is someone else's says who shared it by name too, once the server has told it.
+  const sharer = find()?.shared;
+  if (sharedId && !owner() && sharer) {
+    void shared.names(sharedId).then(called => {
+      ownerName = called.get(sharer.owner) ?? '';
+      const line = dialog.open ? dialog.querySelector('#share-from') : null;
+      if (line && ownerName) line.textContent = p.sharedBy(p.person(ownerName, sharer.email));
+    });
+  }
 }
 // Deletes a list someone else shared with this person, for them alone: they leave it, and everyone else keeps it.
 function confirmLeaveList(listId) {

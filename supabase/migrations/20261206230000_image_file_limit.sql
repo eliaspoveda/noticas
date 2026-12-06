@@ -43,6 +43,34 @@ create policy "Add own images within the quota" on storage.objects
     and public.noticas_image_files() < 2000 and public.noticas_image_bytes() < 104857600
   );
 
+-- The number of files in one folder of the images bucket.
+create function public.noticas_image_folder_files(p_folder text) returns bigint
+language sql stable security definer set search_path = '' as $$
+  select count(*)
+  from storage.objects o
+  where o.bucket_id = 'noticas-images'
+    and o.name collate "C" >= p_folder || '/' and o.name collate "C" < p_folder || '0'
+$$;
+
+-- Taking a list needs room for its files as well as its bytes, so a handover leaves nobody past either limit.
+-- As before list_handovers, apart from the line that counts the files.
+create or replace function public.noticas_list_heir(p_list_id uuid)
+returns table (user_id uuid, signing_key text)
+language sql stable security definer set search_path = '' as $$
+  select m.user_id, u.raw_user_meta_data->>'noticas_signing_public_key'
+  from public.noticas_shared_lists l
+  join public.noticas_list_members m on m.list_id = l.id
+  join auth.users u on u.id = m.user_id
+  where l.id = p_list_id and l.owner_id = (select auth.uid())
+    and m.user_id <> l.owner_id and m.accepted_at is not null and m.role = 'editor'
+    and u.raw_user_meta_data->>'noticas_signing_public_key' is not null
+    and (select count(*) from public.noticas_shared_lists o where o.owner_id = m.user_id) < public.noticas_max_owned_shared_lists()
+    and public.noticas_image_bytes_of(m.user_id) + public.noticas_image_folder_bytes(l.id::text) <= 104857600
+    and public.noticas_image_files_of(m.user_id) + public.noticas_image_folder_files(l.id::text) <= 2000
+  order by m.accepted_at, m.user_id
+  limit 1
+$$;
+
 create or replace function public.noticas_can_add_list_image(p_folder text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select public.noticas_is_list_editor(l.id) and public.noticas_image_room(l.owner_id)
@@ -77,6 +105,7 @@ create trigger noticas_hold_image_quota
 
 revoke all on function public.noticas_image_files_of(uuid) from public, anon, authenticated;
 revoke all on function public.noticas_image_room(uuid) from public, anon, authenticated;
+revoke all on function public.noticas_image_folder_files(text) from public, anon, authenticated;
 revoke all on function public.noticas_hold_image_quota() from public, anon, authenticated;
 revoke all on function public.noticas_image_files() from public, anon;
 grant execute on function public.noticas_image_files() to authenticated;

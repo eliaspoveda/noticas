@@ -7,6 +7,9 @@ import { captureConvertingCard, morphConvertedCard } from './conversion-motion.j
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 
+// How long a card held at a phone's side waits before turning to the list after the next one.
+const PAGE_REPEAT_MS = 650;
+
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
 const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
@@ -74,6 +77,8 @@ export function attachTaskDrag({
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
   // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
   const closedSectionOf = element => element.closest('.completed-section:not([open])');
+  // Phones show one list at a time and snap the board to each (styles.css's --board-snap).
+  const pagedBoard = () => String(getComputedStyle(board).getPropertyValue?.('--board-snap') ?? '').trim().startsWith('x');
   const visibleList = () => {
     const rect = board.getBoundingClientRect();
     return listAt(rect.left + rect.width / 2);
@@ -397,8 +402,22 @@ export function attachTaskDrag({
     let scrolled = false;
     const speed = (value, start, end, margin) => value < start + margin ? -Math.min(1, (start + margin - value) / margin) : value > end - margin ? Math.min(1, (value - end + margin) / margin) : 0;
     if (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom) {
-      const oldX = board.scrollLeft;
-      board.scrollLeft += speed(drag.x, rect.left, rect.right, 65) * delta * .75;
+      const oldX = drag.lastScrollLeft ?? board.scrollLeft;
+      const sideways = speed(drag.x, rect.left, rect.right, 65);
+      if (!pagedBoard()) board.scrollLeft += sideways * delta * .75;
+      else if (sideways && time - (drag.pagedAt ?? -Infinity) > PAGE_REPEAT_MS) {
+        // Where one list fills the screen, held at its side the card turns the page to the next list in one smooth
+        // step, as a flick does, rather than sliding the board along; still held there, it turns another after a pause.
+        const from = visibleList();
+        let next = from && (sideways > 0 ? from.nextElementSibling : from.previousElementSibling);
+        while (next && !next.matches('.list')) next = sideways > 0 ? next.nextElementSibling : next.previousElementSibling;
+        if (from && next) {
+          drag.pagedAt = time;
+          const left = board.scrollLeft + next.getBoundingClientRect().left - from.getBoundingClientRect().left;
+          board.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
+      } else if (!sideways && time - (drag.pagedAt ?? -Infinity) > 250) drag.pagedAt = -Infinity;
+      drag.lastScrollLeft = board.scrollLeft;
       const list = listAt(drag.x);
       const scroller = list && scrollerFor(list);
       const oldY = scroller?.scrollTop;

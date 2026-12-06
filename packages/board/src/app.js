@@ -814,6 +814,12 @@ function moveCategory(categoryId, index, { render = true } = {}) {
 const { editTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
   dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, refreshSortedTaskCards,
+  imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
+  pickImagesFor: async (card, button) => {
+    const categoryId = state.selectedId;
+    const files = await pickImages(button);
+    await addImagesTo(categoryId, card.dataset.listId, card.dataset.task, files);
+  },
 });
 function refreshSortedTaskCards(listId) {
   const list = current()?.lists.find(item => item.id === listId);
@@ -3627,22 +3633,16 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   titleField.className = detailsField.className = 'task-field is-editing';
   titleField.append(titleInput);
   detailsField.append(detailsInput);
-  // The note's images stay under its fields. A saved note keeps its menu in the corner, as a task being edited does;
-  // a new one has nothing in it yet.
+  // The note's images stay under its fields, and its tools under them, as a task's sit at the foot of its edit: Add
+  // image, as an icon. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
   const strip = card.querySelector('.task-images');
-  const menuButton = existing ? card.querySelector('.task-title>[data-action="task.menu"]') : null;
-  let titleRow = titleField;
-  if (menuButton) {
-    titleRow = document.createElement('div');
-    titleRow.className = 'task-title';
-    titleRow.append(titleField, menuButton);
-  }
-  card.querySelector('.task-text').replaceChildren(titleRow, detailsField, ...(strip ? [strip] : []));
+  const tools = document.createElement('div');
+  tools.className = 'task-edit-tools';
+  tools.innerHTML = imageAddHTML;
+  card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
   if (existing?.images?.length) refreshCardImages(id, existing);
-  // Add image takes the menu's place in the card's corner while the note is edited.
-  card.insertAdjacentHTML('beforeend', imageAddHTML);
-  const imageButton = /** @type {HTMLButtonElement} */ (card.lastElementChild);
+  const imageButton = /** @type {HTMLButtonElement} */ (tools.firstElementChild);
   const showImageButton = () => {
     imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
   };
@@ -3665,7 +3665,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     }
     activeInlineEdit = null;
     events.abort();
-    imageButton.remove();
+    tools.remove();
     if (categoryId !== state.selectedId) return;
     const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
     // A new note left empty folds away, and the notes below move back up.
@@ -3696,14 +3696,6 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
-  // The menu acts on the saved note, so opening it saves the note first, as a click anywhere else would, and opens on
-  // the card that shows it.
-  menuButton?.addEventListener('click', event => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (finish() === false) return;
-    app.querySelector(`[data-task="${CSS.escape(id)}"] .task-title>[data-action="task.menu"]`)?.click();
-  }, { signal: events.signal });
   card.addEventListener('click', event => {
     const removeButton = event.target.closest('[data-remove-image]');
     if (!removeButton) return;
@@ -3857,7 +3849,7 @@ function refreshCardImages(taskId, item, waiting = 0) {
   if (!text) return;
   text.querySelector(':scope > .task-images')?.remove();
   const strip = imagesHTML(item?.images, waiting, card.classList.contains('note-editing'));
-  const chip = text.querySelector(':scope > .reminder-chip-row');
+  const chip = text.querySelector(':scope > :is(.reminder-chip-row,.task-edit-tools)');
   if (chip) chip.insertAdjacentHTML('beforebegin', strip);
   else text.insertAdjacentHTML('beforeend', strip);
 }

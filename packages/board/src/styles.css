@@ -1725,6 +1725,8 @@ body.category-manager-open #desktop-category-manage,
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title { --task-title-buttons:1 }
+/* A card being edited hides its menu, so its fields keep the width its text has when it isn't edited. */
+.task-editing .task-title>[data-action="task.menu"] { display:none }
 .task-title>[data-action="task.menu"]::after { background:var(--hover-highlight) }
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
   --hover-highlight-opacity:1; color:var(--ink)
@@ -1794,9 +1796,7 @@ body.category-manager-open #desktop-category-manage,
   resize:none; overflow:hidden; cursor:text
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  .task-title textarea.task-inline-input {
-    padding-inline-end:max(0px,calc(var(--task-menu-inset) + var(--task-menu-size) * var(--task-title-buttons) + var(--space-1)))
-  }
+  .task-title textarea.task-inline-input { padding-inline-end:0 }
 }
 .task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
 .task-prompt-input::placeholder { opacity:0 }
@@ -3705,50 +3705,30 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-images .task-image-remove { pointer-events:auto }
 .task-draft-images:empty { display:none }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
-/* A new task, or a note being edited, on the board keeps Add image in its top corner, where a card has its menu. */
-:is(.task-draft>.task,.note-editing)>.image-field-add {
-  --task-menu-size:28px;
-  position:absolute; z-index:2;
-  inset-block-start:calc(var(--task-row-padding) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)));
-  inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px);
-  width:var(--task-menu-size); min-width:0; height:var(--task-menu-size); min-height:0; border-radius:0
+/* A task or note being edited on the board ends with a row of its tools, as icons: Add image, and for a task Add
+   reminder, whose date shows beside the bell once one is set. A task's row sits under Add subtask, a note's under its
+   text and pictures. The icons line up with the text above them, their 28px press reaching a little past it. */
+.task-edit-tools { --tool-pad:5px; display:flex; align-items:center; gap:var(--space-1); min-width:0; margin-block-start:var(--space-1) }
+.task-edit-tools>.image-field-add,.task-edit-tools .task-inline-reminder {
+  width:auto; min-width:28px; height:28px; min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
+  color:var(--task-placeholder); justify-content:center
 }
-:is(.task-draft>.task,.note-editing)>.image-field-add svg { width:18px; height:18px }
-/* A note has more room above its title than a task. */
-.task.note>.image-field-add {
-  inset-block-start:calc(var(--space-4) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)))
-}
-/* A saved note keeps its menu in the corner while it is edited, with Add image beside it, as in the note editor. */
-.note-editing:has(>.task-text>.task-title>[data-action="task.menu"])>.image-field-add {
-  inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px + var(--task-menu-size))
-}
-.task:has(>.image-field-add:not([hidden])) .task-field:has(>[name="title"]) { padding-inline-end:28px }
-/* With no reminder set, a new task offers Add reminder as a bell beside Add image instead of a row of its own, so the
-   card stays short; once a reminder is set it shows as its row, with its remove button. The bell sits in the text
-   column, which ends a list inset in from the card's edge. */
-.task-draft .task-reminder-row:not(:has(>.has-value)) { display:block; height:0 }
-.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value) {
-  --task-menu-size:28px;
-  position:absolute; z-index:2; justify-content:center; width:var(--task-menu-size); min-height:0; height:var(--task-menu-size); margin:0;
-  inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
-  inset-inline-end:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px + var(--task-menu-size) + var(--space-0-5))
-}
-.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>svg { width:18px; height:18px; margin:0 }
-.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>span { display:none }
-.task-draft>.task:has(.task-inline-reminder:not(.has-value)) .task-field:has(>[name="title"]) { padding-inline-end:58px }
-/* A task being edited does the same, its bell beside the task's menu, and the title leaves room for both. The bell
-   stays a bell while the edit folds away. */
-.task>.task-reminder-prompt:not(:has(.has-value)) .task-reminder-row { display:block; height:0 }
-.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder {
-  --task-menu-size:28px;
-  position:absolute; z-index:2; justify-content:center; width:var(--task-menu-size); min-height:0; height:var(--task-menu-size); margin:0;
-  inset-block-start:calc(var(--task-row-padding) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)));
-  inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px
-    + var(--task-menu-size) + var(--space-0-5))
-}
-.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>svg { width:18px; height:18px; margin:0 }
-.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>span { display:none }
-.task-editing:has(>.task-reminder-prompt:not(:has(.has-value))) .task-title { --task-title-buttons:2 }
+.task-edit-tools>.image-field-add { margin-inline-start:calc(-1 * var(--tool-pad)) }
+.task-edit-tools>.image-field-add[hidden] { display:none }
+.task-edit-tools>.image-field-add[hidden]+.task-reminder-row { margin-inline-start:calc(-1 * var(--tool-pad)) }
+.mouse-hover .task-edit-tools>.image-field-add:hover { color:var(--ink) }
+.task-edit-tools :is(.image-field-add,.task-inline-reminder)>svg { width:18px; height:18px; margin:0 }
+.task-edit-tools .task-reminder-row { min-width:0 }
+.task-edit-tools .task-inline-reminder { gap:var(--space-1-5) }
+.task-edit-tools .task-inline-reminder:not(.has-value)>span { display:none }
+.task-edit-tools .task-inline-reminder.has-value { color:var(--task-detail-ink); font-size:var(--text-sm) }
+.task-edit-tools .task-inline-reminder.is-overdue { color:var(--task-title-error) }
+.task-edit-tools .task-inline-reminder-clear { margin-block-start:0; margin-inline-start:0 }
+/* In a task's own card the row starts under the check, so it steps in to the text. */
+.task>.task-reminder-prompt .task-edit-tools { padding-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap)) }
+/* Under Add subtask it ends the panel the task and its subtasks make, in line with the task's text. */
+.task-inline-subtasks .task-reminder-prompt { grid-template-rows:1fr; opacity:1; visibility:visible }
+.task-subtask-editor .task-edit-tools { padding-block-end:var(--task-row-padding) }
 
 .image-field { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); margin-block:var(--space-2) }
 .image-field-images { display:flex; flex-wrap:wrap; gap:var(--space-2) }

@@ -1,6 +1,8 @@
 import { isAndroid } from './platform.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { compactDialogHTML } from './view.js';
+import { changes } from './changelog.js';
+import { changesHTML } from './whats-new.js';
 
 export function aboutHTML(dialogOptions) {
   const version = document.querySelector('meta[name="noticas-version"]').content;
@@ -16,6 +18,10 @@ export function aboutHTML(dialogOptions) {
     <div><dt>${t.sourceCode}</dt><dd>
       <a href="https://github.com/eliaspoveda/noticas"${newTab}>${t.sourceCodeLink}</a>
     </dd></div>
-  </dl>`;
+  </dl>${changes.length ? `
+  <section class="about-changes" aria-labelledby="about-changes-title">
+    <h3 id="about-changes-title">${t.whatsNew}</h3>
+    ${changesHTML(changes)}
+  </section>` : ''}`;
   return compactDialogHTML(t.aboutNoticas, details, null, dialogOptions);
 }

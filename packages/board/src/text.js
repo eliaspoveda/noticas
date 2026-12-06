@@ -118,6 +118,8 @@ export const copy = {
   reloadToUpdate: 'Reload this page to update.',
   releaseReady: 'A new version of Noticas is ready.', reload: 'Reload', dismissRelease: 'Dismiss new version notice',
   releaseDismissed: 'Dismissed. The new version opens the next time you open Noticas.',
+  whatsNew: "What's new", whatsNewNotice: 'Noticas has been updated.', whatsNewTag: 'New',
+  dismissWhatsNew: "Dismiss what's new notice", whatsNewDismissed: "Dismissed. What's new is in Settings, About.",
   syncPausedReload: 'Sync is paused: another device saved your workspace with a newer Noticas. Reload to update. Your changes here are kept.',
   syncPausedWaiting: 'Sync is paused: another device saved your workspace with a newer Noticas. It resumes once that version reaches this browser; your changes stay on this device until then.',
   saveBeforeReload: 'Couldn’t save your latest change, so Noticas didn’t reload. Try again in a moment.',

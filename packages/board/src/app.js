@@ -68,6 +68,8 @@ import {
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
+import { changes } from './changelog.js';
+import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -655,6 +657,7 @@ function refreshStatus() {
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
   refreshShareInvite();
   refreshReleaseNotice();
+  refreshWhatsNewNotice();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
   // become the plain empty-list line, which only phones show.
@@ -697,6 +700,31 @@ function dismissReleaseNotice() {
   announce(t.releaseDismissed);
 }
 onRelease(refreshStatus);
+// After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
+let freshChanges = unseenChanges();
+const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice();
+function refreshWhatsNewNotice() {
+  noticesChanged();
+  const notice = app.querySelector('#whats-new-notice');
+  const show = showingWhatsNewNotice();
+  if (notice && notice.hidden === show) notice.hidden = !show;
+}
+// Seen once offered and opened or dismissed, or once About has listed them.
+function seeChanges() {
+  if (!freshChanges.length) return;
+  const focused = app.querySelector('#whats-new-notice')?.contains(document.activeElement);
+  markChangesSeen();
+  freshChanges = [];
+  refreshWhatsNewNotice();
+  refreshNotificationPrompt();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
+}
+function showWhatsNew(opener) {
+  const fresh = freshChanges;
+  seeChanges();
+  openDialog(compactDialogHTML(t.whatsNew, changesHTML(changes, { fresh, newLabel: t.whatsNewTag }), null, { headerClose: true }), opener);
+  dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+}
 // Reloading opens the newer release. Open edits are saved first, and a change this tab couldn't save keeps it here.
 function reloadForRelease() {
   const saved = saveOpenEdits();
@@ -713,7 +741,7 @@ function refreshNotificationPrompt() {
   noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice() && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -4537,6 +4565,7 @@ document.addEventListener('click', event => {
     case 'trash.purge': confirmPurge(id); break;
     case 'trash.purgeAll': confirmPurge(); break;
     case 'settings.about':
+      seeChanges();
       openSettingsPanel(action, aboutHTML({ headerBack: true }));
       focusSettingsRow();
       break;
@@ -4551,6 +4580,11 @@ document.addEventListener('click', event => {
       break;
     case 'release.reload': reloadForRelease(); break;
     case 'release.dismiss': dismissReleaseNotice(); break;
+    case 'whatsNew.open': showWhatsNew(target); break;
+    case 'whatsNew.dismiss':
+      seeChanges();
+      announce(t.whatsNewDismissed);
+      break;
     case 'notificationPrompt.dismiss':
       hideNotificationPrompt();
       announce('Dismissed. Noticas asks again when you set a reminder in this browser.');

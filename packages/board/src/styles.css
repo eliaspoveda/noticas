@@ -2450,6 +2450,12 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dt { color:var(--muted); font-size:var(--text-sm) }
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
+.about-changes { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line) }
+.about-changes>h3 { margin:0 0 var(--space-3); font-size:var(--text-lg); font-weight:700 }
+.whats-new-list { display:grid; gap:var(--space-4); margin:0; padding:0; list-style:none; line-height:1.45 }
+.whats-new-list h3 { margin:0 0 var(--space-1); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
+.whats-new-list ul { display:grid; gap:var(--space-2); margin:0; padding-inline-start:var(--space-4) }
+.whats-new-tag { color:var(--accent); font-size:var(--text-sm); font-weight:600 }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
 .settings-value[data-nearly-full] { color:var(--danger) }
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
@@ -2644,27 +2650,27 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .storage-warning button[hidden] { display:none }
 /* Floating notices fit their message, so the action sits right after the text; long messages wrap within the corner's
    width, with room above and below each line. A hairline keeps them apart from the tasks they float over. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite):not([hidden]) {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite):not([hidden]) {
   display:flex; align-items:center; gap:var(--space-1) var(--space-3); box-sizing:border-box; max-inline-size:100%;
   padding-inline:var(--space-3) var(--space-1-5); border-radius:0;
   outline:1px solid var(--panel-line); outline-offset:-1px; font-size:var(--text-sm); line-height:1.4
 }
-:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
 #sync-notice:not([hidden]) { background:var(--warning); color:var(--warning-ink) }
 /* A notice without an action keeps the same room on both sides of its text. */
 #sync-notice:not(:has(>button:not([hidden]))) { padding-inline-end:var(--space-3) }
 #sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted) }
-:is(#recovery-reminder,#notification-prompt,#release-notice,#share-invite):not([hidden]) { padding-inline-end:0; background:var(--hover); color:var(--ink) }
+:is(#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite):not([hidden]) { padding-inline-end:0; background:var(--hover); color:var(--ink) }
 /* Banner actions are small outlined pills, like secondary buttons. */
-:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>button:not(.icon-button) {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>button:not(.icon-button) {
   min-height:32px; margin-block:var(--space-1-5); padding:var(--space-1) var(--space-3-5); flex-shrink:0; border-radius:0;
   border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
   color:inherit; font-weight:600; white-space:nowrap
 }
-:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>button:not(.icon-button):hover {
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>button:not(.icon-button):hover {
   background:color-mix(in srgb, currentColor 10%, transparent)
 }
-:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>.icon-button { flex-shrink:0; align-self:stretch }
+:is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>.icon-button { flex-shrink:0; align-self:stretch }
 #sync-notice button[hidden] { display:none }
 /* An invite to a shared list floats on its own at the top of the board, ringed in the accent like a raised panel, so it
    is not missed among the lists or behind another notice. It stays until it is accepted or declined. */
@@ -2889,16 +2895,16 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .storage-warning.can-reload>.primary-button { grid-column:1 / -1; margin-block-start:var(--space-1) }
   /* A phone notice spans the screen's width: the message first, its action below where the thumb finds it, and the
      dismiss button beside the message. */
-  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite):not([hidden]) {
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite):not([hidden]) {
     display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:var(--space-1);
     padding-inline:var(--space-4) 0; font-size:var(--text-md)
   }
-  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>span { grid-column:1; padding-block:var(--space-3) }
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>span { grid-column:1; padding-block:var(--space-3) }
   #sync-notice>span { grid-column:1 / -1; padding-inline-end:var(--space-4) }
-  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>button:not(.icon-button) {
+  :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>button:not(.icon-button) {
     grid-column:1; justify-self:start; min-height:40px; margin-block:0 var(--space-4)
   }
-  :is(#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
+  :is(#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
   /* On phones the invite spans the board below the list tabs, its two answers side by side. */
   #share-invite:not([hidden]) {
     left:var(--board-gutter); right:var(--board-gutter); translate:none; inline-size:auto; max-inline-size:none;

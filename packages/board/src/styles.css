@@ -3064,7 +3064,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   font-size:var(--text-sm); line-height:18px; position:relative; z-index:2; cursor:pointer
 }
 .reminder-chip svg { width:15px; height:15px }
-.reminder-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.reminder-chip span {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  text-decoration:underline transparent; text-decoration-thickness:1px; text-underline-offset:3px;
+  transition:text-decoration-color var(--duration-fast) ease
+}
+/* A hovered reminder is underlined rather than lit: a filled box would run up into the title line above it. */
+:where(.mouse-hover) .reminder-chip:hover { --hover-highlight-opacity:0 }
+:where(.mouse-hover) .reminder-chip:hover span { text-decoration-color:currentColor }
 .reminder-chip.is-overdue { color:var(--task-title-error) }
 .task.completed .reminder-chip { color:var(--subtle) }
 /* The chip and its remove button share a row; the X takes the chip's colour. */
@@ -3709,6 +3716,31 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px + var(--task-menu-size))
 }
 .task:has(>.image-field-add:not([hidden])) .task-field:has(>[name="title"]) { padding-inline-end:28px }
+/* With no reminder set, a new task offers Add reminder as a bell beside Add image instead of a row of its own, so the
+   card stays short; once a reminder is set it shows as its row, with its remove button. The bell sits in the text
+   column, which ends a list inset in from the card's edge. */
+.task-draft .task-reminder-row:not(:has(>.has-value)) { display:block; height:0 }
+.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value) {
+  --task-menu-size:28px;
+  position:absolute; z-index:2; justify-content:center; width:var(--task-menu-size); min-height:0; height:var(--task-menu-size); margin:0;
+  inset-block-start:max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2));
+  inset-inline-end:calc((var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px + var(--task-menu-size) + var(--space-0-5))
+}
+.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>svg { width:18px; height:18px; margin:0 }
+.task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>span { display:none }
+.task-draft>.task:has(.task-inline-reminder:not(.has-value)) .task-field:has(>[name="title"]) { padding-inline-end:58px }
+/* A task being edited does the same, its bell beside the task's menu, and the title leaves room for both. */
+.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-reminder-row { display:block; height:0 }
+.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder {
+  --task-menu-size:28px;
+  position:absolute; z-index:2; justify-content:center; width:var(--task-menu-size); min-height:0; height:var(--task-menu-size); margin:0;
+  inset-block-start:calc(var(--task-row-padding) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)));
+  inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px
+    + var(--task-menu-size) + var(--space-0-5))
+}
+.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>svg { width:18px; height:18px; margin:0 }
+.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>span { display:none }
+.task-editing:has(>.task-reminder-prompt:not(:has(.has-value))) .task-title { --task-title-buttons:2 }
 
 .image-field { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); margin-block:var(--space-2) }
 .image-field-images { display:flex; flex-wrap:wrap; gap:var(--space-2) }

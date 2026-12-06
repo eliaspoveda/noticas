@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createAccountCredentials } from '../../../packages/board/src/account-keys.js';
-import { parseBackup } from '../../../packages/core/src/core.js';
+import { createBackupFile, newImage, parseBackup } from '../../../packages/core/src/core.js';
 import { lockFolder } from '../src/files.js';
 import { main } from '../src/run.js';
 
@@ -16,7 +16,7 @@ const password = 'a long enough password';
 async function server() {
   const credentials = await createAccountCredentials(email, password);
   const user = { id: '223db623-5da8-4fa6-ad77-7e98cbc98e07', email, user_metadata: credentials.data };
-  const cloud = { row: null, offline: false, schedules: [], beforeUpdate: null };
+  const cloud = { row: null, offline: false, schedules: [], beforeUpdate: null, files: new Map() };
   const reach = () => { if (cloud.offline) throw new TypeError('fetch failed'); };
 
   function query(operation, values) {
@@ -58,6 +58,22 @@ async function server() {
       async signOut() { await storage.removeItem('session'); return { error: null }; },
     },
     from: () => ({ select: () => query('select'), insert: values => query('insert', values), update: values => query('update', values) }),
+    // The image bucket: encrypted files by path.
+    storage: {
+      from: () => ({
+        async upload(path, blob) { reach(); cloud.files.set(path, new Uint8Array(await blob.arrayBuffer())); return { error: null }; },
+        async download(path) {
+          reach();
+          const file = cloud.files.get(path);
+          return file ? { data: new Blob([file]), error: null } : { data: null, error: { statusCode: '404', message: 'Object not found' } };
+        },
+        async list(folder) {
+          reach();
+          const names = [...cloud.files.keys()].filter(path => path.startsWith(`${folder}/`)).map(path => path.slice(folder.length + 1));
+          return { data: names.map(name => ({ name, created_at: new Date().toISOString() })), error: null };
+        },
+      }),
+    },
     async rpc(name, parameters) {
       reach();
       cloud.schedules.push({ name, ...parameters });
@@ -271,6 +287,56 @@ test('a second command waits for the first, and a lock left by a stopped command
   (await lockFolder(folder, { patience: 300 }))();
 });
 
+// Gives a task two pictures the way a device would: through a backup restored with them.
+async function addPictures(t, computer, taskId, pictures) {
+  const json = join(computer.folder, 'plain.json');
+  await computer.run(['backup', json]);
+  const workspace = parseBackup(readFileSync(json, 'utf8'));
+  const task = workspace.categories.flatMap(category => category.lists).flatMap(list => list.tasks).find(entry => entry.id.startsWith(taskId));
+  task.images = pictures.map(() => newImage(640, 480));
+  const bytes = new Map(task.images.map((image, index) => [image.id, pictures[index]]));
+  const zip = join(computer.folder, 'with-images.zip');
+  writeFileSync(zip, (await createBackupFile(workspace, async image => bytes.get(image.id))).bytes);
+  assert.equal((await computer.run(['backup', 'restore', zip])).code, 0);
+  return task.images;
+}
+
+test('the images of a task are listed with it and saved as files', async t => {
+  const cloud = await server();
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const task = (await computer.run(['task', 'add', list, 'See the screenshots'])).json.id;
+  const pictures = [new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]), new Uint8Array([0xff, 0xd8, 0xff, 4, 5, 6])];
+  const images = await addPictures(t, computer, task, pictures);
+
+  // Among other items a task says how many images it has; on its own it lists them.
+  assert.equal((await computer.run(['show', list])).json.tasks[0].images, 2);
+  const shown = (await computer.run(['show', task])).json;
+  assert.deepEqual(shown.images, images.map(image => ({ id: image.id.slice(0, 8), width: 640, height: 480 })));
+
+  const out = join(computer.folder, 'pictures');
+  const saved = (await computer.run(['image', task, '--out', out])).json.saved;
+  assert.equal(saved.length, 2);
+  assert.deepEqual(new Uint8Array(readFileSync(saved[1].file)), pictures[1]);
+  assert.equal(statSync(saved[0].file).mode & 0o077, 0);
+  // One image by its ID; without --out, a new folder of its own.
+  const one = (await computer.run(['image', task, shown.images[0].id])).json.saved;
+  t.after(() => rmSync(join(one[0].file, '..'), { recursive: true, force: true }));
+  assert.deepEqual(new Uint8Array(readFileSync(one[0].file)), pictures[0]);
+
+  // An image the server doesn't have yet is reported, not an error.
+  cloud.files.delete([...cloud.files.keys()].find(path => path.endsWith(images[1].id)));
+  const partial = (await computer.run(['image', task, '--out', out])).json;
+  assert.equal(partial.saved.length, 1);
+  assert.equal(partial.missing, 1);
+
+  assert.match((await computer.run(['image', list])).err, /No task or note/);
+  assert.match((await computer.run(['image', (await computer.run(['task', 'add', list, 'Plain'])).json.id])).err, /has no images/);
+  cloud.offline = true;
+  assert.match((await computer.run(['image', task])).err, /could not be reached/);
+});
+
 // Talks to `noticas mcp` the way an AI app does: one JSON-RPC message per line, answers read back in order.
 async function mcp(computer, messages) {
   const { out } = await computer.run(['mcp'], messages.map(message => `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`).join(''));
@@ -309,6 +375,31 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.deepEqual(told(after).tasks.map(task => task.title), ['Parent']);
   // The change is in the cloud, as one made from the terminal is.
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Parent']);
+});
+
+test('an AI app sees the images of a task or note it shows on its own', async t => {
+  const cloud = await server();
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const task = (await computer.run(['task', 'add', list, 'This banner'])).json.id;
+  const picture = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
+  await addPictures(t, computer, task, [picture]);
+
+  const [item, inList] = await mcp(computer, [call(1, 'show', { id: task }), call(2, 'show', { id: list })]);
+  assert.equal(item.result.content.length, 2);
+  assert.deepEqual(item.result.content[1], { type: 'image', data: Buffer.from(picture).toString('base64'), mimeType: 'image/jpeg' });
+  assert.equal(told(item).images.length, 1);
+  // A list is shown without pictures.
+  assert.equal(inList.result.content.length, 1);
+  assert.equal(told(inList).tasks[0].images, 1);
+
+  // Offline, the item is still shown, and says why its pictures aren't there.
+  cloud.offline = true;
+  const [offline] = await mcp(computer, [call(1, 'show', { id: task })]);
+  assert.equal(offline.result.isError, false);
+  assert.equal(offline.result.content.length, 1);
+  assert.match(offline.result.content[0].text, /"note": "Noticas could not be reached\. The images are kept on the server\."/);
 });
 
 test('an AI app is told plainly about what it cannot do', async t => {

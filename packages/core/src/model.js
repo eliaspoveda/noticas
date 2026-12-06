@@ -888,6 +888,10 @@ export function validateState(s) {
     && typeof c.shared.owner === 'string' && uuidPattern.test(c.shared.owner) && isAccountPublicKey(c.shared.signingKey)
     && Number.isSafeInteger(c.shared.epoch) && c.shared.epoch >= 1 && c.shared.epoch <= MAX_LIST_EPOCH
     && (c.shared.members === undefined || Array.isArray(c.shared.members))
+    // The owner before this one, for a list that changed hands, and the epoch at which it did.
+    && (c.shared.handedOver === undefined || (!!c.shared.handedOver && typeof c.shared.handedOver === 'object'
+      && typeof c.shared.handedOver.owner === 'string' && uuidPattern.test(c.shared.handedOver.owner) && isAccountPublicKey(c.shared.handedOver.signingKey)
+      && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
   const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'))

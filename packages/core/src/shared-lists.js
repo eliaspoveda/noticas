@@ -10,7 +10,7 @@
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
 import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
-import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from './shared-list-crypto.js';
+import { decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
 import { accountName, isAccountPublicKey } from './workspace-crypto.js';
 import { serializeBackup } from './workspace-backup.js';
@@ -19,7 +19,7 @@ import { parseBackup } from './storage.js';
 /**
  * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
  * 'list-limit', 'not-owner', 'no-account', 'already', 'full', 'invite-limit', 'key-changed', 'joined-limit',
- * 'category-full', 'closed', 'not-saved' and 'failed'.
+ * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed' and 'failed'.
  */
 export class SharedListError extends Error {
   /** @param {string} code @param {any} [cause] */
@@ -30,7 +30,7 @@ export class SharedListError extends Error {
     this.cause = cause;
   }
 }
-const refusals = { NL001: 'list-limit', NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', 23505: 'already', 42501: 'not-owner' };
+const refusals = { NL001: 'list-limit', NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', NS001: 'not-now', NS003: 'heir-changed', 23505: 'already', 42501: 'not-owner' };
 // A refusal from the server has a code; anything else is a request that didn't get through.
 const sharedListError = error => error instanceof SharedListError ? error
   : new SharedListError(error?.code ? refusals[error.code] ?? 'failed' : 'offline', error);
@@ -165,8 +165,8 @@ function takenBack(workspace, sharedId, content, at, deletions = true) {
   if (!category) return workspace;
   const pointer = category.lists.find(peer => peer.sharedId === sharedId);
   const { list, renamed } = listOfOwn(workspace, pointer, content);
-  const { owner, signingKey, epoch } = pointer.shared;
-  const next = changeList(workspace, sharedId, () => ({ ...list, sharing: { id: sharedId, shared: { owner, signingKey, epoch }, hold: true, at } }));
+  const { owner, signingKey, epoch, handedOver } = pointer.shared;
+  const next = changeList(workspace, sharedId, () => ({ ...list, sharing: { id: sharedId, shared: { owner, signingKey, epoch, ...(handedOver ? { handedOver } : {}) }, hold: true, at } }));
   const taken = idsIn(workspace, pointer);
   for (const item of list.tasks) taken.add(item.id);
   const own = ({ at: stamp, ...item }) => item;
@@ -326,6 +326,11 @@ export function createSharedLists({
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
   const floors = new Map();
+  /**
+   * The owner a list was handed to, as this device followed it, with the people the handover names, until the
+   * pointer says so. @type {Map<string, { pin: any, members: any[] }>}
+   */
+  const repinned = new Map();
   /** Lists being set up, which have no pointer in the workspace yet. */
   const held = new Set();
   /** Lists whose pointer is on its way in a workspace that is being merged. */
@@ -366,7 +371,65 @@ export function createSharedLists({
     const holder = holderOf(sync.workspace, sharedId);
     if (!holder) return null;
     const pinned = pinnedOf(holder);
-    return { owner: pinned.owner, signingKey: pinned.signingKey, epoch: Math.max(pinned.epoch, floors.get(sharedId) ?? 1) };
+    // An owner this device followed the list to stands from that moment, also while the workspace can't be saved.
+    const followed = repinned.get(sharedId)?.pin;
+    const from = followed && followed.handedOver.epoch > (pinned.handedOver?.epoch ?? 0) ? followed : pinned;
+    return {
+      owner: from.owner, signingKey: from.signingKey, epoch: Math.max(pinned.epoch, from.epoch, floors.get(sharedId) ?? 1),
+      ...(from.handedOver ? { handedOver: from.handedOver } : {}),
+    };
+  }
+
+  // A list that was handed to this account is its own at once, but the key it holds is still the one it was given
+  // as someone the list was shared with, which it can't give to anyone. Until one of its devices has changed the
+  // key, nobody is added to the list.
+  const takingOver = sharedId => {
+    const pin = pins(sharedId);
+    return Boolean(pin?.handedOver && pin.owner === owner && pin.epoch <= pin.handedOver.epoch);
+  };
+
+  /**
+   * Pins the owner a list was handed to, once the container has followed the handovers to them. For everyone
+   * else on the list only who shared it changes. For the new owner the pointer takes the record of the people on
+   * the list from the handover, and the person is told that the list is theirs: their devices change its key and
+   * carry on with its invites from here.
+   */
+  function repin(sharedId, pin, members) {
+    repinned.set(sharedId, { pin, members });
+    const entry = lists.get(sharedId);
+    if (entry) entry.own = pin.owner === owner;
+    savePin(sharedId);
+  }
+  // Tried again with every look at the server until the workspace takes it.
+  function savePin(sharedId) {
+    const waiting = repinned.get(sharedId);
+    const before = pointerOf(sync.workspace, sharedId);
+    if (!waiting || !before) return;
+    const { pin, members } = waiting;
+    const done = shared => (shared.handedOver?.epoch ?? 0) >= pin.handedOver.epoch;
+    if (!done(before.shared)) {
+      const mine = pin.owner === owner;
+      const heir = members.find(member => member.id === pin.owner);
+      const saved = edit(workspace => changeList(workspace, sharedId, list => {
+        if (done(list.shared)) return list;
+        const { members: _, email: __, ...pinned } = list.shared;
+        return {
+          ...list,
+          shared: {
+            ...pinned, owner: pin.owner, signingKey: pin.signingKey, epoch: Math.max(pinned.epoch, pin.epoch), handedOver: pin.handedOver,
+            ...(mine ? { members: members.filter(member => member.id !== owner) } : heir?.email ? { email: heir.email } : {}),
+          },
+        };
+      }));
+      if (!saved) return;
+      if (mine) {
+        say({ kind: 'owned', sharedId, name: lists.get(sharedId)?.container.content?.name ?? before.name ?? '', from: before.shared.email ?? '' });
+        // The key is changed as soon as the list has been read.
+        queueMicrotask(() => sync.wake());
+      }
+      tell();
+    }
+    repinned.delete(sharedId);
   }
 
   /** Changes the workspace from here, not from the app's board. Returns whether it was saved. */
@@ -420,8 +483,10 @@ export function createSharedLists({
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       pins: () => pins(sharedId),
+      repin: (pin, members) => repin(sharedId, pin, members),
       heads: async context => {
         const rows = await heads(context, entry, sharedId);
+        savePin(sharedId);
         // The server marks a list whose key someone who has gone still holds; the owner's devices change it.
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
         queueMicrotask(() => { considerRotation(sharedId); considerInvites(sharedId); });
@@ -462,6 +527,7 @@ export function createSharedLists({
     if (!entry) return;
     lists.delete(sharedId);
     floors.delete(sharedId);
+    repinned.delete(sharedId);
     sync.detach(sharedId);
     if (forget) void drop(sharedId, entry);
   }
@@ -1241,6 +1307,9 @@ export function createSharedLists({
    */
   async function invite(sharedId, email, role = 'editor', before) {
     const holder = owned(sharedId);
+    // Said before the server is asked anything: an invite that fails further down is cancelled, and the invites
+    // that came with a list wait for its new key instead.
+    if (takingOver(sharedId)) throw new SharedListError('not-ready');
     const address = String(email).trim().toLowerCase();
     const record = pinnedOf(holder).members ?? [];
     let found;
@@ -1401,7 +1470,7 @@ export function createSharedLists({
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!rotates || stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId)) return;
     if (!(pointer.shared.members ?? []).some(member => member.pending && !member.removing)) return;
-    if (now() - (entry.asked ?? -Infinity) < ASK_AGAIN) return;
+    if (takingOver(sharedId) || now() - (entry.asked ?? -Infinity) < ASK_AGAIN) return;
     entry.asked = now();
     void settleInvites(sharedId);
   }
@@ -1469,7 +1538,10 @@ export function createSharedLists({
       if (!entry) throw new SharedListError('missing');
       const { container } = entry;
       const granted = await container.grant({ round: {} });
-      if (granted?.role !== 'owner') throw new SharedListError('not-owner');
+      // A list that was handed to this account has its first change of key made with the key the account was
+      // given as someone on the list: the new key is its own to give out.
+      const handed = pins(sharedId)?.handedOver;
+      if (granted?.role !== 'owner' && !(granted && handed?.epoch === granted.epoch)) throw new SharedListError('not-owner');
       const [rows, invited, keys] = await Promise.all([
         ask(client.from('noticas_list_members').select('user_id').eq('list_id', sharedId)),
         ask(client.from('noticas_list_invites').select('email,accepted_by').eq('list_id', sharedId)),
@@ -1681,6 +1753,80 @@ export function createSharedLists({
   }
 
   /**
+   * Who a list this account owns would pass to if its owner deleted it for themself alone: the person who has
+   * been on it longest among those who can take it, as the server works out, and only someone the owner's record
+   * knows. Null when nobody can take it now: nobody else has accepted the list and can edit it, or everyone who
+   * has is at the limit on shared lists or has no room for the list's pictures.
+   * @returns {Promise<{ id: string, email: string, name: string, signingKey: string } | null>}
+   */
+  async function heir(sharedId) {
+    const pointer = owned(sharedId);
+    if (!isSharedList(pointer)) return null;
+    const [[found] = [], called] = await Promise.all([
+      ask(client.rpc('noticas_list_heir', { p_list_id: sharedId })).then(rows => rows ?? []), names(sharedId),
+    ]);
+    if (!found?.user_id || !isAccountPublicKey(found.signing_key)) return null;
+    const member = (pinnedOf(owned(sharedId)).members ?? []).find(each => each.id === found.user_id && !each.pending && !each.removing);
+    return member ? { id: member.id, email: member.email, name: called.get(member.id) ?? '', signingKey: found.signing_key } : null;
+  }
+
+  /**
+   * Deletes a shared list this account owns for the owner alone: the list passes to `heirId`, who `heir` named,
+   * and goes from the board on all the owner's devices, where nothing of it is kept; everyone else keeps it.
+   * What this device changed and had not sent goes to the list first, and a change of key that was due is made
+   * first, since a list changes hands at rest. The owner's device signs the handover, which names the new owner,
+   * the key they sign with as the server gives it now, trusted this once as a public key is when someone is
+   * invited, and the people on the list from the owner's record. Everyone's devices check it against the owner
+   * they have pinned. Throws 'no-heir' when nobody can take the list, 'heir-changed' when it would now pass to
+   * someone other than `heirId`, and 'not-now' when the list could not be brought to rest.
+   */
+  async function handOver(sharedId, heirId) {
+    const pointer = owned(sharedId);
+    if (!isSharedList(pointer)) throw new SharedListError('missing');
+    const entry = lists.get(sharedId);
+    if (!entry) throw new SharedListError('missing');
+    held.add(sharedId);
+    try {
+      const { container } = entry;
+      for (let attempt = 0; ; attempt++) {
+        for (let round = 0; round < 3 && (!round || container.hasPendingChanges); round++) await container.check({ round: {} });
+        if (entry.due || takingOver(sharedId) || (pinnedOf(owned(sharedId)).members ?? []).some(member => member.removing)) {
+          await rotating.get(sharedId)?.catch(() => {});
+          if (!await rotate(sharedId)) throw new SharedListError('not-now');
+          // The list is read back under its new key.
+          await container.check({ round: {} });
+        }
+        const next = await heir(sharedId);
+        if (!next) throw new SharedListError('no-heir');
+        if (next.id !== heirId) throw new SharedListError('heir-changed');
+        let granted, handover;
+        try {
+          const keys = await accountKeys();
+          granted = await container.grant({ round: {} });
+          if (granted?.role !== 'owner' || container.hasPendingChanges) throw new SharedListError('not-now');
+          handover = await makeListHandover({
+            signingKey: keys.signingKey, listId: sharedId, epoch: granted.epoch, fromOwner: owner, toOwner: next.id, toSigningKey: next.signingKey,
+            members: pinnedOf(owned(sharedId)).members ?? [],
+          });
+        } catch (error) { throw sharedListError(error); }
+        const { error } = await client.rpc('noticas_hand_over_list', {
+          p_list_id: sharedId, p_to: next.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
+        }).then(answer => answer, failure => ({ error: failure }));
+        if (!error) break;
+        // Someone left or was added, or the key changed, while this was being put together: once more from the top.
+        if (error.code !== 'NS001' || attempt >= 2) throw sharedListError(error);
+      }
+      // The person chose to let go of it: no copy is made, and no notice follows.
+      entry.kept = true;
+      if (!edit(workspace => changeList(workspace, sharedId, () => null))) throw new SharedListError('not-saved');
+    } finally {
+      held.delete(sharedId);
+      track(sync.workspace);
+      tell();
+    }
+  }
+
+  /**
    * The lists others have shared with this account that it has not answered. Each is opened with its grant to
    * name it; what will be pinned for it is what the server names now, trusted this first time.
    */
@@ -1826,6 +1972,7 @@ export function createSharedLists({
 
   return {
     board, peek, save, carry, pins, beforeMerge, share, invite, people, names, invites, accept, decline, deleteForEveryone, remove, leave, rotate, takeBack,
+    heir, handOver,
     canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,

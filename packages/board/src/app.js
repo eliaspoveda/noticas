@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { clashReviewHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
+import { clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -2026,16 +2026,17 @@ function showMenu(kind, id, trigger, point) {
     // keeps that behind its pencil, which shows only on hover.
     const manage = kind === 'category' ? button('category.manage', t.manageCategories, null, '',
       'role="menuitem" aria-haspopup="dialog"') : '';
-    // A shared list is not one person's to delete or to turn into another kind: its owner deletes it for everyone
-    // from the Share page, and only they delete its completed tasks for good. Someone it was shared with deletes
-    // it for themself alone, which takes them off the list.
+    // A shared list is not one person's to turn into another kind, and only its owner deletes its completed tasks
+    // for good. Someone it was shared with deletes it for themself alone, which takes them off the list. Its
+    // owner is asked which: for themself, which passes the list to someone else on it, or for everyone, which
+    // the Share page offers too.
     const sharedList = isSharedList(list);
     const ownsList = !sharedList || list.shared.owner === account.id;
     const deleteCompleted = list && !isNotesList(list) && ownsList && !list.unavailable
       ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
         `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
-      : !ownsList && shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
+      : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
       + manage
       + (list && shared && sharingEnabled() && !list.unavailable
@@ -4891,7 +4892,9 @@ function sharedListNotice(notice) {
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name)
     // A list this person said yes to before it could be named has reached their board.
-    : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name) : '';
+    : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name)
+    // The person who shared a list deleted it for themself, and it passed to this person.
+    : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
   toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
@@ -5213,27 +5216,7 @@ function showShare(listId) {
     }
     void loadPeople();
   }
-  function confirmDelete() {
-    const shown = find() ?? list;
-    openDialog(shareDeleteHTML(shown), returnTo);
-    const confirm = dialog.querySelector('#confirm-share-delete');
-    confirm.onclick = async () => {
-      if (confirm.disabled) return;
-      confirm.disabled = true;
-      try {
-        // The list goes to this person's Recently deleted, unless this device couldn't read it.
-        const message = await shared.deleteForEveryone(sharedId) ? t.sharedDeletedKept : t.sharedDeleted;
-        closeDialog(true);
-        toasts.show({ message, timed: true, wrap: true });
-        announce(message);
-      } catch (error) {
-        confirm.disabled = false;
-        const alert = dialog.querySelector('[role="alert"]');
-        alert.hidden = false;
-        alert.textContent = sharingError(error);
-      }
-    };
-  }
+  const confirmDelete = () => confirmDeleteForEveryone(find() ?? list, sharedId, returnTo);
   draw();
   void loadPeople();
   // A list that is someone else's says who shared it by name too, once the server has told it.
@@ -5246,10 +5229,77 @@ function showShare(listId) {
     });
   }
 }
+// Asks before a shared list this person owns is deleted for everyone on it.
+function confirmDeleteForEveryone(list, sharedId, returnTo) {
+  openDialog(shareDeleteHTML(list), returnTo);
+  const confirm = dialog.querySelector('#confirm-share-delete');
+  confirm.onclick = async () => {
+    if (confirm.disabled) return;
+    confirm.disabled = true;
+    try {
+      // The list goes to this person's Recently deleted, unless this device couldn't read it.
+      const message = await shared.deleteForEveryone(sharedId) ? t.sharedDeletedKept : t.sharedDeleted;
+      closeDialog(true);
+      toasts.show({ message, timed: true, wrap: true });
+      announce(message);
+    } catch (error) {
+      confirm.disabled = false;
+      const alert = dialog.querySelector('[role="alert"]');
+      alert.hidden = false;
+      alert.textContent = sharingError(error);
+    }
+  };
+}
+// Deletes a shared list its owner no longer wants. They choose: for themself alone, and the list passes to the
+// person who has been on it longest and can take it, named here before they decide; or for everyone. When
+// nobody can take the list, only the second is offered.
+function confirmDeleteOwnedList(list) {
+  const { sharedId } = list;
+  const returnTo = menu?.trigger;
+  /** Who the list would pass to: undefined until the server has said, null when nobody can take it. */
+  let heir;
+  const here = () => dialog.open && Boolean(dialog.querySelector('#list-delete-everyone'));
+  function draw(error = '') {
+    openDialog(listDeleteOwnedHTML(list, heir, error), returnTo);
+    dialog.querySelector('#list-delete-everyone').onclick = () => confirmDeleteForEveryone(list, sharedId, returnTo);
+    const confirm = dialog.querySelector('#confirm-list-hand-over');
+    if (confirm) confirm.onclick = async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      const to = heir;
+      try {
+        await shared.handOver(sharedId, to.id);
+        const message = p.sharedHandedOver(to.name || to.email);
+        closeDialog(true);
+        toasts.show({ message, wrap: true, timed: true });
+        announce(message);
+      } catch (error) {
+        if (!here()) return;
+        // Someone else may be the one to take the list by now, or nobody: the screen says who before it is tried again.
+        if (['heir-changed', 'no-heir'].includes(error?.code)) return void load(sharingError(error));
+        confirm.disabled = false;
+        const alert = dialog.querySelector('[role="alert"]');
+        alert.hidden = false;
+        alert.textContent = sharingError(error);
+      }
+    };
+  }
+  async function load(error = '') {
+    let failure = error;
+    try { heir = await shared.heir(sharedId); } catch (problem) {
+      heir = undefined;
+      failure = sharingError(problem);
+    }
+    if (here()) draw(failure);
+  }
+  draw();
+  void load();
+}
 // Deletes a list someone else shared with this person, for them alone: they leave it, and everyone else keeps it.
 function confirmLeaveList(listId) {
   const list = state.categories.flatMap(category => category.lists).find(each => each.id === listId);
   if (!list?.sharedId || !shared) return;
+  if (list.shared?.owner === account.id) return confirmDeleteOwnedList(list);
   const returnTo = menu?.trigger;
   openDialog(listLeaveHTML(list), returnTo);
   const confirm = dialog.querySelector('#confirm-list-leave');

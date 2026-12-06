@@ -13,7 +13,7 @@ const NOT_ALLOWED = refusal('42501', 'Not allowed to change this list');
 export function sharedListsServer({ now = Date.now } = {}) {
   /** @type {Map<string, any>} */
   const users = new Map();
-  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [] };
+  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [] };
   /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
   const files = new Map();
   /** Every request, for tests that count them. */
@@ -23,7 +23,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     /** Set to a function of a request that returns an error to answer it with. */
     failure: null,
     schedules: new Map(),
-    limits: { owned: 20, people: 10, joined: 50 },
+    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
@@ -66,6 +66,25 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_list_members: (row, caller) => row.user_id === caller || list(row.list_id)?.owner_id === caller,
     noticas_list_invites: (row, caller) => list(row.list_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
     noticas_list_notices: (row, caller) => row.user_id === caller,
+    noticas_list_handovers: (row, caller) => isMember(row.list_id, caller),
+  };
+  // The bytes of images an account keeps: its own folder and the folders of the lists it owns.
+  const imageBytesOf = account => {
+    const owned = new Set([account, ...tables.noticas_shared_lists.filter(row => row.owner_id === account).map(row => row.id)]);
+    return [...files].reduce((sum, [name, file]) => sum + (owned.has(name.split('/')[0]) ? file.bytes.length : 0), 0);
+  };
+  const folderBytes = folder => [...files].reduce((sum, [name, file]) => sum + (name.startsWith(`${folder}/`) ? file.bytes.length : 0), 0);
+  // The list_handovers migration: who an owned list would pass to, the person longest on it who can take it.
+  const heirOf = (listId, caller) => {
+    const saved = list(listId);
+    if (!saved || saved.owner_id !== caller) return null;
+    const [first] = tables.noticas_list_members
+      .filter(row => row.list_id === listId && row.user_id !== caller && row.accepted_at && row.role === 'editor'
+        && users.get(row.user_id)?.signingPublicKey
+        && tables.noticas_shared_lists.filter(each => each.owner_id === row.user_id).length < server.limits.owned
+        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes)
+      .sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.user_id < b.user_id ? -1 : 1);
+    return first ? { user_id: first.user_id, signing_key: users.get(first.user_id).signingPublicKey } : null;
   };
 
   const functions = {
@@ -179,6 +198,32 @@ export function sharedListsServer({ now = Date.now } = {}) {
       tables.noticas_shared_lists.splice(tables.noticas_shared_lists.indexOf(saved), 1);
       tables.noticas_list_members = tables.noticas_list_members.filter(row => row.list_id !== p_id);
       tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_id);
+      tables.noticas_list_handovers = tables.noticas_list_handovers.filter(row => row.list_id !== p_id);
+      return null;
+    },
+    noticas_list_heir(caller, { p_list_id }) {
+      const heir = heirOf(p_list_id, caller);
+      return heir ? [heir] : [];
+    },
+    noticas_hand_over_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature }) {
+      const saved = list(p_list_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      const own = member(p_list_id, caller);
+      if (saved.rotation_due || saved.epoch !== p_epoch || own?.role !== 'owner' || own.epoch !== saved.epoch) throw refusal('NS001', 'The list is not at rest');
+      const heir = heirOf(p_list_id, caller);
+      if (!heir || heir.user_id !== p_to) throw refusal('NS003', 'That person can\'t take this list');
+      let handover;
+      try { handover = JSON.parse(p_payload); } catch { throw refusal('22023', 'Invalid handover'); }
+      if (!handover || typeof handover !== 'object' || handover.list !== p_list_id || handover.epoch !== saved.epoch || handover.from !== caller
+        || handover.to !== heir.user_id || handover.signingKey !== heir.signing_key || !Array.isArray(handover.members)
+        || !/^v1\.[\w-]{86}$/.test(p_signature ?? '')) throw refusal('22023', 'Invalid handover');
+      const others = tables.noticas_list_members.filter(row => row.list_id === p_list_id && row.user_id !== caller).map(row => row.user_id);
+      const named = handover.members.filter(each => each.pending === undefined).map(each => each.id);
+      if (others.some(id => !named.includes(id)) || named.some(id => !others.includes(id))) throw refusal('NS001', 'The people on this list have changed');
+      tables.noticas_list_handovers.push({ list_id: p_list_id, epoch: saved.epoch, from_owner: caller, to_owner: heir.user_id, payload: p_payload, signature: p_signature });
+      saved.owner_id = heir.user_id;
+      removeMember(own, caller);
+      for (const invite of tables.noticas_list_invites) if (invite.list_id === p_list_id) invite.invited_by = heir.user_id;
       return null;
     },
     noticas_clear_list_notice(caller, { p_list_id }) {
@@ -238,10 +283,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
         && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
       return invite ? emailOf(invite.invited_by) ?? null : null;
     },
-    noticas_image_bytes(caller) {
-      const owned = new Set([caller, ...tables.noticas_shared_lists.filter(row => row.owner_id === caller).map(row => row.id)]);
-      return [...files].reduce((sum, [name, file]) => sum + (owned.has(name.split('/')[0]) ? file.bytes.length : 0), 0);
-    },
+    noticas_image_bytes: caller => imageBytesOf(caller),
     noticas_replace_reminder_schedule(caller, { p_revision, p_reminders }) {
       server.schedules.set(caller, { revision: p_revision, reminders: p_reminders });
       return null;

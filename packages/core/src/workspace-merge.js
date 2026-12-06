@@ -33,8 +33,15 @@ function settleEach(previous = {}, current = {}, latest = {}) {
 const byId = entries => Object.fromEntries((entries ?? []).map(entry => [entry.id, entry]));
 // What is pinned for a shared list: the higher epoch floor always stands, so no device brings back a lower one,
 // and the owner's record of the people on the list is combined entry by entry.
+// A list that changed hands has a new owner pinned by the device that followed the handover. That side stands
+// whole against one that has not followed it yet, whose owner, and whose record of the people if it has one,
+// are from before.
+const handedAt = pins => pins.handedOver?.epoch ?? 0;
 function mergePins(previous, current, latest) {
   if (!current || !latest) return current ?? latest;
+  if (handedAt(current) !== handedAt(latest)) {
+    return { ...(handedAt(current) > handedAt(latest) ? current : latest), epoch: Math.max(current.epoch, latest.epoch) };
+  }
   const pins = { ...latest, ...current, epoch: Math.max(current.epoch, latest.epoch) };
   if (current.members || latest.members) pins.members = Object.values(settleEach(byId(previous?.members), byId(current.members), byId(latest.members)));
   return pins;

@@ -285,7 +285,10 @@ export function createInlineEditing({
       }
       subtaskEditor = subtaskAnchor.nextElementSibling;
     }
-    const panelRows = subtaskEditor ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
+    // A task highlights with its subtasks and the subtask editor as one panel, but an edited subtask stands alone.
+    const editingSubtask = Boolean(card.dataset.parentTask);
+    subtaskEditor?.classList.toggle('task-inline-subtasks-apart', editingSubtask);
+    const panelRows = subtaskEditor && !editingSubtask ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
     const clearError = () => {
       card.querySelector('.inline-edit-error')?.remove();
       titleInput.removeAttribute('aria-invalid');

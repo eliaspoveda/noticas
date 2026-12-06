@@ -1331,9 +1331,15 @@ body.category-manager-open #desktop-category-manage,
 .list-head>[data-action="list.menu"][aria-expanded="true"],
 [data-action="task.screen-menu"][aria-expanded="true"],
 [data-action="task.pick-list"][aria-expanded="true"],
-.category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]),
-body.account-panel-open .category-navigation>[data-action="settings"] {
+.category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
+}
+/* Only the desktop popover leaves the account button in sight while it is open. Behind the full-screen panel the
+   highlight is never seen, and lit there it would fade out in plain view as the panel slides away. */
+@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+  :where(:root:not([data-platform="android"])) body.account-panel-open .category-navigation>[data-action="settings"] {
+    --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
+  }
 }
 .list-head>.task-add-button::after {
   --task-add-highlight-outset:calc(var(--task-highlight-inset) + var(--task-add-border-width,0px));
@@ -1670,12 +1676,11 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   0% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
 }
-/* The last open task in a list is done. From --check-release a band of accent light crosses the list's cards, in
-   step with the rising notes of the cleared sound, then fades at their far edge as each card's border and surface
-   glow on the last note (34ms + 3 × 70ms). The cards are its open tasks, while the last one waits to move, and its
-   completed ones, whichever show as it is cleared: celebrateClearedList in app.js marks them .cleared-card. The
-   header and the page between the cards stay as they are. Keep in step with CLEARED_NOTES and CLEARED_STEP in
-   sounds.js. */
+/* The last open task in a list is done. From --check-release a band of accent light crosses the list's card, in
+   step with the rising notes of the cleared sound, then fades at its far edge as the card's border and surface
+   glow on the last note (34ms + 3 × 70ms). The card is the one of open tasks, while the last one waits to move:
+   celebrateClearedList in app.js marks it .cleared-card. The header and the Completed section stay as they are.
+   Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */
 .list-cleared .cleared-card { position:relative; overflow:clip; animation:list-cleared-surface 700ms 244ms ease-out both }
 .list-cleared .cleared-card::before {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
@@ -1816,21 +1821,19 @@ body.account-panel-open .category-navigation>[data-action="settings"] {
   padding-inline:0; border-inline:0;
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
 }
-/* The task, its subtasks and the subtask editor highlight as one panel while editing,
-   wherever focus is inside it. Each row's highlight also covers its separating borders.
+/* While a task is edited, it, its subtasks and the subtask editor highlight as one panel, wherever focus is inside it;
+   an edited subtask highlights alone. Each row's highlight also covers its separating borders.
    The panel's highlights are opaque so their overlaps at those borders don't show as dividers. */
 .task.task-edit-panel { --hover-highlight-opacity:1 }
-/* The next row (a sibling or the subtask prompt) brings its own top padding, so the edited subtask doesn't add a second one. */
-.task.task-editing.task-edit-panel[data-parent-task] { padding-block-end:0 }
 .task.task-edit-panel>.task-highlight,
-.task-inline-subtasks:not([inert]) .task-subtask-editor::before {
+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   background:linear-gradient(var(--hover-highlight) 0 0),var(--surface)
 }
 .task.task-edit-panel>.task-highlight { inset-block-end:-1px }
 .task.task-edit-panel+.task.task-edit-panel>.task-highlight {
   inset-block-start:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px)); border-radius:0
 }
-.task-inline-subtasks:not([inert]) .task-subtask-editor::before {
+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px
 }
 .task-subtask-prompt>.task-check { pointer-events:none }

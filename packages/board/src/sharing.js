@@ -78,7 +78,8 @@ export function shareDeleteHTML(list) {
 export function clashReviewHTML(items) {
   const fields = items.map(({ name, field, mine, theirs, kept, both }, i) => {
     const group = `clash-${i}`;
-    const option = (side, label, value) => `<label><span><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}> ${label}</span>
+    // The text that is in the list now is the one chosen to start with, and says so.
+    const option = (side, label, value) => `<label><span><input type="radio" name="${group}" value="${side}"${side === kept ? ' checked' : ''}> ${label}${side === kept ? ` <small>· ${t.clashShown}</small>` : ''}</span>
         <span class="sync-change-value">${e(value || t.clashEmpty)}</span></label>`;
     const combine = both === undefined ? '' : field === 'details'
       ? `<label class="sync-combine"><input type="radio" name="${group}" value="both"> ${t.clashBoth}</label>

@@ -265,6 +265,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
     const deletedTrash = fromDevice ? trashMaps[2] : trashMaps[1];
     if (unchanged(original, surviving, id)) continue;
     const survivor = fromDevice || fromCloud;
+    if (isPointer(before) && !isPointer(survivor)) {
+      // A shared list its owner took back is their own list again on one device, while the other let go of the
+      // pointer when the shared list went: the list stays, and nobody is asked.
+      overrides.set(id, surviving);
+      continue;
+    }
     if (isPointer(survivor)) {
       // A pointer goes only on purpose: the list was left, or is gone. A list one device shared while the other
       // deleted it stays, since its items are in the shared list now.

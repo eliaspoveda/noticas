@@ -311,7 +311,7 @@ export const copy = {
   shareMoreIntro: 'Everyone on this list can see and change everything in it.',
   sharePeople: 'People on this list', shareLoadingPeople: 'Loading…', shareNobodyYet: 'Nobody else yet.',
   shareStateAccepted: 'On the list', shareStateInvited: 'Invited', shareStateMissing: 'Not on the list', shareStateRemoving: 'Being removed…',
-  shareRemove: 'Remove', shareRemoveTitle: 'Remove this person?', shareRemoved: 'Removed from the list.',
+  shareRemove: 'Remove', shareRemoveTitle: 'Remove this person?', shareRemoved: 'Removed from the list.', shareRemovedLast: 'Removed. The list is no longer shared with anyone.',
   shareRemoveWaits: 'They will be removed as soon as this device can reach Noticas.',
   listLeave: 'Delete list…', listLeaveConfirm: 'Delete for me', sharedLeft: 'List deleted for you. Everyone else still has it.',
   sharedWithYou: 'This list was shared with you.', sharedList: 'Shared list',

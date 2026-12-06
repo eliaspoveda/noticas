@@ -128,7 +128,7 @@ const shared = sync ? createSharedLists({
   changed: sharedListsChanged, notice: sharedListNotice,
   // A shared list's pictures are files in the list's own folder.
   images: {
-    copy: (items, sharedId) => images.copy(items, sharedId), take: (items, sharedId) => images.take(items, sharedId),
+    copy: (items, sharedId) => images.copy(items, sharedId), take: (items, sharedId, options) => images.take(items, sharedId, options),
     empty: sharedId => images.empty(sharedId), ready: sharedId => images.ready(sharedId),
   },
 }) : null;
@@ -5074,11 +5074,14 @@ function showShare(listId) {
       confirm.disabled = true;
       try {
         const done = await shared.remove(sharedId, person.id);
-        const message = done ? t.shareRemoved : t.shareRemoveWaits;
+        // With the last person gone the list is this person's own again, and the screen is the one for sharing it.
+        const own = done && !shared.pins(sharedId);
+        if (own) sharedId = null;
+        const message = own ? t.shareRemovedLast : done ? t.shareRemoved : t.shareRemoveWaits;
         people = null;
         if (dialog.open && dialog.querySelector('#confirm-share-remove')) draw();
         announce(message);
-        if (!done) toasts.show({ message, wrap: true, timed: true });
+        if (!done || own) toasts.show({ message, wrap: true, timed: true });
         void loadPeople();
       } catch (error) {
         confirm.disabled = false;
@@ -5098,6 +5101,8 @@ function showShare(listId) {
     const submit = dialog.querySelector('#share-submit');
     if (!address.trim() || submit.disabled) return;
     submit.disabled = true;
+    // A list that was taken back while this screen was open is shared anew.
+    if (sharedId && !shared.pins(sharedId)) sharedId = null;
     try {
       // A list of the person's own becomes a shared one only when the invite goes through: an address nobody
       // uses Noticas with leaves it as it was.

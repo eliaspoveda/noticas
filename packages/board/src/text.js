@@ -293,7 +293,7 @@ export const copy = {
   codeRateLimit: 'Too many requests. Wait a moment and try again.',
   codeRejected: 'This code is incorrect or has expired. Check the code or request a new one.',
   codeResent: 'Check your inbox for a new code.',
-  confirmPassword: 'Confirm password', passwordMismatch: 'The passwords don’t match.',
+  confirmPassword: 'Confirm password', passwordMismatch: 'The passwords don’t match.', passwordsMatch: 'The passwords match.',
   emailRequired: 'Enter your email address.', emailInvalid: 'Enter a valid email address, like name@example.com.',
   passwordRequired: 'Enter your password.', confirmPasswordRequired: 'Enter the password again to confirm it.',
   codeRequired: 'Enter the 6-digit code from the email.', codeInvalid: 'The code is 6 digits. Check the email and try again.',

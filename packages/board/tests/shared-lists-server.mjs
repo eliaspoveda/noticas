@@ -29,6 +29,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
      * and `down` for a function that can't be reached.
      */
     mail: { sent: [], stopped: new Set(), notices: [], down: false },
+    /** When each owner last had someone told they were asked to take a list over, by `owner:person`. */
+    askedTold: new Map(),
   };
 
   const list = id => tables.noticas_shared_lists.find(row => row.id === id);
@@ -483,14 +485,16 @@ export function sharedListsServer({ now = Date.now } = {}) {
           return { data: { sent: 'email' }, error: null };
         }
         // The handover_consent migration: for an open request the caller made in the last hour, to the person it
-        // names, once, and once an hour between the same two people.
+        // names, once, and once an hour between the same two people, counted apart from the requests.
         if (body.notice === 'asked') {
           const asked = tables.noticas_list_handover_requests.find(row => row.list_id === body.listId && row.from_owner === caller && row.to_user === body.userId
             && !row.told_at && !row.declined_at && row.created_at > now() - 60 * 60 * 1000 && list(body.listId)?.owner_id === caller);
           if (!asked) return { data: { sent: false }, error: null };
-          const recent = tables.noticas_list_handover_requests.some(row => row.from_owner === caller && row.to_user === body.userId && row.told_at > now() - 60 * 60 * 1000);
+          const pair = `${caller}:${body.userId}`;
+          const recent = server.askedTold.get(pair) > now() - 60 * 60 * 1000;
           asked.told_at = now();
           if (recent) return { data: { sent: false }, error: null };
+          server.askedTold.set(pair, now());
           server.mail.notices.push({ kind: 'asked', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }

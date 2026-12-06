@@ -47,6 +47,17 @@ create table public.noticas_list_handover_requests (
 create index noticas_list_handover_requests_to_user on public.noticas_list_handover_requests (to_user);
 create index noticas_list_handover_requests_from_owner on public.noticas_list_handover_requests (from_owner);
 
+-- When an owner last had someone told that they were asked to take a list over. It outlives the requests, so
+-- that asking, withdrawing and asking again doesn't tell the person more than once an hour.
+create table public.noticas_list_handover_notice_times (
+  from_owner uuid not null references auth.users(id) on delete cascade,
+  to_user uuid not null references auth.users(id) on delete cascade,
+  told_at timestamptz not null,
+  primary key (from_owner, to_user)
+);
+alter table public.noticas_list_handover_notice_times enable row level security;
+revoke all on public.noticas_list_handover_notice_times from public, anon, authenticated;
+
 alter table public.noticas_list_handover_requests enable row level security;
 revoke all on public.noticas_list_handover_requests from public, anon, authenticated;
 grant select on public.noticas_list_handover_requests to authenticated;
@@ -260,7 +271,8 @@ create trigger noticas_list_handover_member_changed
 drop function public.noticas_hand_over_list(uuid, uuid, integer, text, text);
 
 -- As in the handover_notices migration, with `asked`: from a list's owner, for the person they asked to take it
--- over, within an hour of asking and once per request.
+-- over, within an hour of asking, once per request, and once an hour between the two, counted in
+-- noticas_list_handover_notice_times so that withdrawing a request doesn't reset it.
 create or replace function public.noticas_claim_share_notice(p_caller uuid, p_list_id uuid, p_kind text, p_user_id uuid)
 returns table (recipient_id uuid, recipient_email text, other_email text)
 language plpgsql security definer set search_path = '' as $$
@@ -332,12 +344,18 @@ begin
     for update of r;
     if not found then return; end if;
     recipient := p_user_id;
+    perform pg_advisory_xact_lock(hashtextextended('noticas-handover-notice:' || p_caller::text || ':' || p_user_id::text, 0));
     first_this_hour := not exists (
-      select 1 from public.noticas_list_handover_requests r
-      where r.from_owner = p_caller and r.to_user = p_user_id and r.told_at > now() - interval '1 hour'
+      select 1 from public.noticas_list_handover_notice_times t
+      where t.from_owner = p_caller and t.to_user = p_user_id and t.told_at > now() - interval '1 hour'
     );
     update public.noticas_list_handover_requests r set told_at = now()
     where r.list_id = p_list_id and r.from_owner = p_caller and r.to_user = p_user_id and r.told_at is null;
+    if first_this_hour then
+      insert into public.noticas_list_handover_notice_times as t (from_owner, to_user, told_at)
+      values (p_caller, p_user_id, now())
+      on conflict (from_owner, to_user) do update set told_at = excluded.told_at;
+    end if;
   else
     return;
   end if;
@@ -366,6 +384,8 @@ begin
     update public.noticas_list_handover_requests r set told_at = null
     where r.list_id = p_list_id and r.from_owner = p_caller and r.to_user = p_user_id
       and r.created_at > now() - interval '1 hour';
+    delete from public.noticas_list_handover_notice_times t
+    where t.from_owner = p_caller and t.to_user = p_user_id and t.told_at > now() - interval '1 hour';
   end if;
 end $$;
 

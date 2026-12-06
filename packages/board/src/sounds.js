@@ -218,6 +218,10 @@ const sounds = {
     endStreak();
     tone(ac, { type: 'triangle', from: 784, to: 392, glide: 0.2, length: 0.26, gain: 0.3, attack: 0.008 });
   },
+  // Add task or Add note opening, softer and lower than the saved task's pop.
+  addOpen(ac) {
+    tone(ac, { type: 'triangle', from: 660, to: 880, length: 0.05, gain: 0.28 });
+  },
   add(ac) {
     tone(ac, { from: 420, to: 960, length: 0.07, gain: 0.55 });
   },

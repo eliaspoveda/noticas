@@ -103,8 +103,9 @@ export function observeListPadding(board, { onResize, narrow }) {
       if (control.hidden) continue;
       control.max = limit;
       control.value = Math.round(scrollTop);
-      // Keep the scrollbar inside the content's scrollable extent.
-      const trackHeight = Math.min(clientHeight, contentHeight);
+      // Keep the scrollbar inside the content's scrollable extent: it ends where the last card does once the list is
+      // scrolled to its end, not in the space below it.
+      const trackHeight = Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight);
       control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
       control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
     }

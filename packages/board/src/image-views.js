@@ -99,6 +99,13 @@ export async function pickImages(anchor = document.activeElement) {
 /** @type {(() => void) | null} */
 let closeSourceMenu = null;
 
+/** The text field being typed in, if any. */
+function typingField() {
+  const field = document.activeElement;
+  return field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'file'].includes(field.type))
+    ? field : null;
+}
+
 /** Closes the Take photo or Choose images menu if it is open, and says whether it was. */
 export function closeImageSourceMenu() {
   if (!closeSourceMenu) return false;
@@ -112,6 +119,8 @@ export function closeImageSourceMenu() {
  */
 function chooseImageSource(anchor) {
   closeImageSourceMenu();
+  // Opened from a field being typed in, the menu leaves the focus there, so the phone's keyboard stays up.
+  const typing = typingField();
   return new Promise(resolve => {
     const host = anchor.closest('dialog') ?? document.body;
     const backdrop = document.createElement('div');
@@ -131,11 +140,13 @@ function chooseImageSource(anchor) {
       backdrop.remove();
       menu.remove();
       anchor.setAttribute('aria-expanded', 'false');
-      if (!source && anchor instanceof HTMLElement && anchor.isConnected) anchor.focus({ preventScroll: true });
+      const back = typing?.isConnected ? typing : anchor;
+      if (!source && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
       resolve(source);
     };
     closeSourceMenu = () => finish(null);
     backdrop.addEventListener('pointerdown', event => event.preventDefault(), { signal: events.signal });
+    if (typing) menu.addEventListener('pointerdown', event => event.preventDefault(), { signal: events.signal });
     backdrop.addEventListener('click', event => {
       event.stopPropagation();
       finish(null);
@@ -171,7 +182,7 @@ function chooseImageSource(anchor) {
       });
     }
     anchor.setAttribute('aria-expanded', 'true');
-    /** @type {HTMLElement | null} */ (menu.querySelector('button'))?.focus({ preventScroll: true });
+    if (!typing) /** @type {HTMLElement | null} */ (menu.querySelector('button'))?.focus({ preventScroll: true });
   });
 }
 
@@ -466,6 +477,10 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     error.hidden = !result.error;
   }
 
+  // A tap on Add image while a field is being typed in leaves the focus there, so the phone's keyboard stays up.
+  addButton.addEventListener('pointerdown', event => {
+    if (typingField() && scope.contains(document.activeElement)) event.preventDefault();
+  }, { signal });
   addButton.addEventListener('click', async () => add(await pickImages(addButton)), { signal });
   tiles.addEventListener('click', event => {
     const target = /** @type {HTMLElement} */ (event.target);

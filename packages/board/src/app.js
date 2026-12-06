@@ -4558,7 +4558,8 @@ document.addEventListener('click', event => {
       break;
     case 'backup.markdown':
       activeInlineEdit?.();
-      backups.showMarkdown(() => ownLists(state));
+      // Shared lists too: the file is for taking everything to another app, not for restoring.
+      backups.showMarkdown(() => state);
       break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
-  base64url, createImageFiles, createSharedLists, createSync, deriveAccountKeys, fromBase64url, isSharedList, normalizeAccountEmail, pendingReminders,
+  base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, fromBase64url, isSharedList, normalizeAccountEmail, pendingReminders,
   reminderSchedule, restoredWorkspace, stampVersion, validateState,
 } from '../../../packages/core/src/core.js';
 import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
@@ -279,6 +279,28 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     if (shown.from !== sync.workspace) shown = { from: sync.workspace, own: withoutSharedLists(sync.workspace) };
     return shown.own;
   };
+  const filesOf = folder => folder ? createImageFiles({ client, owner: account.id, folder }) : images;
+  // A task or note moved between lists that keep their pictures in different folders, the person's own and a
+  // shared list's or two shared lists', takes its pictures along: each is copied into its new folder before the
+  // change is saved, as in the apps. One the server doesn't have yet is uploaded where it now belongs by the
+  // device it was added on.
+  async function copyMovedImages(before, after) {
+    const was = boardImages(before);
+    for (const [id, { folders }] of boardImages(after)) {
+      const from = was.get(id)?.folders;
+      if (!from) continue;
+      for (const folder of folders.filter(each => !from.includes(each))) {
+        let file = null;
+        for (const source of from) if (!file) file = await filesOf(source).download(id);
+        if (!file) continue;
+        try { await filesOf(folder).upload(id, file); }
+        catch (error) {
+          if (error instanceof ImageQuotaError) throw new CommandError(`Image storage is full, so the pictures can’t move with it. Nothing was changed.`);
+          throw error;
+        }
+      }
+    }
+  }
   let drawn = { from: null, board: null };
   const board = () => {
     if (drawn.from !== sync.workspace || shared.behind) drawn = { from: sync.workspace, board: shared.board() };
@@ -305,6 +327,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
      * was changed.
      */
     async save(workspace, { restoring: restore = false } = {}) {
+      if (sharedLists && !restore) await copyMovedImages(board(), workspace);
       // A restored backup holds the person's own lists, and the shared ones stay where they are.
       const saved = restore ? sync.saveWorkspace(restoring(workspace, sync.workspace))
         : sharedLists ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace));

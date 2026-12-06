@@ -50,6 +50,8 @@ export function createImageLibrary({
   /** @type {Map<string, import('./core.js').ImageRef>} */
   const added = new Map();
   let indexed = null, index = new Map();
+  /** The pictures the last change took off the board, with the folders they were in. @type {Map<string, string[]>} */
+  let left = new Map();
   let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
@@ -367,10 +369,15 @@ export function createImageLibrary({
   function moved(previous, next) {
     if (!files) return;
     const before = boardImages(previous);
+    const after = boardImages(next);
+    // A move the app makes in two changes, as when a picture is dragged from one card onto another, has the
+    // picture on no card in between: where it was before the first change still counts at the second.
+    const between = left;
+    left = new Map([...before].filter(([id]) => !after.has(id)).map(([id, { folders }]) => [id, folders]));
     const copies = readCopies();
     let found = false;
-    for (const [id, { folders: now }] of boardImages(next)) {
-      const was = before.get(id)?.folders;
+    for (const [id, { folders: now }] of after) {
+      const was = before.get(id)?.folders ?? between.get(id);
       if (!was) continue;
       for (const folder of now) {
         if (was.includes(folder) || copies.some(copy => copy.id === id && copy.folder === folder)) continue;

@@ -291,6 +291,7 @@ export const copy = {
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
   addImage: 'Add image', removeImage: 'Remove image', imageRemoved: 'Image removed.', undoRemoveImage: 'Undo remove image', imageRestored: 'Image restored.', imageAdded: 'Image added.', imageViewer: 'Image',
   dropNewTask: 'New task', dropNewNote: 'New note', dropOnTask: 'Add to this task', dropOnNote: 'Add to this note',
+  moveToTask: 'Move to this task', moveToNote: 'Move to this note', imageMoved: 'Image moved.',
   previousImage: 'Previous image', nextImage: 'Next image', imageLoading: 'Loading the image…',
   imageUnavailable: 'This image isn’t on this device yet. It shows once Noticas can download it.',
   imageUnreadable: 'Noticas couldn’t read that file as a picture.', imageFailed: 'The image couldn’t be added. Try again.',

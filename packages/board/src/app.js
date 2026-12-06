@@ -3755,10 +3755,14 @@ function imageDropPlace(event) {
   return { list, gap: true, before: below < 0 ? null : slot(below) };
 }
 
-function showImageDropPlace(place) {
+// `moving` is a picture dragged from another card, which moves rather than adds.
+function showImageDropPlace(place, moving = false) {
   if (!place || 'card' in place || !place.gap) clearImageDropGap();
   if (!place) return markImageDrop(null);
-  if ('card' in place) return markImageDrop(place.card, place.card.classList.contains('note') ? t.dropOnNote : t.dropOnTask);
+  if ('card' in place) {
+    const note = place.card.classList.contains('note');
+    return markImageDrop(place.card, moving ? (note ? t.moveToNote : t.moveToTask) : note ? t.dropOnNote : t.dropOnTask);
+  }
   const notes = place.list.dataset.kind === 'notes';
   const label = notes ? t.dropNewNote : t.dropNewTask;
   if (!place.gap) {
@@ -3813,6 +3817,181 @@ document.addEventListener('drop', event => {
       place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}).finally(clearImageDropGap);
   }
 });
+
+// On desktop a picture on a card can be dragged onto another note or task, or between cards to make a new one, as
+// a file from a file manager can. It shows the same outline or gap where it would land. Pressing a picture starts
+// it, as a card's own drag ignores presses on its buttons; a still click still opens the picture.
+/** @type {{ tile: HTMLElement, card: HTMLElement, imageId: string, pointerId: number, startX: number, startY: number,
+ *   active: boolean, ghost: HTMLElement | null, place: ImageDropPlace | null } | null} */
+let pictureDrag = null;
+app.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch' || isAndroid || narrow.matches) return;
+  if (pictureDrag || activeInlineEdit || dragController?.isTracking()) return;
+  const tile = /** @type {HTMLElement | null} */ (event.target instanceof Element ? event.target.closest('.task-image[data-image-id]') : null);
+  const card = /** @type {HTMLElement | null} */ (tile?.closest('[data-task]') ?? null);
+  if (!tile || !card || card.closest('.task-draft') || card.matches('.task-editing, .note-editing')) return;
+  pictureDrag = {
+    tile, card, imageId: /** @type {string} */ (tile.dataset.imageId), pointerId: event.pointerId,
+    startX: event.clientX, startY: event.clientY, active: false, ghost: null, place: null,
+  };
+  document.addEventListener('pointermove', movePicture, { passive: false });
+  document.addEventListener('pointerup', dropPicture);
+  document.addEventListener('pointercancel', cancelPictureDrag);
+  document.addEventListener('keydown', pictureDragKey, true);
+  window.addEventListener('blur', cancelPictureDrag);
+});
+
+function movePicture(event) {
+  const drag = pictureDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag.active) {
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= 6) return;
+    drag.active = true;
+    // A small copy of the picture follows the pointer; the picture itself dims where it was.
+    const ghost = drag.ghost = document.createElement('div');
+    ghost.className = 'picture-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    const src = drag.tile.querySelector('img')?.getAttribute('src');
+    if (src) ghost.style.backgroundImage = `url("${src}")`;
+    document.body.append(ghost);
+    drag.tile.classList.add('is-dragged');
+    document.body.classList.add('picture-dragging');
+    closeMenu(false);
+  }
+  event.preventDefault();
+  drag.ghost?.style.setProperty('translate', `${event.clientX}px ${event.clientY}px`);
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  let place = imageDropPlace({ target, clientX: event.clientX, clientY: event.clientY });
+  // The picture's own card is where it already is, and a full one has no room.
+  if (place && 'card' in place) {
+    const item = findTask(place.card.dataset.listId, place.card.dataset.task);
+    if (place.card === drag.card || !item || (item.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM) place = null;
+  }
+  drag.place = place;
+  showImageDropPlace(place, true);
+}
+
+function endPictureDrag() {
+  const drag = pictureDrag;
+  pictureDrag = null;
+  document.removeEventListener('pointermove', movePicture);
+  document.removeEventListener('pointerup', dropPicture);
+  document.removeEventListener('pointercancel', cancelPictureDrag);
+  document.removeEventListener('keydown', pictureDragKey, true);
+  window.removeEventListener('blur', cancelPictureDrag);
+  if (!drag?.active) return drag;
+  drag.ghost?.remove();
+  drag.tile.classList.remove('is-dragged');
+  document.body.classList.remove('picture-dragging');
+  markImageDrop(null);
+  // The click that ends a drag doesn't open the picture.
+  document.addEventListener('click', swallowClick, true);
+  setTimeout(() => document.removeEventListener('click', swallowClick, true), 0);
+  return drag;
+}
+function swallowClick(event) {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  document.removeEventListener('click', swallowClick, true);
+}
+
+function cancelPictureDrag() {
+  endPictureDrag();
+  clearImageDropGap();
+}
+
+function pictureDragKey(event) {
+  if (event.key !== 'Escape' || !pictureDrag?.active) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  cancelPictureDrag();
+}
+
+function dropPicture(event) {
+  if (!pictureDrag || event.pointerId !== pictureDrag.pointerId) return;
+  const drag = endPictureDrag();
+  if (!drag?.active) return;
+  const place = drag.place;
+  if (!place) return clearImageDropGap();
+  moveCardImage({ listId: /** @type {string} */ (drag.card.dataset.listId), taskId: /** @type {string} */ (drag.card.dataset.task) },
+    drag.imageId, place);
+  clearImageDropGap();
+}
+
+// Moves a picture's reference from one note or task to another, or to a new one; the file itself stays as it is.
+// A note that was only this picture goes to the trash with it. The toast's Undo puts everything back.
+function moveCardImage(from, imageId, place) {
+  const categoryId = state.selectedId;
+  const source = findTask(from.listId, from.taskId);
+  const index = source?.images?.findIndex(image => image.id === imageId) ?? -1;
+  if (!source || index < 0) return;
+  const image = source.images[index];
+  const rest = source.images.filter(item => item.id !== imageId);
+  const emptied = !rest.length && !source.title && !source.details;
+  /** @type {any} */
+  let second;
+  /** @type {{ listId: string, taskId: string, created: boolean }} */
+  let to;
+  if ('card' in place) {
+    const { listId, task: taskId } = place.card.dataset;
+    const target = findTask(listId, taskId);
+    if (!target || target.id === source.id) return;
+    if ((target.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM) return showActionError(t.imageLimit);
+    to = { listId, taskId, created: false };
+    second = { type: 'task.images', categoryId, listId, taskId, images: [...target.images ?? [], image] };
+  } else {
+    const listId = place.list.dataset.list;
+    const notes = place.list.dataset.kind === 'notes';
+    to = { listId, taskId: uid(), created: true };
+    second = {
+      type: 'task.add', categoryId, listId, id: to.taskId, title: notes ? '' : t.imageViewer, details: '', images: [image],
+      ...(place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}),
+    };
+  }
+  const first = emptied ? { type: 'task.delete', categoryId, listId: from.listId, taskId: from.taskId }
+    : { type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: rest };
+  if (!dispatch(first, { render: false })) return;
+  const banner = { message: t.imageMoved, undoAction: 'image.undo-move', pictureMove: { categoryId, image, from: { ...from, index, emptied }, to } };
+  if (!dispatch(second, { message: t.imageMoved, banner })) {
+    if (emptied) dispatch({ type: 'undo', deletedId: from.taskId });
+    else dispatch({ type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: source.images });
+    return;
+  }
+  playSound('drop');
+  sync?.wake();
+}
+
+function undoPictureMove(banner) {
+  const move = banner?.pictureMove;
+  if (!move) return;
+  const { categoryId, image, from, to } = move;
+  const locate = (listId, taskId) => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  // Off where it went: a note or task made for it goes again, and one it joined lets it go.
+  const target = locate(to.listId, to.taskId);
+  if (target?.images?.some(kept => kept.id === image.id)) {
+    const left = target.images.filter(kept => kept.id !== image.id);
+    const action = to.created || (!left.length && !target.title && !target.details)
+      ? { type: 'task.delete', categoryId, listId: to.listId, taskId: to.taskId }
+      : { type: 'task.images', categoryId, listId: to.listId, taskId: to.taskId, images: left };
+    if (!dispatch(action, { render: false })) return;
+  }
+  // Back where it was.
+  if (from.emptied) {
+    if (state.trash.some(entry => entry.entity.id === from.taskId)) dispatch({ type: 'undo', deletedId: from.taskId }, { render: false });
+  } else {
+    const source = locate(from.listId, from.taskId);
+    const images = source?.images ?? [];
+    if (source && !images.some(kept => kept.id === image.id) && images.length < MAX_IMAGES_PER_ITEM) {
+      const next = [...images];
+      next.splice(Math.min(from.index, next.length), 0, image);
+      dispatch({ type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: next }, { render: false });
+    }
+  }
+  toasts.dismiss(banner);
+  renderApp(null, { listIds: [...new Set([from.listId, to.listId])] });
+  playSound('undo');
+  sync?.wake();
+}
 
 async function addImageItem(listId, notes, files, position = {}) {
   const categoryId = state.selectedId;
@@ -4157,6 +4336,7 @@ document.addEventListener('click', event => {
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;
     case 'image.undo-remove': restoreCardImage(toasts.forTarget(target)); break;
+    case 'image.undo-move': undoPictureMove(toasts.forTarget(target)); break;
     case 'toast.close': toasts.dismiss(toasts.forTarget(target)); break;
     case 'backup.export':
       activeInlineEdit?.();

@@ -42,6 +42,8 @@ const RETRY = 30_000;
 // How old the note on a list that was being shared for an invite must be before another start takes it back:
 // a younger one may be another of the person's devices still at it.
 const ABANDONED = 5 * 60_000;
+// How long after a grant was accepted a device waits before putting its list on the board itself.
+const ADOPT_AFTER = 60_000;
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -73,6 +75,8 @@ const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
 // person's own list that carries the note. What is pinned for the shared list is on either.
 const holderOf = (workspace, sharedId) => listsOf(workspace).find(list => isSharedList(list) ? list.sharedId === sharedId : list.sharing?.id === sharedId) ?? null;
 const pinnedOf = holder => isSharedList(holder) ? holder.shared : holder.sharing.shared;
+// What stands for an account's ID in the owner's record while an invited address has no account yet.
+const inviteId = address => `invite:${address}`;
 function changePinned(workspace, sharedId, change) {
   const holder = holderOf(workspace, sharedId);
   return !holder ? workspace : changeListById(workspace, holder.id, list => isSharedList(list)
@@ -317,7 +321,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -409,7 +413,7 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean }} */
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number }} */
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
@@ -420,7 +424,7 @@ export function createSharedLists({
         const rows = await heads(context, entry, sharedId);
         // The server marks a list whose key someone who has gone still holds; the owner's devices change it.
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
-        queueMicrotask(() => considerRotation(sharedId));
+        queueMicrotask(() => { considerRotation(sharedId); considerInvites(sharedId); });
         return rows;
       },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
@@ -1249,11 +1253,20 @@ export function createSharedLists({
     }
     const cancel = () => client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: address }).then(() => {}, () => {});
     if (!found?.user_id || !isAccountPublicKey(found.public_key)) {
-      await cancel();
-      throw new SharedListError('no-account');
+      // Nobody uses Noticas with that address yet. The invite stays open on the server, and the owner's record
+      // names the address without an account or a key: the grant is made once someone signs up with it.
+      if (record.some(member => member.email === address)) return 'pending';
+      const waiting = { id: inviteId(address), email: address, role, pending: now() };
+      const saved = edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => (
+        { ...pinned, members: [...members.filter(each => each.email !== address), waiting] })));
+      if (!saved) {
+        await cancel();
+        throw new SharedListError('not-saved');
+      }
+      return 'pending';
     }
     const known = [...pointersOf(sync.workspace).map(({ list }) => list.shared), pinnedOf(holder)]
-      .flatMap(pinned => pinned.members ?? []).find(member => member.id === found.user_id || member.email === address);
+      .flatMap(pinned => pinned.members ?? []).find(member => !member.pending && (member.id === found.user_id || member.email === address));
     if (known && known.publicKey !== found.public_key) {
       await cancel();
       throw new SharedListError('key-changed');
@@ -1275,9 +1288,10 @@ export function createSharedLists({
       throw sharedListError(error);
     }
     // The owner's record says who is on the list; the grant on the server follows it.
-    const previous = record.find(each => each.id === member.id);
+    // An address that was waiting for an account is the same person: the entry made for the address gives way.
+    const previous = record.find(each => each.id === member.id || each.email === address);
     const keep = entry => edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => {
-      const next = [...members.filter(each => each.id !== member.id), ...(entry ? [entry] : [])];
+      const next = [...members.filter(each => each.id !== member.id && each.email !== address), ...(entry ? [entry] : [])];
       return next.length ? { ...pinned, members: next } : pinned;
     }));
     if (!keep(member)) {
@@ -1298,9 +1312,49 @@ export function createSharedLists({
         if (rows?.length) return;
       }
       keep(previous);
-      await cancel();
+      // An invite that was waiting for this account goes on waiting.
+      if (!previous?.pending) await cancel();
       throw error;
     }
+  }
+
+  // How often the owner's device asks whether an invited address has an account by now.
+  const ASK_AGAIN = 60_000;
+  const settling = new Map();
+  /**
+   * Carries on with the invites of an owned list that wait for their address to have an account: an invite that
+   * is no longer open, because it was declined or ran out, goes from the owner's record, and an address someone
+   * has signed up with since gets its grant, as if it had just been invited. Safe to run at any time.
+   */
+  function settleInvites(sharedId) {
+    const running = settling.get(sharedId);
+    if (running) return running;
+    const work = (async () => {
+      const waiting = () => (pointerOf(sync.workspace, sharedId)?.shared.members ?? []).filter(member => member.pending && !member.removing);
+      if (!waiting().length) return;
+      const rows = await ask(client.from('noticas_list_invites').select('email,accepted_by,expires_at').eq('list_id', sharedId)) ?? [];
+      const open = new Set(rows.filter(row => new Date(row.expires_at).getTime() > now()).map(row => row.email));
+      const closed = new Set(waiting().filter(member => !open.has(member.email)).map(member => member.id));
+      if (closed.size) {
+        edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({ ...pinned, members: members.filter(member => !closed.has(member.id)) })));
+        tell();
+      }
+      for (const member of waiting()) {
+        try { await invite(sharedId, member.email, member.role); } catch { /* Asked again later. */ }
+      }
+    })().catch(() => {}).finally(() => settling.delete(sharedId));
+    settling.set(sharedId, work);
+    return work;
+  }
+  // After each look at the server, at most once a minute for each list.
+  function considerInvites(sharedId) {
+    const entry = lists.get(sharedId);
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!rotates || stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId)) return;
+    if (!(pointer.shared.members ?? []).some(member => member.pending && !member.removing)) return;
+    if (now() - (entry.asked ?? -Infinity) < ASK_AGAIN) return;
+    entry.asked = now();
+    void settleInvites(sharedId);
   }
 
   /** The people an owned list is shared with, from the owner's record, and whether each has accepted. */
@@ -1309,9 +1363,9 @@ export function createSharedLists({
     /** @type {any[] | null} */
     let rows = null;
     try { rows = await ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)); } catch { /* Shown without it. */ }
-    return record.map(({ id, email, role, removing }) => {
+    return record.map(({ id, email, role, removing, pending }) => {
       const row = rows?.find(each => each.user_id === id);
-      return { id, email, role, state: removing ? 'removing' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
+      return { id, email, role, state: removing ? 'removing' : pending ? 'pending' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
     });
   }
 
@@ -1501,7 +1555,20 @@ export function createSharedLists({
    */
   async function remove(sharedId, memberId) {
     const record = pinnedOf(owned(sharedId)).members ?? [];
-    if (!record.some(member => member.id === memberId)) return true;
+    const member = record.find(each => each.id === memberId);
+    if (!member) return true;
+    if (member.pending) {
+      // Nobody holds a key for an address that has no account: the invite is cancelled, and that is all.
+      await settling.get(sharedId);
+      await ask(client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: member.email }));
+      const current = (pinnedOf(owned(sharedId)).members ?? []).find(each => each.email === member.email);
+      // Someone signed up with the address and got their grant meanwhile: they are removed like anyone else.
+      if (current && !current.pending) return remove(sharedId, current.id);
+      if (!edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({ ...pinned, members: members.filter(each => each.id !== memberId) })))) throw new SharedListError('not-saved');
+      tell();
+      await takeBack(sharedId);
+      return true;
+    }
     const marked = edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({
       ...pinned, members: members.map(member => member.id === memberId && !member.removing ? { ...member, removing: now() } : member),
     })));
@@ -1544,13 +1611,21 @@ export function createSharedLists({
    * The lists others have shared with this account that it has not answered. Each is opened with its grant to
    * name it; what will be pinned for it is what the server names now, trusted this first time.
    */
-  async function invites() {
-    const grants = await ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner).is('accepted_at', null));
+  async function invites(categoryId) {
+    const [grants, asked] = await Promise.all([
+      ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner)),
+      ask(client.from('noticas_list_invites').select('list_id,role,invited_by,accepted_by')).catch(() => []),
+    ]);
     const known = new Set(listsOf(sync.workspace).map(list => list.sharedId ?? list.sharing?.id));
     const offers = [];
     for (const grant of grants ?? []) {
       const sharedId = grant.list_id;
       if (known.has(sharedId) || grant.role === 'owner') continue;
+      // A grant that is already accepted and has no list on the board is one this person said yes to before the
+      // owner's device had made it: the list goes on the board now. A moment is left for a list that was just
+      // accepted on another of the person's devices to arrive with the workspace instead.
+      const accepted = grant.accepted_at ? new Date(grant.accepted_at).getTime() : null;
+      if (accepted !== null && (!sync.syncedRevision || now() - accepted < ADOPT_AFTER)) continue;
       try {
         const [row, signingKey, email, keys] = await Promise.all([
           ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()),
@@ -1565,19 +1640,52 @@ export function createSharedLists({
         });
         const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
         const content = readSharedList(list, now());
-        offers.push({
+        const offer = {
           sharedId, name: content.name, kind: content.kind, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
           shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}) },
-        });
+        };
+        if (accepted === null) offers.push(offer);
+        else {
+          const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
+            ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
+          if (category && putOnBoard(offer, category.id)) say({ kind: 'joined', sharedId, name: offer.name, from: offer.from });
+        }
       } catch { /* An invite this device can't open is not offered. */ }
     }
+    // An invite to this account's address that the owner's device has not turned into a grant yet, because the
+    // account is newer than the invite. The list can't be named: only who sent the invite is known.
+    const granted = new Set((grants ?? []).map(grant => grant.list_id));
+    for (const invite of asked ?? []) {
+      if (invite.invited_by === owner || known.has(invite.list_id) || granted.has(invite.list_id)) continue;
+      const from = await ask(client.rpc('noticas_list_invite_sender', { p_list_id: invite.list_id })).catch(() => null);
+      offers.push({ sharedId: invite.list_id, unnamed: true, waiting: invite.accepted_by === owner, role: invite.role, from: typeof from === 'string' ? from : '' });
+    }
     return offers;
+  }
+
+  // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.
+  function putOnBoard(offer, categoryId) {
+    const pointer = { id: uid(), name: offer.name, ...(offer.kind ? { kind: offer.kind } : {}), tasks: [], sharedId: offer.sharedId, shared: offer.shared };
+    if (!edit(workspace => pointerOf(workspace, offer.sharedId) ? workspace : ({
+      ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),
+    }))) return false;
+    track(sync.workspace);
+    sync.wake();
+    tell();
+    return true;
   }
 
   /** Puts a list from `invites()` on the board, in a category, and tells the server it was accepted. */
   async function accept(offer, categoryId) {
     const existing = pointerOf(sync.workspace, offer.sharedId);
     if (existing) return existing.id;
+    if (offer.unnamed) {
+      // No grant yet: the answer waits on the server for the owner's device, and the list comes to the board
+      // by itself once the grant is there.
+      const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, failure => ({ error: failure }));
+      if (error) throw sharedListError(error.code === '22023' ? new SharedListError('closed') : error);
+      return null;
+    }
     const category = sync.workspace.categories.find(each => each.id === categoryId);
     if (!category) throw new SharedListError('missing');
     if (category.lists.length >= MAX_LISTS_PER_CATEGORY) throw new SharedListError('category-full');

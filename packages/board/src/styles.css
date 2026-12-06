@@ -3822,8 +3822,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .list-shared { display:inline-flex; flex:none; vertical-align:middle; margin-inline-start:var(--space-2); color:var(--muted) }
 .list-shared svg { width:16px; height:16px }
 .share-people { margin:0 0 var(--space-3); padding:0; list-style:none }
-.share-person { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
-.share-person span { min-width:0; overflow-wrap:anywhere }
+/* The address stays on one line while it fits: what doesn't fit beside it goes to a second line with Remove. */
+.share-person { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end; gap:var(--space-1) var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
+.share-person span { flex:1 0 auto; max-width:100%; overflow-wrap:anywhere }
 .share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
 .share-person .text-button { flex-shrink:0; text-decoration:underline }
 .share-invite { display:grid; gap:var(--space-2); margin-bottom:var(--space-3) }

@@ -1,0 +1,159 @@
+// Inviting an address nobody uses Noticas with yet. The invite waits on the server and in the owner's record; the
+// grant is made by the owner's device once someone has signed up with the address.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateState } from '../src/core.js';
+import { sharedListsServer } from './shared-lists-server.mjs';
+import { device } from './shared-lists-devices.mjs';
+
+const saved = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);
+const states = async (target, id) => (await target.shared.people(id)).map(person => [person.email, person.state]);
+
+// Pat with Groceries, which she shares with an address that has no account.
+async function invited(t, { now } = {}) {
+  const server = sharedListsServer();
+  const pat = await server.account('pat@example.com');
+  const hers = await device(t, server, pat, { now });
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  await hers.round();
+  const id = await hers.shared.share('groceries', { email: 'Sam@Example.com ' });
+  await hers.round();
+  return { server, pat, hers, id };
+}
+
+test('a list can be shared with an address that has no account: the invite waits, and the list is shared', async t => {
+  const { server, hers, id } = await invited(t);
+  assert.equal(saved(hers).sharedId, id);
+  assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.email, member.role, typeof member.pending, member.publicKey]), [['invite:sam@example.com', 'sam@example.com', 'editor', 'number', undefined]]);
+  assert.deepEqual(server.tables.noticas_list_invites.map(row => [row.email, row.accepted_by]), [['sam@example.com', null]]);
+  assert.deepEqual(server.tables.noticas_list_members.map(row => row.role), ['owner'], 'nobody holds a key yet');
+  assert.deepEqual(await states(hers, id), [['sam@example.com', 'pending']]);
+  assert.ok(validateState(hers.sync.workspace));
+  // Asking again changes nothing, and the list is not taken back while the invite is open.
+  assert.equal(await hers.shared.invite(id, 'sam@example.com'), 'pending');
+  await hers.round();
+  await hers.round();
+  assert.equal(saved(hers).shared.members.length, 1);
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+});
+
+test('someone who signs up with the invited address and says yes gets the list once the owner’s device has made the grant', async t => {
+  let clock = Date.now();
+  const { server, hers, id } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  // His app can't name the list yet: it says who invited him.
+  const [offer] = await his.shared.invites();
+  assert.deepEqual([offer.sharedId, offer.unnamed, offer.waiting, offer.from, offer.name], [id, true, false, 'pat@example.com', undefined]);
+  assert.equal(await his.shared.accept(offer, his.board.categories[0].id), null);
+  assert.deepEqual(server.tables.noticas_list_invites.map(row => row.accepted_by), [sam.id]);
+  assert.deepEqual((await his.shared.invites()).map(each => [each.unnamed, each.waiting]), [[true, true]]);
+  assert.equal(his.list('Groceries'), undefined);
+
+  // Her device finds the account behind the address at its next look, and makes the grant.
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.email, member.pending, typeof member.publicKey]), [[sam.id, 'sam@example.com', undefined, 'string']]);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+  assert.deepEqual(await states(hers, id), [['sam@example.com', 'accepted']]);
+
+  // He already said yes, so the list comes to his board by itself, in the category that is open, and he is told.
+  clock += 61_000;
+  await his.round();
+  assert.deepEqual(await his.shared.invites(his.board.categories[0].id), []);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['milk']);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.from]), [['joined', 'Groceries', 'pat@example.com']]);
+  // Asking again adds no second list.
+  assert.deepEqual(await his.shared.invites(his.board.categories[0].id), []);
+  assert.equal(his.sync.workspace.categories.flatMap(category => category.lists).filter(list => list.sharedId === id).length, 1);
+  // The list works both ways.
+  his.act({ type: 'task.add', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, id: 'bread', title: 'bread' });
+  await his.round();
+  await hers.round();
+  assert.deepEqual(hers.titles('Groceries'), ['bread', 'milk']);
+});
+
+test('when the owner’s device makes the grant before the new person answers, they are offered the list by name', async t => {
+  let clock = Date.now();
+  const { server, hers, id } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  const [offer] = await his.shared.invites();
+  assert.deepEqual([offer.sharedId, offer.unnamed, offer.name, offer.from], [id, undefined, 'Groceries', 'pat@example.com']);
+  await his.shared.accept(offer, his.board.categories[0].id);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['milk']);
+  assert.deepEqual(his.notices, []);
+});
+
+test('an invite that is declined, or cancelled by the owner, leaves the list its owner’s own again', async t => {
+  let clock = Date.now();
+  const { server, hers } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  await his.shared.decline((await his.shared.invites())[0]);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+  assert.deepEqual(await his.shared.invites(), []);
+  clock += 61_000;
+  for (let count = 0; count < 6 && server.tables.noticas_shared_lists.length; count++) await hers.round(1);
+  await hers.round();
+  assert.deepEqual([server.tables.noticas_shared_lists, saved(hers).sharedId, saved(hers).sharing, hers.titles('Groceries')], [[], undefined, undefined, ['milk']]);
+
+  // Shared again with an address that has no account, and cancelled from the share screen.
+  const again = await hers.shared.share('groceries', { email: 'kim@example.com' });
+  assert.deepEqual(await states(hers, again), [['kim@example.com', 'pending']]);
+  assert.equal(await hers.shared.remove(again, 'invite:kim@example.com'), true);
+  assert.deepEqual([server.tables.noticas_list_invites, server.tables.noticas_shared_lists, saved(hers).sharedId], [[], [], undefined]);
+});
+
+test('a second person on the list keeps it shared when an invite to an address without an account is cancelled', async t => {
+  const { server, hers, id } = await invited(t);
+  const kim = await server.account('kim@example.com');
+  const kims = await device(t, server, kim);
+  await hers.shared.invite(id, 'kim@example.com');
+  await kims.shared.accept((await kims.shared.invites())[0], kims.board.categories[0].id);
+  await kims.round();
+  assert.equal(await hers.shared.remove(id, 'invite:sam@example.com'), true);
+  assert.deepEqual(await states(hers, id), [['kim@example.com', 'accepted']]);
+  assert.equal(server.tables.noticas_shared_lists[0].epoch, 1, 'no key changes when nobody who held it has gone');
+  assert.deepEqual(kims.titles('Groceries'), ['milk']);
+});
+
+test('the command line leaves invites that wait for an account to the apps', async t => {
+  const server = sharedListsServer();
+  const pat = await server.account('pat@example.com');
+  let clock = Date.now();
+  const hers = await device(t, server, pat, { now: () => clock, lists: { rotates: false } });
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await server.account('sam@example.com');
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(await states(hers, id), [['sam@example.com', 'pending']]);
+});
+
+test('the share screen and the invite banner say what an invite without an account means', async () => {
+  const { shareDialogHTML, shareRemoveHTML } = await import('../src/sharing.js');
+  const { phrases: p } = await import('../src/text.js');
+  const person = { id: 'invite:sam@example.com', email: 'sam@example.com', role: 'editor', state: 'pending' };
+  const share = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: true, people: [person], from: '' });
+  const cancel = shareRemoveHTML({ name: 'Groceries' }, person);
+  for (const page of [share, cancel]) assert.ok(!page.includes('undefined'));
+  assert.match(share, /Invited, not on Noticas yet/);
+  assert.match(share, /data-remove-person="invite:sam@example\.com"/);
+  assert.match(cancel, /The invite to “Groceries” for sam@example\.com will be cancelled/);
+  assert.equal(p.invitedUnnamed('pat@example.com'), 'pat@example.com invited you to a shared list.');
+  assert.equal(p.invitedUnnamed(''), 'Someone invited you to a shared list.');
+  assert.match(p.inviteAcceptedEarly('pat@example.com'), /once pat@example\.com next opens Noticas/);
+  assert.equal(p.inviteArrived('pat@example.com', 'Groceries'), '“Groceries” from pat@example.com is now on your board.');
+});

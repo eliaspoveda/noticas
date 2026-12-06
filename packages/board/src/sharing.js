@@ -37,7 +37,7 @@ export function sharingError(error) {
   return t.sharingErrors[error?.code] ?? t.sharingErrors.failed;
 }
 
-const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, removing: t.shareStateRemoving, unknown: '' };
+const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvited, missing: t.shareStateMissing, removing: t.shareStateRemoving, pending: t.shareStatePending, unknown: '' };
 
 /**
  * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
@@ -75,7 +75,7 @@ export function shareDeleteHTML(list) {
 export function shareRemoveHTML(list, person) {
   const actions = `${button('dialog.back', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-remove">${t.shareRemove}</button>`;
-  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(p.shareRemoveScope(person.email, list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e((person.state === 'pending' ? p.shareCancelScope : p.shareRemoveScope)(person.email, list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
 /** Asks someone a list was shared with before it is deleted for them alone, which takes them off the list. */

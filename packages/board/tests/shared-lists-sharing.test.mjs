@@ -99,11 +99,9 @@ test('an invite can be declined, and then nothing of the list reaches that accou
   assert.equal(his.sync.workspace.version, 1);
 });
 
-test('an address without an account, one already on the list and a changed key are each refused with a reason', async t => {
+test('an address already on the list and a changed key are each refused with a reason', async t => {
   const { server, sam, hers, his } = await people(t);
   const id = await hers.shared.share('groceries');
-  await rejectsWith(hers.shared.invite(id, 'nobody@example.com'), 'no-account');
-  assert.deepEqual(server.tables.noticas_list_invites, [], 'the invite is not left open');
   await rejectsWith(hers.shared.invite(id, 'pat@example.com'), 'already');
   await rejectsWith(his.shared.invite(id, 'pat@example.com'), 'not-owner');
   await hers.shared.invite(id, 'sam@example.com');
@@ -278,8 +276,10 @@ test('a list shared in order to invite someone stays the person’s own when the
   hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
   await hers.round();
 
-  // A mistyped address: nobody uses Noticas with it.
-  await rejectsWith(hers.shared.share('groceries', { email: 'smm@example.com' }), 'no-account');
+  // The list is full before anyone is on it, so the invite is refused.
+  server.limits.people = 1;
+  await rejectsWith(hers.shared.share('groceries', { email: 'sam@example.com' }), 'full');
+  server.limits.people = 10;
   assert.deepEqual(server.tables.noticas_shared_lists, [], 'the shared list made for the invite is deleted again');
   assert.deepEqual(server.tables.noticas_list_invites, []);
   assert.deepEqual(done.map(([what]) => what), ['empty'], 'no picture was copied for an invite that could not go');

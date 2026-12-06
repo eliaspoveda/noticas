@@ -184,6 +184,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   let motion;
   let transformedIndicator;
   let dragTab;
+  let dragGlide;
   let stripWidth = strip.clientWidth;
   const currentTab = () => strip.querySelector('[aria-current]');
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
@@ -238,8 +239,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     strip.toggleAttribute('data-drag-preview', Boolean(tab));
   }
 
-  function syncPosition(scroll, limit, preview = false) {
-    const previous = preview ? dragTab ?? currentTab() : currentTab();
+  function syncPosition(scroll, limit) {
+    const previous = currentTab();
     let before, after;
     let start = -Infinity, end = Infinity;
     for (const tab of tabs) {
@@ -257,9 +258,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const between = before && after && start < scroll && scroll < end;
     const progress = between ? (scroll - start) / (end - start) : 0;
     const nearest = progress > 0.5 || (progress === 0.5 && after === previous) ? after : before ?? after;
-    if (preview && previous && nearest && nearest !== previous) onStep();
-    if (preview) markDragTab(nearest);
-    else markCurrent(nearest);
+    markCurrent(nearest);
 
     if (between && !reducedMotion()) {
       const first = indicatorFor(before);
@@ -288,12 +287,60 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     syncPosition(board.scrollLeft, scrollLimit());
   }
 
+  function stopDragGlide() {
+    if (dragGlide) cancelAnimationFrame(dragGlide);
+    dragGlide = null;
+  }
+
+  // A carried task's line stays under the tab of the list it would land in, and glides only when that list changes.
+  function glideDragTab(tab) {
+    const previous = dragTab ?? currentTab();
+    if (previous === tab) return;
+    const from = previous && !reducedMotion() ? indicatorFor(previous).getBoundingClientRect() : null;
+    stopDragGlide();
+    transformIndicator();
+    markDragTab(tab);
+    if (previous) onStep();
+    const stripStart = strip.scrollLeft;
+    const stripEnd = centeredTabPosition(tab);
+    if (!from) {
+      strip.scrollLeft = stripEnd;
+      return;
+    }
+    const indicator = indicatorFor(tab);
+    const to = indicator.getBoundingClientRect();
+    const started = performance.now();
+    const step = now => {
+      const time = Math.min(1, Math.max(0, (now - started) / 190));
+      const progress = 1 - (1 - time) ** 3;
+      strip.scrollLeft = mix(stripStart, stripEnd, progress);
+      transformIndicator(indicator, mix(from.left - to.left, 0, progress), mix(from.width / to.width, 1, progress));
+      if (time < 1) dragGlide = requestAnimationFrame(step);
+      else {
+        dragGlide = null;
+        transformIndicator();
+      }
+    };
+    step(started);
+  }
+
   function previewTask(listId, distance) {
     const tab = tabsById.get(listId);
     if (strip.inert || !strip.clientWidth || !tab) return;
     // The pointer and edge scrolling both contribute to the trip between lists.
     // Use each list's actual offset, even if the board cannot scroll that far.
-    syncPosition(offset(tab) + distance, Infinity, true);
+    const position = offset(tab) + distance;
+    const previous = dragTab ?? currentTab();
+    let nearest = tab;
+    let gap = Infinity;
+    for (const peer of tabs) {
+      const peerGap = Math.abs(offset(peer) - position);
+      if (peerGap < gap || (peerGap === gap && peer === previous)) {
+        nearest = peer;
+        gap = peerGap;
+      }
+    }
+    glideDragTab(nearest);
   }
 
   function previewOrder(listId, index) {
@@ -327,6 +374,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function finishDrag() {
+    stopDragGlide();
     if (!dragTab) return;
     markDragTab(null);
     sync();
@@ -337,6 +385,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function cancel() {
+    stopDragGlide();
     transformIndicator();
     if (!motion) return;
     cancelAnimationFrame(motion.frame);

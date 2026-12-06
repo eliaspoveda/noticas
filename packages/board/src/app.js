@@ -3322,12 +3322,12 @@ function isListCleared(listId) {
   const list = current()?.lists.find(item => item.id === listId);
   return Boolean(list?.tasks.length) && !list.tasks.some(item => !item.done);
 }
-// The list's cards that show as it is cleared light up: its open tasks while the last one waits to move, and its
-// completed ones unless they are still to appear.
+// The card of the list's open tasks lights up while the last one waits to move. Its completed tasks stay as they are:
+// the celebration is for what was left to do.
 function celebrateClearedList(listId) {
   const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
   if (!list) return;
-  const cards = [...list.querySelectorAll('.task-list, .completed-section-container')];
+  const cards = [...list.querySelectorAll('.task-list')];
   list.classList.remove('list-cleared');
   for (const card of cards) card.classList.remove('cleared-card');
   void list.offsetWidth; // Restart the animation when another list was cleared just before.
@@ -3577,7 +3577,7 @@ function noteInput(name, value, label, limit) {
 // A note's title and text become fields in its card, or in a new card at the top of the list from Add note. Leaving
 // them saves the note, as the note editor does when it closes: an emptied note is deleted, with Undo, and a new one
 // left empty is dropped. Enter in the title moves on to the text, where it starts a new line; Escape saves.
-function editNoteInline({ card, listId: newListId }) {
+function editNoteInline({ card, listId: newListId, atTitle = false }) {
   if (activeNote || taskScreen.open) return false;
   activeInlineEdit?.();
   if (activeInlineEdit) return false;
@@ -3730,8 +3730,8 @@ function editNoteInline({ card, listId: newListId }) {
     glideNoteIntoField(card, titleField, detailsField, detailsInput, cardText);
   }
   // A note picks up where its text ends, and a new one starts in its text, which is all most notes need. One with
-  // only a title opens at its title.
-  const input = existing && existing.title && !existing.details ? titleInput : detailsInput;
+  // only a title opens at its title, as does one whose title was clicked.
+  const input = existing && existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
   return true;
@@ -4493,7 +4493,8 @@ document.addEventListener('click', event => {
     }
     case 'image.open': openCardImage(task, target.dataset.imageId); break;
     case 'task.open': openTaskScreen(task); break;
-    case 'note.open': openNote({ card: task }); break;
+    // A click on a note's title opens it at the title; from the keyboard, as from its text, it opens at the text.
+    case 'note.open': openNote({ card: task, atTitle: event.detail > 0 && Boolean(target.closest('h3')) }); break;
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
     case 'list.set-kind': setListKind(id, target.dataset.kind); break;
     case 'list.undo-kind': {

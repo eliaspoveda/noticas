@@ -119,6 +119,7 @@ async function fixture() {
             assert.equal(position, 'afterend');
             assert.match(markup, /\btask-subtask-inputs\b/);
             card.nextElementSibling = {
+              classList: { toggle() {} },
               querySelector: () => subtasks,
               remove: () => { card.nextElementSibling = null; },
             };

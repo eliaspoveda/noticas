@@ -2120,7 +2120,7 @@ export function createSharedLists({
     if (handover.to !== owner || handover.epoch !== row.epoch || handover.signingKey !== keys.signingPublicKey) throw new SharedListError('closed');
   }
 
-  // Says yes to a request this device has checked, with the signature it checked. Resolves with the server's
+  // Says yes to a request this device has checked, with the handover and the signature it checked: the server takes neither alone. Resolves with the server's
   // answer: 'taken' when the list is this account's now, 'waiting' when the owner's device has to sign it again.
   async function sayYes(sharedId, row) {
     await checkRequest(sharedId, row);
@@ -2128,7 +2128,7 @@ export function createSharedLists({
     taking.add(sharedId);
     let result;
     try {
-      result = await ask(client.rpc('noticas_answer_list_handover', { p_list_id: sharedId, p_accept: true, p_signature: row.signature }));
+      result = await ask(client.rpc('noticas_answer_list_handover', { p_list_id: sharedId, p_accept: true, p_signature: row.signature, p_payload: row.payload }));
     } finally {
       if (result !== 'taken') taking.delete(sharedId);
     }
@@ -2300,7 +2300,7 @@ export function createSharedLists({
 
   /** Turns down a list from `invites()`. */
   async function decline(offer) {
-    if (offer.handover) return void await ask(client.rpc('noticas_answer_list_handover', { p_list_id: offer.sharedId, p_accept: false, p_signature: null }));
+    if (offer.handover) return void await ask(client.rpc('noticas_answer_list_handover', { p_list_id: offer.sharedId, p_accept: false, p_signature: null, p_payload: null }));
     await ask(client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: false }));
   }
 

@@ -1625,12 +1625,13 @@ export function createSharedLists({
   /**
    * Asks the server to tell the other person that an invite moved on while they were not looking: `accepted`
    * tells a list's owner that this account said yes and waits for the list, `ready` tells `userId` that the
-   * list they had said yes to is theirs now. The server decides whether anyone is told, and tells them once.
-   * Asked once each time Noticas is open, and never fails.
+   * list they had said yes to is theirs now, and `asked` tells `userId` that this account asks them to take the
+   * list over. The server decides whether anyone is told, and tells them once. Asked once each time Noticas is
+   * open, except `asked`, which is asked for each request, and never fails.
    */
   function notify(sharedId, notice, userId) {
     const key = `${notice}:${sharedId}:${userId ?? ''}`;
-    if (noticesAsked.has(key) || !client.functions) return;
+    if ((notice !== 'asked' && noticesAsked.has(key)) || !client.functions) return;
     noticesAsked.add(key);
     void Promise.resolve().then(() => client.functions.invoke('invite-email', { body: { listId: sharedId, notice, ...(userId ? { userId } : {}) } }))
       .then(() => {}, () => {});
@@ -2120,8 +2121,9 @@ export function createSharedLists({
     if (handover.to !== owner || handover.epoch !== row.epoch || handover.signingKey !== keys.signingPublicKey) throw new SharedListError('closed');
   }
 
-  // Says yes to a request this device has checked, with the handover and the signature it checked: the server takes neither alone. Resolves with the server's
-  // answer: 'taken' when the list is this account's now, 'waiting' when the owner's device has to sign it again.
+  // Says yes to a request this device has checked, with the handover and the signature it checked: the server
+  // takes neither alone. Resolves with the server's answer: 'taken' when the list is this account's now,
+  // 'waiting' when the owner's device has to sign it again.
   async function sayYes(sharedId, row) {
     await checkRequest(sharedId, row);
     answered.set(sharedId, row.signature);

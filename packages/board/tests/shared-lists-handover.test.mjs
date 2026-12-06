@@ -430,6 +430,24 @@ test('the person asked is told, once, by name, and nobody else is', async t => {
   assert.equal(server.mail.notices.length, 1);
 });
 
+test('withdrawing a request and asking again doesn’t tell the person again within the hour', async t => {
+  const { server, pat, others: [sam], hers, id, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await tick();
+  for (let count = 0; count < 3; count++) {
+    await hers.shared.withdrawHandover(id);
+    await hers.shared.askToTakeOver(id, sam.id);
+    assert.deepEqual(await ask(pat, id, sam.id), { sent: false });
+  }
+  assert.equal(server.mail.notices.length, 1);
+  // An hour on, asking again tells them again.
+  time.now += 60 * 60 * 1000 + 1;
+  await hers.shared.withdrawHandover(id);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await tick();
+  assert.equal(server.mail.notices.length, 2);
+});
+
 test('a notice that can’t be sent leaves the request in place', async t => {
   const { server, pat, others: [sam], hers, id, row } = await shared(t);
   server.mail.down = true;

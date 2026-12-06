@@ -224,3 +224,35 @@ test('the share screen and the invite banner say what an invite without an accou
   assert.match(p.inviteAcceptedEarly('pat@example.com'), /once pat@example\.com next opens Noticas/);
   assert.equal(p.inviteArrived('pat@example.com', 'Groceries'), '“Groceries” from pat@example.com is now on your board.');
 });
+
+test('an invite that waited for an account goes on waiting when finishing it fails on the owner’s device, and finishes later', async t => {
+  let clock = Date.now();
+  const { server, hers, id } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  await his.shared.accept((await his.shared.invites())[0], his.board.categories[0].id);
+  const accepted = () => server.tables.noticas_list_invites.map(row => [row.email, row.accepted_by]);
+  // Each way finishing can fail on her device: the record can't be saved, the grant can't be made, or the key
+  // the server names for him differs from one she pinned.
+  const saveWorkspace = hers.sync.saveWorkspace;
+  const failures = [
+    () => { hers.sync.saveWorkspace = () => false; return () => { hers.sync.saveWorkspace = saveWorkspace; }; },
+    () => { const grant = hers.shared.list(id).grant; hers.shared.list(id).grant = async () => { throw new TypeError('Failed to fetch'); }; return () => { hers.shared.list(id).grant = grant; }; },
+  ];
+  for (const fail of failures) {
+    const undo = fail();
+    clock += 61_000;
+    await hers.round();
+    await hers.round();
+    undo();
+    assert.deepEqual(accepted(), [['sam@example.com', sam.id]], 'his yes still waits on the server');
+    assert.deepEqual(saved(hers).shared.members.map(member => [member.id, Boolean(member.pending)]), [['invite:sam@example.com', true]]);
+    assert.equal(server.tables.noticas_shared_lists.length, 1, 'the list is still shared');
+  }
+  // The next look finishes it.
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.pending]), [[sam.id, undefined]]);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+});

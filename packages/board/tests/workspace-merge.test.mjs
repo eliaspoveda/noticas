@@ -290,3 +290,64 @@ test('a child task edited on one side while the other deletes its parent is aske
   assert.equal(ids(deleted).includes('child'), false);
   assert.deepEqual(ids(act(deleted, 'undo')), ['draft', 'child', 'review']);
 });
+
+const toggle = (workspace, taskId, extra = {}) => act(workspace, 'task.toggle', { listId: 'today', taskId, ...extra });
+const today = workspace => workspace.categories[0].lists[0].tasks;
+
+test('a task completed on both devices is merged without asking where it sits among the completed', () => {
+  const base = add(exampleWorkspace(), 'other');
+  // The phone completed another task first, so the two devices number the same completion differently.
+  const device = toggle(toggle(base, 'other'), 'draft');
+  const cloud = toggle(base, 'draft');
+  assert.notEqual(task(device).completedOrder, task(cloud).completedOrder);
+  const { workspace, issues } = mergeWorkspace(base, device, cloud);
+  assert.equal(issues, undefined);
+  assert.equal(task(workspace).done, true);
+  assert.equal(task(workspace).completedOrder, task(device).completedOrder);
+  // Reopened on one device while the other gave it a new place: it is open, and an open task keeps no place.
+  const done = toggle(base, 'draft');
+  const replaced = toggle(toggle(toggle(done, 'draft'), 'other'), 'draft');
+  assert.notEqual(task(replaced).completedOrder, task(done).completedOrder);
+  const reopened = mergeWorkspace(done, toggle(done, 'draft'), replaced);
+  assert.equal(reopened.issues, undefined);
+  assert.equal(task(reopened.workspace).done, false);
+  assert.equal(task(reopened.workspace).completedOrder, undefined);
+});
+
+test('a repeating task completed on both devices gets one next occurrence, and nobody is asked', () => {
+  const reminder = { date: '2026-12-01', repeat: { every: 1, unit: 'week' } };
+  const base = act(exampleWorkspace(), 'task.reminder', { listId: 'today', taskId: 'draft', reminder });
+  const now = '2026-12-06T10:00:00';
+  const device = toggle(base, 'draft', { now, nextId: 'next-phone' });
+  const cloud = toggle(base, 'draft', { now, nextId: 'next-laptop' });
+  const { workspace, issues } = mergeWorkspace(base, device, cloud);
+  assert.equal(issues, undefined);
+  assert.deepEqual(today(workspace).map(item => item.id), ['next-phone', 'draft', 'review']);
+  assert.equal(task(workspace).reminder.next, 'next-phone');
+  // Reopening the merged task takes its one next occurrence back.
+  assert.deepEqual(today(toggle(workspace, 'draft')).map(item => item.id), ['draft', 'review']);
+
+  // A next occurrence that was already worked on is the one that stays, with the subtasks made for it.
+  const sub = act(base, 'task.subtask.add', { listId: 'today', taskId: 'draft', title: 'Step' });
+  const phone = toggle(sub, 'draft', { now, nextId: 'next-phone' });
+  const laptop = act(toggle(sub, 'draft', { now, nextId: 'next-laptop' }), 'task.edit',
+    { listId: 'today', taskId: 'next-laptop', title: 'Draft the brief', details: 'Changed on the laptop' });
+  const kept = mergeWorkspace(sub, phone, laptop);
+  assert.equal(kept.issues, undefined);
+  const open = today(kept.workspace).filter(item => !item.done);
+  assert.deepEqual(open.map(item => [item.title, item.parentId]), [['Draft the brief', undefined], ['Step', 'next-laptop']]);
+  assert.equal(open[0].id, 'next-laptop');
+  assert.equal(task(kept.workspace).reminder.next, 'next-laptop');
+
+  // When both were worked on, both stay: neither device's work is dropped.
+  const both = mergeWorkspace(sub, toggle(phone, 'next-phone', { now, nextId: 'after-phone' }), laptop);
+  assert.equal(both.issues, undefined);
+  assert.ok(['next-phone', 'next-laptop'].every(id => today(both.workspace).some(item => item.id === id)));
+
+  // A reminder the two devices set differently is still asked about, by its date rather than a hidden field.
+  const later = act(base, 'task.reminder', { listId: 'today', taskId: 'draft', reminder: { ...reminder, date: '2026-12-02' } });
+  const latest = act(base, 'task.reminder', { listId: 'today', taskId: 'draft', reminder: { ...reminder, date: '2026-12-03' } });
+  const differing = mergeWorkspace(base, toggle(latest, 'draft', { now, nextId: 'next-phone' }), toggle(later, 'draft', { now, nextId: 'next-laptop' }));
+  assert.deepEqual(differing.issues.map(issue => issue.field), ['Reminder']);
+  assert.notEqual(differing.issues[0].device, differing.issues[0].cloud);
+});

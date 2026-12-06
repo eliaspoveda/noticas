@@ -11,6 +11,14 @@ function mergeStamp(previous, current, latest) {
   if (current === previous) return latest;
   return Math.max(current ?? 0, latest ?? 0) || undefined;
 }
+// A completed task's place among the completed is numbered by the device that completed it. When two devices each
+// numbered it, the later place stands and nobody is asked.
+const mergeCompletedOrder = mergeStamp;
+const withoutNext = reminder => {
+  if (!reminder) return reminder;
+  const { next: _, ...rest } = reminder;
+  return rest;
+};
 const fieldNames = { name: 'Name', kind: 'Kind', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon', images: 'Images' };
 const describeImages = images => !images?.length ? 'No images' : images.length === 1 ? '1 image' : `${images.length} images`;
 const describeReminder = reminder => !reminder ? 'No reminder'
@@ -314,8 +322,42 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
   }
   if (issues.length) return { issues };
 
+  // Completing a repeating task makes its next occurrence and notes that copy on the completed task (`reminder.next`).
+  // Two devices that each completed the same task each made a copy. One stays: this device's, unless only the
+  // cloud's was worked on since. A copy that was edited or completed is never dropped, so two such copies both stay.
+  const nextCopies = new Map();
+  const duplicates = new Set();
+  for (const id of ids) {
+    const fromDevice = local.records.get(id);
+    const fromCloud = remote.records.get(id);
+    const mine = fromDevice?.fields.reminder?.next;
+    const theirs = fromCloud?.fields.reminder?.next;
+    if (!mine || !theirs || mine === theirs || overrides.has(id) || movedOut.has(id)) continue;
+    const copyOf = (index, task, copyId) => {
+      const copy = !original.records.has(copyId) && !overrides.has(copyId) && index.records.get(copyId);
+      if (!copy || copy.kind !== 'task') return null;
+      const children = index.orders.get(copy.parent).filter(child => index.records.get(child).fields.parentId === copyId);
+      const untouched = !copy.fields.done && copy.fields.title === task.fields.title && copy.fields.details === task.fields.details
+        && children.every(child => !original.records.has(child) && !index.records.get(child).fields.done);
+      return { ids: [copyId, ...children], untouched };
+    };
+    const deviceCopy = copyOf(local, fromDevice, mine);
+    const cloudCopy = copyOf(remote, fromCloud, theirs);
+    if (!deviceCopy || !cloudCopy || local.records.has(theirs) || remote.records.has(mine)) continue;
+    const dropped = cloudCopy.untouched ? cloudCopy : deviceCopy.untouched ? deviceCopy : null;
+    if (dropped) for (const copyId of dropped.ids) duplicates.add(copyId);
+    nextCopies.set(id, dropped === deviceCopy ? theirs : mine);
+  }
+  // The rest of a reminder is the person's own; which copy carries the series on is not.
+  function mergeReminder(id, title, previous, current, latest) {
+    const reminder = value(`field:${id}:reminder`, title, fieldNames.reminder, withoutNext(previous), withoutNext(current), withoutNext(latest), describeReminder);
+    const next = reminder && (nextCopies.get(id) ?? settle(previous?.next, current?.next, latest?.next));
+    return next ? { ...reminder, next } : reminder;
+  }
+
   const records = new Map();
   for (const id of ids) {
+    if (duplicates.has(id)) continue;
     const before = original.records.get(id);
     const fromDevice = local.records.get(id);
     const fromCloud = remote.records.get(id);
@@ -335,10 +377,14 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
         // The note that a list's shared list is being made, or still has to be deleted, is not the person's
         // wording either: two devices that each wrote one are not asked which to keep.
         : field === 'sharing' ? settle(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : field === 'completedOrder' ? mergeCompletedOrder(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : field === 'reminder' ? mergeReminder(id, title, before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         : value(`field:${id}:${field}`, title,
           Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
           before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
-          field === 'reminder' ? describeReminder : field === 'images' ? describeImages : undefined)]).filter(([, merged]) => merged !== undefined));
+          field === 'images' ? describeImages : undefined)]).filter(([, merged]) => merged !== undefined));
+      // An open task has no place among the completed, whichever device's answer left it open.
+      if (fields.done === false && fromDevice.fields.completedOrder !== fromCloud.fields.completedOrder) delete fields.completedOrder;
       item = { ...fromDevice, parent, fields };
     } else if (!before) item = fromDevice || fromCloud;
     if (item) records.set(id, item);

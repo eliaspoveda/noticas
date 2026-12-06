@@ -84,8 +84,13 @@ function describeTask(task, id, brief) {
   };
 }
 
-// Images are shown and added in the apps. Here an item says how many it has, and every change keeps them.
+// Among many items, each says how many images it has. Every change keeps them; they are added in the apps.
 const imageCount = item => item.images?.length ? { images: item.images.length } : {};
+
+/** An image by its ID's first characters, which are enough to tell it from the others of its item. */
+export const imageId = image => image.id.slice(0, SHORT_ID);
+// One item on its own lists its images, which `noticas image` saves and the MCP server sends as pictures.
+const imageList = item => item.images?.length ? { images: item.images.map(image => ({ id: imageId(image), width: image.width, height: image.height })) } : {};
 
 const stamp = time => time ? new Date(time).toISOString() : undefined;
 
@@ -140,12 +145,12 @@ export function describeCategory(category, id, options) {
 /** One task or note in full, with where it is. */
 export function describeItem({ category, list, task }, id) {
   const where = { list: { id: id(list.id), name: list.name }, category: { id: id(category.id), name: category.name } };
-  if (isNotesList(list)) return { ...describeNote(task, id, false), ...where };
+  if (isNotesList(list)) return { ...describeNote(task, id, false), ...imageList(task), ...where };
   const groups = sortedTaskGroups(list.tasks, list.sortOrder);
   const [entry] = nest([task, ...list.tasks.filter(other => groups.parents.get(other.id) === task.id)],
     new Map([...groups.parents].filter(([, parent]) => parent === task.id)), id, false);
   const parent = groups.parents.get(task.id) ?? task.parentId;
-  return { ...entry, ...(parent && { subtaskOf: id(parent) }), ...where };
+  return { ...entry, ...imageList(task), ...(parent && { subtaskOf: id(parent) }), ...where };
 }
 
 export function describeTrash(state, scope, id) {

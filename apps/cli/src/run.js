@@ -1,5 +1,6 @@
 // The `noticas` command: reads its arguments, opens the workspace, runs the command and prints the result as JSON.
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
@@ -9,7 +10,7 @@ import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOu
 import { execute, usages } from './commands.js';
 import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
 import { serve } from './mcp.js';
-import { pick, shortIds } from './workspace.js';
+import { imageId, pick, records, shortIds } from './workspace.js';
 
 const BACKUPS_KEPT = 20;
 const OFFLINE = 'Noticas could not be reached.';
@@ -28,6 +29,8 @@ Account
 
 Workspace
 ${usages.map(usage => `  noticas ${usage}`).join('\n')}
+  noticas image <id> [<image>] [--out <folder>]
+                                      Save the images of a task or note as files and print where they are.
   noticas backup [<file>]             Save a backup file that Noticas can restore: a .zip with the pictures when there are images.
   noticas backup restore <file>       Replace the whole workspace with a backup.
   noticas batch                       Run several commands as one change. Standard input is a JSON array of commands,
@@ -230,6 +233,58 @@ function backupCommand(folder, argv, io) {
   });
 }
 
+// The images of one task or note, downloaded and decrypted. They are kept only on the server, not in the workspace.
+async function downloadImages(workspace, images) {
+  if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} The images are kept on the server.`);
+  const found = await Promise.all(images.map(async image => {
+    const file = await workspace.images.download(image.id);
+    return file && { image, bytes: await decryptImage(image, file) };
+  }));
+  const missing = found.filter(entry => !entry).length;
+  return { found: found.filter(Boolean), ...(missing && { missing, note: `${missing === 1 ? 'One image is' : `${missing} images are`} not on the server yet. They upload when Noticas is next opened on the device they were added on.` }) };
+}
+
+const itemRecord = (state, scope, reference) => pick(records(state, scope).filter(record => record.kind === 'task'), reference, 'task or note');
+
+function imageCommand(folder, argv, io) {
+  const { values, positionals } = parseArgs({ args: argv, options: { out: { type: 'string' } }, allowPositionals: true });
+  if (!positionals.length || positionals.length > 2) throw new CommandError('Usage: noticas image <task or note> [<image>] [--out <folder>]');
+  return withWorkspace(folder, io, async workspace => {
+    const record = itemRecord(workspace.workspace, readScope(folder), positionals[0]);
+    const images = record.task.images ?? [];
+    if (!images.length) throw new CommandError('That task or note has no images.');
+    const chosen = positionals[1] ? [pick(images, positionals[1], 'image of that task or note')] : images;
+    const { found, ...rest } = await downloadImages(workspace, chosen);
+    // A folder of its own, which only this user can open, unless one was chosen.
+    const out = values.out ? privateFolder(resolve(values.out)) : mkdtempSync(join(tmpdir(), 'noticas-images-'));
+    const name = shortIds(workspace.workspace)(record.task.id);
+    const saved = found.map(({ image, bytes }) => {
+      const file = join(out, `${name}-${imageId(image)}.jpg`);
+      writeFileSync(file, bytes, { mode: 0o600 });
+      return { id: imageId(image), file, width: image.width, height: image.height };
+    });
+    return { saved, ...rest };
+  });
+}
+
+// `show` of one task or note, with its images for an AI app to look at. Any other `show` is as in a terminal.
+function showWithImages(folder, io, reference) {
+  return withWorkspace(folder, io, async workspace => {
+    const scope = readScope(folder);
+    const { output } = execute(workspace.workspace, ['show', '--', reference], { scope: scope && [...scope] });
+    // Only a task or note is shown with the list it is in.
+    const images = output.list ? itemRecord(workspace.workspace, scope, reference).task.images ?? [] : [];
+    if (!images.length) return { output, pictures: [] };
+    try {
+      const { found, ...rest } = await downloadImages(workspace, images);
+      return { output: { ...output, ...rest }, pictures: found };
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      return { output: { ...output, note: error.message }, pictures: [] };
+    }
+  });
+}
+
 function workspaceCommands(folder, lines, io, batch) {
   return withWorkspace(folder, io, async workspace => {
     const before = workspace.workspace;
@@ -271,13 +326,17 @@ async function mcpCommand(io) {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   await serve({
     input: io.stdin, output: io.stdout, version,
-    async run(lines, batch) {
+    async run(lines, batch, { images } = {}) {
       let notice = '';
       let release;
       try {
         release = await lockFolder(folder);
-        const output = await workspaceCommands(folder, lines, { ...io, stderr: { write: text => { notice += text; } } }, batch);
-        return { text: [notice.trim(), format(output)].filter(Boolean).join('\n'), failed: false };
+        const quiet = { ...io, stderr: { write: text => { notice += text; } } };
+        const { output, pictures = [] } = images ? await showWithImages(folder, quiet, images) : { output: await workspaceCommands(folder, lines, quiet, batch) };
+        return {
+          text: [notice.trim(), format(output)].filter(Boolean).join('\n'), failed: false,
+          images: pictures.map(({ bytes }) => ({ data: Buffer.from(bytes).toString('base64'), mimeType: 'image/jpeg' })),
+        };
       } finally {
         release?.();
       }
@@ -313,12 +372,13 @@ export async function main(argv, io = {}) {
     else if (command === 'status') print(await status(folder, io));
     else if (command === 'scope') print(await scopeCommand(folder, rest, io));
     else if (command === 'backup') print(await backupCommand(folder, rest, io));
+    else if (command === 'image') print(await imageCommand(folder, rest, io));
     else if (command === 'batch') print(await batchCommand(folder, io));
     else if (command === 'sync' && !rest.length) print(await withWorkspace(folder, io, async workspace => ({ sync: workspace.state === 'synced' ? 'In sync' : OFFLINE })));
     else print(await workspaceCommands(folder, [argv], io, false));
     return 0;
   } catch (error) {
-    if (!(error instanceof CommandError) && error?.code !== 'ERR_PARSE_ARGS_UNKNOWN_OPTION') throw error;
+    if (!(error instanceof CommandError) && !error?.code?.startsWith?.('ERR_PARSE_ARGS')) throw error;
     io.stderr.write(`noticas: ${error.message}\n`);
     return 1;
   } finally {

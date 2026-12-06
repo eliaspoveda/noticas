@@ -22,12 +22,14 @@ noticas show                  # every category, list, task and note, with their 
 noticas task add <list> "Call the bank" --date 2027-01-15 --time 09:00
 noticas task move <id> --before <id>
 noticas task done <id>
+noticas image <id>            # save the pictures of a task or note as files
 noticas help                  # every command
 ```
 
 - Results are JSON. Everything is named by its ID, and the first characters of one are enough.
 - Each command downloads the workspace, makes its change and uploads it. A change made on another device at the same moment is combined with it, as in the apps. If the two can't be combined, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.
+- Pictures are kept encrypted on the server, apart from the workspace. `noticas show <id>` of a task or note lists its pictures, and `noticas image <id>` downloads and decrypts them into a new folder only you can open (or the one given with `--out`) and prints where they are, so an agent that runs commands can look at them. Pictures are added in the apps.
 - Deleting moves things to the trash (`noticas trash`, `noticas restore`), which keeps them for 30 days, up to the last 200 deletions.
 - Before every change, a backup that Noticas can restore is saved on your computer. The last 20 are kept. These hold the tasks and notes, not the pictures in them; `noticas backup` saves a `.zip` with the pictures too.
 
@@ -39,7 +41,7 @@ noticas help                  # every command
 { "mcpServers": { "noticas": { "command": "noticas", "args": ["mcp"] } } }
 ```
 
-The app can read the workspace and change it. It can't sign in or out, change which categories it sees or restore a backup.
+The app can read the workspace and change it. When it shows one task or note, it gets the pictures in it as well, so the model can look at them. It can't add pictures, sign in or out, change which categories it sees or restore a backup.
 
 ## What an agent can see
 

@@ -8,7 +8,7 @@ const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const instructions = `Noticas holds the person's tasks and notes: categories contain lists, and a list holds tasks (with optional \
 subtasks and reminders) or notes. Everything is named by an ID, and the first characters of one are enough. Call "show" \
-first to learn the IDs. "change" applies its commands as one change: all of them or none. Deleted things go to the \
+first to learn the IDs, and "show" with the ID of a task or note to see its images. "change" applies its commands as one change: all of them or none. Deleted things go to the \
 trash, which keeps them for 30 days, up to the last 200 deletions, and "restore" brings them back.`;
 
 const changes = usages.filter(usage => !/^(show|search|trash|note) /.test(`${usage} `));
@@ -16,7 +16,7 @@ const changes = usages.filter(usage => !/^(show|search|trash|note) /.test(`${usa
 const tools = [
   {
     name: 'show',
-    description: 'Show the workspace as JSON: every category, list, task and note with its ID. Give an ID to show only that category, list, task or note; a single task or note comes with its full details.',
+    description: 'Show the workspace as JSON: every category, list, task and note with its ID. Give an ID to show only that category, list, task or note; a single task or note comes with its full details and its images, as pictures. Elsewhere "images" is how many an item has.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -27,6 +27,8 @@ const tools = [
     },
     annotations: { readOnlyHint: true },
     lines: ({ id, completed, brief }) => [['show', ...(completed ? ['--completed'] : []), ...(brief ? ['--brief'] : []), ...(id ? ['--', id] : [])]],
+    // What to send the pictures of: the task or note an ID names. A category or list is shown without them.
+    images: ({ id }) => typeof id === 'string' && id ? id : undefined,
   },
   {
     name: 'search',
@@ -64,8 +66,9 @@ const tools = [
 /**
  * Serves the protocol until the app closes the input.
  * @param {{ input: NodeJS.ReadableStream, output: { write: (text: string) => unknown }, version: string,
- *   run: (lines: string[][], batch: boolean) => Promise<{ text: string, failed: boolean }> }} options
- *   `run` carries out commands and returns what to tell the app.
+ *   run: (lines: string[][], batch: boolean, options: { images?: string }) =>
+ *     Promise<{ text: string, failed: boolean, images?: { data: string, mimeType: string }[] }> }} options
+ *   `run` carries out commands and returns what to tell the app: text, and the pictures of the item named by `images`.
  */
 export async function serve({ input, output, version, run }) {
   const send = message => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -83,10 +86,12 @@ export async function serve({ input, output, version, run }) {
       const tool = tools.find(candidate => candidate.name === params?.name);
       if (!tool) throw Object.assign(new Error(`Unknown tool: ${params?.name}`), { code: -32602 });
       let result;
-      try { result = await run(tool.lines(params.arguments ?? {}), Boolean(tool.batch)); }
+      const args = params.arguments ?? {};
+      try { result = await run(tool.lines(args), Boolean(tool.batch), { images: tool.images?.(args) }); }
       catch (error) { result = { text: error.message, failed: true }; }
       // A command that could not be carried out is a result for the model to read, not a protocol error.
-      return { content: [{ type: 'text', text: result.text }], isError: result.failed };
+      const pictures = (result.images ?? []).map(({ data, mimeType }) => ({ type: 'image', data, mimeType }));
+      return { content: [{ type: 'text', text: result.text }, ...pictures], isError: result.failed };
     }
     throw Object.assign(new Error(`Method not found: ${method}`), { code: -32601 });
   }

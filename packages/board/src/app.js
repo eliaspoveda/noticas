@@ -5,9 +5,9 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, stampVersion,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { clearSharedLists, moveWithoutRoom, sharedListChoices } from './category-delete.js';
+import { accountSharedLists, clearSharedLists, moveWithoutRoom, passOnSharedLists, sharedListChoices } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, accountHandOverScope, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -3082,9 +3082,18 @@ function confirmSignOut() {
   };
 }
 function confirmDeleteAccount() {
+  // The shared lists the account takes with it. An account with none sees the screen as it always was.
+  if (shared) takeSharedLists();
+  const stake = shared ? accountSharedLists(state, account.id) : { owned: [], joined: [] };
+  const sharing = stake.owned.length > 0 || stake.joined.length > 0;
+  /** What happens to each list the account owns, by list ID, and who each would pass to, as on the category screen. */
+  const picks = Object.fromEntries(stake.owned.filter(entry => entry.initial).map(entry => [entry.list.id, { choice: entry.initial }]));
+  const heirs = new Map();
+  let failure = null;
   const description = `<p class="dialog-description">${t.deleteAccountDetail}
       <button type="button" class="delete-account-export" data-action="backup.export">${t.deleteAccountExport}</button></p>
     <p id="backup-export-error" class="danger-text" role="alert" hidden></p>
+    ${sharing ? '<div class="account-delete-shared"></div>' : ''}
     <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
     ${passwordField({ id: 'delete-account-password' })}
     <p class="danger-text" role="alert"></p>`;
@@ -3100,15 +3109,81 @@ function confirmDeleteAccount() {
   prepareAccountForm(form);
   cancel.onclick = back.onclick;
   password.focus();
+  const block = dialog.querySelector('.account-delete-shared');
+  // The lists still owned are drawn again after lists were passed on, so only what is left is asked about.
+  function drawShared() {
+    if (!block) return;
+    stake.owned = stake.owned.filter(entry => shared.pins(entry.list.sharedId));
+    block.innerHTML = accountDeleteSharedHTML({ stake, picks, heirs, failure });
+  }
+  // Who each list would pass to arrives after the screen, and is written in where it stands.
+  function showHeir(entry) {
+    const { list } = entry;
+    const heir = heirs.get(list.sharedId);
+    const input = block?.isConnected && block.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="hand-over"]`);
+    if (!input) return;
+    const able = Boolean(heir) && !heir.failed;
+    input.disabled = !able;
+    input.closest('label').querySelector('small').textContent = accountHandOverScope(heir?.failed ? undefined : heir, heir?.failed);
+    // Passing a list on keeps it for the others, so it is picked once someone can take it; a list nobody can take only goes.
+    const pick = able ? 'hand-over' : 'everyone';
+    if (!picks[list.id] || (!able && picks[list.id].choice === 'hand-over')) {
+      picks[list.id] = { choice: pick };
+      const radio = block.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="${pick}"]`);
+      if (radio) radio.checked = true;
+    }
+  }
+  if (block) {
+    drawShared();
+    block.onchange = ({ target }) => {
+      const field = target.closest('.category-shared');
+      const choice = field?.querySelector('input[type="radio"]:checked')?.value;
+      if (choice) picks[field.dataset.list] = { choice };
+    };
+    loadHeirs();
+  }
+  function loadHeirs() {
+    for (const entry of stake.owned) {
+      if (!entry.choices.includes('hand-over') || heirs.has(entry.list.sharedId)) continue;
+      heirs.set(entry.list.sharedId, undefined);
+      void shared.heir(entry.list.sharedId).then(heir => heirs.set(entry.list.sharedId, heir), () => heirs.set(entry.list.sharedId, { failed: true }))
+        .then(() => showHeir(entry));
+    }
+  }
+  // Runs once the password is confirmed: the lists picked are passed on, and the first that can't be stops the deletion.
+  async function passOn() {
+    const result = await passOnSharedLists({ shared, lists: stake.owned.map(entry => entry.list), picks });
+    if (!result.failed) return null;
+    const { list, error } = result.failed;
+    if (['heir-changed', 'no-heir'].includes(error?.code)) heirs.delete(list.sharedId);
+    failure = { listId: list.id, message: sharingError(error) };
+    drawShared();
+    // Someone else may take the list by now, or nobody: the screen asks again before it is tried again.
+    loadHeirs();
+    return p.accountDeletePassOnFailed(list.name, sharingError(error));
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (confirm.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
+    // Every list the account shares has its answer, and one to be passed on has someone to pass it to.
+    if (stake.owned.some(({ list }) => {
+      const pick = picks[list.id];
+      if (pick?.choice !== 'hand-over') return !pick;
+      const heir = heirs.get(list.sharedId);
+      if (!heir || heir.failed) return true;
+      pick.heir = heir.id;
+      return false;
+    })) {
+      alert.textContent = t.accountDeleteChoose;
+      return;
+    }
+    failure = null;
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
-    const error = await account.deleteAccount({ password: password.value });
+    const error = await account.deleteAccount({ password: password.value, ...(sharing ? { beforeDelete: passOn } : {}) });
     accountActionPending = false;
     if (!error) return;
     back.disabled = cancel.disabled = confirm.disabled = password.disabled = false;

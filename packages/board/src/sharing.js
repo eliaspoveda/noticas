@@ -142,14 +142,17 @@ export const categoryHandOverScope = (heir, failed) => heir ? p.categoryDeleteHa
   : heir === null ? t.categoryDeleteHandOverNobody : failed ? t.categoryDeleteHandOverUnknown : t.categoryDeleteHandOverLoading;
 
 /**
- * Asks what happens to each shared list in a category before the category is deleted. `entries` are
- * category-delete.js's `sharedListChoices`; `picks` what is picked now, by list ID; `heirs` who each list this
- * account owns would pass to, by shared list ID, as listDeleteOwnedHTML takes it, with `failed` for one that
- * couldn't be asked; `own` the category's own lists and tasks, which Undo brings back; `failure` which list didn't
- * go through, by its ID, and why (`message`).
+ * Each shared list with what can happen to it, one fieldset a list, for the screens that delete a category or an
+ * account. `entries` are category-delete.js's; `picks`, `heirs` and `failure` as categoryDeleteSharedHTML takes
+ * them. `words` gives the account screen its own: the label of passing a list on, what that does with the heir,
+ * and what deleting it for everyone does.
  */
-export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
-  const fields = entries.map(({ list, owns, readable, choices, targets }, index) => {
+function sharedListFieldsHTML(entries, { picks, heirs, failure = null, words = {} }) {
+  const {
+    handOverLabel = t.categoryDeleteForMe, handOverScope = categoryHandOverScope,
+    everyoneScope = readable => readable ? t.categoryDeleteEveryoneScope : t.categoryDeleteEveryoneScopeUnread,
+  } = words;
+  return entries.map(({ list, owns, readable, choices, targets }, index) => {
     const pick = picks[list.id] ?? {};
     const name = `category-shared-${index}`;
     const heir = heirs.get(list.sharedId);
@@ -158,11 +161,11 @@ export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own,
         <span class="category-shared-label">${label}${extra}</span>
         <small>${e(scope)}</small>
       </label>`;
-    const targetsField = `<select name="${name}-to" aria-label="${e(p.categoryDeleteMoveTo(list.name))}">${targets.map(target => `<option value="${e(target.id)}"${(pick.to ?? targets[0].id) === target.id ? ' selected' : ''}>${e(target.name)}</option>`).join('')}</select>`;
-    const options = choices.map(choice => choice === 'move' ? option('move', t.categoryDeleteMove, t.categoryDeleteMoveScope, targetsField)
+    const targetsField = () => `<select name="${name}-to" aria-label="${e(p.categoryDeleteMoveTo(list.name))}">${targets.map(target => `<option value="${e(target.id)}"${(pick.to ?? targets[0].id) === target.id ? ' selected' : ''}>${e(target.name)}</option>`).join('')}</select>`;
+    const options = choices.map(choice => choice === 'move' ? option('move', t.categoryDeleteMove, t.categoryDeleteMoveScope, targetsField())
       : choice === 'leave' ? option('leave', t.categoryDeleteForMe, t.categoryDeleteLeaveScope)
-      : choice === 'hand-over' ? option('hand-over', t.categoryDeleteForMe, categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed), '', !heir || heir.failed)
-      : option('everyone', t.categoryDeleteForEveryone, readable ? t.categoryDeleteEveryoneScope : t.categoryDeleteEveryoneScopeUnread)).join('');
+      : choice === 'hand-over' ? option('hand-over', handOverLabel, handOverScope(heir?.failed ? undefined : heir, heir?.failed), '', !heir || heir.failed)
+      : option('everyone', t.categoryDeleteForEveryone, everyoneScope(readable))).join('');
     const failed = failure?.listId === list.id;
     return `<fieldset class="category-shared" data-list="${e(list.id)}"${failed ? ' aria-invalid="true"' : ''}>
       <legend>${e(list.name)} <small>· ${owns ? t.categoryDeleteSharedByYou : t.categoryDeleteSharedWithYou}</small></legend>
@@ -171,6 +174,40 @@ export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own,
       ${failed ? `<p class="danger-text category-shared-error">${e(failure.message)}</p>` : ''}
     </fieldset>`;
   }).join('');
+}
+
+/** What passing a list on means when the account goes: `heir` as listDeleteOwnedHTML takes it. */
+export const accountHandOverScope = (heir, failed) => heir ? p.accountDeleteHandOverScope(p.person(heir.name, heir.email))
+  : heir === null ? t.categoryDeleteHandOverNobody : failed ? t.categoryDeleteHandOverUnknown : t.categoryDeleteHandOverLoading;
+
+/**
+ * The part of the Delete account screen about shared lists, for an account that has some: how many lists it
+ * shares will be deleted for everyone, how many of other people's it will be taken off, and for each list it
+ * owns, passing it on first or letting it go with the account. `stake` is category-delete.js's
+ * `accountSharedLists`; `picks`, `heirs` and `failure` as categoryDeleteSharedHTML takes them.
+ */
+export function accountDeleteSharedHTML({ stake, picks, heirs, failure = null }) {
+  const { owned, joined } = stake;
+  const summary = [
+    owned.length ? p.accountDeleteOwned(owned.length) : '',
+    joined.length ? p.accountDeleteJoined(joined.length) : '',
+  ].filter(Boolean).map(line => `<p class="dialog-description">${e(line)}</p>`).join('');
+  const fields = sharedListFieldsHTML(owned, {
+    picks, heirs, failure,
+    words: { handOverLabel: t.accountDeletePassOn, handOverScope: accountHandOverScope, everyoneScope: () => t.accountDeleteEveryoneScope },
+  });
+  return `${summary}${fields}`;
+}
+
+/**
+ * Asks what happens to each shared list in a category before the category is deleted. `entries` are
+ * category-delete.js's `sharedListChoices`; `picks` what is picked now, by list ID; `heirs` who each list this
+ * account owns would pass to, by shared list ID, as listDeleteOwnedHTML takes it, with `failed` for one that
+ * couldn't be asked; `own` the category's own lists and tasks, which Undo brings back; `failure` which list didn't
+ * go through, by its ID, and why (`message`).
+ */
+export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
+  const fields = sharedListFieldsHTML(entries, { picks, heirs, failure });
   const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.tasks))}</p>` : ''}
     <p class="dialog-description">${t.categoryDeleteSharedIntro}</p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}

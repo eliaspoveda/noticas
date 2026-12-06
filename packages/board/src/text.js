@@ -329,6 +329,12 @@ export const copy = {
   listHandOverUnknown: 'You can still delete it for everyone it is shared with.',
   sharedWithYou: 'This list was shared with you.', sharedList: 'Shared list',
   shareDeleteForEveryone: 'Delete for everyone…', shareDeleteTitle: 'Delete this list for everyone?', shareDeleteConfirm: 'Delete for everyone',
+  // Deleting an account that shares lists: the lists it owns can be passed on first.
+  accountDeletePassOn: 'Pass it on first',
+  accountDeleteEveryoneScope: 'It is deleted with your account for everyone on it, and they keep no copy.',
+  accountDeleteChoose: 'Choose what happens to each list you share first.',
+  startOverNoPassOn: 'They can’t be passed on to someone else from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then delete your account in Settings.',
+  startOverUnknown: 'Any lists you share with others will be deleted for everyone on them, and you will be taken off the lists others share with you.',
   // Deleting a category that holds shared lists: what happens to each of them is chosen first.
   categoryDeleteSharedIntro: 'Shared lists don’t come back with Undo, so first choose what happens to each one.',
   categoryDeleteConfirm: 'Delete category', categoryDeleteMove: 'Move to', categoryDeleteForMe: 'Delete for me', categoryDeleteForEveryone: 'Delete for everyone',
@@ -484,6 +490,15 @@ export const phrases = {
   listHandOverScope: who => `You shared this list. Deleting it for you takes it off your board on all your devices, and nothing of it is kept. Everyone else keeps it, and the list passes to ${who}, who has been on it longest: they decide who it is shared with from then on.`,
   sharedHandedOver: who => `List deleted for you. It is ${who}’s list now.`,
   sharedOwned: (list, from) => `${from ? `${from} deleted “${list}” for themself, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
+  accountDeleteOwned: n => n === 1 ? 'The list you share with others will be deleted for everyone on it, unless you pass it on below.'
+    : `The ${n} lists you share with others will be deleted for everyone on them, unless you pass them on below.`,
+  accountDeleteJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you. Everyone else on it keeps it.'
+    : `You will be taken off the ${n} lists other people share with you. Everyone else on them keeps them.`,
+  accountDeleteHandOverScope: who => `It passes to ${who}, who has been on it longest. Everyone else on it keeps it.`,
+  accountDeletePassOnFailed: (list, reason) => `Couldn’t pass on “${list}”. ${reason} Your account was not deleted.`,
+  startOverOwned: (lists, people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
+    : ` for everyone on ${lists === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person' : `${people} people`}, who keep no copy.`}`,
+  startOverJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you.' : `You will be taken off the ${n} lists other people share with you.`,
   categoryDeleteOwnScope: (lists, tasks) => `Its ${phrases.listCount(lists)} and ${phrases.taskCount(tasks)} are deleted with it, and Undo brings them back.`,
   categoryDeleteHandOverScope: who => `It goes from your board and passes to ${who}, who has been on it longest. Everyone else keeps it.`,
   categoryDeleteMoveTo: list => `Move “${list}” to`,

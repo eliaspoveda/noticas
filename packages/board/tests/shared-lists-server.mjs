@@ -88,6 +88,14 @@ export function sharedListsServer({ now = Date.now } = {}) {
   };
 
   const functions = {
+    // The account_shared_lists migration: what deleting the caller's account takes from the lists it shares.
+    noticas_account_shared_lists(caller) {
+      if (!caller) return [];
+      const owned = tables.noticas_shared_lists.filter(row => row.owner_id === caller).map(row => row.id);
+      const people = new Set(tables.noticas_list_members.filter(row => owned.includes(row.list_id) && row.user_id !== caller && row.accepted_at).map(row => row.user_id));
+      const joined = tables.noticas_list_members.filter(row => row.user_id === caller && row.accepted_at && list(row.list_id)?.owner_id !== caller);
+      return [{ owned_lists: owned.length, owned_people: people.size, joined_lists: joined.length }];
+    },
     noticas_create_shared_list(caller, { p_id, p_revision, p_ciphertext, p_wrapped_key, p_signature }) {
       const existing = list(p_id);
       if (existing) {

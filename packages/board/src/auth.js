@@ -240,7 +240,9 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     if (event.persisted && account.id) location.reload();
   });
   account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded, () => account.beforeSignOut?.());
-  account.deleteAccount = async ({ password }) => {
+  // `beforeDelete` runs once the password is confirmed and before anything is deleted, such as passing on the
+  // shared lists the person chose to: what it returns is an error that stops the deletion.
+  account.deleteAccount = async ({ password, beforeDelete }) => {
     deleting = true;
     let login = null;
     try {
@@ -250,6 +252,8 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
       });
       if (result.error) return result.error;
       login = result.client;
+      const stopped = await beforeDelete?.();
+      if (stopped) return stopped;
       const error = await deleteRemoteAccount(id, login);
       if (error) return error;
       // Deleting the account already ended the extra session on the server.

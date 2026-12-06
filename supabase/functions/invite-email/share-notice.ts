@@ -1,0 +1,86 @@
+// The two notices that keep a new person's wait short. Someone who signs up with an invited address can say yes
+// before the list can reach them, because only the owner's device can hand over its key. `accepted` tells the
+// owner that they said yes, and to open Noticas; `ready` tells the person that the list is there. A notice goes
+// as a push to the account's browsers, or by email when no browser takes it. Neither names the list. The
+// database decides whether a notice goes at all: see the share_notices migration.
+import type { PushSubscriptionKeys } from '../send-reminders/web-push.ts';
+import type { Deliver } from './invite-email.ts';
+
+export type NoticeKind = 'accepted' | 'ready';
+/** Whom a notice is for, and the address of the other person: who accepted, or whose list it is. */
+export type Notice = { recipient_id: string, recipient_email: string, other_email: string };
+export type NoticeRequest = { caller: string, listId: string, kind: NoticeKind, userId: string | null };
+export type NoticeStore = {
+  claim(request: NoticeRequest): Promise<Notice | null>,
+  release(request: NoticeRequest): Promise<void>,
+  subscriptions(user: string): Promise<PushSubscriptionKeys[]>,
+  forget(endpoints: string[]): Promise<void>,
+};
+/** Sends one push message. Resolves with the push service's status code, 0 for no answer. */
+export type Push = (subscription: PushSubscriptionKeys, message: string) => Promise<number>;
+
+const escapeHTML = (value: string) => value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+export const isNoticeKind = (value: unknown): value is NoticeKind => value === 'accepted' || value === 'ready';
+
+/** The push message a service worker receives. `owner` is the account it is for, which the worker checks. */
+export function noticePush(kind: NoticeKind, notice: Notice): string {
+  return JSON.stringify({ v: 1, kind: 'share', notice: kind, owner: notice.recipient_id, from: notice.other_email });
+}
+
+/** The words of the email, for an account no browser of which took the push. */
+export function noticeMessage(kind: NoticeKind, other: string, site: string) {
+  const [subject, heading, lines] = kind === 'accepted'
+    ? ['Your invite on Noticas was accepted', 'Your invite was accepted', [
+      `${other} accepted your invite to a list on Noticas.`,
+      'Open Noticas to finish sharing it with them. Lists are end-to-end encrypted, so only your own device can hand the list over: it reaches them once your Noticas has been open.',
+    ]]
+    : ['Your shared list on Noticas is ready', 'Your shared list is ready', [
+      `The list ${other} shared with you is ready.`,
+      'Open Noticas to see it.',
+    ]];
+  const reason = kind === 'accepted' ? 'You get this email because you invited them to a list.' : 'You get this email because you accepted their invite.';
+  const text = `${lines.join('\n\n')}\n\n${site}\n\n${reason}\n`;
+  const html = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>${escapeHTML(subject)}</title></head>
+  <body style="font:16px/1.5 sans-serif">
+    <h1 style="font-size:24px">${escapeHTML(heading)}</h1>
+${lines.map(line => `    <p>${escapeHTML(line)}</p>`).join('\n')}
+    <p><a href="${escapeHTML(site)}" style="display:inline-block;padding:10px 18px;background:#1f1f1f;color:#ffffff;text-decoration:none;font-weight:700">Open Noticas</a></p>
+    <p style="font-size:13px;color:#666666">${escapeHTML(reason)}</p>
+  </body>
+</html>
+`;
+  return { subject, text, html };
+}
+
+/**
+ * Sends one notice, if the database says one is due: a push to each of the account's browsers, and an email
+ * when none took it. Resolves with how it went out, or false when none was due. Throws when one was due and
+ * nothing took it, after giving it back for a later try. `push` is null where web push is not set up.
+ */
+export async function sendShareNotice(store: NoticeStore, { push, deliver }: { push: Push | null, deliver: Deliver },
+  request: NoticeRequest, site: string): Promise<{ sent: false | 'push' | 'email' }> {
+  const notice = await store.claim(request);
+  if (!notice) return { sent: false };
+  let sent: false | 'push' | 'email' = false;
+  try {
+    if (push) {
+      const subscriptions = await store.subscriptions(notice.recipient_id).catch(() => []);
+      const message = noticePush(request.kind, notice);
+      const statuses = await Promise.all(subscriptions.map(subscription => push(subscription, message).catch(() => 0)));
+      if (statuses.some(status => status >= 200 && status < 300)) sent = 'push';
+      // A browser that unsubscribed is not asked again.
+      const gone = subscriptions.filter((_, i) => statuses[i] === 404 || statuses[i] === 410).map(subscription => subscription.endpoint);
+      if (gone.length) await store.forget(gone).catch(() => {});
+    }
+    if (!sent && await deliver({
+      to: notice.recipient_email, ...noticeMessage(request.kind, notice.other_email, site),
+      key: `noticas-notice/${request.kind}/${request.listId}/${notice.recipient_id}`,
+    })) sent = 'email';
+  } finally {
+    if (!sent) await store.release(request);
+  }
+  if (!sent) throw new Error('The notice was taken by neither a browser nor the email provider');
+  return { sent };
+}

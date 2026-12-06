@@ -3,14 +3,45 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
 // Runs the hosted service worker against stand-ins for the browser's caches and network.
-async function loadWorker({ stored = {}, network = () => new Response('network page'), shell } = {}) {
+// `keys` are the accounts whose key this browser holds, as the worker's key store: null for a browser without one.
+function keyStore(keys) {
+  return {
+    open() {
+      const open = { transaction: { abort() {} } };
+      queueMicrotask(() => {
+        if (!keys) {
+          open.onupgradeneeded();
+          return open.onerror();
+        }
+        open.result = {
+          close() {},
+          transaction: () => ({ objectStore: () => ({ get(owner) {
+            const request = { result: keys[owner] };
+            queueMicrotask(() => request.onsuccess());
+            return request;
+          } }) }),
+        };
+        open.onsuccess();
+      });
+      return open;
+    },
+  };
+}
+
+async function loadWorker({ stored = {}, network = () => new Response('network page'), shell, keys = null } = {}) {
   const source = await readFile(new URL('../../../apps/web/scripts/sw.js', import.meta.url), 'utf8');
   const version = 'a'.repeat(24);
   const listeners = {};
   const fetches = [];
   const added = [];
+  const shown = [];
+  const subscription = { unsubscribed: false, async unsubscribe() { this.unsubscribed = true; } };
   const self = {
-    registration: { scope: 'https://noticas.test/' },
+    registration: {
+      scope: 'https://noticas.test/',
+      showNotification: async (title, options) => { shown.push([title, options.body]); },
+      pushManager: { getSubscription: async () => subscription },
+    },
     clients: { claim: async () => {}, matchAll: async () => [{}] },
     addEventListener: (type, listener) => { listeners[type] = listener; },
     skipWaiting: () => {},
@@ -24,8 +55,8 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     open: async () => ({ addAll: async requests => { added.push(...requests); } }),
   };
   const fetch = async (request) => { fetches.push(request.url ?? request); return network(request); };
-  new Function('self', 'caches', 'fetch', 'VERSION', 'SHELL', 'SHARE_ERRORS', source)(
-    self, caches, fetch, version, shell ?? [`releases/${version}/`], {});
+  new Function('self', 'caches', 'fetch', 'VERSION', 'SHELL', 'SHARE_ERRORS', 'indexedDB', source)(
+    self, caches, fetch, version, shell ?? [`releases/${version}/`], {}, keyStore(keys));
   async function open(path) {
     let response;
     listeners.fetch({
@@ -43,7 +74,14 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     return added.map(request => [new URL(request.url).pathname, request.cache]);
   }
   const message = (data, ports) => listeners.message({ data, ports });
-  return { open, text, install, message, fetches, shell: `https://noticas.test/releases/${version}/` };
+  // What the browser shows for a push message, and whether the worker gave up its subscription.
+  async function push(data) {
+    let done;
+    listeners.push({ data: { json: () => data }, waitUntil: promise => { done = promise; } });
+    await done;
+    return { shown: shown.splice(0), unsubscribed: subscription.unsubscribed };
+  }
+  return { open, text, install, message, push, fetches, shell: `https://noticas.test/releases/${version}/` };
 }
 
 test('opening Noticas shows the stored release without waiting for the network', async () => {
@@ -108,4 +146,25 @@ test('an open window asking which release the worker serves gets its version, an
   worker.message('something else', [port]);
   worker.message('release', []);
   assert.deepEqual(answers, ['a'.repeat(24)]);
+});
+
+test('a push about a shared list says who accepted, or whose list is ready, on a browser signed in to the account', async () => {
+  const worker = await loadWorker({ keys: { 'pat-id': {} } });
+  const notice = { v: 1, kind: 'share', owner: 'pat-id', from: 'sam@example.com' };
+  assert.deepEqual(await worker.push({ ...notice, notice: 'accepted' }), {
+    shown: [['Invite accepted', 'sam@example.com accepted your invite. Open Noticas to finish sharing the list.']], unsubscribed: false,
+  });
+  assert.deepEqual(await worker.push({ ...notice, notice: 'ready' }), {
+    shown: [['Your shared list is ready', 'The list from sam@example.com is ready. Open Noticas to see it.']], unsubscribed: false,
+  });
+});
+
+test('a push about a shared list names nobody on a browser that is signed out, which stops getting them', async () => {
+  const notice = { v: 1, kind: 'share', notice: 'accepted', owner: 'pat-id', from: 'sam@example.com' };
+  const general = [['Noticas', 'Open Noticas to see what is new in your shared lists.']];
+  // A browser signed in to another account, or to none, gives up the subscription it was reached through.
+  assert.deepEqual(await (await loadWorker({ keys: { 'someone-else': {} } })).push(notice), { shown: general, unsubscribed: true });
+  assert.deepEqual(await (await loadWorker()).push(notice), { shown: general, unsubscribed: true });
+  // A message that is no notice is shown as the reminder it may be.
+  assert.deepEqual((await (await loadWorker()).push({ v: 1, kind: 'share', notice: 'other', owner: 'pat-id' })).shown, [['Reminder', 'Open Noticas to see it.']]);
 });

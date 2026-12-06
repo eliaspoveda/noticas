@@ -1321,6 +1321,8 @@ export function createSharedLists({
       if (!previous?.pending) await cancel();
       throw error;
     }
+    // Someone who said yes before this grant existed is waiting for the list, and is told that it is there.
+    if (previous?.pending) notify(sharedId, 'ready', member.id);
   }
 
   // How often the owner's device asks whether an invited address has an account by now.
@@ -1349,6 +1351,21 @@ export function createSharedLists({
         ...pinned, members: members.map(member => member.id === inviteId(address) && member.pending ? { ...member, emailed: data.sent } : member),
       })));
     } catch { /* Asked again another time. */ }
+  }
+
+  const noticesAsked = new Set();
+  /**
+   * Asks the server to tell the other person that an invite moved on while they were not looking: `accepted`
+   * tells a list's owner that this account said yes and waits for the list, `ready` tells `userId` that the
+   * list they had said yes to is theirs now. The server decides whether anyone is told, and tells them once.
+   * Asked once each time Noticas is open, and never fails.
+   */
+  function notify(sharedId, notice, userId) {
+    const key = `${notice}:${sharedId}:${userId ?? ''}`;
+    if (noticesAsked.has(key) || !client.functions) return;
+    noticesAsked.add(key);
+    void Promise.resolve().then(() => client.functions.invoke('invite-email', { body: { listId: sharedId, notice, ...(userId ? { userId } : {}) } }))
+      .then(() => {}, () => {});
   }
 
   const ASK_AGAIN = 60_000;
@@ -1692,7 +1709,10 @@ export function createSharedLists({
     for (const invite of asked ?? []) {
       if (invite.invited_by === owner || known.has(invite.list_id) || granted.has(invite.list_id)) continue;
       const from = await ask(client.rpc('noticas_list_invite_sender', { p_list_id: invite.list_id })).catch(() => null);
-      offers.push({ sharedId: invite.list_id, unnamed: true, waiting: invite.accepted_by === owner, role: invite.role, from: typeof from === 'string' ? from : '' });
+      const waiting = invite.accepted_by === owner;
+      // Still waiting for the owner's device: the owner is told, in case the first try never arrived.
+      if (waiting) notify(invite.list_id, 'accepted');
+      offers.push({ sharedId: invite.list_id, unnamed: true, waiting, role: invite.role, from: typeof from === 'string' ? from : '' });
     }
     return offers;
   }
@@ -1718,6 +1738,8 @@ export function createSharedLists({
       // by itself once the grant is there.
       const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, failure => ({ error: failure }));
       if (error) throw sharedListError(error.code === '22023' ? new SharedListError('closed') : error);
+      // The owner's device has to make the grant, so the owner is told.
+      notify(offer.sharedId, 'accepted');
       return null;
     }
     const category = sync.workspace.categories.find(each => each.id === categoryId);

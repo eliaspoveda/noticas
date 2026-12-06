@@ -9,8 +9,8 @@ export type Store = {
   release(sender: string, listId: string, email: string): Promise<void>,
 };
 export type Mail = {
-  to: string, replyTo: string, subject: string, html: string, text: string,
-  headers: Record<string, string>,
+  to: string, replyTo?: string, subject: string, html: string, text: string,
+  headers?: Record<string, string>,
   /** The same for every try of one email, so the provider sends it once. */
   key: string,
 };

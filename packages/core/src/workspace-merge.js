@@ -325,6 +325,9 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
       const fields = Object.fromEntries([...keys].map(field => [field, stamps.has(field)
         ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         : pointer ? (pointerFields[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        // The note that a list's shared list is being made, or still has to be deleted, is not the person's
+        // wording either: two devices that each wrote one are not asked which to keep.
+        : field === 'sharing' ? settle(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         : value(`field:${id}:${field}`, title,
           Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
           before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],

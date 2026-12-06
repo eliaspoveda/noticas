@@ -385,6 +385,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
+        <div id="whats-new-notice" role="note" hidden>
+          <span id="whats-new-notice-text">${t.whatsNewNotice}</span>
+          ${button('whatsNew.open', t.whatsNew, null, '', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
+          ${iconButton('whatsNew.dismiss', t.dismissWhatsNew, 'close', 'aria-describedby="whats-new-notice-text"')}
+        </div>
         <div id="notification-prompt" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}

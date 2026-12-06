@@ -371,6 +371,24 @@ export function wakeDemoSounds() {
   try { audio(); } catch { /* Sound is never required. */ }
 }
 
+/** @type {(() => void)[]} */
+const waiting = [];
+/** @type {MessagePort | null} */
+let nextTask = null;
+
+// Firefox holds the audio clock still while a task runs and hands its notes over only when the task ends, so a
+// sound asked for amid other work, as a drop is while the board settles, was timed for a moment already past and
+// a short click was lost whole. Each sound starts in a task of its own instead, in the order asked for.
+function afterTask(start) {
+  if (!nextTask) {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => waiting.shift()?.();
+    nextTask = channel.port2;
+  }
+  waiting.push(start);
+  nextTask.postMessage(0);
+}
+
 function play(name, delay, detail = undefined) {
   if (document.visibilityState !== 'visible') return;
   try {
@@ -385,7 +403,7 @@ function play(name, delay, detail = undefined) {
     };
     // Audio released after IDLE_MS takes a moment to come back, and notes scheduled before then can be cut
     // or lost, a short click entirely, so a sound that finds it asleep waits until it is running again.
-    if (ac.state === 'running') start();
+    if (ac.state === 'running') afterTask(start);
     else ac.resume().then(start, () => {});
   } catch { /* Sound is never required for an interaction. */ }
 }

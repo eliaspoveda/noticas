@@ -1,8 +1,9 @@
 // An export other apps can open: a .zip of Markdown files, made for Obsidian, Notion, Bear, Logseq and any app or
 // editor that reads Markdown. Each category is a folder. A tasks list is one file, its tasks a checklist with their
 // subtasks beneath them; a notes list is a folder with one file for each note, the way notes apps keep them.
-// Pictures are JPEGs in `images/`, shown where they belong. Recently deleted is left out, and the export can't be
-// restored: a backup is for that. This module knows nothing about the DOM or about where the pictures come from.
+// Pictures are JPEGs in `images/`, shown where they belong. Shared lists come along as the board shows them, except
+// one that hasn't loaded, which would be empty. Recently deleted is left out, and the export can't be restored: a
+// backup is for that. This module knows nothing about the DOM or about where the pictures come from.
 import { groupTasks, isNotesList } from './model.js';
 import { zipFiles } from './backup-archive.js';
 
@@ -102,7 +103,7 @@ function noteFile(note) {
 /** Every image the lists refer to, without those in Recently deleted. */
 export function exportedImages({ categories }) {
   const images = new Map();
-  for (const category of categories) for (const list of category.lists) for (const item of list.tasks) {
+  for (const category of categories) for (const list of category.lists) if (!list.unavailable) for (const item of list.tasks) {
     for (const image of item.images ?? []) images.set(image.id, image);
   }
   return images;
@@ -122,6 +123,7 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
     const folder = categoryName(fileName(category.name, 'Category'));
     const listName = namer();
     for (const list of category.lists) {
+      if (list.unavailable) continue;
       if (!isNotesList(list)) {
         files.push({ name: `${folder}/${listName(fileName(list.name, 'List'), '.md')}.md`, text: tasksFile(list, describeReminder) });
         continue;
@@ -138,7 +140,7 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
 
 /**
  * The .zip of a workspace as Markdown. `picture` gives an image's decrypted bytes, or null when they can't be had
- * now; `missing` counts those.
+ * now; `missing` counts those, and `unavailable` the shared lists left out because they haven't loaded.
  * @param {{ categories: any[] }} workspace
  * @param {(image: import('./images.js').ImageRef) => Promise<Uint8Array | null>} picture
  * @param {{ describeReminder?: (reminder: any) => string, progress?: (done: number, total: number) => void }} [options]
@@ -155,5 +157,6 @@ export async function createMarkdownExport(workspace, picture, { describeReminde
     else missing += 1;
   }
   if (images.length) progress?.(images.length, images.length);
-  return { bytes: zipFiles(files), files: files.length, images: images.length - missing, missing };
+  const unavailable = workspace.categories.reduce((n, category) => n + category.lists.filter(list => list.unavailable).length, 0);
+  return { bytes: zipFiles(files), files: files.length, images: images.length - missing, missing, unavailable };
 }

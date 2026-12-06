@@ -134,8 +134,12 @@ export function createBackups({
         progress: (done, total) => { if (status.isConnected) status.textContent = p.backupGathering(done, total); },
       });
       if (status.isConnected) status.textContent = '';
-      if (file.missing && error.isConnected) {
-        error.textContent = p.markdownImagesMissing(file.missing);
+      const gaps = [
+        ...(file.unavailable ? [p.markdownSharedMissing(file.unavailable)] : []),
+        ...(file.missing ? [p.markdownImagesMissing(file.missing)] : []),
+      ];
+      if (gaps.length && error.isConnected) {
+        error.textContent = gaps.join(' ');
         error.hidden = false;
       }
       download(file.bytes, '', undefined, t.markdownDownloaded, 'noticas-markdown');

@@ -397,6 +397,7 @@ const megabytes = bytes => {
 export const phrases = {
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
   markdownImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
   openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',

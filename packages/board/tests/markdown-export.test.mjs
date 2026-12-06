@@ -94,6 +94,24 @@ test('the .zip holds the files and the pictures they show, and names any it lack
   assert.equal(note, `# Photo\n\n![](../../images/${a.id}.jpg)\n`);
 });
 
+test('shared lists come along as the board shows them, with their pictures, except one that hasn’t loaded', async () => {
+  const image = newImage(800, 600);
+  const state = exampleWorkspace();
+  state.categories[1].lists.push(
+    { id: 'groceries', name: 'Groceries', sharedId: 'shared-1', tasks: [
+      { id: 'milk', title: 'Milk', details: '', done: false, reminder: { date: '2026-12-08' }, images: [image] },
+    ] },
+    { id: 'trip', name: 'Trip', sharedId: 'shared-2', unavailable: 'loading', tasks: [] },
+  );
+  const out = await createMarkdownExport(state, async () => new Uint8Array([0xff, 0xd8, 1]));
+  assert.deepEqual([out.images, out.missing, out.unavailable], [1, 0, 1]);
+  const zip = readZip(out.bytes);
+  assert.ok(!zip.some(file => file.name === 'Personal/Trip.md'));
+  assert.ok(zip.some(file => file.name === `images/${image.id}.jpg`));
+  assert.equal(text(await zip.find(file => file.name === 'Personal/Groceries.md').read()),
+    `# Groceries\n\n- [ ] Milk  \n  Reminder: 2026-12-08  \n  ![](../images/${image.id}.jpg)\n`);
+});
+
 test('deleted items are left out', () => {
   const state = transition(exampleWorkspace(), { type: 'task.delete', categoryId: 'work', listId: 'today', taskId: 'draft' });
   assert.doesNotMatch(fileText(markdownFiles(state), 'Work/Today.md'), /Draft/);

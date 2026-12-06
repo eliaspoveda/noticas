@@ -14,6 +14,7 @@ import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openLi
 import { createSharedListContainer } from './shared-list-sync.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
 import { serializeBackup } from './workspace-backup.js';
+import { parseBackup } from './storage.js';
 
 /**
  * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
@@ -85,6 +86,23 @@ export function listAsWorkspace(name, content) {
   const list = { id: uid(), name, tasks: content.tasks.map(({ at, ...item }) => item) };
   if (content.kind) list.kind = content.kind;
   return stampVersion({ ...emptyState(), categories: [{ id: uid(), name: 'Shared', lists: [list] }] });
+}
+
+/**
+ * The list a recovery copy of a shared list holds, as a list to add to the board: new IDs throughout, so it can sit
+ * beside the list it was copied from and beside an earlier copy of it. `raw` is the copy's backup text.
+ */
+export function listFromCopy(raw) {
+  const source = parseBackup(raw).categories.flatMap(category => category.lists)[0];
+  if (!source) throw new Error('This copy holds no list.');
+  const ids = new Map(source.tasks.map(item => [item.id, uid()]));
+  const tasks = source.tasks.map(item => {
+    const copy = { ...structuredClone(item), id: ids.get(item.id) };
+    if (ids.has(item.parentId)) copy.parentId = ids.get(item.parentId);
+    else delete copy.parentId;
+    return copy;
+  });
+  return { id: uid(), name: source.name, tasks, ...(source.kind ? { kind: source.kind } : {}) };
 }
 
 // Every ID a shared list's contents use.
@@ -227,7 +245,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, kept?: boolean, tried?: number, told?: boolean }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -319,8 +337,10 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, kept?: boolean, tried?: number, told?: boolean }} */
-    const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading' };
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean }} */
+    // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
+    // of the list when it goes.
+    const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       pins: () => pins(sharedId),
@@ -365,13 +385,17 @@ export function createSharedLists({
   }
 
   // The workspace no longer points to a list this device holds: the person's other device saw that it is gone,
-  // or took it off the board. What this device changed in it and never sent is kept as a recovery copy before
-  // the record goes, and the person is told, as when this device finds the list gone itself.
+  // or took it off the board. On the owner's devices, what this device changed in it and never sent is kept as
+  // a recovery copy before the record goes, and the person is told, as when this device finds the list gone
+  // itself. A list that was shared with this person was deleted for everyone by its owner: nothing of it is
+  // kept, and the person is told when that takes changes of theirs with it.
   async function drop(sharedId, entry) {
     const { container } = entry;
     await container.load();
     const content = container.content;
-    if (leaves && !entry.kept && container.unsent && content) {
+    if (leaves && !entry.kept && !entry.own && container.unsent && content) {
+      say({ kind: 'gone', sharedId, name: content.name, kept: false, deleted: true });
+    } else if (leaves && !entry.kept && container.unsent && content) {
       const kept = await keepCopy(content.name, content);
       if (!kept) {
         // No room for the copy: the record stays on this device, and the next start tries again.
@@ -668,23 +692,31 @@ export function createSharedLists({
   // told why, and it is tried again.
   async function gone(sharedId) {
     const entry = lists.get(sharedId);
-    if (!leaves || !entry || !pointerOf(sync.workspace, sharedId) || held.has(sharedId) || awaited.has(sharedId) || leaving.has(sharedId)) return;
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!leaves || !entry || !pointer || held.has(sharedId) || awaited.has(sharedId) || leaving.has(sharedId)) return;
     leaving.add(sharedId);
     entry.tried = now();
     try {
       const content = entry.container.content;
-      const name = content?.name ?? pointerOf(sync.workspace, sharedId)?.name ?? '';
-      const kept = Boolean(content) && (entry.kept || await keepCopy(name, content));
+      const name = content?.name ?? pointer.name ?? '';
+      // A list is gone because its owner deleted it for everyone, and then nobody else keeps it: no copy is made
+      // on the devices of the people it was shared with. On the owner's own other devices the list goes the same
+      // way, except that what a device changed and never sent is kept as a recovery copy first.
+      const own = entry.own = pointer.shared.owner === owner;
+      const unsent = own && Boolean(content) && Boolean(entry.container.unsent);
+      const kept = unsent && (entry.kept || await keepCopy(name, content));
       if (lists.get(sharedId) !== entry || stopped) return;
-      if (content && !kept) {
-        if (!entry.told) say({ kind: 'gone', sharedId, name, kept: false, stays: true });
+      if (unsent && !kept) {
+        if (!entry.told) say({ kind: 'gone', sharedId, name, kept: false, unsent: true, stays: true });
         entry.told = true;
         return;
       }
+      // Nothing more is to be kept of it when the record goes.
       entry.kept = true;
       if (entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
       if (!edit(workspace => changeList(workspace, sharedId, () => null))) return;
-      say({ kind: 'gone', sharedId, name, kept });
+      if (!own) say({ kind: 'gone', sharedId, name, kept: false, deleted: true });
+      else if (unsent) say({ kind: 'gone', sharedId, name, kept: true, unsent: true });
     } finally {
       leaving.delete(sharedId);
     }

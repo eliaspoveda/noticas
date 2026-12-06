@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM,
-  createSharedLists, deviceKey, isSharedList, stampVersion,
+  createSharedLists, deviceKey, isSharedList, listFromCopy, stampVersion,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
@@ -4425,6 +4425,10 @@ document.addEventListener('click', event => {
       toasts.dismiss(toasts.forTarget(target));
       showReplaced();
       break;
+    case 'shared.show-copies':
+      toasts.dismiss(toasts.forTarget(target));
+      showRecoveryCopiesPage();
+      break;
     case 'shareInvite.accept': void answerShareInvite(true); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
     case 'about.version': pressAboutVersion(); break;
@@ -4560,13 +4564,7 @@ document.addEventListener('click', event => {
         open: content => openAccountDetails(action, content),
       });
       break;
-    case 'backup.recovery':
-      showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.download,
-        open: content => openBackupsPanel(action, content),
-        confirm: content => openSettingsSurface(content, 'forward'),
-        restore: content => openSettingsSurface(content, 'back'),
-      });
-      break;
+    case 'backup.recovery': showRecoveryCopiesPage(); break;
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
@@ -4838,8 +4836,11 @@ function sharedListNotice(notice) {
   } else if (notice.kind === 'replaced') {
     replacedToShow = notice.entry;
     action = { name: 'shared.show-replaced', label: t.clashShow };
+  } else if (notice.kind === 'gone' && notice.kept) {
+    // The copy can go back on the board from the page this opens.
+    action = { name: 'shared.show-copies', label: t.recoveryShow };
   }
-  const message = notice.kind === 'gone' ? (notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
+  const message = notice.kind === 'gone' ? (notice.deleted ? p.sharedDeletedByOwner(notice.name) : notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
     // Which of the two is in the list now is for Review to show.
     : notice.kind === 'clash' ? p.sharedClashed(notice.name)
     : notice.kind === 'replaced' ? p.sharedReplaced(notice.name)
@@ -4921,6 +4922,33 @@ const recoveryCopies = {
   recoveries: () => [...sync?.recoveries() ?? [], ...shared?.recoveries() ?? []].sort((a, b) => b.savedAt - a.savedAt),
   removeRecovery: id => id.startsWith('recovery.') ? shared.removeRecovery(id) : sync.removeRecovery(id),
 };
+function showRecoveryCopiesPage() {
+  showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.download, addList: addRecoveredList,
+    open: content => openBackupsPanel('backup.recovery', content),
+    confirm: content => openSettingsSurface(content, 'forward'),
+    restore: content => openSettingsSurface(content, 'back'),
+  });
+}
+// Puts a recovery copy of a shared list back on the board, in the category that is open, as a list of the person's
+// own, then lets go of the copy. Returns what went wrong, or nothing.
+async function addRecoveredList(recovery) {
+  if (!current()) return t.recoveryNoCategory;
+  let list;
+  try {
+    list = listFromCopy(recovery.backup);
+    // Tried first, for the words of what is wrong with it.
+    transition(state, { type: 'list.import', list });
+  } catch (error) { return error.message; }
+  if (!dispatch({ type: 'list.import', list }, { render: false })) return t.recoveryAddFailed;
+  // A copy that can't be removed stays on the page, where it can be removed by hand.
+  try { await recoveryCopies.removeRecovery(recovery.id); } catch { /* It stays. */ }
+  closeDialog(true);
+  renderApp();
+  const message = p.recoveryListAdded(list.name);
+  toasts.show({ message, wrap: true, timed: true });
+  announce(message);
+  return '';
+}
 // The board without its shared lists, for backups and exports, which hold the person's own lists for now.
 function ownLists(board) {
   if (!board.categories.some(category => category.lists.some(isSharedList))) return board;

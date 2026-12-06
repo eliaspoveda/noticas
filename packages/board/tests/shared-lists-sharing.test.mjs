@@ -235,7 +235,7 @@ test('a list accepted on two devices at once is on the board once', async t => {
   }
 });
 
-test('the owner deletes a list for everyone: it leaves both boards, and the other person keeps a copy', async t => {
+test('the owner deletes a list for everyone: it leaves both boards, and the other person keeps no copy', async t => {
   const { server, hers, his } = await people(t);
   const id = await hers.shared.share('groceries');
   await hers.shared.invite(id, 'sam@example.com');
@@ -249,8 +249,8 @@ test('the owner deletes a list for everyone: it leaves both boards, and the othe
   assert.deepEqual(server.tables.noticas_shared_lists, []);
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
-  assert.equal(his.sync.recoveries().length, 1);
-  assert.deepEqual(his.notices.map(notice => notice.kind), ['gone']);
+  assert.deepEqual([his.sync.recoveries(), his.shared.recoveries()], [[], []]);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.deleted]), [['gone', false, true]]);
 });
 
 const noted = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);

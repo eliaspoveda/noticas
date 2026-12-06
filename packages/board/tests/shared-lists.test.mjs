@@ -180,7 +180,7 @@ test('a list the server no longer vouches for shows as unavailable while the res
   assert.equal(fresh.list('Groceries').unavailable, 'error');
 });
 
-test('a list that is gone leaves the board, and the copy this device held is kept among its recovery copies', async t => {
+test('a list its owner deleted for everyone leaves the other person’s board, and nothing of it is kept there', async t => {
   const { hers, his, list, server } = await pair(t);
   his.act({ type: 'task.add', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, title: 'Unsent', id: 'unsent' });
   // The owner deletes the list for everyone.
@@ -189,11 +189,8 @@ test('a list that is gone leaves the board, and the copy this device held is kep
   assert.equal(his.list('Groceries'), undefined);
   assert.equal(pointer(his.sync.workspace, list.id), undefined);
   assert.equal(his.sync.workspace.version, 1);
-  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept]), [['gone', 'Groceries', true]]);
-  const [copy] = his.sync.recoveries();
-  assert.equal(copy.side, 'list');
-  assert.equal(copy.name, 'Groceries');
-  assert.deepEqual(JSON.parse(copy.backup).workspace.categories[0].columns[0].tasks.map(item => item.title), ['Unsent', 'milk']);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  assert.deepEqual([his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], []]);
   // The workspace without the pointer is all that was left to upload.
   assert.equal(his.sync.hasPendingChanges, false);
   assert.equal(server.tables.noticas_shared_lists.length, 0);

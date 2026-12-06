@@ -587,6 +587,15 @@ export function transition(current, action) {
       category.lists.push(added);
       break;
     }
+    case 'list.import': {
+      // A list arriving whole, with its items: a recovery copy of a shared list put back as a list of the person's own.
+      if (!category) break;
+      category.lists.push(structuredClone(action.list));
+      const problem = workspaceCountError(state);
+      if (problem) throw new Error(problem);
+      if (!validateState(state)) throw new Error('This list could not be added.');
+      break;
+    }
     // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
     case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {

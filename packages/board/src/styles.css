@@ -669,8 +669,10 @@ a { color:inherit; text-underline-offset:3px }
   }
 }
 .signin-fields input[aria-invalid="true"] { border-color:var(--danger); box-shadow:inset 0 0 0 1px var(--danger) }
-.password-length.is-met { color:var(--success) }
-.password-length.is-met::before { content:"✓ " / "" }
+.password-length.is-met,.password-match.is-met { color:var(--success) }
+.password-length.is-met::before,.password-match.is-met::before { content:"✓ " / "" }
+.password-match.is-wrong { color:var(--danger) }
+.signin-auth .signin-fields .password-field+.password-match:empty { margin:0 }
 .password-field { position:relative }
 /* The text stops short of the eye, even inside forms that set their own padding. */
 .password-field>input:is([type="password"],[type="text"]) { padding-inline-end:var(--space-12) }

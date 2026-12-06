@@ -18,9 +18,12 @@ export function passwordField({ id, label = t.password, isNew = false, name = 'p
 }
 
 // A new password is typed hidden and opens the account's notes, so it is entered twice to catch a typo.
+// Under the second entry, a quiet line says once it matches, or that it doesn't once it is as long as the first.
 export function newPasswordFields({ id, label = t.password, name = 'password' }) {
   return passwordField({ id, label, name, isNew: true })
-    + passwordField({ id: `${id}-confirm`, label: t.confirmPassword, name: `${name}Confirm`, isNew: true, hint: false });
+    + passwordField({ id: `${id}-confirm`, label: t.confirmPassword, name: `${name}Confirm`, isNew: true, hint: false })
+      .replace(' required>', ` aria-describedby="${id}-confirm-hint" required>`)
+    + `<p id="${id}-confirm-hint" class="signin-hint password-match" data-password="${id}" aria-live="polite"></p>`;
 }
 
 // Returns the error to show when the two entries differ, and marks the confirmation for the form to focus.
@@ -41,6 +44,7 @@ export function prepareAccountForm(form) {
   form.noValidate = true;
   for (const toggle of form.querySelectorAll('.password-toggle')) bindToggle(form, toggle);
   for (const input of form.querySelectorAll('.password-field>input[minlength]')) bindLengthHint(form, input);
+  for (const hint of form.querySelectorAll('.password-match')) bindMatchHint(form, hint);
   form.addEventListener('input', event => {
     if (event.target instanceof HTMLInputElement) event.target.removeAttribute('aria-invalid');
   });
@@ -55,6 +59,23 @@ function bindLengthHint(form, input) {
     hint.classList.toggle('is-met', count >= input.minLength);
   };
   input.addEventListener('input', update);
+  update();
+}
+
+function bindMatchHint(form, hint) {
+  const password = form.querySelector(`#${hint.dataset.password}`);
+  const confirmation = form.querySelector(`#${hint.dataset.password}-confirm`);
+  if (!(password instanceof HTMLInputElement) || !(confirmation instanceof HTMLInputElement)) return;
+  const update = () => {
+    const typed = confirmation.value;
+    const matches = typed !== '' && typed === password.value;
+    const wrong = !matches && typed !== '' && characters(typed) >= characters(password.value);
+    hint.textContent = matches ? t.passwordsMatch : wrong ? t.passwordMismatch : '';
+    hint.classList.toggle('is-met', matches);
+    hint.classList.toggle('is-wrong', wrong);
+  };
+  password.addEventListener('input', update);
+  confirmation.addEventListener('input', update);
   update();
 }
 

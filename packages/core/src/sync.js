@@ -1,4 +1,4 @@
-import { assertWorkspaceLimits, emptyState, initialState } from './model.js';
+import { assertWorkspaceLimits, emptyState, initialState, validateState } from './model.js';
 import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
 import { MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
@@ -180,6 +180,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   function saveWorkspace(workspace, preferenceOnly = false) {
     assertWorkspaceLimits(workspace);
+    // A workspace another device couldn't read, as one with two lists of one ID, is never saved or uploaded.
+    if (!validateState(workspace)) throw new Error('The workspace data is invalid.');
     const pending = preferenceOnly ? record.pending : crypto.randomUUID();
     const base = !preferenceOnly && record.revision && !record.pending
       ? { revision: record.revision, workspace: record.workspace } : record.base;

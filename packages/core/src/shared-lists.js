@@ -109,6 +109,79 @@ export function listFromCopy(raw) {
   return { id: uid(), name: source.name, tasks, ...(source.kind ? { kind: source.kind } : {}) };
 }
 
+// A list without a note that it is being shared or that its shared list is still to be deleted.
+const withoutNote = list => list.sharing && !isSharedList(list) ? (({ sharing, ...rest }) => rest)(list) : list;
+// Whether a deletion in the trash holds a list deleted for everyone whose shared list may still be on the server.
+const holdsNote = entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
+  .some(list => list.sharing && !isSharedList(list));
+// Every ID a list or a deletion uses.
+const idsOfList = list => [list.id, ...list.tasks.map(item => item.id)];
+const idsOfEntry = entry => entry.kind === 'category' ? [entry.entity.id, ...entry.entity.lists.flatMap(idsOfList)]
+  : entry.kind === 'list' ? idsOfList(entry.entity) : [entry.entity.id, ...(entry.children ?? []).map(child => child.id)];
+
+/**
+ * A board or workspace as a backup holds it: the person's own lists, without the shared lists or their deletions,
+ * and without the notes that say a list is being shared or that its shared list is still to be deleted. Those say
+ * what one of the person's devices is doing on the server, and a copy must never do it again.
+ */
+export function ownWorkspace(workspace) {
+  const noted = workspace.categories.some(category => category.lists.some(list => isSharedList(list) || list.sharing))
+    || workspace.trash.some(entry => entry.shared || holdsNote(entry));
+  if (!noted) return workspace;
+  const own = category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list)).map(withoutNote) });
+  return stampVersion({
+    ...workspace,
+    categories: workspace.categories.map(own),
+    trash: workspace.trash.filter(entry => !entry.shared).map(entry => entry.kind === 'list' ? { ...entry, entity: withoutNote(entry.entity) }
+      : entry.kind === 'category' ? { ...entry, entity: own(entry.entity) } : entry),
+  });
+}
+
+/**
+ * A backup's workspace restored in place of `current`, a board or a workspace. The backup gives the person's own
+ * lists; what stands for a shared list stays where it is: each pointer, in its category or else the first, each
+ * list that carries a note about its shared list, the shared lists' deletions, and the lists in the trash whose
+ * shared list is still to be deleted. A list of the backup's that has the ID of one that stays, as one made before
+ * the list was shared does, comes back beside it as a list of the person's own with new IDs, and a deletion of the
+ * backup's that one that stays already holds is left out, so one ID always names one thing.
+ */
+export function restoredWorkspace(backup, current) {
+  const restored = ownWorkspace(backup);
+  const staying = current.categories.map(category => ({ category, lists: category.lists.flatMap((list, index) => isSharedList(list) || list.sharing ? [{ list, index }] : []) }))
+    .filter(({ lists }) => lists.length);
+  const kept = current.trash.filter(entry => entry.shared || holdsNote(entry));
+  if (!staying.length && !kept.length) return restored;
+  const taken = new Set([...staying.flatMap(({ lists }) => lists.flatMap(({ list }) => isSharedList(list) ? [list.id] : idsOfList(list))),
+    ...kept.filter(entry => !entry.shared).flatMap(idsOfEntry)]);
+  // A list of the backup's that shares an ID with one that stays gets new ones, and so do the deletions from it.
+  const moved = new Map();
+  const fresh = list => {
+    if (!idsOfList(list).some(id => taken.has(id))) return list;
+    const ids = new Map(list.tasks.map(item => [item.id, uid()]));
+    moved.set(list.id, uid());
+    return {
+      ...list, id: moved.get(list.id), tasks: list.tasks.map(item => {
+        const copy = { ...item, id: ids.get(item.id) };
+        if (item.parentId !== undefined) copy.parentId = ids.get(item.parentId) ?? item.parentId;
+        if (item.reminder?.next !== undefined) copy.reminder = { ...item.reminder, next: ids.get(item.reminder.next) ?? item.reminder.next };
+        return copy;
+      }),
+    };
+  };
+  const categories = restored.categories.map(category => ({ ...category, lists: category.lists.map(fresh) }));
+  if (!categories.length) categories.push({ id: staying[0]?.category.id ?? uid(), name: staying[0]?.category.name ?? 'Lists', lists: [] });
+  for (const { category, lists } of staying) {
+    const into = categories.find(each => each.id === category.id) ?? categories[0];
+    for (const { list, index } of lists) into.lists.splice(Math.min(index, into.lists.length), 0, list);
+  }
+  const trash = [...restored.trash.filter(entry => !idsOfEntry(entry).some(id => taken.has(id)))
+    .map(entry => entry.kind === 'task' && moved.has(entry.listId) ? { ...entry, listId: moved.get(entry.listId) } : entry), ...kept]
+    .map((entry, order) => ({ entry, order }))
+    .sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.order - b.order)
+    .map(({ entry }) => entry);
+  return stampVersion({ ...restored, categories, trash });
+}
+
 // Every ID a workspace uses, in its categories and in its trash, apart from a shared list's pointer and deletions.
 function idsIn(workspace, pointer) {
   const taken = new Set(workspace.categories.flatMap(category => [category.id, ...category.lists.flatMap(each => [each.id, ...each.tasks.map(item => item.id)])]));

@@ -5130,12 +5130,13 @@ function showShare(listId) {
   let sharedId = list.sharedId ?? null;
   let people = null;
   const owner = () => !sharedId || find()?.shared?.owner === account.id || !find()?.shared;
-  // What the person who shared the list is called, read once the page is open.
+  // What the list's owner is called, read once the page is open.
   let ownerName = '';
   function draw(error = '', email = '', ownName = '') {
     const shown = find() ?? list;
     openDialog(shareDialogHTML({
       list: shown, shared: Boolean(sharedId), owner: owner(), people, from: p.person(ownerName, shown.shared?.email),
+      handedOver: Boolean(shown.shared?.handedOver),
       // Someone without a name can give one as they share: the invite then says who it is from.
       askName: Boolean(account.setName) && !account.name,
     }), returnTo);
@@ -5224,13 +5225,13 @@ function showShare(listId) {
   const confirmDelete = () => confirmDeleteForEveryone(find() ?? list, sharedId, returnTo);
   draw();
   void loadPeople();
-  // A list that is someone else's says who shared it by name too, once the server has told it.
+  // A list that is someone else's says who owns it by name too, once the server has told it.
   const sharer = find()?.shared;
   if (sharedId && !owner() && sharer) {
     void shared.names(sharedId).then(called => {
       ownerName = called.get(sharer.owner) ?? '';
       const line = dialog.open ? dialog.querySelector('#share-from') : null;
-      if (line && ownerName) line.textContent = p.sharedBy(p.person(ownerName, sharer.email));
+      if (line && ownerName) line.textContent = p.sharedFrom(p.person(ownerName, sharer.email), Boolean(find()?.shared?.handedOver ?? sharer.handedOver));
     });
   }
 }

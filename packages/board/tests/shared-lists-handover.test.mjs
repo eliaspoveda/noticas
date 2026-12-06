@@ -76,6 +76,8 @@ test('the owner deletes a list for themself: it passes to the person longest on 
   assert.equal(his.shared.role(id), 'owner');
   await kims.round();
   assert.equal(pointer(kims.sync.workspace, id).shared.epoch, 2);
+  // It still says the list changed hands, which the Share page goes by.
+  assert.equal(pointer(kims.sync.workspace, id).shared.handedOver.owner, pat.id);
   add(kims, 'Rice');
   await kims.round();
   await his.round();

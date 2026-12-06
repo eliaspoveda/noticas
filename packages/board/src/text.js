@@ -456,6 +456,13 @@ export const phrases = {
   // Someone else, where it matters who they are: the name they chose, with the address that was checked.
   person: (name, email) => name && email ? `${name} (${email})` : name || email,
   sharedBy: who => `${who} shared this list with you.`,
+  // A list that changed hands since is owned by someone who may not be the one who shared it.
+  sharedOwnedBy: who => `This list is shared with you. ${who} owns it.`,
+  /**
+   * The line on the Share page of a list someone else owns: `who` is the owner, with their address when it is
+   * known, and `handedOver` says the list changed hands since this person got it.
+   */
+  sharedFrom: (who, handedOver) => !who ? copy.sharedWithYou : handedOver ? phrases.sharedOwnedBy(who) : phrases.sharedBy(who),
   shareDeleteScope: list => `“${list}” will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a list of your own.`,
   shareDeleteScopeUnread: list => `“${list}” and everything in it will be gone for everyone it is shared with, and nobody keeps a copy. This can’t be undone.`,
   invited: (from, list) => from ? `${from} shared “${list}” with you.` : `Someone shared “${list}” with you.`,

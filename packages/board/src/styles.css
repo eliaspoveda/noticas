@@ -3469,10 +3469,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
    the page's, so the shape is always solid. The checkbox, title and text travel on their own, so they are seen all
    the way, growing or shrinking from the card's text size to the page's; the card's turn into the page's quickly,
    on the way, as their lines can wrap differently and would double. The ease spreads the travel over the whole motion instead of spending most of it in
-   the first frames, where it looks like a jump. Closing is quicker and gathers speed toward the card. Behind a
-   note's page the board dims in step. */
-:root { --card-page-duration:440ms; --card-page-ease:cubic-bezier(.35,0,.15,1) }
-:root.card-page-closing { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+   the first frames, where it looks like a jump. Each picture goes to its own tile, cropped to the shape it has on the
+   way. Behind a note's page the board dims in step. */
+:root { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
 .card-page-moving::view-transition-group(*.card-page-part),
 .card-page-moving::view-transition-group(card-page),
 .card-page-moving::view-transition-group(root),
@@ -3504,6 +3503,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .card-page-moving::view-transition-old(*.card-page-part),.card-page-moving::view-transition-new(*.card-page-part) {
   inline-size:auto; block-size:auto; transform-origin:0 0
+}
+/* A picture is the same on the card and the page, so the two stay one through a crossfade as it changes shape. */
+.card-page-moving::view-transition-old(*.card-page-image),.card-page-moving::view-transition-new(*.card-page-image) {
+  inline-size:100%; block-size:100%; object-fit:cover
 }
 .card-page-moving::view-transition-image-pair(card-page-title) { --card-page-scale:var(--card-page-title-scale,1) }
 .card-page-moving::view-transition-image-pair(card-page-text) { --card-page-scale:var(--card-page-text-scale,1) }

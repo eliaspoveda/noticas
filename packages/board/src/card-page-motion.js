@@ -1,7 +1,7 @@
 // A saved note or task opens as a page that grows out of its card on the board and shrinks back into it, the card's
 // face fading into the page's as they change shape, so the two read as one thing (styles.css times it). Its checkbox,
-// title and text don't fade with the face: each travels on its own from its place on the card to its place on the
-// page, so they are seen moving there. A page with no card on screen, such as one for something being deleted,
+// title, text and pictures don't fade with the face: each travels on its own from its place on the card to its place
+// on the page, so they are seen moving there. A page with no card on screen, such as one for something being deleted,
 // rises into place and sinks away instead.
 import { reduce } from './board-motion.js';
 
@@ -17,15 +17,24 @@ const PARTS = [
   ['card-page-text', '.task-text > p.task-field, .task-title > p.note-text', 'textarea[name="details"]'],
 ];
 
-/** The parts of a card or page that are there to travel: a page's empty field has nothing on the card to meet.
+// Text grows or shrinks between the card's size and the page's; the checkbox and pictures keep to their own shapes.
+const SCALED = new Set(['card-page-title', 'card-page-text']);
+
+/** The parts of a card or page that are there to travel: a page's empty field has nothing on the card to meet. Each
+ * picture is a part of its own, found by its image, so it goes to its own tile whatever the order around it.
  * @param {Element | null} element @returns {[string, HTMLElement][]} */
 function parts(element) {
   if (!element) return [];
   const card = element.matches('.task');
-  return PARTS.flatMap(([name, onCard, onPage]) => {
+  /** @type {[string, HTMLElement][]} */
+  const found = PARTS.flatMap(([name, onCard, onPage]) => {
     const part = /** @type {HTMLElement | null} */ (element.querySelector(card ? onCard : onPage));
     return part && !(part instanceof HTMLTextAreaElement && !part.value) ? [[name, part]] : [];
   });
+  const pictures = /** @type {NodeListOf<HTMLElement>} */ (element.querySelectorAll(card
+    ? '.task-text > .task-images .task-image[data-image-id]' : '.image-field-images:not([hidden]) .image-tile[data-image-id]'));
+  for (const picture of pictures) found.push([`card-page-image-${CSS.escape(picture.dataset.imageId ?? '')}`, picture]);
+  return found;
 }
 
 /** @param {Element | null | undefined} element */
@@ -70,7 +79,7 @@ export function moveCardPage(update, from, to, { closing, under }) {
   style(from, 'viewTransitionName', MOVING);
   const name = (part, value) => {
     style(part, 'viewTransitionName', value);
-    style(part, 'viewTransitionClass', value && 'card-page-part');
+    style(part, 'viewTransitionClass', value && (value.startsWith('card-page-image-') ? 'card-page-part card-page-image' : 'card-page-part'));
   };
   const fromParts = new Map(parts(from));
   for (const [partName, part] of fromParts) name(part, partName);
@@ -90,7 +99,7 @@ export function moveCardPage(update, from, to, { closing, under }) {
         // Text grows or shrinks between the card's size and the page's as it goes, so the two meet at one size.
         const start = fromParts.get(partName);
         const scale = start && parseFloat(getComputedStyle(part).fontSize) / parseFloat(getComputedStyle(start).fontSize);
-        if (scale && partName !== 'card-page-check' && !ended) root.style.setProperty(`--${partName}-scale`, String(scale));
+        if (scale && SCALED.has(partName) && !ended) root.style.setProperty(`--${partName}-scale`, String(scale));
       }
     }
     // The card hidden under the page is the one it goes back into, unless the board drew it afresh.
@@ -111,7 +120,7 @@ export function moveCardPage(update, from, to, { closing, under }) {
     root.classList.remove('card-page-moving', 'card-page-closing');
     root.style.removeProperty('--card-page-from');
     root.style.removeProperty('--card-page-to');
-    for (const [partName] of PARTS) root.style.removeProperty(`--${partName}-scale`);
+    for (const partName of SCALED) root.style.removeProperty(`--${partName}-scale`);
   };
   endMoving = finish;
   void transition.finished.then(finish, finish);

@@ -3,7 +3,7 @@
 // images bucket. It follows the SQL closely enough for the tests of the devices' side; the SQL itself is checked
 // against a real database.
 import {
-  newAccountKeyPair, newSigningKeyPair, newWorkspaceKey, openAccountPrivateKey, openSigningPrivateKey,
+  accountName, newAccountKeyPair, newSigningKeyPair, newWorkspaceKey, openAccountPrivateKey, openSigningPrivateKey,
 } from '../../core/src/core.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,6 +42,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
     return Boolean(row && ['owner', 'editor'].includes(row.role) && row.accepted_at);
   };
   const emailOf = id => users.get(id)?.email;
+  // What an account wrote as its name, as noticas_account_name hands it out: only one that fits the rules.
+  const nameOf = id => accountName(users.get(id)?.name) || null;
   const generationOf = ciphertext => Number(/^v2\.([1-9][0-9]{0,14})\./.exec(ciphertext ?? '')?.[1]);
   const folderHasFiles = folder => [...files.keys()].some(name => name.startsWith(`${folder}/`));
   // Why a list went away, for the person it went away from, until their app has shown it.
@@ -216,6 +218,20 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const saved = list(p_list_id);
       return saved && isMember(p_list_id, caller) ? emailOf(saved.owner_id) ?? null : null;
     },
+    // The account_names migration: the owner's name for whoever may know whose list it is, and the names of
+    // everyone who has accepted the list for the others who have.
+    noticas_list_names(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      if (!saved) return [];
+      const address = emailOf(caller);
+      const invited = tables.noticas_list_invites.some(row => row.list_id === p_list_id && row.expires_at > now()
+        && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
+      const people = new Set(saved.owner_id === caller || isMember(p_list_id, caller) || invited ? [saved.owner_id] : []);
+      if (member(p_list_id, caller)?.accepted_at) {
+        for (const row of tables.noticas_list_members) if (row.list_id === p_list_id && row.accepted_at) people.add(row.user_id);
+      }
+      return [...people].flatMap(id => nameOf(id) ? [{ user_id: id, name: nameOf(id) }] : []);
+    },
     noticas_list_invite_sender(caller, { p_list_id }) {
       const address = emailOf(caller);
       const invite = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.expires_at > now()
@@ -332,14 +348,14 @@ export function sharedListsServer({ now = Date.now } = {}) {
           const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.accepted_by === caller && row.expires_at > now() && !row.owner_told_at);
           if (!invite) return { data: { sent: false }, error: null };
           invite.owner_told_at = now();
-          server.mail.notices.push({ kind: 'accepted', to: emailOf(invite.invited_by), from: emailOf(caller) });
+          server.mail.notices.push({ kind: 'accepted', to: emailOf(invite.invited_by), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
         if (body.notice === 'ready') {
           const row = member(body.listId, body.userId);
           if (list(body.listId)?.owner_id !== caller || !row || row.role === 'owner' || !row.accepted_at || row.ready_told_at) return { data: { sent: false }, error: null };
           row.ready_told_at = now();
-          server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller) });
+          server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
         const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email
@@ -348,7 +364,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
         invite.emailed_at = now();
         const recent = server.mail.sent.some(mail => mail.to === body.email && mail.sender === caller && mail.at > now() - 3 * DAY);
         if (server.mail.stopped.has(body.email) || recent) return { data: { sent: false }, error: null };
-        server.mail.sent.push({ to: body.email, from: emailOf(caller), sender: caller, at: now() });
+        server.mail.sent.push({ to: body.email, from: emailOf(caller), sender: caller, at: now(), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
         return { data: { sent: true }, error: null };
       },
     },

@@ -2,9 +2,15 @@ import { copy as t } from './text.js';
 
 // The authenticated entry point sets this when opening the active account.
 export const account = {
-  id: null, email: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
+  id: null, email: '', name: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
   prepareToLeave: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
+  setName: null,
 };
+
+/** What the account is called where a name is enough: its name, or its address while it has none. */
+export const accountLabel = () => account.name || account.email;
+/** The letter in the account's avatar. */
+export const accountInitial = (name, email) => [...(name || email || '')][0] || '';
 
 const deleteErrors = { expired: t.deleteAccountExpired, failed: t.deleteAccountFailed };
 

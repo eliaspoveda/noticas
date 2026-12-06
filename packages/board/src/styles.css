@@ -3831,6 +3831,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .share-person { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end; gap:var(--space-1) var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
 .share-person span { flex:1 0 auto; max-width:100%; overflow-wrap:anywhere }
 .share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
+/* Someone with a name: the address they were invited at sits under it. */
+.share-person .share-address { display:block; color:var(--muted); font-size:var(--text-sm) }
 .share-person .text-button { flex-shrink:0; text-decoration:underline }
 .share-invite { display:grid; gap:var(--space-2); margin-bottom:var(--space-3) }
 .share-invite input { width:100% }

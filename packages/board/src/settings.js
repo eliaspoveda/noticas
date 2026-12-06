@@ -1,4 +1,4 @@
-import { account } from './account.js';
+import { account, accountLabel } from './account.js';
 import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES } from './core.js';
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -17,9 +17,10 @@ export function accountMenuHTML() {
   const content = `<div class="settings-page">
     ${account.email ? `<section class="settings-identity">
       ${accountAvatarHTML()}
-      <span><small>${t.signedInAs}</small><strong>${e(account.email)}</strong></span>
+      <span><small>${t.signedInAs}</small><strong>${e(accountLabel())}</strong>${account.name ? `<small>${e(account.email)}</small>` : ''}</span>
     </section>` : ''}
     <section class="settings-actions">
+      ${account.setName ? button('account.name', account.name ? t.accountNameChange : t.accountNameAdd, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.changePassword ? button('account.changePassword', t.changePassword, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.requestEmailChange ? button('account.changeEmail', account.emailChangeUnfinished ? t.finishEmailChange : t.changeEmail,
         null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}
@@ -44,9 +45,9 @@ export function imageUsageText(used) {
 export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false }) {
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
-        aria-label="${e(account.email ? `${t.account}, ${account.email}` : t.account)}">
+        aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
         ${accountAvatarHTML()}
-        <strong>${e(account.email || t.account)}</strong>
+        <strong>${e(accountLabel() || t.account)}</strong>
       </button>
     </section>` : '';
   const content = `<div class="settings-page">

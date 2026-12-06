@@ -1,4 +1,5 @@
 import { account } from './account.js';
+import { ACCOUNT_NAME_LIMIT } from './core.js';
 import { fieldProblem, newPasswordFields, passwordField, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { compactDialogHTML } from './view.js';
@@ -46,6 +47,23 @@ function accountForm({ open, setPending, title, body, submit, action }) {
   };
   (form.querySelector(editable) || button).focus();
   return form;
+}
+
+/** The field for the account's name, as Settings and the offer after sharing show it. */
+export function accountNameFieldHTML(id = 'account-name') {
+  return `<p class="signin-hint">${t.accountNameHint}</p>
+    <label class="field-label" for="${id}">${t.accountNameLabel}</label>
+    <input id="${id}" name="name" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="${ACCOUNT_NAME_LIMIT}" value="${e(account.name || '')}">`;
+}
+
+export function showAccountName({ open, setPending, done }) {
+  accountForm({ open, setPending, title: t.accountNameTitle, submit: t.accountNameSave, body: accountNameFieldHTML(),
+    async action(fields, isCurrent) {
+      const error = await account.setName(fields.name.value);
+      if (error) return error;
+      if (isCurrent()) done(account.name ? t.accountNameSaved : t.accountNameRemoved);
+    },
+  });
 }
 
 export function showChangePassword({ open, setPending, done }) {

@@ -1,13 +1,13 @@
 import { aboutHTML } from './about.js';
-import { account, endLogin, reauthenticate, signOutAccount } from './account.js';
+import { account, accountInitial, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
-  deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
+  accountName, deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey, workspaceStorageKey,
 } from './core.js';
 import {
-  changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
+  accountNameOf, accountNameUpdate, changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
   passwordKeyEmail, unlockPasswordKey,
 } from './account-keys.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
@@ -38,6 +38,14 @@ const deletionNoticeKey = `${sessionPrefix}.deletion-notice`;
 const userIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const sessionKey = id => `${sessionPrefix}.${id}`;
 const rememberedKey = id => `${sessionPrefix}.account.${id}`;
+// The account's name, kept beside its address so both show while the device is offline.
+const rememberedNameKey = id => `${sessionPrefix}.account-name.${id}`;
+function rememberName(id, name) {
+  try {
+    if (name) localStorage.setItem(rememberedNameKey(id), name);
+    else localStorage.removeItem(rememberedNameKey(id));
+  } catch { /* The name is still shown in this tab. */ }
+}
 const app = document.querySelector('#app');
 const startupScreen = app.querySelector('.startup-screen');
 
@@ -75,7 +83,9 @@ if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname 
 function rememberedAccount(id) {
   if (!localStorage.getItem(sessionKey(id))) return null;
   const email = localStorage.getItem(rememberedKey(id));
-  return email === null ? null : { id, email, initial: [...email][0] || '' };
+  if (email === null) return null;
+  const name = accountName(localStorage.getItem(rememberedNameKey(id))) || '';
+  return { id, email, name, initial: accountInitial(name, email) };
 }
 
 function cachedWorkspaceProfile(id) {
@@ -92,6 +102,7 @@ function cachedWorkspaceProfile(id) {
 function forgetAccount(id) {
   try {
     localStorage.removeItem(rememberedKey(id));
+    localStorage.removeItem(rememberedNameKey(id));
     if (localStorage.getItem(activeKey) === id) localStorage.setItem(activeKey, '');
   } catch { /* Storage can be disabled. */ }
 }
@@ -151,7 +162,9 @@ async function checkSession(id, client) {
     if (!error && data?.user?.id === id && !data.user.is_anonymous) {
       const email = data.user.email?.trim() || '';
       try { localStorage.setItem(rememberedKey(id), email); } catch { /* Online access is still available. */ }
-      const profile = { id, email, initial: [...email][0] || '', emailChangeUnfinished: emailChangeUnfinished(data.user) };
+      const name = accountNameOf(data.user);
+      rememberName(id, name);
+      const profile = { id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(data.user) };
       return { profile, verified: true };
     }
   }
@@ -184,9 +197,9 @@ function credentialUpdateError(error, { expired, failed }) {
   return failed;
 }
 
-async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfinished = false }, client, { verifyInBackground = false } = {}) {
+async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinished: unfinished = false }, client, { verifyInBackground = false } = {}) {
   Object.assign(account, {
-    id, email, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
+    id, email, name, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
   });
   let verified = false;
   let verification;
@@ -202,6 +215,9 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
       if (!result.profile) sessionEnded();
       if (result.verified) {
         account.email = result.profile.email;
+        // A name given on another device shows here from the next time the board is drawn.
+        account.name = result.profile.name;
+        account.initial = result.profile.initial;
         account.emailChangeUnfinished = result.profile.emailChangeUnfinished;
       }
       verified = Boolean(result.verified);
@@ -258,7 +274,7 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
 
   function rememberEmail(address) {
     account.email = address;
-    account.initial = [...address][0] || '';
+    account.initial = accountInitial(account.name, address);
     try { localStorage.setItem(rememberedKey(id), address); } catch { /* The new email is still shown in this tab. */ }
   }
 
@@ -274,6 +290,22 @@ async function openWorkspace({ id, email, initial, emailChangeUnfinished: unfini
       return key ? { key, user: result.user } : { error: t.accountNotesLocked };
     } finally { await endLogin(result.client); }
   }
+
+  // The name is optional, and '' takes it away. It is saved through the open session: it protects nothing.
+  account.setName = async value => {
+    const name = accountName(value);
+    if (name === null) return t.nameInvalid;
+    if (name === account.name) return null;
+    if (!navigator.onLine) return t.nameOffline;
+    try {
+      const { error } = await client.auth.updateUser(accountNameUpdate(name));
+      if (error) return error.status === 429 ? t.codeRateLimit : t.nameFailed;
+    } catch { return t.nameFailed; }
+    account.name = name;
+    account.initial = accountInitial(name, account.email);
+    rememberName(id, name);
+    return null;
+  };
 
   account.changePassword = async ({ password, newPassword }) => {
     if (!navigator.onLine) return t.changePasswordOffline;
@@ -430,6 +462,7 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
     if (error || data.user?.id !== id || !localStorage.getItem(sessionKey(id))) return { saved: false, error: t.signInUnavailable };
     restored = data.user;
     localStorage.setItem(rememberedKey(id), restored.email?.trim() || '');
+    rememberName(id, accountNameOf(restored));
     localStorage.setItem(activeKey, id);
   } catch { return { saved: false, error: t.signInUnavailable }; }
   // The workspace client takes over the saved session, and two clients must not share it.
@@ -438,7 +471,8 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   // The session was just confirmed, so the board replaces this page without a reload or a second check.
   if (!isAndroid) setAuthView('landing');
   const email = restored.email?.trim() || '';
-  await openWorkspace({ id, email, initial: [...email][0] || '', emailChangeUnfinished: emailChangeUnfinished(restored) }, createClient(id, true));
+  const name = accountNameOf(restored);
+  await openWorkspace({ id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(restored) }, createClient(id, true));
   // Focus was in the sign-in form, which the board replaced.
   if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
   return { saved: true };

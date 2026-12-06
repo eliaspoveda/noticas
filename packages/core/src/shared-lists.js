@@ -12,7 +12,7 @@ import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRA
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
-import { isAccountPublicKey } from './workspace-crypto.js';
+import { accountName, isAccountPublicKey } from './workspace-crypto.js';
 import { serializeBackup } from './workspace-backup.js';
 import { parseBackup } from './storage.js';
 
@@ -1411,13 +1411,35 @@ export function createSharedLists({
     const record = pinnedOf(owned(sharedId)).members ?? [];
     /** @type {any[] | null} */
     let rows = null;
-    try { rows = await ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)); } catch { /* Shown without it. */ }
+    const [called] = await Promise.all([
+      names(sharedId),
+      ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)).then(found => { rows = found; }, () => { /* Shown without it. */ }),
+    ]);
     return record.map(({ id, email, role, removing, pending, emailed }) => {
       const row = rows?.find(each => each.user_id === id);
       const state = removing ? 'removing' : pending ? 'pending' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited';
       // Someone invited before they have an account: whether Noticas emailed them about it.
-      return state === 'pending' ? { id, email, role, state, emailed: emailed === true } : { id, email, role, state };
+      if (state === 'pending') return { id, email, role, state, emailed: emailed === true };
+      // The server names only people who have accepted the list.
+      const name = called.get(id);
+      return { id, email, role, state, ...(name ? { name } : {}) };
     });
+  }
+
+  /**
+   * What the people on a shared list chose to be called, by account, for those who have a name and whom the
+   * server names to this account: the list's owner, and once this account has accepted the list, everyone else
+   * who has. Empty when it can't be asked. A name is not checked by anyone: the address is who they are.
+   * @returns {Promise<Map<string, string>>}
+   */
+  async function names(sharedId) {
+    try {
+      const rows = await ask(client.rpc('noticas_list_names', { p_list_id: sharedId }));
+      return new Map((rows ?? []).flatMap(row => {
+        const name = accountName(row?.name);
+        return name && typeof row.user_id === 'string' ? [[row.user_id, name]] : [];
+      }));
+    } catch { return new Map(); }
   }
 
   /** Changes of key under way, one for each list. @type {Map<string, Promise<boolean>>} */
@@ -1678,11 +1700,12 @@ export function createSharedLists({
       const accepted = grant.accepted_at ? new Date(grant.accepted_at).getTime() : null;
       if (accepted !== null && (!sync.syncedRevision || now() - accepted < ADOPT_AFTER)) continue;
       try {
-        const [row, signingKey, email, keys] = await Promise.all([
+        const [row, signingKey, email, keys, called] = await Promise.all([
           ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()),
           ask(client.rpc('noticas_list_owner_signing_key', { p_list_id: sharedId })),
           ask(client.rpc('noticas_list_owner_email', { p_list_id: sharedId })).catch(() => null),
           accountKeys(),
+          names(sharedId),
         ]);
         if (!row || row.epoch !== grant.epoch || !isAccountPublicKey(signingKey)) continue;
         const opened = await openListGrant({
@@ -1693,13 +1716,14 @@ export function createSharedLists({
         const content = readSharedList(list, now());
         const offer = {
           sharedId, name: content.name, kind: content.kind, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
+          fromName: called.get(row.owner_id) ?? '',
           shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}) },
         };
         if (accepted === null) offers.push(offer);
         else {
           const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
             ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
-          if (category && putOnBoard(offer, category.id)) say({ kind: 'joined', sharedId, name: offer.name, from: offer.from });
+          if (category && putOnBoard(offer, category.id)) say({ kind: 'joined', sharedId, name: offer.name, from: offer.from, fromName: offer.fromName });
         }
       } catch { /* An invite this device can't open is not offered. */ }
     }
@@ -1708,11 +1732,16 @@ export function createSharedLists({
     const granted = new Set((grants ?? []).map(grant => grant.list_id));
     for (const invite of asked ?? []) {
       if (invite.invited_by === owner || known.has(invite.list_id) || granted.has(invite.list_id)) continue;
-      const from = await ask(client.rpc('noticas_list_invite_sender', { p_list_id: invite.list_id })).catch(() => null);
+      const [from, called] = await Promise.all([
+        ask(client.rpc('noticas_list_invite_sender', { p_list_id: invite.list_id })).catch(() => null), names(invite.list_id),
+      ]);
       const waiting = invite.accepted_by === owner;
       // Still waiting for the owner's device: the owner is told, in case the first try never arrived.
       if (waiting) notify(invite.list_id, 'accepted');
-      offers.push({ sharedId: invite.list_id, unnamed: true, waiting, role: invite.role, from: typeof from === 'string' ? from : '' });
+      offers.push({
+        sharedId: invite.list_id, unnamed: true, waiting, role: invite.role, from: typeof from === 'string' ? from : '',
+        fromName: called.get(invite.invited_by) ?? '',
+      });
     }
     return offers;
   }
@@ -1796,7 +1825,7 @@ export function createSharedLists({
   }
 
   return {
-    board, peek, save, carry, pins, beforeMerge, share, invite, people, invites, accept, decline, deleteForEveryone, remove, leave, rotate, takeBack,
+    board, peek, save, carry, pins, beforeMerge, share, invite, people, names, invites, accept, decline, deleteForEveryone, remove, leave, rotate, takeBack,
     canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,

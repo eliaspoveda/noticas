@@ -4,12 +4,13 @@
 // as a push to the account's browsers, or by email when no browser takes it. Neither names the list. The
 // database decides whether a notice goes at all: see the share_notices migration.
 import type { PushSubscriptionKeys } from '../send-reminders/web-push.ts';
-import type { Deliver } from './invite-email.ts';
+import { type Deliver, personWithAddress } from './invite-email.ts';
 
 export type NoticeKind = 'accepted' | 'ready';
 /** Whom a notice is for, and the address of the other person: who accepted, or whose list it is. */
 export type Notice = { recipient_id: string, recipient_email: string, other_email: string };
-export type NoticeRequest = { caller: string, listId: string, kind: NoticeKind, userId: string | null };
+/** `callerName` is the name of the account that asks, which is the other person of the notice, when it has one. */
+export type NoticeRequest = { caller: string, callerName?: string | null, listId: string, kind: NoticeKind, userId: string | null };
 export type NoticeStore = {
   claim(request: NoticeRequest): Promise<Notice | null>,
   release(request: NoticeRequest): Promise<void>,
@@ -23,12 +24,13 @@ const escapeHTML = (value: string) => value.replace(/[&<>"']/g, ch => ({ '&': '&
 export const isNoticeKind = (value: unknown): value is NoticeKind => value === 'accepted' || value === 'ready';
 
 /** The push message a service worker receives. `owner` is the account it is for, which the worker checks. */
-export function noticePush(kind: NoticeKind, notice: Notice): string {
-  return JSON.stringify({ v: 1, kind: 'share', notice: kind, owner: notice.recipient_id, from: notice.other_email });
+export function noticePush(kind: NoticeKind, notice: Notice, name?: string | null): string {
+  return JSON.stringify({ v: 1, kind: 'share', notice: kind, owner: notice.recipient_id, from: notice.other_email, ...(name ? { name } : {}) });
 }
 
-/** The words of the email, for an account no browser of which took the push. */
-export function noticeMessage(kind: NoticeKind, other: string, site: string) {
+/** The words of the email, for an account no browser of which took the push. `name` is the other person's. */
+export function noticeMessage(kind: NoticeKind, otherEmail: string, site: string, name?: string | null) {
+  const other = personWithAddress(name, otherEmail);
   const [subject, heading, lines] = kind === 'accepted'
     ? ['Your invite on Noticas was accepted', 'Your invite was accepted', [
       `${other} accepted your invite to a list on Noticas.`,
@@ -67,7 +69,7 @@ export async function sendShareNotice(store: NoticeStore, { push, deliver }: { p
   try {
     if (push) {
       const subscriptions = await store.subscriptions(notice.recipient_id).catch(() => []);
-      const message = noticePush(request.kind, notice);
+      const message = noticePush(request.kind, notice, request.callerName);
       const statuses = await Promise.all(subscriptions.map(subscription => push(subscription, message).catch(() => 0)));
       if (statuses.some(status => status >= 200 && status < 300)) sent = 'push';
       // A browser that unsubscribed is not asked again.
@@ -75,7 +77,7 @@ export async function sendShareNotice(store: NoticeStore, { push, deliver }: { p
       if (gone.length) await store.forget(gone).catch(() => {});
     }
     if (!sent && await deliver({
-      to: notice.recipient_email, ...noticeMessage(request.kind, notice.other_email, site),
+      to: notice.recipient_email, ...noticeMessage(request.kind, notice.other_email, site, request.callerName),
       key: `noticas-notice/${request.kind}/${request.listId}/${notice.recipient_id}`,
     })) sent = 'email';
   } finally {

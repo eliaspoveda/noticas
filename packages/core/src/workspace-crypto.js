@@ -81,6 +81,23 @@ export function normalizeAccountEmail(email) {
   return email.trim().toLowerCase();
 }
 
+/** The longest name an account can have, in characters. The database holds the same number. */
+export const ACCOUNT_NAME_LIMIT = 50;
+
+/**
+ * An account's name as it is saved and shown: trimmed, with each run of spaces made one. Returns '' for no name,
+ * and null for one that can't be used: too long, or holding an address or what a mail program would turn into a
+ * link, because names appear in emails to other people. The database applies the same rule before it hands a
+ * name to anyone (noticas_account_name), so a name saved around this one reaches nobody.
+ */
+export function accountName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.replace(/\s+/gu, ' ').trim();
+  if (!name) return '';
+  if ([...name].length > ACCOUNT_NAME_LIMIT || /[\p{Cc}@/\\:<>]/u.test(name) || /\.[\p{L}\p{N}]{2,}/u.test(name)) return null;
+  return name;
+}
+
 export async function deriveAccountKeys(email, password) {
   const address = normalizeAccountEmail(email);
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);

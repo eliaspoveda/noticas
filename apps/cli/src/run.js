@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ImageQuotaError, createBackupFile, decryptImage, encryptImage, pendingReminders, readBackupFile, serializeBackup, workspaceImages,
+  ImageQuotaError, createBackupFile, decryptImage, encryptImage, ownWorkspace, pendingReminders, readBackupFile, serializeBackup, workspaceImages,
 } from '../../../packages/core/src/core.js';
 import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOut } from './account.js';
 import { execute, usages } from './commands.js';
@@ -168,7 +168,7 @@ async function status(folder, io) {
 async function commit(folder, workspace, before, after, output, options) {
   if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
   // A backup holds the person's own lists, as the app's do.
-  keepBackup(folder, workspace.ownLists);
+  keepBackup(folder, ownWorkspace(workspace.ownLists));
   const saved = await workspace.save(after, options);
   if (saved === 'conflict') {
     throw new CommandError('The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.');
@@ -229,7 +229,7 @@ function backupCommand(folder, argv, io) {
     const leftOut = workspace.sharedLists ? { sharedLists: 'Lists you share with other people aren’t in backups, as in the Noticas app.' } : {};
     if (!restoring) {
       // With images, the backup is a .zip that holds the pictures too, downloaded and decrypted here.
-      const backup = await createBackupFile(workspace.ownLists, async image => {
+      const backup = await createBackupFile(ownWorkspace(workspace.ownLists), async image => {
         if (workspace.state !== 'synced') return null;
         const encrypted = await workspace.images.download(image.id);
         return encrypted ? decryptImage(image, encrypted) : null;

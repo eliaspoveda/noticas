@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
   base64url, createImageFiles, createSharedLists, createSync, deriveAccountKeys, fromBase64url, isSharedList, normalizeAccountEmail, pendingReminders,
-  reminderSchedule, stampVersion, uid,
+  reminderSchedule, restoredWorkspace, stampVersion, validateState,
 } from '../../../packages/core/src/core.js';
 import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
 import { chooseSecretStore, secretStore } from './secrets.js';
@@ -132,19 +132,14 @@ const withoutSharedLists = workspace => !pointersOf(workspace).length ? workspac
   categories: workspace.categories.map(category => !category.lists.some(isSharedList) ? category
     : { ...category, lists: category.lists.filter(list => !isSharedList(list)) }),
 };
-function withSharedLists(next, current, restoring) {
+function withSharedLists(next, current) {
   const holders = current.categories.filter(category => category.lists.some(isSharedList));
   if (!holders.length) return next;
   const categories = next.categories.map(category => ({ ...category, lists: [...category.lists] }));
   for (const holder of holders) {
-    let category = categories.find(each => each.id === holder.id);
-    if (!category && !restoring) {
-      throw new CommandError(`“${holder.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category in the Noticas app first.`);
-    }
-    // A restored backup holds the person's own lists: the shared ones stay, in the first category when theirs is not in it.
+    const category = categories.find(each => each.id === holder.id);
     if (!category) {
-      if (!categories.length) categories.push({ id: uid(), name: holder.name, lists: [] });
-      [category] = categories;
+      throw new CommandError(`“${holder.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category in the Noticas app first.`);
     }
     holder.lists.forEach((list, index) => {
       if (isSharedList(list)) category.lists.splice(Math.min(index, category.lists.length), 0, list);
@@ -154,6 +149,14 @@ function withSharedLists(next, current, restoring) {
     }
   }
   return stampVersion({ ...next, categories });
+}
+// A restored backup holds the person's own lists, and what stands for a shared list stays where it is.
+function restoring(backup, current) {
+  const workspace = restoredWorkspace(backup, current);
+  if (!validateState(workspace)) {
+    throw new CommandError('This backup can’t be restored beside the lists you share with other people: a category would hold more than 30 lists. Nothing was changed.');
+  }
+  return workspace;
 }
 
 /**
@@ -301,9 +304,10 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
      * with the next command, or 'conflict' when the cloud changed in a way that could not be combined and nothing
      * was changed.
      */
-    async save(workspace, { restoring = false } = {}) {
+    async save(workspace, { restoring: restore = false } = {}) {
       // A restored backup holds the person's own lists, and the shared ones stay where they are.
-      const saved = sharedLists && !restoring ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace, restoring));
+      const saved = restore ? sync.saveWorkspace(restoring(workspace, sync.workspace))
+        : sharedLists ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace));
       if (!saved) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
       // A change to a shared list alone leaves the workspace as it was: the board is drawn again.
       drawn = { from: null, board: null };

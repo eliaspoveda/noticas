@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { base64url, memoryRecordStore } from '../../../packages/core/src/core.js';
+import { base64url, memoryRecordStore, validateState } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, pin, task } from '../../../packages/board/tests/shared-lists-devices.mjs';
 import { serverConfig } from '../src/account.js';
@@ -117,4 +117,36 @@ test('the command line leaves sharing that was interrupted in the app for the ap
   await again.round();
   assert.equal(server.tables.noticas_shared_lists.length, 1);
   assert.deepEqual(again.titles('Trip').sort(), ['Passport', 'Tickets']);
+});
+
+test('a backup made before a list was shared restores beside it as a copy of the person’s own, and the workspace stays whole', async t => {
+  const server = sharedListsServer();
+  const [pat] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const app = await device(t, server, pat);
+  const category = app.board.categories[0].id;
+  app.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
+  app.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
+  await app.round();
+  const cli = await computer(t, pat);
+  const file = join(cli.folder, 'before.json');
+  assert.equal((await cli.run('backup', file)).code, 0);
+  // Then the list is shared with Sam, and a task added to it.
+  const sharedId = await app.shared.share('groceries', { email: 'sam@example.com' });
+  app.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'bread', title: 'bread' });
+  await app.round();
+
+  const restored = await cli.run('backup', 'restore', file);
+  assert.equal(restored.code, 0, restored.err);
+  await app.round();
+  assert.equal(app.sync.status.mode === 'update', false, app.sync.status.detail);
+  assert.ok(validateState(app.sync.workspace), 'one ID names one thing');
+  const lists = app.board.categories[0].lists.filter(list => list.name === 'Groceries');
+  assert.deepEqual(lists.map(list => [Boolean(list.sharedId), list.tasks.map(item => item.title)]), [[true, ['bread', 'milk']], [false, ['milk']]]);
+  assert.equal(lists.find(list => list.sharedId).id, 'groceries', 'the shared list keeps its place and ID');
+  assert.equal(lists.find(list => list.sharedId).sharedId, sharedId);
+  // Another of her devices reads the workspace too.
+  const laptop = await device(t, server, pat);
+  await laptop.round();
+  assert.equal(laptop.sync.status.mode === 'error', false, laptop.sync.status.detail);
+  assert.deepEqual(laptop.board.categories[0].lists.filter(list => list.name === 'Groceries').length, 2);
 });

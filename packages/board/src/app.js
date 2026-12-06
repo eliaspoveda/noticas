@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM,
-  createSharedLists, deviceKey, isSharedList, listFromCopy, stampVersion,
+  createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { accountSharedLists, clearSharedLists, moveWithoutRoom, passOnSharedLists, sharedListChoices } from './category-delete.js';
@@ -3213,14 +3213,9 @@ function restoreWorkspace(workspace, pictures) {
   takeSharedLists();
   // A backup holds the person's own lists. The lists shared with others stay on the board where they are, or in
   // the first category when theirs is not in the backup.
-  const pointers = state.categories.flatMap(category => category.lists.filter(isSharedList).map(list => ({ category, list })));
-  if (pointers.length) {
-    const categories = workspace.categories.length ? workspace.categories.map(category => ({ ...category, lists: [...category.lists] }))
-      : [{ id: uid(), name: t.defaultCategory, lists: [] }];
-    for (const { category, list } of pointers) (categories.find(each => each.id === category.id) ?? categories[0]).lists.push(list);
-    workspace = { ...workspace, categories, trash: [...workspace.trash, ...state.trash.filter(entry => entry.shared)] };
-  }
-  const result = writeWorkspace(workspace);
+  workspace = restoredWorkspace(workspace, state);
+  let result;
+  try { result = writeWorkspace(workspace); } catch { return t.restoreFailed; }
   if (!result.ok) {
     if (result.readOnly) {
       storageError = result.error;
@@ -5282,12 +5277,7 @@ async function addRecoveredList(recovery) {
 }
 // The board without its shared lists, for backups and exports, which hold the person's own lists for now.
 function ownLists(board) {
-  if (!board.categories.some(category => category.lists.some(isSharedList))) return board;
-  return stampVersion({
-    ...board,
-    categories: board.categories.map(category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list)) })),
-    trash: board.trash.filter(entry => !entry.shared),
-  });
+  return ownWorkspace(board);
 }
 // Asks which lists others have shared with this account, at most once a minute unless something just changed.
 async function checkShareInvites(force = false) {

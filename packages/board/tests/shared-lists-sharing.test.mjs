@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryRecordStore, serializeBackup, SharedListError, validateState } from '../src/core.js';
+import { memoryRecordStore, ownWorkspace, restoredWorkspace, serializeBackup, SharedListError, validateState } from '../src/core.js';
 import { MAX_WORKSPACE_BYTES } from '../../core/src/workspace-backup.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage, ok, task } from './shared-lists-devices.mjs';
@@ -649,4 +649,61 @@ test('a list is not deleted for everyone when its owner’s workspace has no roo
   assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['milk', 'eggs']);
+});
+
+test('a backup exported while a list is being shared holds it as a list of the person’s own, with no note, and restoring it shares nothing and deletes nothing', async t => {
+  const { server, hers, category } = await people(t);
+  // The connection drops while the list is being shared: the list carries its note.
+  server.failure = call => call.rpc === 'noticas_create_shared_list' ? { message: 'Failed to fetch' } : null;
+  await assert.rejects(hers.shared.share('groceries'));
+  server.failure = null;
+  const noted = hers.sync.workspace.categories[0].lists.find(list => list.id === 'groceries');
+  assert.ok(noted.sharing);
+  const backup = ownWorkspace(hers.board);
+  const own = backup.categories[0].lists.find(list => list.id === 'groceries');
+  assert.deepEqual([own.sharing, own.tasks.map(item => item.title)], [undefined, ['milk', 'eggs']]);
+  // Restored over a workspace in which the list is shared by now, it comes back beside it with IDs of its own.
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await hers.round();
+  const restored = restoredWorkspace(backup, hers.board);
+  assert.ok(validateState(restoredWorkspace(backup, hers.sync.workspace)));
+  assert.ok(hers.shared.save(restored));
+  await hers.round();
+  hers.board = hers.shared.board();
+  const lists = hers.board.categories.find(each => each.id === category).lists.filter(list => list.name === 'Groceries');
+  assert.deepEqual(lists.map(list => [list.sharedId, list.sharing, list.tasks.map(item => item.title)]), [[id, undefined, ['milk', 'eggs']], [undefined, undefined, ['milk', 'eggs']]]);
+  assert.notEqual(lists[1].id, 'groceries');
+  assert.equal(server.tables.noticas_shared_lists.length, 1, 'the shared list is still there');
+  assert.ok(validateState(hers.sync.workspace));
+});
+
+test('a restored backup keeps a list deleted for everyone whose shared list is still to be deleted, and the delete is finished', async t => {
+  const { server, hers, id } = await sharedWithSam(t);
+  const backup = ownWorkspace(hers.board);
+  let down = false;
+  server.failure = call => {
+    down ||= call.rpc === 'noticas_delete_shared_list';
+    return down ? { message: 'Failed to fetch' } : null;
+  };
+  await hers.shared.deleteForEveryone(id);
+  server.failure = null;
+  // The backup, from before the delete, holds the list as it was before it was shared.
+  assert.ok(hers.shared.save(restoredWorkspace(backup, hers.board)));
+  assert.ok(validateState(hers.sync.workspace));
+  const notes = hers.sync.workspace.trash.filter(entry => entry.kind === 'list' && entry.entity.sharing?.id === id);
+  assert.equal(notes.length, 1, 'the delete for everyone is still noted');
+  const again = await device(t, server, hers.account, { storage: hers.storage, store: hers.store });
+  for (let count = 0; count < 5 && server.tables.noticas_shared_lists.length; count++) await again.round(1);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+});
+
+test('restoring a recovery copy of the workspace that holds pointers keeps one pointer for each shared list', async t => {
+  const { hers, id } = await sharedWithSam(t);
+  const copy = structuredClone(hers.sync.workspace);
+  const restored = restoredWorkspace(copy, hers.board);
+  assert.deepEqual(restored.categories.flatMap(each => each.lists).filter(list => list.sharedId === id).length, 1);
+  assert.ok(hers.shared.save(restored));
+  assert.ok(validateState(hers.sync.workspace));
+  hers.board = hers.shared.board();
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
 });

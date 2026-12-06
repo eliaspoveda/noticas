@@ -447,6 +447,29 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     addButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
   }
 
+  // Where each tile, picture or Undo, sits now, by what it shows.
+  const tileKey = (/** @type {Element} */ el) => el.querySelector('[data-image-id]')?.getAttribute('data-image-id')
+    ?? (el.getAttribute('data-undo-image') !== null ? `undo:${el.getAttribute('data-undo-image')}` : null);
+  function tilePlaces() {
+    const places = new Map();
+    for (const el of tiles.children) {
+      const key = tileKey(el);
+      if (key) places.set(key, el.getBoundingClientRect());
+    }
+    return places;
+  }
+  // Moves each tile from where it sat to its new place, rather than letting it jump there.
+  function slideFrom(/** @type {Map<string, DOMRect>} */ places) {
+    for (const el of tiles.children) {
+      const was = places.get(tileKey(el) ?? '');
+      if (!was) continue;
+      const now = el.getBoundingClientRect();
+      const dx = was.left - now.left, dy = was.top - now.top;
+      if (!dx && !dy) continue;
+      el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  }
+
   // Keeps the tiles in step with a new list of pictures: Undos stay where they are, pictures gone are dropped, new ones
   // go at the end.
   function set(next) {
@@ -472,11 +495,21 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     const removed = { image };
     slots[index] = { undo: removed };
     current = next;
-    removed.timer = setTimeout(() => {
+    removed.timer = setTimeout(async () => {
+      // The Undo fades and shrinks away, then the tiles after it slide into the space it leaves.
+      const tile = /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-undo-image="${CSS.escape(image.id)}"]`));
+      const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (tile && motion) {
+        await tile.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.85 }],
+          { duration: 160, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});
+      }
+      if (signal.aborted || !slots.some(slot => 'undo' in slot && slot.undo === removed)) return;
       const hadFocus = tiles.contains(document.activeElement);
+      const before = motion ? tilePlaces() : null;
       slots = slots.filter(slot => !('undo' in slot) || slot.undo !== removed);
       render();
-      if (hadFocus && !tiles.contains(document.activeElement) && !signal.aborted) {
+      if (before) slideFrom(before);
+      if (hadFocus && !tiles.contains(document.activeElement)) {
         (addButton.hidden ? tiles.querySelector('button') : addButton)?.focus({ preventScroll: true });
       }
     }, UNDO_REMOVE_MS);

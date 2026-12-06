@@ -79,6 +79,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
   };
   // The image_file_limit migration: an account's storage takes another file while under both limits.
   const imageRoom = account => imageFilesOf(account) < server.limits.imageFiles && imageBytesOf(account) < server.limits.imageBytes;
+  const folderFiles = folder => [...files.keys()].filter(name => name.startsWith(`${folder}/`)).length;
   const folderBytes = folder => [...files].reduce((sum, [name, file]) => sum + (name.startsWith(`${folder}/`) ? file.bytes.length : 0), 0);
   // The list_handovers migration: who an owned list would pass to, the person longest on it who can take it.
   const heirOf = (listId, caller) => {
@@ -88,7 +89,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
       .filter(row => row.list_id === listId && row.user_id !== caller && row.accepted_at && row.role === 'editor'
         && users.get(row.user_id)?.signingPublicKey
         && tables.noticas_shared_lists.filter(each => each.owner_id === row.user_id).length < server.limits.owned
-        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes)
+        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes
+        && imageFilesOf(row.user_id) + folderFiles(listId) <= server.limits.imageFiles)
       .sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.user_id < b.user_id ? -1 : 1);
     return first ? { user_id: first.user_id, signing_key: users.get(first.user_id).signingPublicKey } : null;
   };

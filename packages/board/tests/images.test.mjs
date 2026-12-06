@@ -265,4 +265,5 @@ test('an account keeps at most 2,000 image files however small, and a device say
   const migration = await readFile(new URL('../../../supabase/migrations/20261206230000_image_file_limit.sql', import.meta.url), 'utf8');
   assert.match(migration, new RegExp(`noticas_image_files_of\\(p_owner\\) < ${MAX_IMAGE_FILES} `));
   assert.match(migration, new RegExp(`noticas_image_files\\(\\) < ${MAX_IMAGE_FILES} `));
+  assert.match(migration, new RegExp(`noticas_image_folder_files\\(l\\.id::text\\) <= ${MAX_IMAGE_FILES}\\n`));
 });

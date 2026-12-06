@@ -113,6 +113,10 @@ test('the list passes to the next person when the one longest on it has no room,
   assert.deepEqual([row().owner_id, server.tables.noticas_list_handovers.length, Boolean(pointer(hers.sync.workspace, id))], [pat.id, 0, true]);
   // Someone at the limit on shared lists can't take another.
   server.limits.imageBytes = 104857600;
+  // Nor has Sam room when the list's files would take him past the number an account may keep, however small.
+  server.limits.imageFiles = 1;
+  assert.equal((await hers.shared.heir(id)).id, kim.id);
+  server.limits.imageFiles = 2000;
   server.limits.owned = 0;
   assert.equal(await hers.shared.heir(id), null);
   await rejectsWith(hers.shared.handOver(id, sam.id), 'no-heir');

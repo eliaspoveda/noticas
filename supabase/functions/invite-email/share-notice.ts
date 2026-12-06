@@ -1,14 +1,15 @@
 // The notices about a shared list that reach someone while Noticas is closed. Two keep a new person's wait
 // short: someone who signs up with an invited address can say yes before the list can reach them, because only
 // the owner's device can hand over its key. `accepted` tells the owner that they said yes, and to open Noticas;
-// `ready` tells the person that the list is there. The third, `owned`, tells someone that a list's owner deleted
-// it for themself and it passed to them, and to open Noticas, whose device then changes the list's key. A notice
-// goes as a push to the account's browsers, or by email when no browser takes it. None names the list. The
-// database decides whether a notice goes at all: see the share_notices and handover_notices migrations.
+// `ready` tells the person that the list is there. `asked` tells someone that a list's owner asks them to take
+// it over, and to open Noticas to answer. `owned`, which told someone a list had passed to them, came from apps
+// that handed lists over without asking; it is kept for them. A notice goes as a push to the account's
+// browsers, or by email when no browser takes it. None names the list. The database decides whether a notice
+// goes at all: see the share_notices, handover_notices and handover_consent migrations.
 import type { PushSubscriptionKeys } from '../send-reminders/web-push.ts';
 import { type Deliver, personWithAddress } from './invite-email.ts';
 
-export type NoticeKind = 'accepted' | 'ready' | 'owned';
+export type NoticeKind = 'accepted' | 'ready' | 'owned' | 'asked';
 /** Whom a notice is for, and the address of the other person: who accepted, whose list it is, or who passed it on. */
 export type Notice = { recipient_id: string, recipient_email: string, other_email: string };
 /** `callerName` is the name of the account that asks, which is the other person of the notice, when it has one. */
@@ -23,7 +24,7 @@ export type NoticeStore = {
 export type Push = (subscription: PushSubscriptionKeys, message: string) => Promise<number>;
 
 const escapeHTML = (value: string) => value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
-export const isNoticeKind = (value: unknown): value is NoticeKind => value === 'accepted' || value === 'ready' || value === 'owned';
+export const isNoticeKind = (value: unknown): value is NoticeKind => value === 'accepted' || value === 'ready' || value === 'owned' || value === 'asked';
 
 /** The push message a service worker receives. `owner` is the account it is for, which the worker checks. */
 export function noticePush(kind: NoticeKind, notice: Notice, name?: string | null): string {
@@ -42,12 +43,17 @@ export function noticeMessage(kind: NoticeKind, otherEmail: string, site: string
       `The list ${other} shared with you is ready.`,
       'Open Noticas to see it.',
     ]]
+    : kind === 'asked' ? ['Will you take over a list on Noticas?', 'Will you take over a list?', [
+      `${other} asks you to take over a list they share with you on Noticas. If you say yes, it is yours, and you decide who it is shared with. Everyone else on it keeps it.`,
+      'Open Noticas to answer. The request is open for 7 days.',
+    ]]
     : ['A shared list on Noticas is yours now', 'A shared list is yours now', [
       `${other} deleted a shared list for themself, and it passed to you: you have been on it longest. Everyone else on it keeps it, and you decide who it is shared with from now on.`,
       'Open Noticas to take it over. Lists are end-to-end encrypted, so your own device gives the list a new key, and nobody can be invited to it or removed from it until your Noticas has been open.',
     ]];
   const reason = kind === 'accepted' ? 'You get this email because you invited them to a list.'
-    : kind === 'ready' ? 'You get this email because you accepted their invite.' : 'You get this email because you were on a list they shared.';
+    : kind === 'ready' ? 'You get this email because you accepted their invite.'
+    : kind === 'asked' ? 'You get this email because you are on a list they share.' : 'You get this email because you were on a list they shared.';
   const text = `${lines.join('\n\n')}\n\n${site}\n\n${reason}\n`;
   const html = `<!doctype html>
 <html lang="en">

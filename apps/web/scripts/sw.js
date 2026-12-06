@@ -182,14 +182,15 @@ async function showShareNotice(message) {
   const [title, body] = !from ? ['Noticas', 'Open Noticas to see what is new in your shared lists.']
     : message.notice === 'accepted' ? ['Invite accepted', `${from} accepted your invite. Open Noticas to finish sharing the list.`]
       : message.notice === 'ready' ? ['Your shared list is ready', `The list from ${from} is ready. Open Noticas to see it.`]
-        : ['A shared list is yours now', `${from} passed a shared list to you. Open Noticas to take it over.`];
+        : message.notice === 'asked' ? ['Will you take over a list?', `${from} asks you to take over a shared list. Open Noticas to answer.`]
+          : ['A shared list is yours now', `${from} passed a shared list to you. Open Noticas to take it over.`];
   return self.registration.showNotification(title, { body, tag: `share-${message.notice}-${from}`, icon, badge: icon });
 }
 
 async function showPushedReminder(data) {
   let message = null;
   try { message = data?.json(); } catch { /* Shown as a general reminder. */ }
-  if (message?.v === 1 && message.kind === 'share' && typeof message.owner === 'string' && ['accepted', 'ready', 'owned'].includes(message.notice)) {
+  if (message?.v === 1 && message.kind === 'share' && typeof message.owner === 'string' && ['accepted', 'ready', 'owned', 'asked'].includes(message.notice)) {
     return showShareNotice(message);
   }
   const valid = message?.v === 1 && typeof message.owner === 'string' && typeof message.id === 'string'

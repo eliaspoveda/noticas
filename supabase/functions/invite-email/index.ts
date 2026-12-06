@@ -1,0 +1,81 @@
+import { createClient } from '@supabase/supabase-js';
+import { type Deliver, inviteAddress, isListId, sendInviteEmail, type Store } from './invite-email.ts';
+
+// The owner's app calls POST, signed in, after it invites an address that has no account: { listId, email }.
+// A stop link calls POST with ?stop=<token> and no sign-in: from the page that asks first, or from a mail
+// program's own unsubscribe button.
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const resendKey = Deno.env.get('RESEND_API_KEY') ?? '';
+// Who the emails are from, as "Noticas <invites@example.com>", on a domain the provider has verified.
+const sender = Deno.env.get('NOTICAS_INVITE_FROM') ?? '';
+// The site people sign up on, without a slash at its end.
+const site = (Deno.env.get('NOTICAS_SITE_URL') ?? '').replace(/\/+$/, '');
+const stopEndpoint = `${Deno.env.get('SUPABASE_URL')}/functions/v1/invite-email`;
+
+const headers = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
+  'Cache-Control': 'no-store',
+};
+
+const store: Store = {
+  async claim(senderId, listId, email) {
+    const { data, error } = await admin.rpc('noticas_claim_invite_email', { p_sender: senderId, p_list_id: listId, p_email: email });
+    if (error) throw new Error(`Claiming the invite email failed: ${error.code ?? error.message}`);
+    return data?.[0] ?? null;
+  },
+  async release(senderId, listId, email) {
+    const { error } = await admin.rpc('noticas_release_invite_email', { p_sender: senderId, p_list_id: listId, p_email: email });
+    if (error) console.error('An unsent invite email was not given back for another try', error.code);
+  },
+};
+
+const deliver: Deliver = async mail => {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': mail.key },
+    body: JSON.stringify({
+      from: sender, to: [mail.to], reply_to: mail.replyTo, subject: mail.subject, html: mail.html, text: mail.text,
+      headers: mail.headers,
+    }),
+  });
+  if (!response.ok) console.error('The email provider refused an invite email', response.status);
+  return response.ok;
+};
+
+Deno.serve(async request => {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
+
+  const stop = new URL(request.url).searchParams.get('stop');
+  if (stop !== null) {
+    const { data, error } = await admin.rpc('noticas_stop_invite_emails', { p_token: stop });
+    if (error) {
+      console.error('Invite emails were not stopped', error.code);
+      return Response.json({ error: 'Could not stop invite emails' }, { status: 500, headers });
+    }
+    return Response.json({ stopped: data === true }, { status: data === true ? 200 : 400, headers });
+  }
+
+  const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
+  if (!token) return Response.json({ error: 'Sign in required' }, { status: 401, headers });
+  const { data: { user }, error: authError } = await admin.auth.getUser(token);
+  if (authError && (!authError.status || authError.status >= 500)) {
+    return Response.json({ error: 'Could not verify the account' }, { status: 503, headers });
+  }
+  if (authError || !user || user.is_anonymous) return Response.json({ error: 'Sign in required' }, { status: 401, headers });
+
+  const body = await request.json().catch(() => null);
+  const email = inviteAddress(body?.email);
+  if (!isListId(body?.listId) || !email) return Response.json({ error: 'Invalid invite' }, { status: 400, headers });
+  if (!resendKey || !sender || !site) return Response.json({ error: 'Invite emails are not set up' }, { status: 503, headers });
+  try {
+    return Response.json(await sendInviteEmail(store, deliver, { sender: user.id, listId: body.listId, email }, { site, stopEndpoint }), { headers });
+  } catch (error) {
+    console.error('An invite email was not sent', error instanceof Error ? error.message : error);
+    return Response.json({ error: 'The invite email was not sent' }, { status: 502, headers });
+  }
+});

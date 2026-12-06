@@ -318,7 +318,8 @@ export const copy = {
   listLeave: 'Delete list…', listLeaveConfirm: 'Delete for me', sharedLeft: 'List deleted for you. Everyone else still has it.',
   sharedWithYou: 'This list was shared with you.', sharedList: 'Shared list',
   shareDeleteForEveryone: 'Delete for everyone…', shareDeleteTitle: 'Delete this list for everyone?', shareDeleteConfirm: 'Delete for everyone',
-  sharedDeleted: 'List deleted for everyone.', sharedDeletedKept: 'List deleted for everyone. You can restore it from Recently deleted.', shareInvited: 'Invite sent.', shareInvitedPending: 'Invited. They are not on Noticas yet: once they sign up with this address, the list reaches them.', inviteAccept: 'Accept', inviteDecline: 'Decline',
+  sharedDeleted: 'List deleted for everyone.', sharedDeletedKept: 'List deleted for everyone. You can restore it from Recently deleted.', shareInvited: 'Invite sent.', shareInvitedPending: 'Invited. They are not on Noticas yet: once they sign up with this address, the list reaches them.',
+  shareInvitedEmailed: 'Invited. They are not on Noticas yet, so Noticas emailed them how to sign up. The list reaches them once they do.', inviteAccept: 'Accept', inviteDecline: 'Decline',
   inviteDeclined: 'Invite declined.', sharedUnavailable: 'This shared list isn’t available right now.', sharedLoading: 'Loading this shared list…',
   sharedClash: 'This shared list can’t be shown beside another one of your shared lists.',
   clashReview: 'Review', clashShow: 'Show', clashYours: 'Yours', clashTheirs: 'Theirs', clashBoth: 'Keep both',
@@ -327,6 +328,12 @@ export const copy = {
   clashIntro: 'You and someone else on this list changed the same text before either of you had seen the other’s change. Choose what to keep. Until you do, the text that is not in the list waits in Recently deleted.',
   clashSettled: 'These changes have already been settled.',
   sharingOn: 'Shared lists are on for this device. They are still being tested.', sharingOff: 'Shared lists are off for this device.',
+  // The link in an invite email that stops further ones.
+  inviteStopTitle: 'Stop invite emails?', inviteStopConfirm: 'Stop emails',
+  inviteStopScope: 'The address this link was sent to will get no more emails from Noticas when someone invites it to a list. Nobody is told.',
+  inviteStopDone: 'Done. Noticas will send no more invite emails to that address.',
+  inviteStopInvalid: 'This link doesn’t work. Open the link at the end of the invite email again.',
+  inviteStopFailed: 'Couldn’t stop the emails. Check your connection and try again.',
   sharingErrors: {
     offline: 'Couldn’t reach Noticas. Check your connection and try again.',
     missing: 'That list is no longer here.',

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateState } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
-import { device } from './shared-lists-devices.mjs';
+import { device, memoryStorage } from './shared-lists-devices.mjs';
 
 const saved = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);
 const states = async (target, id) => (await target.shared.people(id)).map(person => [person.email, person.state]);
@@ -140,6 +140,67 @@ test('the command line leaves invites that wait for an account to the apps', asy
   await hers.round();
   await hers.round();
   assert.deepEqual(await states(hers, id), [['sam@example.com', 'pending']]);
+});
+
+test('the invited address is emailed once, and a second list from the same person within days sends no second email', async t => {
+  const { server, hers, id } = await invited(t);
+  assert.deepEqual(server.mail.sent.map(mail => [mail.to, mail.from]), [['sam@example.com', 'pat@example.com']]);
+  assert.equal(saved(hers).shared.members[0].emailed, true);
+  assert.deepEqual((await hers.shared.people(id)).map(person => [person.state, person.emailed]), [['pending', true]]);
+  assert.ok(validateState(hers.sync.workspace));
+  // Asking again, and every later look at the server, sends nothing more.
+  assert.equal(await hers.shared.invite(id, 'sam@example.com'), 'pending');
+  await hers.round();
+  assert.equal(server.mail.sent.length, 1);
+  assert.equal(server.calls.filter(call => call.invoke).length, 1, 'the server is asked once');
+
+  const category = hers.board.categories[0].id;
+  hers.act({ type: 'list.add', categoryId: category, name: 'Chores', id: 'chores' });
+  await hers.round();
+  const second = await hers.shared.share('chores', { email: 'sam@example.com' });
+  assert.equal(server.mail.sent.length, 1, 'the first email stands for both lists');
+  assert.deepEqual((await hers.shared.people(second)).map(person => [person.state, person.emailed]), [['pending', false]]);
+});
+
+test('an address that asked for no invite emails gets none, and the invite stands', async t => {
+  const server = sharedListsServer();
+  server.mail.stopped.add('sam@example.com');
+  const hers = await device(t, server, await server.account('pat@example.com'));
+  hers.act({ type: 'list.add', categoryId: hers.board.categories[0].id, name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  assert.deepEqual(server.mail.sent, []);
+  assert.deepEqual((await hers.shared.people(id)).map(person => [person.state, person.emailed]), [['pending', false]]);
+  assert.equal(server.tables.noticas_list_invites.length, 1);
+});
+
+test('an email that couldn’t be asked for is asked for again the next time Noticas is opened', async t => {
+  let clock = Date.now();
+  const server = sharedListsServer({ now: () => clock });
+  const pat = await server.account('pat@example.com');
+  const storage = memoryStorage();
+  const hers = await device(t, server, pat, { now: () => clock, storage });
+  hers.act({ type: 'list.add', categoryId: hers.board.categories[0].id, name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  server.mail.down = true;
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await hers.round();
+  assert.deepEqual((await hers.shared.people(id)).map(person => [person.state, person.emailed]), [['pending', false]], 'the invite is made all the same');
+  assert.equal(saved(hers).shared.members[0].emailed, undefined);
+  // Not again while this app stays open, however often it looks at the server.
+  server.mail.down = false;
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(server.mail.sent, []);
+
+  const reopened = await device(t, server, pat, { now: () => clock });
+  await reopened.round();
+  clock += 61_000;
+  await reopened.round();
+  await reopened.round();
+  assert.deepEqual(server.mail.sent.map(mail => mail.to), ['sam@example.com']);
+  assert.equal(saved(reopened).shared.members[0].emailed, true);
 });
 
 test('the share screen and the invite banner say what an invite without an account means', async () => {

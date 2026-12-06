@@ -1255,7 +1255,11 @@ export function createSharedLists({
     if (!found?.user_id || !isAccountPublicKey(found.public_key)) {
       // Nobody uses Noticas with that address yet. The invite stays open on the server, and the owner's record
       // names the address without an account or a key: the grant is made once someone signs up with it.
-      if (record.some(member => member.email === address)) return 'pending';
+      const recorded = record.find(member => member.email === address);
+      if (recorded) {
+        if (recorded.pending && recorded.emailed === undefined) await soon(emailInvite(sharedId, address));
+        return 'pending';
+      }
       const waiting = { id: inviteId(address), email: address, role, pending: now() };
       const saved = edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => (
         { ...pinned, members: [...members.filter(each => each.email !== address), waiting] })));
@@ -1263,6 +1267,7 @@ export function createSharedLists({
         await cancel();
         throw new SharedListError('not-saved');
       }
+      await soon(emailInvite(sharedId, address));
       return 'pending';
     }
     const known = [...pointersOf(sync.workspace).map(({ list }) => list.shared), pinnedOf(holder)]
@@ -1319,6 +1324,33 @@ export function createSharedLists({
   }
 
   // How often the owner's device asks whether an invited address has an account by now.
+  const EMAIL_WAIT = 6_000;
+  // The invite doesn't wait long for its email: past this, the answer is recorded when it comes.
+  const soon = work => /** @type {Promise<void>} */ (new Promise(resolve => {
+    const timer = setTimeout(resolve, EMAIL_WAIT);
+    /** @type {any} */ (timer).unref?.();
+    work.finally(() => { clearTimeout(timer); resolve(); });
+  }));
+  const emailsAsked = new Set();
+  /**
+   * Asks the server to email someone invited at an address that has no account: who invited them and where to
+   * sign up. The server decides whether an email goes, since an address gets few of them and can ask for none.
+   * The owner's record keeps the answer, `emailed` true or false, so it is asked once; without an answer it is
+   * asked again the next time Noticas is opened. Never fails: the invite stands without its email.
+   */
+  async function emailInvite(sharedId, address) {
+    const key = `${sharedId}:${address}`;
+    if (emailsAsked.has(key) || !client.functions) return;
+    emailsAsked.add(key);
+    try {
+      const { data, error } = await client.functions.invoke('invite-email', { body: { listId: sharedId, email: address } });
+      if (error || typeof data?.sent !== 'boolean') return;
+      edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({
+        ...pinned, members: members.map(member => member.id === inviteId(address) && member.pending ? { ...member, emailed: data.sent } : member),
+      })));
+    } catch { /* Asked again another time. */ }
+  }
+
   const ASK_AGAIN = 60_000;
   const settling = new Map();
   /**
@@ -1363,9 +1395,11 @@ export function createSharedLists({
     /** @type {any[] | null} */
     let rows = null;
     try { rows = await ask(client.from('noticas_list_members').select('user_id,accepted_at').eq('list_id', sharedId)); } catch { /* Shown without it. */ }
-    return record.map(({ id, email, role, removing, pending }) => {
+    return record.map(({ id, email, role, removing, pending, emailed }) => {
       const row = rows?.find(each => each.user_id === id);
-      return { id, email, role, state: removing ? 'removing' : pending ? 'pending' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited' };
+      const state = removing ? 'removing' : pending ? 'pending' : !rows ? 'unknown' : !row ? 'missing' : row.accepted_at ? 'accepted' : 'invited';
+      // Someone invited before they have an account: whether Noticas emailed them about it.
+      return state === 'pending' ? { id, email, role, state, emailed: emailed === true } : { id, email, role, state };
     });
   }
 

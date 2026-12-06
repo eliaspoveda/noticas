@@ -1,37 +1,7 @@
-// Sharing a list with other people, as the app shows it: whether sharing is turned on for this device, the Share
-// list page, and the words for what can go wrong. The lists themselves are core's shared-lists.js.
+// Sharing a list with other people, as the app shows it: the Share list page and the words for what can go wrong. The lists themselves are core's shared-lists.js.
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { ACCOUNT_NAME_LIMIT } from './core.js';
-
-const FLAG = 'noticas.shared-lists';
-const read = () => { try { return localStorage.getItem(FLAG); } catch { return null; } };
-
-/**
- * Shared lists are being tested and are off unless turned on for this device: open Noticas once with
- * `?shared-lists=on` in the address (`=off` turns them off again), or press the version in About five times.
- * With them off nobody is offered sharing, and nothing asks the server about shared lists; a list that was
- * shared while they were on keeps working.
- */
-export const sharingEnabled = () => read() === 'on';
-export function setSharing(on) {
-  try {
-    if (on) localStorage.setItem(FLAG, 'on');
-    else localStorage.removeItem(FLAG);
-  } catch { /* It stays as it was. */ }
-  return sharingEnabled();
-}
-
-// The address can carry the switch, so a browser needs no hidden gesture. It is taken out of the address again.
-try {
-  const url = new URL(location.href);
-  const choice = url.searchParams.get('shared-lists');
-  if (choice !== null) {
-    setSharing(choice === 'on');
-    url.searchParams.delete('shared-lists');
-    history.replaceState(history.state, '', url);
-  }
-} catch { /* Without an address to read, the switch stays as it was. */ }
 
 /** What to tell the person when sharing fails. `error` is core's SharedListError, or anything else thrown. */
 export function sharingError(error) {

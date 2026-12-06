@@ -31,8 +31,8 @@ export function inviteAddress(value: unknown) {
 }
 export const isListId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
-/** Where someone signs up. While shared lists are behind a switch, the link turns it on for their device. */
-export const signUpLink = (site: string) => `${site}/?shared-lists=on`;
+/** Where someone signs up. */
+export const signUpLink = (site: string) => `${site}/`;
 /** The page that asks before stopping invite emails to the address the token was made for. */
 export const stopLink = (site: string, token: string) => `${site}/?stop-invite-emails=${token}`;
 

@@ -7,7 +7,7 @@ import {
 import { createRecordStore } from './list-records.js';
 import { accountSharedLists, clearSharedLists, moveWithoutRoom, passOnSharedLists, sharedListChoices } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { accountDeleteSharedHTML, accountHandOverScope, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, accountHandOverScope, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -684,7 +684,7 @@ function hideRecoveryReminder() {
 }
 // A newer release this window can open. Paused sync says so itself, with the same Reload button.
 let releaseDismissed = false;
-const showingShareInvite = () => shareOffers.length > 0 && sharingEnabled() && !showingRecoveryReminder;
+const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
 const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && sync?.status.mode !== 'update';
 function refreshReleaseNotice() {
   noticesChanged();
@@ -2040,7 +2040,7 @@ function showMenu(kind, id, trigger, point) {
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
       + manage
-      + (list && shared && sharingEnabled() && !list.unavailable
+      + (list && shared && !list.unavailable
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
@@ -4546,7 +4546,6 @@ document.addEventListener('click', event => {
       break;
     case 'shareInvite.accept': void answerShareInvite(true); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
-    case 'about.version': pressAboutVersion(); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
     case 'list.menu': {
@@ -5090,7 +5089,7 @@ function ownLists(board) {
 }
 // Asks which lists others have shared with this account, at most once a minute unless something just changed.
 async function checkShareInvites(force = false) {
-  if (!shared || !sharingEnabled() || !navigator.onLine || (!force && performance.now() - shareOffersChecked < 60000)) return;
+  if (!shared || !navigator.onLine || (!force && performance.now() - shareOffersChecked < 60000)) return;
   shareOffersChecked = performance.now();
   // An invite already answered, which waits for the list's owner, asks nothing more of this person. A list that
   // was waiting like that and can be read now goes into the open category.
@@ -5101,7 +5100,7 @@ function refreshShareInvite() {
   const banner = app.querySelector('#share-invite');
   if (!banner) return;
   const [offer] = shareOffers;
-  const show = Boolean(offer) && sharingEnabled() && !showingRecoveryReminder;
+  const show = Boolean(offer) && !showingRecoveryReminder;
   // Saying yes or no to someone is where it matters who they are: their name comes with their address.
   const from = show ? p.person(offer.fromName, offer.from) : '';
   if (show) banner.querySelector('#share-invite-text').textContent = offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
@@ -5179,22 +5178,11 @@ function offerAccountName() {
     announce(t.accountNameSaved);
   };
 }
-// Turning sharing on gives the account its key pairs, so others can share with it, and looks for invites.
+// Gives the account its key pairs, so others can share with it, and looks for invites.
 function startSharing() {
-  if (!shared || !sharingEnabled()) return;
+  if (!shared) return;
   void accountKeys().catch(() => { /* Tried again when sharing needs them. */ });
   void checkShareInvites(true);
-}
-let versionPresses = 0;
-function pressAboutVersion() {
-  if (!shared || ++versionPresses < 5) return;
-  versionPresses = 0;
-  const on = setSharing(!sharingEnabled());
-  const message = on ? t.sharingOn : t.sharingOff;
-  toasts.show({ message, timed: true, wrap: true });
-  announce(message);
-  if (on) startSharing();
-  else refreshShareInvite();
 }
 // The Share list page: sharing a list of the person's own, inviting someone to one they own, and for a list
 // shared with them, who shared it.

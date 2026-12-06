@@ -5,8 +5,9 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, stampVersion,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
+import { clearSharedLists, moveWithoutRoom, sharedListChoices } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
+import { categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, setSharing, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingEnabled, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -2852,10 +2853,10 @@ function removeEntity(kind, id, returnTo) {
     returnTo = menu?.trigger || returnTo;
     closeMenu(false, { animate: false });
   }
-  const doRemove = () => {
+  const doRemove = (message = p.deleted(entity.name)) => {
     if (dialog.open) closeDialog(true);
     const banner = {
-      message: p.deleted(entity.name), undoAction: 'undo', deletedId: entity.id,
+      message, undoAction: 'undo', deletedId: entity.id,
       inCategoryManager: kind === 'category' && categoryManager.open,
     };
     const index = state.categories.indexOf(cat);
@@ -2873,13 +2874,16 @@ function removeEntity(kind, id, returnTo) {
     } else if (kind === 'category') focusCategory();
     else settingsTrigger()?.focus({ preventScroll: true });
   };
+  // A shared list can't go to the trash with its category: what happens to each is asked first.
+  // Without them, the model's refusal says why.
+  if (kind === 'category' && shared && cat.lists.some(isSharedList)) return confirmDeleteSharedCategory(cat.id, returnTo, doRemove);
   if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
   const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
   openDialog(compactDialogHTML(p.deleteTitle(kind, entity.name), description, actions), returnTo);
   dialog.querySelector('[data-action="dialog.close"]').focus();
-  dialog.querySelector('#confirm-delete').onclick = doRemove;
+  dialog.querySelector('#confirm-delete').onclick = () => doRemove();
 }
 function deleteCompletedTasks(listId) {
   const category = current();
@@ -5319,6 +5323,168 @@ function confirmLeaveList(listId) {
       alert.textContent = sharingError(error);
     }
   };
+}
+// Deletes a category that holds shared lists. A shared list isn't this person's alone, so it can't go to the trash
+// with the category: they first say what happens to each one (category-delete.js), and the category is deleted, by
+// `remove`, only once every answer has gone through. Undo then brings it back with its own lists alone. A category
+// whose one list is shared asks as deleting that list alone does, with moving it as one more answer.
+function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
+  // The board as it is now, with what a shared list did meanwhile.
+  const board = () => { takeSharedLists(); return state; };
+  const category = () => board().categories.find(each => each.id === categoryId);
+  const entries = () => sharedListChoices(board(), categoryId, account.id);
+  const act = action => dispatch(action, { render: false });
+  /** Who each list this account owns would pass to, by shared list ID, as listDeleteOwnedHTML takes it. */
+  const heirs = new Map();
+  const loadHeir = (sharedId, then) => {
+    if (heirs.has(sharedId)) return;
+    heirs.set(sharedId, undefined);
+    void shared.heir(sharedId).then(heir => heirs.set(sharedId, heir), () => heirs.set(sharedId, { failed: true })).then(then);
+  };
+  const failureMessage = (failed, picks) => failed.error?.code === 'category-full'
+    ? p.categoryDeleteNoRoom(board().categories.find(each => each.id === picks[failed.list.id]?.to)?.name ?? '')
+    : sharingError(failed.error);
+  const start = category();
+  if (!start) return;
+  if (start.lists.length === 1) return confirmDeleteOnlySharedList();
+
+  const picks = {};
+  for (const { list, initial, targets } of entries()) {
+    if (initial) picks[list.id] = initial === 'move' ? { choice: 'move', to: targets[0].id } : { choice: initial };
+  }
+  let failure = null;
+  let error = '';
+  let busy = false;
+  const here = () => dialog.open && Boolean(dialog.querySelector('.category-shared'));
+  function draw() {
+    const now = category();
+    if (!now) return void (here() && closeDialog(true));
+    const own = now.lists.filter(list => !isSharedList(list));
+    const scroll = here() ? dialog.querySelector('.compact-dialog-body').scrollTop : 0;
+    openDialog(categoryDeleteSharedHTML({ category: now, entries: entries(), picks, heirs, own: { lists: own.length, tasks: taskCount({ ...now, lists: own }) }, failure, error }), returnTo);
+    dialog.querySelector('.compact-dialog-body').scrollTop = scroll;
+    const form = dialog.querySelector('form');
+    // What is picked is kept as it changes, so it survives the screen being drawn again.
+    form.onchange = ({ target }) => {
+      const field = target.closest('.category-shared');
+      if (!field) return;
+      const to = field.querySelector('select');
+      if (target === to) field.querySelector('input[value="move"]').checked = true;
+      const choice = field.querySelector('input[type="radio"]:checked')?.value;
+      if (choice) picks[field.dataset.list] = choice === 'move' ? { choice, to: to.value } : { choice };
+    };
+    form.onsubmit = event => { event.preventDefault(); void confirm(); };
+    for (const entry of entries()) {
+      if (entry.choices.includes('hand-over')) loadHeir(entry.list.sharedId, () => showHeir(entry));
+    }
+  }
+  // Who a list would pass to arrives after the screen: it is written into the screen where it stands.
+  function showHeir({ list, initial }) {
+    const heir = heirs.get(list.sharedId);
+    const input = here() && dialog.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="hand-over"]`);
+    if (!input) return;
+    const able = Boolean(heir) && !heir.failed;
+    input.disabled = !able;
+    input.closest('label').querySelector('small').textContent = categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed);
+    // A list that can't be moved starts with Delete for me picked once it is known someone can take it.
+    if (able && !initial && !picks[list.id]) {
+      input.checked = true;
+      picks[list.id] = { choice: 'hand-over' };
+    }
+    if (!able && picks[list.id]?.choice === 'hand-over') {
+      input.checked = false;
+      delete picks[list.id];
+    }
+  }
+  async function confirm() {
+    if (busy) return;
+    const now = entries();
+    const unanswered = now.find(({ list }) => {
+      const pick = picks[list.id];
+      if (pick?.choice !== 'hand-over') return !pick;
+      const heir = heirs.get(list.sharedId);
+      return !heir || heir.failed;
+    });
+    failure = null;
+    error = '';
+    if (unanswered) {
+      error = t.categoryDeleteChoose;
+      return draw();
+    }
+    for (const { list } of now) if (picks[list.id].choice === 'hand-over') picks[list.id].heir = heirs.get(list.sharedId).id;
+    const full = moveWithoutRoom(board(), categoryId, picks);
+    if (full) {
+      const list = now.find(each => picks[each.list.id].choice === 'move' && picks[each.list.id].to === full.to).list;
+      failure = { listId: list.id, message: p.categoryDeleteNoRoom(full.category?.name ?? '') };
+      error = `${p.categoryDeleteFailed(list.name, 'move')} ${t.categoryDeleteStillHere}`;
+      return draw();
+    }
+    busy = true;
+    const button = dialog.querySelector('#confirm-delete');
+    button.disabled = true;
+    const name = category()?.name ?? '';
+    const result = await clearSharedLists({ board, act, shared, categoryId, picks });
+    busy = false;
+    if (result.ready) return remove(p.deletedCategoryShared(name));
+    if (result.failed) {
+      const { list, choice, error: problem } = result.failed;
+      // Someone else may take the list by now, or nobody: the screen asks the server again before it is tried again.
+      if (['heir-changed', 'no-heir'].includes(problem?.code)) heirs.delete(list.sharedId);
+      failure = { listId: list.id, message: failureMessage(result.failed, picks) };
+      error = `${p.categoryDeleteFailed(list.name, choice)} ${t.categoryDeleteStillHere}`;
+      announce(error);
+    } else error = t.categoryDeleteChoose;
+    // The lists dealt with are gone from the screen, and what is left is asked about again.
+    if (here()) draw();
+  }
+  draw();
+
+  // The one list in the category, which is shared.
+  function confirmDeleteOnlySharedList() {
+    const entry = entries()[0];
+    const { list } = entry;
+    const ours = () => dialog.open && Boolean(dialog.querySelector('[data-category-choice]'));
+    function drawOnly(problem = '') {
+      const now = category();
+      if (!now) return void (ours() && closeDialog(true));
+      const known = heirs.get(list.sharedId);
+      openDialog(categoryDeleteOnlyHTML({ category: now, entry, heir: known?.failed ? undefined : known, failed: Boolean(known?.failed), error: problem }), returnTo);
+      for (const choice of dialog.querySelectorAll('[data-category-choice]')) {
+        choice.onclick = () => choice.dataset.categoryChoice === 'everyone' ? confirmForEveryone()
+          : run(choice, choice.dataset.categoryChoice === 'move' ? { choice: 'move', to: entry.targets[0].id }
+            : choice.dataset.categoryChoice === 'leave' ? { choice: 'leave' } : { choice: 'hand-over', heir: heirs.get(list.sharedId).id });
+      }
+    }
+    async function run(control, pick, onFailure = drawOnly) {
+      if (control.disabled) return;
+      control.disabled = true;
+      const name = category()?.name ?? '';
+      const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick } });
+      if (result.ready) return remove(p.deletedCategoryShared(name));
+      control.disabled = false;
+      const problem = result.failed ? `${p.categoryDeleteFailed(list.name, pick.choice)} ${failureMessage(result.failed, { [list.id]: pick })}` : t.categoryDeleteChoose;
+      if (['heir-changed', 'no-heir'].includes(result.failed?.error?.code)) {
+        heirs.delete(list.sharedId);
+        loadHeir(list.sharedId, () => { if (ours()) drawOnly(problem); });
+        return;
+      }
+      onFailure(problem);
+    }
+    // As when the list alone is deleted, deleting it for everyone asks once more.
+    function confirmForEveryone() {
+      openDialog(shareDeleteHTML(list), returnTo);
+      const control = dialog.querySelector('#confirm-share-delete');
+      control.onclick = () => run(control, { choice: 'everyone' }, problem => {
+        const alert = dialog.querySelector('[role="alert"]');
+        alert.hidden = false;
+        alert.textContent = problem;
+      });
+    }
+    drawOnly();
+    if (entry.choices.includes('hand-over')) {
+      loadHeir(list.sharedId, () => { if (ours()) drawOnly(); });
+    }
+  }
 }
 // A blocked edit points at the reload banner instead of failing silently.
 let lastStaleNotice = 0;

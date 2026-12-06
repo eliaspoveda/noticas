@@ -1,6 +1,6 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { playDemoSound, wakeDemoSounds } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, playDemoSound, wakeDemoSounds } from './sounds.js';
 
 // Returning visitors look for Sign in in the top corner, beside the way to the apps; the page itself invites newcomers
 // to create an account.
@@ -169,9 +169,7 @@ const lift = 'scale(1.04)';
 const stackStep = 12;
 // Tasks completed in a quick run stay ticked in place until the run has paused this long.
 const runHold = 1000;
-// The board's timings for what follows a tick: the pause for a ring to fade before a cleared list's celebration,
-// and the spacing of a ticked parent's subtasks as they tick in turn.
-const ringFade = 300;
+// The board's spacing of a ticked parent's subtasks as they tick in turn.
 const cascadeStep = 70;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
@@ -265,9 +263,8 @@ export function startLandingDemo(root, onPlay = () => {}) {
   // Several ticked one after another are a quick run, as on the board: each rings a step higher, they stay ticked in
   // place, so the next box is still under the pointer, and move to Completed together once the run pauses. Ticking a
   // parent completes its open subtasks too: they tick in turn from the top, each a step up the scale, and move with
-  // it. Ticking the last open task in the list
-  // celebrates the cleared list with a rising run of notes and a light across it; after a run of rings it waits for
-  // the last ring to fade.
+  // it. Ticking the last open task in the list celebrates the cleared list, as on the board: the tick and its ring
+  // first, then a rising run of notes and a light across the list, and the rows move to Completed once it has faded.
   async function tick(listIndex, ...positions) {
     const section = listElement(listIndex);
     const all = rowsOf(listIndex);
@@ -291,8 +288,7 @@ export function startLandingDemo(root, onPlay = () => {}) {
       list.tasks = list.tasks.filter(item => !subtasks.includes(item));
       list.done += subtasks.length;
       const cleared = !list.tasks.length;
-      const afterRun = cleared && (index > 0 || subtasks.length > 0);
-      sound(cleared && !afterRun ? 'cleared' : 'complete');
+      sound('complete');
       lastTick = 0;
       for (const [at, subtask] of subtasks.entries()) {
         const subtaskRow = rowFor(subtask.id);
@@ -303,12 +299,12 @@ export function startLandingDemo(root, onPlay = () => {}) {
         later(() => subtaskRow.classList.add('done', 'completing'), lastTick);
       }
       if (cleared) {
-        const celebrateAt = afterRun ? lastTick + ringFade : 0;
-        if (afterRun) sound('clearedRun', celebrateAt);
-        later(() => section.classList.add('cleared'), celebrateAt);
+        sound('clearedRun', lastTick + CLEARED_PAUSE);
+        later(() => section.classList.add('cleared'), lastTick + CLEARED_PAUSE);
       }
     }
-    await sleep(Math.max(600 + lastTick, moving.length > 1 ? runHold : 0));
+    const celebration = list.tasks.length ? 0 : lastTick + CLEARED_PAUSE + CLEARED_LENGTH;
+    await sleep(Math.max(600 + lastTick, moving.length > 1 ? runHold : 0, celebration));
     if (!section.isConnected) return;
     await Promise.all(moving.map(row => moveRow(row, [shownRow, hiddenRow(row.offsetHeight)])));
     moving.forEach(row => row.remove());

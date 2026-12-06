@@ -267,3 +267,39 @@ test('an account keeps at most 2,000 image files however small, and a device say
   assert.match(migration, new RegExp(`noticas_image_files\\(\\) < ${MAX_IMAGE_FILES} `));
   assert.match(migration, new RegExp(`noticas_image_folder_files\\(l\\.id::text\\) <= ${MAX_IMAGE_FILES}\\n`));
 });
+
+test('a picture dragged onto a card in a list with another folder is copied there, though it is on no card between the two steps', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const kept = new Map();
+  const storage = /** @type {Storage} */ (/** @type {unknown} */ ({
+    getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key),
+  }));
+  const picture = image();
+  const board = (own, shared) => ({
+    categories: [{ id: 'c', name: 'Home', lists: [
+      { id: 'own', name: 'Own', tasks: [{ id: 'a', title: 'a', details: 'kept', done: false, ...(own ? { images: [picture] } : {}) }] },
+      { id: 'list', name: 'Shared', sharedId: 'shared-list', tasks: [{ id: 'b', title: 'b', details: '', done: false, ...(shared ? { images: [picture] } : {}) }] },
+    ] }],
+    trash: [],
+  });
+  const [before, between, after] = [board(true, false), board(false, false), board(false, true)];
+  let current = before;
+  const library = createImageLibrary({
+    owner: 'a', files: /** @type {any} */ ({}), listFiles: () => /** @type {any} */ ({}), workspace: () => current, storage, online: () => false,
+  });
+  const copies = () => JSON.parse(kept.get('noticas.account.a.image-copies') ?? '[]');
+  // The app takes the picture off its card, then puts it on the other: two changes.
+  current = between;
+  library.moved(before, between);
+  current = after;
+  library.moved(between, after);
+  await delay(0);
+  assert.deepEqual(copies().map(copy => [copy.id, copy.folder, copy.from]), [[picture.id, 'shared-list', '']]);
+  // Undone, it goes back the same way, and a copy is owed to its own folder, which may have let go of it meanwhile.
+  current = between;
+  library.moved(after, between);
+  current = before;
+  library.moved(between, before);
+  await delay(0);
+  assert.ok(copies().some(copy => copy.id === picture.id && copy.folder === '' && copy.from === 'shared-list'));
+});

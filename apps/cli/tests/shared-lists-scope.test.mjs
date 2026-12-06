@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { base64url } from '../../../packages/core/src/core.js';
+import { base64url, newImage } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device, makeSharedList, pin, task } from '../../../packages/board/tests/shared-lists-devices.mjs';
 import { serverConfig } from '../src/account.js';
@@ -308,4 +308,28 @@ test('the pictures of an item in a shared list come from the list’s folder', a
   assert.equal(shown.isError, false, shown.content[0].text);
   assert.equal(shown.content[1]?.type, 'image', shown.content[0].text);
   assert.deepEqual([...Buffer.from(shown.content[1].data, 'base64')], [...bytes]);
+});
+
+test('a task moved with its pictures between the person’s own lists and a shared list takes them into the list’s folder, and back', async t => {
+  const { server, sam, list, app, theirs, cli } = await sharedWithSam(t);
+  const picture = newImage(1600, 900), back = newImage(800, 600);
+  const own = app.board.categories[0].lists[0];
+  app.act({ type: 'task.add', categoryId: app.board.categories[0].id, listId: own.id, id: 'photo', title: 'Photo', details: '', images: [picture] });
+  await app.round();
+  const at = new Date().toISOString();
+  server.files.set(`${sam.id}/${picture.id}`, { bytes: new Uint8Array([1, 2, 3]), created_at: at });
+  // A picture Pat put on a task in the shared list is in the list's folder alone.
+  theirs.act({ type: 'task.images', categoryId: theirs.board.categories[0].id, listId: theirs.list('Groceries').id, taskId: 'eggs', images: [back] });
+  await theirs.round();
+  server.files.set(`${list.id}/${back.id}`, { bytes: new Uint8Array([4, 5]), created_at: at });
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const shown = (await cli.run('show')).json;
+  const groceries = lists(shown).find(each => each.shared);
+  const moved = await cli.run('task', 'move', 'photo', '--list', groceries.id);
+  assert.equal(moved.code, 0, moved.err);
+  assert.deepEqual(server.files.get(`${list.id}/${picture.id}`)?.bytes, new Uint8Array([1, 2, 3]), 'the picture is in the list’s folder');
+  const eggs = groceries.tasks.find(each => each.title === 'eggs');
+  const home = await cli.run('task', 'move', eggs.id, '--list', own.id);
+  assert.equal(home.code, 0, home.err);
+  assert.deepEqual(server.files.get(`${sam.id}/${back.id}`)?.bytes, new Uint8Array([4, 5]), 'and one moved out of the list is in his own');
 });

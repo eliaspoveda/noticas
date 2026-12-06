@@ -17,14 +17,37 @@ test('each tasks list is a checklist, with subtasks, details and completed tasks
   assert.equal(fileText(files, 'Work/Today.md'), [
     '# Today',
     '',
-    '- [ ] Draft the brief',
-    '  Start with the outline',
+    '- [ ] Draft the brief  ',
+    '  Start with the outline  ',
     '  Reminder: 2026-12-08 09:30',
     '  - [ ] Write the \\*outline\\*',
     '- [x] Review the brief',
     '',
   ].join('\n'));
   assert.equal(fileText(files, 'Work/Later.md'), '# Later\n');
+});
+
+test('a task’s title, details and reminder stay on lines of their own', () => {
+  let state = exampleWorkspace();
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 'shop', title: 'Shop', details: 'Buy:\n• milk' });
+  state = transition(state, { type: 'task.reminder', categoryId: 'personal', listId: 'home', taskId: 'shop', reminder: { date: '2026-12-08' } });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 'list-first', title: 'Pack', details: '• socks' });
+  const home = fileText(markdownFiles(state), 'Personal/Home.md');
+  assert.ok(home.includes('- [ ] Pack\n  - socks\n'));
+  assert.ok(home.includes('- [ ] Shop  \n  Buy:\n  - milk\n\n  Reminder: 2026-12-08\n'));
+});
+
+test('lines that look like Markdown headings, quotes, dividers or checkboxes show as typed', () => {
+  const details = '# Not a heading\n#hashtag\n> not a quote\n---\nfoo\n===\n- [ ] not a box\n• [x] nor this\n- a bullet\n* another';
+  let state = transition(exampleWorkspace(), { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Raw', details });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 't1', title: 'Task', details: '> quoted' });
+  const files = markdownFiles(state);
+  assert.equal(fileText(files, 'Personal/Journal/Raw.md'), [
+    '# Raw', '', '\\# Not a heading  ', '#hashtag  ', '\\> not a quote  ', '\\---  ', 'foo  ', '\\===',
+    '- \\[ ] not a box', '- \\[x] nor this', '- a bullet', '* another', '',
+  ].join('\n'));
+  assert.ok(fileText(files, 'Personal/Home.md').includes('- [ ] Task  \n  \\> quoted\n'));
 });
 
 test('a notes list is a folder with a file for each note, its lines and bullets kept', () => {

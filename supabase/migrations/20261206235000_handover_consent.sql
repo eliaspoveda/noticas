@@ -143,9 +143,11 @@ revoke all on function public.noticas_list_handover_problem(uuid, uuid, uuid, in
 
 -- Asks someone on a list the caller owns to take it over, with the handover the caller's device signed. Asking
 -- the same person again replaces the handover and keeps the request's deadline and any yes, which is how the
--- owner's device renews a handover the list has moved on from. Asking someone else starts a new request.
--- NS001: the list is not at rest, or its people are not the ones named. NS003: that person can't be asked.
-create function public.noticas_ask_to_take_list(p_list_id uuid, p_to uuid, p_epoch integer, p_payload text, p_signature text)
+-- owner's device renews a handover the list has moved on from. Asking someone else starts a new request, as
+-- does asking after a request ended, except with `p_renew`, which only renews an open request: a device whose
+-- clock is wrong can't start one again by renewing it. NS001: the list is not at rest, or its people are not
+-- the ones named. NS003: that person can't be asked. NS005: with `p_renew`, no open request to renew.
+create function public.noticas_ask_to_take_list(p_list_id uuid, p_to uuid, p_epoch integer, p_payload text, p_signature text, p_renew boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   caller uuid := auth.uid();
@@ -172,16 +174,25 @@ begin
     where r.list_id = p_list_id;
     return;
   end if;
+  if coalesce(p_renew, false) then
+    raise exception 'That request is no longer open' using errcode = 'NS005';
+  end if;
   delete from public.noticas_list_handover_requests r where r.list_id = p_list_id;
   insert into public.noticas_list_handover_requests (list_id, from_owner, to_user, epoch, payload, signature, expires_at)
   values (p_list_id, caller, p_to, p_epoch, p_payload, p_signature, now() + make_interval(days => public.noticas_list_handover_days()));
 end $$;
 
--- Takes back a request the caller made, also one that was declined or ran out, once their app has said so.
-create function public.noticas_withdraw_list_handover(p_list_id uuid)
-returns void language sql security definer set search_path = '' as $$
-  delete from public.noticas_list_handover_requests r where r.list_id = p_list_id and r.from_owner = (select auth.uid());
-$$;
+-- Takes back a request the caller made. With `p_ended`, only one that was declined or has run out by the
+-- server's clock, which is what the owner's app takes back once it has said so: a device whose clock is ahead
+-- can't end a request that is still open. Answers whether a request was taken back.
+create function public.noticas_withdraw_list_handover(p_list_id uuid, p_ended boolean default false)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.noticas_list_handover_requests r
+  where r.list_id = p_list_id and r.from_owner = (select auth.uid())
+    and (not coalesce(p_ended, false) or r.declined_at is not null or r.expires_at <= now());
+  return found;
+end $$;
 
 -- The answer of the person asked to take a list over. No ends the request. Yes needs room for the list in
 -- their limits: NL001 when they own as many shared lists as an account may, NL005 when their image storage has
@@ -389,11 +400,11 @@ begin
   end if;
 end $$;
 
-revoke all on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text) from public, anon;
-revoke all on function public.noticas_withdraw_list_handover(uuid) from public, anon;
+revoke all on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text, boolean) from public, anon;
+revoke all on function public.noticas_withdraw_list_handover(uuid, boolean) from public, anon;
 revoke all on function public.noticas_answer_list_handover(uuid, boolean, text, text) from public, anon;
-grant execute on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text) to authenticated;
-grant execute on function public.noticas_withdraw_list_handover(uuid) to authenticated;
+grant execute on function public.noticas_ask_to_take_list(uuid, uuid, integer, text, text, boolean) to authenticated;
+grant execute on function public.noticas_withdraw_list_handover(uuid, boolean) to authenticated;
 grant execute on function public.noticas_answer_list_handover(uuid, boolean, text, text) to authenticated;
 
 commit;

@@ -244,7 +244,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_list_heir(caller, { p_list_id }) {
       return heirsOf(p_list_id, caller);
     },
-    noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature }) {
+    noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
       if (!/^v1\.[\w-]{86}$/.test(p_signature ?? '') || typeof p_payload !== 'string') throw refusal('22023', 'Invalid handover');
@@ -257,6 +257,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
         Object.assign(existing, { epoch: p_epoch, payload: p_payload, signature: p_signature });
         return null;
       }
+      if (p_renew) throw refusal('NS005', 'That request is no longer open');
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
       tables.noticas_list_handover_requests.push({
         list_id: p_list_id, from_owner: caller, to_user: p_to, epoch: p_epoch, payload: p_payload, signature: p_signature,
@@ -264,9 +265,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
       });
       return null;
     },
-    noticas_withdraw_list_handover(caller, { p_list_id }) {
-      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !(row.list_id === p_list_id && row.from_owner === caller));
-      return null;
+    noticas_withdraw_list_handover(caller, { p_list_id, p_ended }) {
+      const ends = row => row.list_id === p_list_id && row.from_owner === caller && (!p_ended || row.declined_at || row.expires_at <= now());
+      const before = tables.noticas_list_handover_requests.length;
+      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !ends(row));
+      return tables.noticas_list_handover_requests.length < before;
     },
     noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature, p_payload }) {
       if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');

@@ -145,11 +145,14 @@ export function backupsHTML({ hasRecoveryCopies, lastExport }) {
 // Light and dark when the mode follows the device, otherwise only the one in use.
 const modesInUse = mode => mode === 'auto' ? ['light', 'dark'] : [mode];
 
-// The mode by name, then the themes it uses as swatches in their own colours; their names stay for screen readers.
+// The theme in use by name, or Auto when the mode follows the device, then the themes it uses as swatches in their own
+// colours. With Auto, the two themes' names stay for screen readers.
 function appearanceSummary(appearance) {
-  return `<span>${t.modes[appearance.mode]}</span>` + modesInUse(appearance.mode).map(mode => `<span class="theme-swatch">`
+  const auto = appearance.mode === 'auto';
+  const name = auto ? t.modes.auto : t.colorThemes[appearance[appearance.mode]];
+  return `<span>${name}</span>` + modesInUse(appearance.mode).map(mode => `<span class="theme-swatch">`
     + `<span data-palette="${appearance[mode]}" aria-hidden="true"></span>`
-    + `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span></span>`).join('');
+    + (auto ? `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span>` : '') + `</span>`).join('');
 }
 
 // The mode first, then each theme as a small board in its own colours: a list with Add task and two tasks.

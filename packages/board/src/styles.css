@@ -2474,8 +2474,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 /* Mode, light themes and dark themes read as three separate groups. */
-.settings-page.appearance-page { gap:var(--space-6) }
-.settings-page.appearance-page>*+* { padding-top:var(--space-6) }
+.settings-page.appearance-page { gap:var(--space-4) }
+.settings-page.appearance-page>*+* { padding-top:var(--space-4) }
 /* The three modes share the page's width, each with its icon and name. */
 .mode-picker { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-2) }
 .theme-option.mode-option { display:flex; justify-content:center; gap:var(--space-2); width:auto; height:auto; min-height:40px }
@@ -2483,10 +2483,11 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-cards-section:not([data-in-use]) .theme-cards-heading { color:var(--muted); font-weight:500 }
 .settings-page h3.theme-cards-heading { display:flex; align-items:center; gap:var(--space-1-5); margin-bottom:var(--space-2-5) }
 .theme-cards-heading>svg { flex:none; width:14px; height:14px }
-.theme-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:var(--space-2-5) }
+/* Each mode's three themes sit side by side, so the whole page fits without scrolling. */
+.theme-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-1-5) }
 .theme-card {
-  display:grid; gap:var(--space-2); padding:var(--space-1-5) var(--space-1-5) var(--space-2); border:1px solid var(--line);
-  color:var(--muted); font-size:var(--text-sm); cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),border-color var(--duration-fast)
+  display:grid; align-content:start; gap:var(--space-1-5); padding:var(--space-1) var(--space-1) var(--space-1-5); border:1px solid var(--line);
+  color:var(--muted); font-size:var(--text-xs); line-height:1.3; overflow-wrap:anywhere; cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),border-color var(--duration-fast)
 }
 .theme-card:has(input:checked) {
   --hover-highlight-opacity:0; border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
@@ -2494,9 +2495,9 @@ dialog.account-panel-dialog[open].dialog-closing {
 :where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 /* A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks. */
-.theme-preview { display:block; padding:var(--space-2); background:var(--paper) }
+.theme-preview { display:block; padding:var(--space-1-5); background:var(--paper) }
 .theme-preview-list {
-  display:grid; gap:var(--space-2); padding:var(--space-2); border:1px solid var(--panel-line); background:var(--surface)
+  display:grid; gap:var(--space-1-5); padding:var(--space-1-5); border:1px solid var(--panel-line); background:var(--surface)
 }
 .theme-preview-list>i { display:flex; align-items:center; gap:var(--space-1); height:7px }
 .theme-preview-list>i::before { content:""; flex:none; width:7px; height:7px; border:1px solid var(--task-ink) }
@@ -3668,6 +3669,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* One image keeps its own shape until it would be taller than the crop. */
 .task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }
+/* An opened note shows its picture whole, up to a limit that still cuts very tall pictures short. */
+.note-editing .task-images[data-count="1"] .task-image { max-height:min(70dvh,640px) }
 :is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 :is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
 .task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
@@ -3729,17 +3732,18 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>svg { width:18px; height:18px; margin:0 }
 .task-draft .task-reminder-row>.task-inline-reminder:not(.has-value)>span { display:none }
 .task-draft>.task:has(.task-inline-reminder:not(.has-value)) .task-field:has(>[name="title"]) { padding-inline-end:58px }
-/* A task being edited does the same, its bell beside the task's menu, and the title leaves room for both. */
-.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-reminder-row { display:block; height:0 }
-.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder {
+/* A task being edited does the same, its bell beside the task's menu, and the title leaves room for both. The bell
+   stays a bell while the edit folds away. */
+.task>.task-reminder-prompt:not(:has(.has-value)) .task-reminder-row { display:block; height:0 }
+.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder {
   --task-menu-size:28px;
   position:absolute; z-index:2; justify-content:center; width:var(--task-menu-size); min-height:0; height:var(--task-menu-size); margin:0;
   inset-block-start:calc(var(--task-row-padding) + max(-8px, calc((var(--task-title-line-height) - var(--task-menu-size)) / 2)));
   inset-inline-end:calc(var(--list-inset) + (var(--list-action-width) - var(--task-menu-size)) / 2 - var(--list-menu-overhang) - 1px
     + var(--task-menu-size) + var(--space-0-5))
 }
-.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>svg { width:18px; height:18px; margin:0 }
-.task-editing>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>span { display:none }
+.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>svg { width:18px; height:18px; margin:0 }
+.task>.task-reminder-prompt:not(:has(.has-value)) .task-inline-reminder>span { display:none }
 .task-editing:has(>.task-reminder-prompt:not(:has(.has-value))) .task-title { --task-title-buttons:2 }
 
 .image-field { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); margin-block:var(--space-2) }

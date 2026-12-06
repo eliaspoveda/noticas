@@ -122,8 +122,9 @@ export async function signOut(folder, { env = process.env, connect = createClien
 const stopped = status => status.mode !== 'waiting' || Boolean(status.detail);
 
 // Lists shared with other people are synced here like everything else, so the reminders on their tasks stay
-// right, and are left out of what commands show and change: their text is written by other people. The workspace
-// a command works on is the person's own lists, and the pointers go back where they were when it is saved.
+// right. Their text is written by other people, so unless the person has turned them on with `noticas scope`
+// they are left out of what commands show and change: the workspace a command works on is the person's own
+// lists, and the pointers go back where they were when it is saved.
 const MAX_LISTS_PER_CATEGORY = 30;
 const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList));
 const withoutSharedLists = workspace => !pointersOf(workspace).length ? workspace : {
@@ -158,8 +159,10 @@ function withSharedLists(next, current, restoring) {
 /**
  * Opens the signed-in account's workspace and brings it up to date with the cloud.
  * `state` is 'synced', or 'offline' when the cloud could not be reached and the copy on this computer is used.
+ * With `sharedLists`, what commands work on is the board the apps show: every shared list filled in, or marked
+ * `unavailable` when it can't be read, and a change to one is saved in that list alone.
  */
-export async function openWorkspace(folder, { env = process.env, connect = createClient } = {}) {
+export async function openWorkspace(folder, { env = process.env, connect = createClient, sharedLists = false } = {}) {
   const account = savedAccount(folder);
   if (!account) throw new CommandError(`You are not signed in. ${SIGN_IN}`);
   const server = serverConfig(env);
@@ -184,6 +187,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     storage, owner: account.id, client, readKey: async () => key, online: () => reachable,
     canApply: () => true, applyWorkspace() {}, changed() {}, uploaded: change => uploads.push(change),
     beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
+    // Items moved between the workspace and a shared list go up in the order the apps send them.
+    canUpload: () => shared.canUploadWorkspace(),
   });
   // Every device that syncs holds the shared lists: each is a container beside the workspace, kept in a file here.
   // A list that is gone, and sharing that was interrupted in the app, are left to the apps: this command can't
@@ -228,7 +233,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
 
   // Tells the server when reminders are due, as every device does after an upload, so push reminders follow the change.
   async function publishReminders() {
-    const latest = uploads.at(-1);
+    // A change to a shared list alone uploads no workspace: the schedule goes with the revision the cloud has.
+    const latest = uploads.at(-1) ?? (sync.syncedRevision && { revision: sync.syncedRevision, workspace: sync.workspace });
     if (!latest) return true;
     // The schedule is replaced whole, and the person's reminders on shared tasks are part of it: without the
     // lists they are in, publishing would wipe them.
@@ -265,15 +271,30 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
 
   // The same object for the same workspace, so a command can tell whether it changed anything.
   let shown = { from: null, own: null };
+  const images = createImageFiles({ client, owner: account.id });
+  const own = () => {
+    if (shown.from !== sync.workspace) shown = { from: sync.workspace, own: withoutSharedLists(sync.workspace) };
+    return shown.own;
+  };
+  let drawn = { from: null, board: null };
+  const board = () => {
+    if (drawn.from !== sync.workspace || shared.behind) drawn = { from: sync.workspace, board: shared.board() };
+    return drawn.board;
+  };
   return {
     account, state,
-    /** The person's own lists: what commands show and change. */
-    get workspace() {
-      if (shown.from !== sync.workspace) shown = { from: sync.workspace, own: withoutSharedLists(sync.workspace) };
-      return shown.own;
-    },
-    /** How many lists shared with other people are kept in sync here without being shown. */
+    /** What commands show and change: the person's own lists, or with `sharedLists` the shared ones too. */
+    get workspace() { return sharedLists ? board() : own(); },
+    /** The person's own lists, which backups hold. */
+    get ownLists() { return own(); },
+    /** How many lists shared with other people are kept in sync here. */
     get sharedLists() { return pointersOf(sync.workspace).length; },
+    /**
+     * What this account is on a shared list of the board: its role once the list has been read, and whether the
+     * list is its own.
+     * @param {any} list
+     */
+    about: list => ({ role: shared.role(list.sharedId), mine: list.shared?.owner === account.id }),
     get hasWorkspace() { return sync.hasWorkspace; },
     /**
      * Saves a changed workspace and uploads it. Returns 'synced', 'offline' when it is saved here and will upload
@@ -281,7 +302,11 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
      * was changed.
      */
     async save(workspace, { restoring = false } = {}) {
-      if (!sync.saveWorkspace(withSharedLists(workspace, sync.workspace, restoring))) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
+      // A restored backup holds the person's own lists, and the shared ones stay where they are.
+      const saved = sharedLists && !restoring ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace, restoring));
+      if (!saved) throw new CommandError(sync.error || 'The change could not be saved on this computer.');
+      // A change to a shared list alone leaves the workspace as it was: the board is drawn again.
+      drawn = { from: null, board: null };
       const result = await settle();
       if (result !== 'conflict') return result;
       await dropPending();
@@ -289,7 +314,9 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     },
     publishReminders,
     /** The account's image files on the server. */
-    images: createImageFiles({ client, owner: account.id }),
+    images,
+    /** The image files of a list's items: a shared list keeps them in a folder of its own. @param {any} list */
+    imagesOf: list => isSharedList(list) ? createImageFiles({ client, owner: account.id, folder: list.sharedId }) : images,
     async close() {
       sync.stop();
       shared.stop();

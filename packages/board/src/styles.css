@@ -1862,7 +1862,9 @@ body.category-manager-open #desktop-category-manage,
 .list-head>.task-add-button { color:var(--highlight) }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
-.task :is(h3,p) a { color:inherit; text-decoration:none }
+/* An address may break at any character, so its first characters stay on the icon's line instead of the whole
+   address dropping to a line of its own and leaving the icon alone above it. */
+.task :is(h3,p) a { color:inherit; text-decoration:none; word-break:break-all }
 /* A link reads as the text around it, with a link icon before its first character to say it opens a page. */
 .task :is(h3,p) a>svg { width:1em; height:1em; stroke-width:2; vertical-align:-0.15em; margin-inline-end:0.3em }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }

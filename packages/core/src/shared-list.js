@@ -12,7 +12,9 @@
 // Between people nobody is asked to settle a clash. Each field of an item carries the time it was last changed,
 // in the item's `at`, set by the device that made the change (`stampSharedList`), and `mergeSharedList` follows
 // one fixed rule for every clash, so every device ends up with the same list:
-// - both changed the same field: the newer edit wins, by those times;
+// - both changed the same field: the newer edit wins, by those times. Where that field is an item's text, its
+//   title or details, the text that lost is kept in the list's trash as a replaced text (`replaced` on the entry
+//   names the item and the field), and the device that found the clash is told so its person can choose;
 // - one deleted an item, the other edited it: the edit wins and the item stays;
 // - one deleted a parent task, the other edited one of its subtasks: the subtask stays, as a task of its own;
 // - both moved or regrouped the same task: the newer move wins;
@@ -32,6 +34,8 @@ const encoder = new TextEncoder();
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
+// The fields of an item that hold what a person wrote. Text that loses a clash is kept; a tick or a date is not.
+const textFields = new Set(['title', 'details']);
 
 /** When a field of an item was last changed. An item's `at._` stands for every field without a time of its own. */
 const timeOf = (item, field) => item.at?.[field] ?? item.at?._ ?? 0;
@@ -64,6 +68,14 @@ function readItem(value, now) {
   return at ? { ...item, at } : item;
 }
 
+// What a replaced text in the trash stands for: the item and the field it was the text of, and when it was written.
+// A marker that is not one is left out, and the entry is then a deleted item like any other.
+function readReplaced(value, now) {
+  if (!isObject(value) || typeof value.id !== 'string' || !textFields.has(value.field)) return undefined;
+  const at = Number.isSafeInteger(value.at) && value.at >= 0 ? { at: Math.min(value.at, now) } : {};
+  return { id: value.id, field: value.field, ...at };
+}
+
 /**
  * Checks the contents of a shared list that have just been decrypted, and returns them ready to use: items take
  * the list's form, times from a clock that runs ahead are capped, and the trash is trimmed as it trims itself.
@@ -89,6 +101,8 @@ export function readSharedList(value, now = Date.now()) {
       if (entry.children.length) read.children = entry.children.map(child => readItem(child, now));
     }
     if (entry.deleted !== undefined) read.deleted = entry.deleted;
+    const replaced = readReplaced(entry.replaced, now);
+    if (replaced) read.replaced = replaced;
     return read;
   }).filter(entry => !trashExpired(entry, now)).slice(-TRASH_LIMIT);
   const list = { id: 'list', name: value.name, tasks, ...(value.kind && { kind: value.kind }) };
@@ -131,13 +145,14 @@ const newer = (mine, theirs, mineAt, theirsAt) => mineAt > theirsAt
 /**
  * Combines this device's version of a shared list with the one saved in the cloud, given the saved version both
  * started from (null when it is not known). Nobody is asked: see the rules at the top of this file.
- * @returns {{ content: any, replaced?: { id: string, field: string, value: any }[], overflow?: any[] }}
- * `replaced` lists the text this device changed that a newer edit replaced, so the person can be shown it.
+ * @returns {{ content: any, clashes?: { id: string, field: string, kept: 'mine' | 'theirs', mine: string, theirs: string, entry: string }[], overflow?: any[] }}
+ * `clashes` lists the text both sides changed without having seen the other's: which side's is in the list now,
+ * both texts, and the ID of the trash entry that keeps the one that lost, so the person can be asked to choose.
  */
 export function mergeSharedList(base, device, cloud, now = Date.now()) {
   const live = content => new Map((content?.tasks ?? []).map(item => [item.id, item]));
   const [original, local, remote] = [base, device, cloud].map(live);
-  const replaced = [];
+  const clashes = [];
 
   function mergeItem(id, before, mine, theirs) {
     const item = { id };
@@ -147,8 +162,15 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
       let from = theirs;
       if (!same(mine[field], theirs[field]) && !(before && same(mine[field], before[field]))) {
         if (before && same(theirs[field], before[field])) from = mine;
-        else if (newer(mine[field], theirs[field], timeOf(mine, field), timeOf(theirs, field))) from = mine;
-        else if (field === 'title' || field === 'details') replaced.push({ id, field, value: mine[field] });
+        else {
+          // Both changed it, neither having seen the other's change.
+          if (newer(mine[field], theirs[field], timeOf(mine, field), timeOf(theirs, field))) from = mine;
+          const lost = from === mine ? theirs : mine;
+          // Text that was only cleared has nothing to keep.
+          if (textFields.has(field) && typeof lost[field] === 'string' && lost[field].trim()) {
+            clashes.push({ id, field, kept: from === mine ? 'mine' : 'theirs', mine: mine[field] ?? '', theirs: theirs[field] ?? '', at: timeOf(lost, field) });
+          }
+        }
       }
       if (from[field] !== undefined) item[field] = from[field];
       const time = timeOf(from, field);
@@ -193,6 +215,19 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
   const [trashBefore, trashHere, trashThere] = [base, device, cloud].map(deletions);
   const kept = [...trashThere].filter(([id]) => !base || !trashBefore.has(id) || trashHere.has(id)).map(([, entry]) => entry);
   for (const [id, entry] of trashHere) if (!trashThere.has(id) && !trashBefore.has(id)) kept.push(entry);
+  // The text that lost a clash waits in the trash under an ID made from what it replaced, so finding the same
+  // clash twice keeps it once.
+  for (const clash of clashes) {
+    const item = merged.get(clash.id);
+    if (!item) continue;
+    const text = clash.kept === 'mine' ? clash.theirs : clash.mine;
+    clash.entry = `${clash.id.slice(0, 60)}-${clash.field[0]}${clash.at.toString(36)}`;
+    if (kept.some(entry => entry.entity.id === clash.entry)) continue;
+    kept.push({
+      kind: 'task', entity: { id: clash.entry, title: clash.field === 'title' ? text : item.title, details: clash.field === 'details' ? text : '', done: false },
+      index: tasks.indexOf(item), deleted: now, replaced: { id: clash.id, field: clash.field, at: clash.at },
+    });
+  }
   const seen = new Set(merged.keys());
   const trash = kept.map((entry, index) => ({ entry, index })).sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.index - b.index)
     .flatMap(({ entry }) => {
@@ -221,5 +256,8 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
   }
   const list = { id: 'list', name: content.name, tasks: content.tasks, ...(content.kind && { kind: content.kind }) };
   if (!validateList(list, content.trash)) return { content: null };
-  return replaced.length ? { content, replaced } : { content };
+  // Only a clash whose losing text is still kept is worth asking about.
+  const held = new Set(content.trash.map(entry => entry.entity.id));
+  const asked = clashes.filter(clash => held.has(clash.entry)).map(({ at: _, ...clash }) => clash);
+  return asked.length ? { content, clashes: asked } : { content };
 }

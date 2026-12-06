@@ -308,3 +308,92 @@ test('a pointer is checked like the rest of the workspace, and a shared list is 
   assert.equal(his.list('Groceries').kind, undefined);
   assert.equal(his.sync.hasPendingChanges, false, 'nothing changed, so nothing is uploaded');
 });
+
+test('text two people changed unseen is kept: the one whose device found it is asked, and the other is told where theirs went', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const list = await makeSharedList(server, pat, [sam], { tasks: [task('milk', { details: 'One litre' }), task('eggs')] });
+  let clock = Date.now();
+  const [hers, his] = await Promise.all([device(t, server, pat, { now: () => clock }), device(t, server, sam, { now: () => clock })]);
+  for (const each of [hers, his]) { pin(each, list); await each.round(); }
+  const edit = (who, id, fields) => who.act({ type: 'task.edit', categoryId: who.board.categories[0].id, listId: who.list('Groceries').id, taskId: id, title: id, ...fields });
+  const milk = who => who.list('Groceries').tasks.find(item => item.id === 'milk');
+  const replaced = who => who.board.trash.filter(entry => entry.replaced);
+
+  // An edit he makes after hers reached him is an ordinary edit: nothing is kept and nobody is asked.
+  edit(hers, 'eggs', { details: 'Six' });
+  await hers.round();
+  await his.round();
+  clock += 1000;
+  edit(his, 'eggs', { details: 'Twelve' });
+  await his.round();
+  await hers.round();
+  assert.deepEqual([replaced(hers), replaced(his), hers.notices, his.notices], [[], [], [], []]);
+
+  // She writes, and he writes a moment later without having received hers.
+  clock += 1000;
+  edit(hers, 'milk', { details: 'Two litres' });
+  await hers.round();
+  clock += 1000;
+  edit(his, 'milk', { details: 'Skimmed' });
+  await his.round();
+  await his.round();
+  assert.equal(milk(his).details, 'Skimmed');
+  const [kept] = replaced(his);
+  assert.deepEqual([kept.entity.details, kept.replaced.id, kept.replaced.field, kept.shared], ['Two litres', 'milk', 'details', list.id]);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.clashes]), [['clash', [{ id: 'milk', field: 'details', kept: 'mine', mine: 'Skimmed', theirs: 'Two litres', entry: kept.entity.id }]]]);
+  // Her device learns that the text it wrote was replaced, once.
+  await hers.round();
+  assert.equal(milk(hers).details, 'Skimmed');
+  assert.deepEqual(hers.notices.map(notice => [notice.kind, notice.name, notice.entry]), [['replaced', 'Groceries', kept.entity.id]]);
+  await hers.round();
+  assert.equal(hers.notices.length, 1);
+  // Restoring it puts her text back into the task and takes it out of the trash, for both.
+  hers.act({ type: 'undo', deletedId: kept.entity.id });
+  assert.equal(milk(hers).details, 'Two litres');
+  await hers.round();
+  await his.round();
+  assert.deepEqual([milk(his).details, replaced(his), his.titles('Groceries')], ['Two litres', [], ['milk', 'eggs']]);
+
+  // The other way round: his edit is the older one, as from a phone that was offline, so hers stays in the list.
+  his.notices.length = hers.notices.length = 0;
+  clock += 10_000;
+  const later = clock;
+  clock -= 5000;
+  edit(his, 'milk', { title: 'Oat milk', details: 'Two litres' });
+  clock = later;
+  edit(hers, 'milk', { title: 'Soy milk', details: 'Two litres' });
+  await hers.round();
+  await his.round();
+  await his.round();
+  assert.equal(milk(his).title, 'Soy milk');
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.clashes[0].kept, notice.clashes[0].mine]), [['clash', 'theirs', 'Oat milk']]);
+  await hers.round();
+  assert.deepEqual(hers.notices, [], 'her text is the one in the list');
+  // He keeps both: the title that lost goes into the details, and nothing is left waiting.
+  const [waiting] = replaced(his);
+  his.act({ type: 'undo', deletedId: waiting.entity.id, values: { details: 'Oat milk\n\nTwo litres' } });
+  assert.deepEqual([milk(his).title, milk(his).details, replaced(his)], ['Soy milk', 'Oat milk\n\nTwo litres', []]);
+});
+
+test('a replaced text whose task is gone comes back as a task of its own', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const list = await makeSharedList(server, pat, [sam]);
+  let clock = Date.now();
+  const [hers, his] = await Promise.all([device(t, server, pat, { now: () => clock }), device(t, server, sam, { now: () => clock })]);
+  for (const each of [hers, his]) { pin(each, list); await each.round(); }
+  const at = who => ({ categoryId: who.board.categories[0].id, listId: who.list('Groceries').id, taskId: 'milk' });
+  hers.act({ type: 'task.edit', ...at(hers), title: 'Oat milk' });
+  await hers.round();
+  clock += 1000;
+  his.act({ type: 'task.edit', ...at(his), title: 'Soy milk' });
+  await his.round();
+  await his.round();
+  const [kept] = his.board.trash.filter(entry => entry.replaced);
+  assert.equal(kept.entity.title, 'Oat milk');
+  his.act({ type: 'task.delete', ...at(his) });
+  his.act({ type: 'undo', deletedId: kept.entity.id });
+  assert.deepEqual(his.titles('Groceries'), ['Oat milk']);
+  assert.deepEqual(his.board.trash.map(entry => [entry.entity.title, entry.replaced]), [['Soy milk', undefined]]);
+});

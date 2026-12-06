@@ -19,26 +19,57 @@ test('edits to different tasks and to different fields of one task combine', () 
   const base = list([task('milk'), task('eggs')]);
   const device = edit(base, next => { item(next, 'milk').done = true; item(next, 'eggs').title = 'Six eggs'; return next; }, T + 10);
   const cloud = edit(base, next => { item(next, 'eggs').details = 'Free range'; return next; }, T + 20);
-  const { content, replaced } = merge(base, device, cloud);
+  const { content, clashes } = merge(base, device, cloud);
   assert.equal(item(content, 'milk').done, true);
   assert.equal(item(content, 'eggs').title, 'Six eggs');
   assert.equal(item(content, 'eggs').details, 'Free range');
-  assert.equal(replaced, undefined);
+  assert.equal(clashes, undefined);
+  assert.deepEqual(content.trash, []);
 });
 
 test('when both changed the same field, the newer edit wins, not the later save', () => {
   const base = list([task('milk')]);
   const yesterday = edit(base, next => { item(next, 'milk').title = 'Oat milk'; return next; }, T + 5 * DAY);
   const lastWeek = edit(base, next => { item(next, 'milk').title = 'Soy milk'; return next; }, T + 1);
-  // A phone that reconnects after a week doesn't overwrite yesterday's edit, and is shown the text it lost.
+  // A phone that reconnects after a week doesn't overwrite yesterday's edit, and the text it lost is kept.
   let result = merge(base, lastWeek, yesterday, T + 6 * DAY);
   assert.equal(item(result.content, 'milk').title, 'Oat milk');
-  assert.deepEqual(result.replaced, [{ id: 'milk', field: 'title', value: 'Soy milk' }]);
-  // The other way round, the device's newer edit stands over the saved one, and nothing of its own was replaced.
+  assert.deepEqual(result.clashes, [{ id: 'milk', field: 'title', kept: 'theirs', mine: 'Soy milk', theirs: 'Oat milk', entry: result.content.trash[0].entity.id }]);
+  assert.deepEqual(result.content.trash.map(entry => [entry.entity.title, entry.replaced]), [['Soy milk', { id: 'milk', field: 'title', at: T + 1 }]]);
+  // The other way round, the device's newer edit stands over the saved one, whose text is the one kept.
   result = merge(base, yesterday, lastWeek, T + 6 * DAY);
   assert.equal(item(result.content, 'milk').title, 'Oat milk');
-  assert.equal(result.replaced, undefined);
+  assert.equal(result.clashes[0].kept, 'mine');
+  assert.deepEqual(result.content.trash.map(entry => [entry.entity.title, entry.replaced]), [['Soy milk', { id: 'milk', field: 'title', at: T + 1 }]]);
   assert.equal(item(result.content, 'milk').at.title, T + 5 * DAY);
+});
+
+test('text is kept only when it was replaced unseen', () => {
+  const base = list([task('milk', { details: 'One litre' })]);
+  // An edit made after the other one arrived is an ordinary edit: nothing is kept, however close in time.
+  const first = edit(base, next => { item(next, 'milk').details = 'Two litres'; return next; }, T + 1);
+  const second = edit(first, next => { item(next, 'milk').details = 'Three litres'; return next; }, T + 2);
+  let result = merge(first, second, first);
+  assert.equal(item(result.content, 'milk').details, 'Three litres');
+  assert.equal(result.clashes, undefined);
+  assert.deepEqual(result.content.trash, []);
+  // Details both changed from the same starting point: the later stands and the earlier waits in the trash.
+  const other = edit(base, next => { item(next, 'milk').details = 'Skimmed'; return next; }, T + 3);
+  result = merge(base, other, first);
+  assert.equal(item(result.content, 'milk').details, 'Skimmed');
+  assert.deepEqual(result.clashes.map(({ field, kept, mine, theirs }) => [field, kept, mine, theirs]), [['details', 'mine', 'Skimmed', 'Two litres']]);
+  const [kept] = result.content.trash;
+  assert.deepEqual([kept.kind, kept.entity.title, kept.entity.details, kept.replaced.id], ['task', 'milk', 'Two litres', 'milk']);
+  // What comes out is a list every device accepts, and merging it again keeps the text once.
+  assert.deepEqual(readSharedList(structuredClone(result.content), T + DAY).trash, result.content.trash);
+  assert.equal(merge(base, other, result.content).content.trash.length, 1);
+  assert.equal(merge(base, other, result.content).clashes, undefined);
+  // Text that was only cleared has nothing to keep, and a tick or a date never does.
+  const cleared = edit(base, next => { item(next, 'milk').details = ''; return next; }, T + 1);
+  assert.deepEqual(merge(base, other, cleared).content.trash, []);
+  const ticked = edit(base, next => { item(next, 'milk').done = true; return next; }, T + 1);
+  const unticked = edit(ticked, next => { item(next, 'milk').done = false; return next; }, T + 2);
+  assert.deepEqual(merge(base, unticked, ticked).content.trash, []);
 });
 
 test('equal times break the same way whichever device merges', () => {
@@ -202,7 +233,8 @@ test('without the version both started from, nothing either side holds is droppe
   const { content } = merge(null, device, cloud);
   assert.deepEqual(ids(content).sort(), ['a', 'mine', 'theirs']);
   assert.equal(item(content, 'a').title, 'A!');
-  assert.equal(content.trash.length, 1);
+  // The title this device held is kept beside the deletion, since nothing says it had seen the newer one.
+  assert.deepEqual(content.trash.map(entry => [entry.entity.title, entry.replaced?.id]), [['gone', undefined], ['a', 'a']]);
 });
 
 test('marking a change gives each changed field its time and counts a new or restored item as changed all over', () => {

@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { setSharing, shareDeleteHTML, shareDialogHTML, sharingEnabled, sharingError } from './sharing.js';
+import { clashReviewHTML, setSharing, shareDeleteHTML, shareDialogHTML, sharingEnabled, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -4421,6 +4421,14 @@ document.addEventListener('click', event => {
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.share': showShare(id); break;
+    case 'shared.review':
+      toasts.dismiss(toasts.forTarget(target));
+      showClashReview();
+      break;
+    case 'shared.show-replaced':
+      toasts.dismiss(toasts.forTarget(target));
+      showReplaced();
+      break;
     case 'shareInvite.accept': void answerShareInvite(true); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
     case 'about.version': pressAboutVersion(); break;
@@ -4818,16 +4826,98 @@ function takeSharedLists() {
     ? { ...board, selectedId: state.selectedId } : board;
   return true;
 }
+// Text this person and someone else changed in a shared list without having seen the other's change, waiting
+// for this person to choose: the trash entry that keeps the text that lost, and whose text is in the list now.
+let clashesToReview = [];
+// The replaced text of this person's that the notice about it leads to.
+let replacedToShow = null;
 // What happened to a shared list that the person should know about.
 function sharedListNotice(notice) {
+  let action;
+  if (notice.kind === 'clash') {
+    const found = new Set(notice.clashes.map(clash => clash.entry));
+    clashesToReview = [...clashesToReview.filter(clash => !found.has(clash.entry)), ...notice.clashes.map(({ entry, kept }) => ({ entry, kept }))];
+    action = { name: 'shared.review', label: t.clashReview };
+  } else if (notice.kind === 'replaced') {
+    replacedToShow = notice.entry;
+    action = { name: 'shared.show-replaced', label: t.clashShow };
+  }
+  const clashed = notice.kind === 'clash' ? state.categories.flatMap(category => category.lists).find(list => list.sharedId === notice.sharedId)
+    ?.tasks.find(task => task.id === notice.clashes[0].id) : null;
   const message = notice.kind === 'gone' ? (notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
-    : notice.kind === 'replaced' ? p.sharedReplaced(notice.name, String(notice.replaced[0].value).slice(0, 300))
+    // This person's edit is the one in the list, or the other person's is.
+    : notice.kind === 'clash' ? (clashed && notice.clashes.every(clash => clash.kept === 'mine') ? p.sharedClashKept(notice.name, itemName(clashed)) : p.sharedReplaced(notice.name))
+    : notice.kind === 'replaced' ? p.sharedReplaced(notice.name)
     : notice.kind === 'overflow' ? p.sharedOverflow(notice.name, notice.count, notice.placed)
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name) : '';
   if (!message) return;
-  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
+  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
   announce(message);
+}
+// Asks which text to keep where this person and someone else changed the same one unseen. The newer edit is
+// already in the list and the other waits in Recently deleted, so leaving this unanswered loses nothing.
+function showClashReview() {
+  if (takeSharedLists()) renderApp();
+  const items = clashesToReview.flatMap(({ entry: id, kept }) => {
+    const entry = state.trash.find(each => each.entity.id === id && each.replaced);
+    const live = entry && state.categories.flatMap(category => category.lists).find(list => list.id === entry.listId)
+      ?.tasks.find(task => task.id === entry.replaced.id);
+    if (!live) return [];
+    const { field } = entry.replaced;
+    const shown = live[field], other = entry.entity[field];
+    // Both kept: the details hold the two versions, the newer first; a title that lost goes above the details.
+    const both = field === 'details' ? `${shown}\n\n${other}`.trim() : `${other}\n\n${live.details}`.trim();
+    return [{ id, name: itemName(live), field, kept, mine: kept === 'mine' ? shown : other, theirs: kept === 'mine' ? other : shown, ...(both.length <= 10000 && { both }) }];
+  });
+  if (!items.length) {
+    clashesToReview = [];
+    toasts.show({ message: t.clashSettled, timed: true, wrap: true });
+    announce(t.clashSettled);
+    return;
+  }
+  openDialog(clashReviewHTML(items));
+  dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+  const form = dialog.querySelector('form');
+  form.onchange = ({ target }) => {
+    if (target.type !== 'radio') return;
+    const textarea = form.elements.namedItem(`${target.name}-text`);
+    if (!textarea) return;
+    textarea.hidden = textarea.disabled = target.value !== 'both';
+    if (!textarea.disabled) textarea.focus();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    let changed = false;
+    for (const [i, item] of items.entries()) {
+      const choice = fields.get(`clash-${i}`);
+      // The text already in the list stays as it is, and the other stays in Recently deleted.
+      if (choice === item.kept || !state.trash.some(entry => entry.entity.id === item.id)) continue;
+      const values = choice === 'both' ? { details: item.field === 'details' ? String(fields.get(`clash-${i}-text`) ?? item.both) : item.both } : undefined;
+      if (!dispatch({ type: 'undo', deletedId: item.id, ...(values && { values }) }, { render: false })) {
+        const alert = dialog.querySelector('[role="alert"]');
+        alert.hidden = false;
+        alert.textContent = t.sharingErrors.failed;
+        if (changed) renderApp();
+        return;
+      }
+      changed = true;
+    }
+    clashesToReview = [];
+    closeDialog(true);
+    if (changed) renderApp();
+  };
+}
+// Opens Recently deleted at the text of this person's that a newer edit replaced.
+function showReplaced() {
+  if (takeSharedLists()) renderApp();
+  showTrash();
+  const row = replacedToShow && dialog.querySelector(`[data-trash-entry="${CSS.escape(replacedToShow)}"]`);
+  replacedToShow = null;
+  if (!row) return;
+  row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  row.querySelector('.trash-restore')?.focus({ preventScroll: true });
 }
 // The recovery copies on this device: the ones beside the workspace, and the copies of shared lists that had to
 // go into the larger store the lists themselves are kept in.

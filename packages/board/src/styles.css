@@ -3466,10 +3466,14 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* A saved note's or task's page opens out of its card and closes back into it (card-page-motion.js). The card's face
    and the page's are kept to scale and cut off at the edge of the shape that grows between them, rather than
    stretched to fit it. One face fades out before the other fades in, over a fill that turns from the card's colour to
-   the page's, so the shape is always solid and its text never doubles. Closing is quicker and gathers speed toward
-   the card. Behind a note's page the board dims in step. */
-:root { --card-page-duration:380ms; --card-page-ease:cubic-bezier(.2,0,0,1) }
-:root.card-page-closing { --card-page-duration:300ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+   the page's, so the shape is always solid. The checkbox, title and text travel on their own, so they are seen all
+   the way, growing or shrinking from the card's text size to the page's; the card's turn into the page's quickly,
+   on the way, as their lines can wrap differently and would double. The ease spreads the travel over the whole motion instead of spending most of it in
+   the first frames, where it looks like a jump. Closing is quicker and gathers speed toward the card. Behind a
+   note's page the board dims in step. */
+:root { --card-page-duration:440ms; --card-page-ease:cubic-bezier(.35,0,.15,1) }
+:root.card-page-closing { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+.card-page-moving::view-transition-group(*.card-page-part),
 .card-page-moving::view-transition-group(card-page),
 .card-page-moving::view-transition-group(root),
 .card-page-moving::view-transition-old(root),.card-page-moving::view-transition-new(root) {
@@ -3498,9 +3502,31 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .card-page-moving::view-transition-old(card-page):only-child {
   animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
 }
+.card-page-moving::view-transition-old(*.card-page-part),.card-page-moving::view-transition-new(*.card-page-part) {
+  inline-size:auto; block-size:auto; transform-origin:0 0
+}
+.card-page-moving::view-transition-image-pair(card-page-title) { --card-page-scale:var(--card-page-title-scale,1) }
+.card-page-moving::view-transition-image-pair(card-page-text) { --card-page-scale:var(--card-page-text-scale,1) }
+.card-page-moving::view-transition-old(*.card-page-part) {
+  animation:card-page-out calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
+    card-page-scale-out var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-new(*.card-page-part) {
+  animation:card-page-in calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
+    card-page-scale-in var(--card-page-duration) var(--card-page-ease) both
+}
+/* A part with nothing to meet, such as the text of a note being deleted, goes or comes with the page. */
+.card-page-moving::view-transition-new(*.card-page-part):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(*.card-page-part):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+}
 @keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
 @keyframes card-page-out { to { opacity:0 } }
 @keyframes card-page-in { from { opacity:0 } }
+@keyframes card-page-scale-out { to { scale:var(--card-page-scale,1) } }
+@keyframes card-page-scale-in { from { scale:calc(1 / var(--card-page-scale,1)) } }
 @keyframes card-page-rise { from { opacity:0; translate:0 32px } }
 
 /* The New list page asks whether the list holds tasks or notes. */

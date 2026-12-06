@@ -3728,6 +3728,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-edit-tools>.image-field-add[hidden] { display:none }
 .task-edit-tools>.image-field-add[hidden]+.task-reminder-row { margin-inline-start:calc(-1 * var(--tool-pad)) }
 .mouse-hover .task-edit-tools>.image-field-add:hover { color:var(--ink) }
+/* Here the bell is a small icon beside Add image, so it lights the same box Add image does on hover. */
+.task-edit-tools .task-inline-reminder::after { display:block }
+/* The bell is centred whole, clapper included, so its top rises above the picture beside it and its body sits high;
+   a pixel down puts their tops level. */
+.task-edit-tools .task-inline-reminder>svg { translate:0 1px }
 .task-edit-tools :is(.image-field-add,.task-inline-reminder)>svg { width:18px; height:18px; margin:0 }
 .task-edit-tools .task-reminder-row { min-width:0 }
 .task-edit-tools .task-inline-reminder { gap:var(--space-1-5) }

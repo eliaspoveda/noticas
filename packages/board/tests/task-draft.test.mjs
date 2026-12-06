@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { STORAGE_KEY } from '../src/core.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
@@ -147,7 +148,8 @@ async function fixture() {
     return lists.get(id);
   }
   const app = node(), board = node(), tabs = node(), dialog = node();
-  Object.defineProperty(app, 'innerHTML', { set() { for (const list of lists.values()) list.cards.length = 0; } });
+  let renders = 0;
+  Object.defineProperty(app, 'innerHTML', { set() { renders++; for (const list of lists.values()) list.cards.length = 0; } });
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
     ...['toast', 'category-manager', 'task-screen', 'note-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer'].map(id => [`#${id}`, node()])]);
   doc.createElement = () => node();
@@ -177,6 +179,12 @@ async function fixture() {
   const listId = original.categories[0].lists[0].id;
   return {
     doc, win, original, listId, saved, writes: () => writes - initialWrites,
+    renders: () => renders,
+    // Another tab saves the workspace, and the browser tells this one.
+    otherTabSaves(workspace) {
+      data.set(STORAGE_KEY, JSON.stringify(workspace));
+      win.emit('storage', { storageArea: storage, key: STORAGE_KEY });
+    },
     list: listFor(listId),
     add() {
       doc.emit('click', { target: doc.querySelector(`[data-list="${listId}"] [data-action="task.add"]`) });
@@ -467,5 +475,22 @@ test('editing a task with saved details opens both fields in one edit', async ()
     assert.equal(f.doc.activeElement, card.fields.details.trigger);
     assert.equal(f.writes(), 3);
     assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'Escaped details');
+  } finally { f.cleanup(); }
+});
+
+test('a change from outside waits while a note is open in its editor, and shows once it closes', async () => {
+  const f = await fixture();
+  try {
+    const noteScreen = f.doc.querySelector('#note-screen');
+    const changed = structuredClone(f.original);
+    changed.categories[0].lists[0].tasks[0].title = 'Changed in another tab';
+    noteScreen.open = true;
+    const before = f.renders();
+    f.otherTabSaves(changed);
+    await delay(60);
+    assert.equal(f.renders(), before, 'the board under the open note is left as it is');
+    noteScreen.open = false;
+    await delay(500);
+    assert.ok(f.renders() > before, 'the change shows once the note is closed');
   } finally { f.cleanup(); }
 });

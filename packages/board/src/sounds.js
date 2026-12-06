@@ -16,6 +16,10 @@ const CHECK_RELEASE = 0.034;
 // Keep in step with the .list-cleared animations in styles.css.
 const CLEARED_NOTES = [1046, 1318, 1568, 2093];
 const CLEARED_STEP = 0.07;
+// The tick comes first, then the celebration: it starts once the last tick's ripple has faded (--check-release + 400ms
+// in styles.css), and the ticked rows stay in place until its glow has faded (244ms + 700ms, .list-cleared).
+export const CLEARED_PAUSE = 450;
+export const CLEARED_LENGTH = 944;
 // Tasks completed in quick succession ring one step higher each, up a pentatonic scale from the usual ring,
 // so rings that overlap still sound well together. A completion within STREAK_MS of the last one carries the run on;
 // past the top note it holds there. Reopening, undoing or clearing a list ends the run.
@@ -47,11 +51,6 @@ function streakNote() {
   streakStep = now - streakAt < STREAK_MS ? Math.min(streakStep + 1, STREAK_NOTES.length - 1) : 0;
   streakAt = now;
   return STREAK_NOTES[streakStep];
-}
-
-/** Whether a task was completed recently enough that the next completion carries the run of rings on. */
-export function completionRunGoing() {
-  return streakStep >= 0 && performance.now() - streakAt < STREAK_MS;
 }
 
 function endStreak() {
@@ -198,13 +197,13 @@ const sounds = {
     tone(ac, { type: 'triangle', at: CHECK_RELEASE, from: hz, length: 0.26, gain: 0.45 * softer, attack: 0.003 });
     tone(ac, { at: CHECK_RELEASE, from: hz * 2, length: 0.12, gain: 0.08 * softer * softer, attack: 0.003 });
   },
-  // The last open task in a list is done: the same tap, then a rising C–E–G–C run in place of the ring.
+  // A task dropped into Completed clears its list: a tap, then the rising run below at once, as there is no tick.
   cleared(ac) {
     tap(ac);
     sounds.clearedRun(ac);
   },
-  // The run alone, a moment after the ring of a task that clears its list at the end of a run of rings.
-  // It ends that run: its notes share their key, so after the climb it lands as the resolution.
+  // The last open task in a list is done: a rising C–E–G–C run, CLEARED_PAUSE after its ring, with the light across
+  // the list. It ends any run of rings: its notes share their key, so after the climb it lands as the resolution.
   clearedRun(ac) {
     endStreak();
     CLEARED_NOTES.forEach((hz, index) => {

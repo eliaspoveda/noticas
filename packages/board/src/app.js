@@ -33,7 +33,7 @@ import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { completionRunGoing, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -3109,7 +3109,8 @@ function addGoogleTasks(lists) {
 const RUN_HOLD = 1000;
 // `delays` holds how long after the click each row ticks; `relocating` are rows already in Completed that move
 // within it, such as a finished parent's other subtasks: they stay where they were until the rest move.
-function animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays = new Map(), run = false, relocating = [] } = {}) {
+function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
+  { delays = new Map(), run = false, relocating = [], hold = 0 } = {}) {
   const list = app.querySelector(`[data-list="${listId}"]`);
   const section = list.querySelector('.completed-section');
   const container = section.parentElement;
@@ -3156,9 +3157,9 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays 
 
   // A completed or reopened task stays in place as long either way, so its tick can finish before it moves;
   // a parent waits for its last subtask's tick too. Once a quick run of completions shows, the rows wait
-  // until the run has paused for RUN_HOLD.
+  // until the run has paused for RUN_HOLD, and a cleared list's rows until its celebration is over (`hold`).
   const tickDelay = 600 + Math.max(0, ...delays.values());
-  const delay = run ? Math.max(tickDelay, RUN_HOLD) : tickDelay;
+  const delay = Math.max(run ? Math.max(tickDelay, RUN_HOLD) : tickDelay, hold);
   const moveAt = now + delay;
   const outgoing = [...rows, ...relocating].map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
@@ -3282,35 +3283,30 @@ function toggleTask(task, completed) {
   }
   holding?.keep();
   if (completed) pulse('confirm');
-  // Completing the last open task in a list celebrates the cleared list in place of the usual ring. When it ends
-  // a run of rings, from quick ticks or a parent's subtasks, the last task rings too and the
-  // celebration follows after CLEARED_PAUSE, so it doesn't crowd that ring.
+  // Completing the last open task in a list celebrates the cleared list, one thing after another: the task ticks and
+  // rings as usual, then CLEARED_PAUSE after the last tick the light crosses the list with its run of notes, and only
+  // once that has faded do the rows move to Completed.
   const cleared = completed && isListCleared(listId);
-  const afterRun = cleared && (cascade.length > 0 || completionRunGoing());
   if (!completed) playSound('reopen');
   else {
     // A completed parent's open subtasks tick in turn from the top, each a step up the scale, as if clicked
     // in a quick run.
-    playSound(cleared && !afterRun ? 'cleared' : 'complete');
+    playSound('complete');
     for (const row of cascade) playSound('chime', row.delay);
   }
   const lastTick = Math.max(0, ...delays.values());
-  const celebrateAt = afterRun ? lastTick + CLEARED_PAUSE : 0;
-  if (afterRun) playSound('clearedRun', celebrateAt);
+  const celebrateAt = lastTick + CLEARED_PAUSE;
+  if (cleared) playSound('clearedRun', celebrateAt);
   if (!animate) return;
-  animateTaskStatus(rows, listId, taskId, completed, scrollTop, { delays, run: Boolean(holding), relocating });
+  animateTaskStatus(rows, listId, taskId, completed, scrollTop,
+    { delays, run: Boolean(holding), relocating, hold: cleared ? celebrateAt + CLEARED_LENGTH : 0 });
   // After the ticked rows are held back in place, so the cards that light up are the ones on screen.
-  if (cleared) {
-    if (celebrateAt) setTimeout(() => celebrateClearedList(listId), celebrateAt);
-    else celebrateClearedList(listId);
-  }
+  if (cleared) setTimeout(() => celebrateClearedList(listId), celebrateAt);
 }
 
 // A completed parent's open subtasks, each with how long after the parent it ticks: CASCADE_STEP apart,
 // closer together for a long list so the whole run stays within CASCADE_MAX.
 const CASCADE_STEP = 70;
-// About as long as a ring takes to fade.
-const CLEARED_PAUSE = 300;
 const CASCADE_MAX = 400;
 function subtaskCascade(rows, childIds) {
   const opening = rows.filter(({ card, id }) => childIds.has(id) && !card.querySelector('[data-action="task.toggle"]').checked);

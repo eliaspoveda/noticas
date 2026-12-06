@@ -162,15 +162,24 @@ function resolveError(sync) {
   return sync.error && sync.error !== STORAGE_CONFLICT ? sync.error : 'The workspace changed. Close this dialog and review the changes again.';
 }
 
-export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download }) {
+// A copy of a shared list goes back onto the board as a list of the person's own; the other copies are whole
+// workspaces, which only Restore from backup can take, replacing everything.
+export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList }) {
   const recoveries = sync.recoveries();
+  const lists = recoveries.some(recovery => recovery.side === 'list');
+  const workspaces = recoveries.some(recovery => recovery.side !== 'list');
   const content = recoveries.length ? `<section class="sync-recoveries" aria-label="${t.recoveryCopies}">
-      <p class="dialog-description">Download a JSON copy, then choose ${t.restoreFromBackup} on the previous page. Backup files are plain text.</p>
+      ${lists ? `<p class="dialog-description">${t.recoveryListHelp}</p>` : ''}
+      ${workspaces ? `<p class="dialog-description">${lists ? t.recoveryWorkspaceHelpToo : t.recoveryWorkspaceHelp}</p>` : ''}
+      <p class="danger-text" role="alert" hidden></p>
       ${recoveries.map((recovery, i) => `<div class="sync-copy"><div>
         <strong>${e(recoveryName(recovery))}</strong>
         <small>${e(new Date(recovery.savedAt).toLocaleString())}</small></div>
-        <button type="button" class="text-button" data-recovery="${i}">Download</button>
-        <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
+        <span class="sync-copy-actions">
+          ${recovery.side === 'list' && addList ? `<button type="button" class="text-button" data-add-recovery="${i}">${t.recoveryAddList}</button>` : ''}
+          <button type="button" class="text-button" data-recovery="${i}">Download</button>
+          <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
+        </span>
       </div>`).join('')}
     </section>`
     : '<p class="dialog-description">There are no recovery copies on this device.</p>';
@@ -178,6 +187,19 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
   dialog.querySelector('#dialog-title').focus();
   for (const button of dialog.querySelectorAll('[data-recovery]')) {
     button.onclick = () => download(recoveries[button.dataset.recovery].backup, 'recovery');
+  }
+  for (const button of dialog.querySelectorAll('[data-add-recovery]')) {
+    button.onclick = async () => {
+      const error = dialog.querySelector('.sync-recoveries [role="alert"]');
+      error.hidden = true;
+      button.disabled = true;
+      // The list is on the board before its copy is let go of, so a failure between the two leaves both.
+      const problem = await addList(recoveries[button.dataset.addRecovery]);
+      if (!problem) return;
+      button.disabled = false;
+      error.textContent = problem;
+      error.hidden = false;
+    };
   }
   for (const trigger of dialog.querySelectorAll('[data-remove-recovery]')) {
     const recovery = recoveries[trigger.dataset.removeRecovery];

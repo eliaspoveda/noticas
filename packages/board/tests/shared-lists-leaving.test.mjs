@@ -1,26 +1,28 @@
-// A shared list that leaves a device: what the device had not sent is kept as a recovery copy first, wherever
-// there is room for it, and the person is told.
+// A shared list that leaves a device. On its owner's devices, what the device had not sent is kept as a recovery
+// copy first, wherever there is room for it, and the person is told. On the devices of the people it was shared
+// with, nothing of a list deleted for everyone is kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryRecordStore } from '../src/core.js';
+import { isSharedList, listAsWorkspace, listFromCopy, memoryRecordStore, serializeBackup, transition, validateState } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, ok, pin, task } from './shared-lists-devices.mjs';
 
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
 const titlesIn = copy => JSON.parse(copy.backup).workspace.categories[0].columns[0].tasks.map(item => item.title);
 
-// Pat's list is shared with Sam, who has it on a phone and a laptop.
-async function shared(t, phoneOptions) {
+// Pat's list is shared with Sam. `who` has it on a phone and a laptop: Pat, who owns it, unless Sam is named.
+async function shared(t, phoneOptions, who = 'pat') {
   const server = sharedListsServer();
   const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
   const list = await makeSharedList(server, pat, [sam]);
-  const phone = await device(t, server, sam, phoneOptions);
+  const person = who === 'sam' ? sam : pat;
+  const phone = await device(t, server, person, phoneOptions);
   pin(phone, list);
   await phone.round();
-  const laptop = await device(t, server, sam);
+  const laptop = await device(t, server, person);
   await laptop.round();
   assert.deepEqual(laptop.titles('Groceries'), ['milk']);
-  return { server, pat, sam, list, phone, laptop };
+  return { server, pat, sam, person, list, phone, laptop };
 }
 const addUnsent = phone => phone.act({ type: 'task.add', categoryId: phone.board.categories[0].id, listId: phone.list('Groceries').id, title: 'Unsent', id: 'unsent' });
 
@@ -44,7 +46,7 @@ test('unsent edits are kept when the pointer goes on another of the person’s d
   await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
   await laptop.round();
   assert.equal(pointer(laptop.sync.workspace, list.id), undefined);
-  assert.equal(laptop.sync.recoveries().length, 1);
+  assert.deepEqual([laptop.sync.recoveries(), laptop.notices], [[], []], 'the laptop had nothing unsent to keep');
   // The phone comes back: its workspace arrives without the pointer before it has looked at the list itself.
   await phone.round();
   assert.equal(phone.list('Groceries'), undefined);
@@ -54,6 +56,38 @@ test('unsent edits are kept when the pointer goes on another of the person’s d
   assert.deepEqual(titlesIn(copy), ['Unsent', 'milk']);
   assert.deepEqual(await phone.store.ids(), [], 'only then is the list forgotten on the phone');
   assert.equal(server.tables.noticas_shared_lists.length, 0);
+  // The copy goes back onto the board as a list of the person's own, beside what is there, replacing nothing.
+  const before = phone.sync.workspace;
+  const after = transition(before, { type: 'list.import', categoryId: before.categories[0].id, list: listFromCopy(copy.backup) });
+  const added = after.categories[0].lists.at(-1);
+  assert.deepEqual([added.name, added.tasks.map(item => item.title), isSharedList(added)], ['Groceries', ['Unsent', 'milk'], false]);
+  assert.deepEqual(after.categories[0].lists.slice(0, -1), before.categories[0].lists);
+});
+
+test('a copy of a shared list goes onto the board with IDs of its own, as often as it is added', () => {
+  const content = { kind: 'notes', tasks: [
+    { id: 'a', title: 'Trip', details: '', done: false, created: 1, edited: 1, at: { title: 5 } },
+  ] };
+  const tasks = { tasks: [
+    { id: 'p', title: 'Pack', details: '', done: false },
+    { id: 'c', title: 'Socks', details: '', done: false, parentId: 'p' },
+    { id: 'o', title: 'Orphan', details: '', done: false, parentId: 'missing' },
+  ] };
+  const empty = { categories: [{ id: 'cat', name: 'Home', lists: [] }], trash: [], selectedId: 'cat' };
+  let board = transition({ ...listAsWorkspace('x', tasks), ...empty }, { type: 'category.select', categoryId: 'cat' });
+  for (const [name, each] of [['Notes', content], ['Packing', tasks], ['Packing', tasks]]) {
+    board = transition(board, { type: 'list.import', list: listFromCopy(serializeBackup(listAsWorkspace(name, each))) });
+  }
+  assert.ok(validateState(board));
+  const [notes, first, second] = board.categories[0].lists;
+  assert.deepEqual([notes.name, notes.kind, notes.tasks.map(item => [item.title, item.at])], ['Notes', 'notes', [['Trip', undefined]]]);
+  const [pack, socks, orphan] = first.tasks;
+  assert.equal(socks.parentId, pack.id, 'a subtask stays under its task');
+  assert.equal(orphan.parentId, undefined, 'a subtask whose task is not in the copy is a task of its own');
+  const ids = [notes, first, second].flatMap(list => [list.id, ...list.tasks.map(item => item.id)]);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(!ids.some(id => ['a', 'p', 'c', 'o'].includes(id)));
+  assert.throws(() => listFromCopy('{}'), /backup/);
 });
 
 test('a list this device had nothing to send for goes without a copy or a notice', async t => {
@@ -100,7 +134,7 @@ test('the owner who deletes a list for everyone keeps no copy of what that devic
 });
 
 test('a gone list’s copy goes into the record store when there is no room for it beside the workspace', async t => {
-  const { server, pat, sam, list, phone } = await shared(t, { storage: fullStorage() });
+  const { server, pat, person, list, phone } = await shared(t, { storage: fullStorage() });
   addUnsent(phone);
   await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
   await phone.round();
@@ -112,7 +146,7 @@ test('a gone list’s copy goes into the record store when there is no room for 
   assert.deepEqual(titlesIn(copy), ['Unsent', 'milk']);
   assert.deepEqual(await phone.store.ids(), [copy.id], 'the copy is all the store still holds of the list');
   // The copy is found again when the app next starts, and is removed when the person removes it.
-  const again = await device(t, server, sam, { store: phone.store });
+  const again = await device(t, server, person, { store: phone.store });
   for (let count = 0; count < 10 && !again.shared.recoveries().length; count++) await again.round(1);
   assert.deepEqual(again.shared.recoveries().map(each => each.id), [copy.id]);
   await phone.shared.removeRecovery(copy.id);
@@ -150,4 +184,32 @@ test('with no room anywhere the person is told, the list stays on the device, an
   assert.equal(phone.list('Groceries'), undefined);
   assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.kept, notice.stays]), [['gone', false, true], ['gone', true, undefined]]);
   assert.deepEqual(titlesIn(phone.shared.recoveries()[0]), ['Unsent', 'milk']);
+});
+
+test('a list deleted for everyone leaves nothing on the devices of the people it was shared with', async t => {
+  const { server, pat, list, phone, laptop } = await shared(t, undefined, 'sam');
+  // His phone has changes it never sent when the owner deletes the list.
+  addUnsent(phone);
+  await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
+  await laptop.round();
+  assert.equal(laptop.list('Groceries'), undefined);
+  assert.deepEqual(laptop.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  // The phone learns from his workspace that the list is gone: he is told, since it takes his changes with it.
+  await phone.round();
+  assert.equal(phone.list('Groceries'), undefined);
+  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.deleted]), [['gone', 'Groceries', false, true]]);
+  for (const each of [phone, laptop]) {
+    assert.deepEqual([each.sync.recoveries(), each.shared.recoveries(), await each.store.ids()], [[], [], []]);
+  }
+  assert.equal(server.tables.noticas_shared_lists.length, 0);
+});
+
+test('the device that finds a list deleted for everyone keeps none of it, unsent changes included', async t => {
+  const { pat, list, phone } = await shared(t, undefined, 'sam');
+  addUnsent(phone);
+  await ok(pat.client.rpc('noticas_delete_shared_list', { p_id: list.id }));
+  await phone.round();
+  assert.equal(phone.list('Groceries'), undefined);
+  assert.deepEqual(phone.notices.map(notice => [notice.kind, notice.kept, notice.deleted]), [['gone', false, true]]);
+  assert.deepEqual([phone.sync.recoveries(), phone.shared.recoveries(), await phone.store.ids()], [[], [], []]);
 });

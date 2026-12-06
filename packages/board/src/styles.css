@@ -1812,7 +1812,7 @@ body.category-manager-open #desktop-category-manage,
 .task-field a { position:relative; z-index:1 }
 .task-field textarea:is(.task-inline-input,.task-prompt-input) {
   display:block; width:100%; min-height:0; max-height:none; margin:0;
-  padding:var(--task-field-padding-block,0px) 0; border:0;
+  padding:0; border:0;
   border-radius:0; background:transparent; color:inherit; font:inherit; line-height:inherit;
   resize:none; overflow:hidden; cursor:text
 }
@@ -1822,7 +1822,7 @@ body.category-manager-open #desktop-category-manage,
 .task-details-prompt .task-prompt-input:focus-visible { outline-offset:-2px }
 .task-prompt-input::placeholder { opacity:0 }
 .task-input-hint {
-  position:absolute; top:var(--task-field-padding-block,0px); left:0;
+  position:absolute; top:0; left:0;
   color:var(--task-placeholder); pointer-events:none; user-select:none;
   opacity:0; transition:opacity var(--duration-quick) ease-out
 }
@@ -2812,12 +2812,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-detail-spacing:0px;
     --note-text-lines:9
   }
-  :root:not([data-platform="android"]) :is(.task-details-prompt,.task-details-prompt p,.task-draft p,p.task-field.is-editing) {
-    --task-detail-size:var(--text-md);
-    --task-detail-line-height:24px;
-    --task-detail-spacing:var(--space-1-5);
-    --task-field-padding-block:4px
-  }
   :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head,.completed-toggle) {
     --task-ring-size:17px
   }
@@ -3275,12 +3269,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-editing .task-details-prompt { position:relative; clip-path:inset(0 0 0 -48px) }
 .task-editing :where(.task-details-prompt,p.task-field.is-editing)::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
-  top:calc(var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2);
+  top:calc((var(--task-detail-line-height) - 16px) / 2);
   background:currentColor; color:var(--task-placeholder); pointer-events:none;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
 }
 .task-editing .task-details-prompt::before {
-  top:calc(var(--task-detail-spacing) + var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2)
+  top:calc(var(--task-detail-spacing) + (var(--task-detail-line-height) - 16px) / 2)
 }
 .task-editing :is(.task-details-prompt.has-value,p.task-field.is-editing)::before { color:var(--ink) }
 .task-reminder-prompt {
@@ -3310,7 +3304,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-editing .reminder-chip-row { display:none }
 .task-draft p.task-field:has(>[name="details"])::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
-  top:calc(var(--task-field-padding-block,0px) + (var(--task-detail-line-height) - 16px) / 2);
+  top:calc((var(--task-detail-line-height) - 16px) / 2);
   background:currentColor; color:var(--task-placeholder); pointer-events:none;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
 }
@@ -3409,12 +3403,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 :root .task.note { --task-detail-spacing:var(--space-1) }
 /* The gap a dragged note will land in is the page between the cards, not an empty card. */
 .task.note.task-drop-placeholder { background:transparent }
-/* A note edited in place: its title and text become fields at the size they show at, where a task's details
-   grow while edited. */
+/* A note edited in place: its title and text become fields at the size they show at, as a task's do, so nothing
+   moves. */
 .note-editing { cursor:text }
-:root .task.note-editing p.task-field.is-editing {
-  --task-detail-size:inherit; --task-detail-line-height:inherit; --task-detail-spacing:inherit; --task-field-padding-block:0px
-}
 /* With no title, the text is what names the note, so it takes the title's ink. */
 .note .task-title>.note-text { margin-block-start:0; color:var(--ink) }
 /* A note shows the start of its text, and a task the start of its description; the editor shows all of it. Desktop
@@ -3469,8 +3460,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
    the page's, so the shape is always solid. The checkbox, title and text travel on their own, so they are seen all
    the way, growing or shrinking from the card's text size to the page's; the card's turn into the page's quickly,
    on the way, as their lines can wrap differently and would double. The ease spreads the travel over the whole motion instead of spending most of it in
-   the first frames, where it looks like a jump. Each picture goes to its own tile, cropped to the shape it has on the
-   way. Behind a note's page the board dims in step. */
+   the first frames, where it looks like a jump. Pictures stay with the faces. Behind a note's page the board dims in
+   step. */
 :root { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
 .card-page-moving::view-transition-group(*.card-page-part),
 .card-page-moving::view-transition-group(card-page),
@@ -3503,10 +3494,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .card-page-moving::view-transition-old(*.card-page-part),.card-page-moving::view-transition-new(*.card-page-part) {
   inline-size:auto; block-size:auto; transform-origin:0 0
-}
-/* A picture is the same on the card and the page, so the two stay one through a crossfade as it changes shape. */
-.card-page-moving::view-transition-old(*.card-page-image),.card-page-moving::view-transition-new(*.card-page-image) {
-  inline-size:100%; block-size:100%; object-fit:cover
 }
 .card-page-moving::view-transition-image-pair(card-page-title) { --card-page-scale:var(--card-page-title-scale,1) }
 .card-page-moving::view-transition-image-pair(card-page-text) { --card-page-scale:var(--card-page-text-scale,1) }
@@ -3736,6 +3723,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 :is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 :is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
+/* A picture still on its way waits unseen over its placeholder, then fades in once it can be drawn whole. */
+:is(.task-image,.image-tile) img[data-arriving] { opacity:0 }
+@media(prefers-reduced-motion:no-preference) {
+  :is(.task-image,.image-tile) img[data-arrived] { animation:image-arrive 320ms ease-out }
+}
+@keyframes image-arrive { from { opacity:0 } }
 .task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 .task.completed .task-image img { opacity:.6 }
 .task-image-more {

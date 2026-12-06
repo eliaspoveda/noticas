@@ -64,8 +64,21 @@ export function showImages(library, root = document.body) {
       img.dataset.loading = '';
       void library.url(image).then(url => {
         delete img.dataset.loading;
-        if (url) img.src = url;
         holder?.classList.toggle('is-missing', !url);
+        if (!url) return;
+        // A picture arriving for the first time fades in over its placeholder, once it has been decoded, instead of
+        // popping in; one already shown in this session is drawn at once, as the board redraws often.
+        img.dataset.arriving = '';
+        const arrived = () => {
+          if (!('arriving' in img.dataset)) return;
+          delete img.dataset.arriving;
+          // Cleared once the fade ends, so a copy of the card, as a drag carries, shows the picture at once.
+          img.addEventListener('animationend', () => { delete img.dataset.arrived; }, { once: true });
+          img.dataset.arrived = '';
+        };
+        img.addEventListener('load', arrived, { once: true });
+        img.addEventListener('error', arrived, { once: true });
+        img.src = url;
       });
     }
   }

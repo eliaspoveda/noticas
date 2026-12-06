@@ -1422,7 +1422,11 @@ export function createSharedLists({
       if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return;
       throw error;
     }
-    const cancel = () => client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: address }).then(() => {}, () => {});
+    // An invite that was waiting for this address to have an account goes on waiting whatever fails here: the
+    // person may have said yes already, and the owner's next look tries again. Only a new invite is cancelled.
+    const waited = record.some(each => each.pending && each.email === address);
+    const cancel = () => waited ? Promise.resolve()
+      : client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: address }).then(() => {}, () => {});
     if (!found?.user_id || !isAccountPublicKey(found.public_key)) {
       // Nobody uses Noticas with that address yet. The invite stays open on the server, and the owner's record
       // names the address without an account or a key: the grant is made once someone signs up with it.
@@ -1488,8 +1492,7 @@ export function createSharedLists({
         if (rows?.length) return;
       }
       keep(previous);
-      // An invite that was waiting for this account goes on waiting.
-      if (!previous?.pending) await cancel();
+      await cancel();
       throw error;
     }
     // Someone who said yes before this grant existed is waiting for the list, and is told that it is there.

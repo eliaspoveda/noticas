@@ -4888,7 +4888,9 @@ function sharedListNotice(notice) {
     : notice.kind === 'replaced' ? p.sharedReplaced(notice.name)
     : notice.kind === 'overflow' ? p.sharedOverflow(notice.name, notice.count, notice.placed)
     : notice.kind === 'lost' ? p.sharedLost(notice.name)
-    : notice.kind === 'emptied' ? p.sharedEmptied(notice.name) : '';
+    : notice.kind === 'emptied' ? p.sharedEmptied(notice.name)
+    // A list this person said yes to before it could be named has reached their board.
+    : notice.kind === 'joined' ? p.inviteArrived(notice.from, notice.name) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
   toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
@@ -5004,7 +5006,9 @@ function ownLists(board) {
 async function checkShareInvites(force = false) {
   if (!shared || !sharingEnabled() || !navigator.onLine || (!force && performance.now() - shareOffersChecked < 60000)) return;
   shareOffersChecked = performance.now();
-  try { shareOffers = await shared.invites(); } catch { return; }
+  // An invite already answered, which waits for the list's owner, asks nothing more of this person. A list that
+  // was waiting like that and can be read now goes into the open category.
+  try { shareOffers = (await shared.invites(state.selectedId)).filter(offer => !offer.waiting); } catch { return; }
   refreshShareInvite();
 }
 function refreshShareInvite() {
@@ -5012,7 +5016,7 @@ function refreshShareInvite() {
   if (!banner) return;
   const [offer] = shareOffers;
   const show = Boolean(offer) && sharingEnabled() && !showingRecoveryReminder;
-  if (show) banner.querySelector('#share-invite-text').textContent = p.invited(offer.from, offer.name);
+  if (show) banner.querySelector('#share-invite-text').textContent = offer.unnamed ? p.invitedUnnamed(offer.from) : p.invited(offer.from, offer.name);
   if (banner.hidden === show) {
     banner.hidden = !show;
     noticesChanged();
@@ -5028,7 +5032,7 @@ async function answerShareInvite(accept) {
     if (accept) await shared.accept(offer, state.selectedId ?? state.categories[0]?.id);
     else await shared.decline(offer);
     shareOffers = shareOffers.filter(each => each !== offer);
-    const message = accept ? p.inviteAccepted(offer.name) : t.inviteDeclined;
+    const message = !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.from) : p.inviteAccepted(offer.name);
     toasts.show({ message, timed: true, wrap: true });
     announce(message);
   } catch (error) {
@@ -5130,9 +5134,13 @@ function showShare(listId) {
       // uses Noticas with leaves it as it was.
       if (sharedId) await shared.invite(sharedId, address);
       else sharedId = await shared.share(listId, { email: address });
-      announce(t.shareInvited);
-      people = null;
+      // Someone who is not on Noticas yet is invited all the same, and the screen says what that means.
+      people = await shared.people(sharedId).catch(() => null);
+      const waits = people?.some(person => person.state === 'pending' && person.email === address.trim().toLowerCase());
       draw();
+      announce(waits ? t.shareInvitedPending : t.shareInvited);
+      if (waits) toasts.show({ message: t.shareInvitedPending, wrap: true, timed: true });
+      return;
     } catch (error) {
       people = sharedId ? people : null;
       draw(sharingError(error), address);

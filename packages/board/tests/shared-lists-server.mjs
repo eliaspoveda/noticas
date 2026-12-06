@@ -23,7 +23,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     /** Set to a function of a request that returns an error to answer it with. */
     failure: null,
     schedules: new Map(),
-    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000 },
+    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000, generationStep: 1000 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
@@ -128,7 +128,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
       if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
       const generation = generationOf(p_ciphertext);
-      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared list');
       Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext });
       return [];
     },
@@ -253,7 +253,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
       if (p_new_epoch !== saved.epoch + 1) throw refusal('22023', 'Wrong list key epoch');
       const generation = generationOf(p_ciphertext);
-      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared list');
       const removed = p_removed ?? [];
       const named = Array.isArray(p_grants) ? p_grants.map(grant => grant.user_id) : null;
       if (!named || named.length < 1 || named.length > server.limits.people || new Set(named).size !== named.length || !named.includes(caller)

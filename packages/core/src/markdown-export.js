@@ -41,9 +41,17 @@ const inline = text => text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\s*\n\s*/g
 // A note's or task's text keeps its lines: Noticas's bullets become Markdown's, and each line ends in a break
 // unless a blank line or a list item follows, which Markdown starts on a line of its own anyway. A line after a list
 // gets a blank line before it, or Markdown would take it as more of the last item.
-function paragraphs(text) {
-  const lines = text.replace(/\r\n?/g, '\n').trim().split('\n').map(line => line.replace(/^(\s*)• /, '$1- ').trimEnd());
-  const listItem = line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
+const listItem = line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
+// Lines Markdown would turn into a heading, quote, divider or checkbox show as typed, as they do in Noticas.
+// Bullets typed as '- ' or '* ' stay lists, since Noticas shows those as bullets too.
+const literalLine = line => line
+  .replace(/^(\s*)(#{1,6}(?:\s|$)|>)/, '$1\\$2')
+  .replace(/^(\s*)([-*_=])((?:\s*\2){2,}\s*)$/, '$1\\$2$3')
+  .replace(/^(\s*[-*+]\s+)\[([ xX])\]/, '$1\\[$2]');
+const textLines = text => text.replace(/\r\n?/g, '\n').trim().split('\n').map(line => literalLine(line.replace(/^(\s*)• /, '$1- ').trimEnd()));
+const paragraphs = text => withBreaks(textLines(text));
+
+function withBreaks(lines) {
   return lines.flatMap((line, i) => {
     const next = lines[i + 1];
     if (next === undefined || !line || !next || listItem(next)) return [line];
@@ -58,13 +66,15 @@ const plainReminder = reminder => [reminder.date, reminder.time].filter(Boolean)
 
 function taskLines(task, depth, describeReminder) {
   const indent = '  '.repeat(depth);
-  const body = [
-    ...(task.details.trim() ? paragraphs(task.details) : []),
+  // The details, reminder and pictures each start on a line of their own, as they do under the title.
+  const body = withBreaks([
+    ...(task.details.trim() ? textLines(task.details) : []),
     ...(task.reminder ? [`Reminder: ${describeReminder(task.reminder)}`] : []),
     ...imageLines(task, '../'),
-  ];
+  ]);
+  const title = `${indent}- [${task.done ? 'x' : ' '}] ${inline(task.title.trim())}${body[0] && !listItem(body[0]) ? '  ' : ''}`;
   // Text under an item is indented to its title, so it belongs to the task.
-  return [`${indent}- [${task.done ? 'x' : ' '}] ${inline(task.title.trim())}`, ...body.map(line => line ? `${indent}  ${line}` : '')];
+  return [title, ...body.map(line => line ? `${indent}  ${line}` : '')];
 }
 
 function tasksFile(list, describeReminder) {

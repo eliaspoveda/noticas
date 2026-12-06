@@ -64,7 +64,7 @@ import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked,
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary } from './image-library.js';
 import {
-  addImageFiles, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
+  addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
 import { createNoticeEntry } from './notice-entry.js';
@@ -3564,7 +3564,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   if (keyboardRide) {
     rideKeyboard(taskScreen, taskScreen.querySelector('.task-screen-surface'), {
       signal: keyboardRide.signal, onLift: () => positionFullScreenDialog(taskScreen),
-      onDismiss: () => activeTaskScreen?.back(),
+      onDismiss: () => { if (!choosingImages()) activeTaskScreen?.back(); },
     });
   }
   positionFullScreenDialog(taskScreen);

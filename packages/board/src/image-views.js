@@ -92,9 +92,22 @@ export function showImages(library, root = document.body) {
  * @param {Element | null} [anchor] @returns {Promise<File[]>}
  */
 export async function pickImages(anchor = document.activeElement) {
-  const source = isAndroid && anchor?.isConnected ? await chooseImageSource(anchor) : 'files';
-  return source ? openPicker(source === 'camera') : [];
+  picking++;
+  try {
+    const source = isAndroid && anchor?.isConnected ? await chooseImageSource(anchor) : 'files';
+    return source ? await openPicker(source === 'camera') : [];
+  } finally {
+    // The keyboard may report coming back, or staying away, a moment after the camera or gallery hands back.
+    setTimeout(() => { picking--; }, 1000);
+  }
 }
+
+let picking = 0;
+/**
+ * Whether pictures are being chosen: the camera or the gallery may be on screen, and the keyboard put away for it
+ * while a field still has the focus, which is not the person going back.
+ */
+export const choosingImages = () => picking > 0;
 
 /** @type {(() => void) | null} */
 let closeSourceMenu = null;

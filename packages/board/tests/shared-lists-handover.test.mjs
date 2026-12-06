@@ -501,6 +501,35 @@ test('a request nobody answers runs out after 7 days, and the owner is told', as
   assert.deepEqual([server.tables.noticas_list_handover_requests, row().owner_id], [[], pat.id]);
 });
 
+test('an owner’s device whose clock is ahead doesn’t end a request that is still open, also one with a yes on it', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  // A yes waits for the owner's device to sign again, since Kim left meanwhile.
+  const offer = await offerOf(his, id);
+  await kims.shared.leave(id);
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  const ahead = await device(t, server, pat, { now: () => time.now + 8 * 24 * 60 * 60 * 1000 });
+  await ahead.round();
+  await ahead.round();
+  await ahead.round();
+  assert.deepEqual(ahead.notices.filter(notice => notice.kind.startsWith('handover')), []);
+  const [left] = server.tables.noticas_list_handover_requests;
+  assert.ok(left?.accepted_at, 'the request and its yes are still there');
+  // Nor can a device whose clock is behind start a request again by renewing it once it has ended.
+  void kim;
+  const deadline = left.expires_at;
+  time.now += 8 * 24 * 60 * 60 * 1000;
+  const behind = await device(t, server, pat, { now: () => time.now - 9 * 24 * 60 * 60 * 1000 });
+  for (let count = 0; count < 4; count++) {
+    await behind.round();
+    time.now += 61_000;
+  }
+  assert.ok(server.calls.some(call => call.rpc === 'noticas_ask_to_take_list' && call.args.p_renew), 'it tried to renew');
+  assert.ok(server.tables.noticas_list_handover_requests.every(entry => entry.expires_at === deadline), 'no new request');
+  assert.equal(row().owner_id, pat.id);
+  void hers;
+});
+
 test('the request ends when the person asked leaves the list, and the list stays its owner’s', async t => {
   const { server, pat, others: [sam], hers, theirs: [his], id, row } = await shared(t);
   await hers.shared.askToTakeOver(id, sam.id);

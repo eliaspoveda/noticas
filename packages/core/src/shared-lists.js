@@ -499,6 +499,8 @@ export function createSharedLists({
   const toldEnded = new Set();
   /** When each request was last renewed here. */
   const renewed = new Map();
+  /** When this device last tried to take back each request it took for ended. */
+  const endTried = new Map();
   /** Lists whose pointer is on its way in a workspace that is being merged. */
   const awaited = new Set();
   /** Lists that are being shared, by the workspace list's ID. @type {Map<string, Promise<string>>} */
@@ -2011,9 +2013,20 @@ export function createSharedLists({
     tell();
   }
 
+  // Takes back a request that was declined or has run out, by the server's clock: one this device takes for run
+  // out because its own clock is ahead stays. Resolves with whether it was taken back.
+  async function endHandover(sharedId) {
+    const ended = await ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId, p_ended: true }));
+    if (ended) {
+      remembered.delete(sharedId);
+      tell();
+    }
+    return ended === true;
+  }
+
   // Signs a handover of a list this account owns to `to`, at the epoch of the grant this device holds and with
   // the people in the owner's record, and gives it to the server as the list's request.
-  async function sendRequest(sharedId, granted, to) {
+  async function sendRequest(sharedId, granted, to, renewing = false) {
     let handover;
     try {
       const keys = await accountKeys();
@@ -2024,6 +2037,7 @@ export function createSharedLists({
     } catch (error) { throw sharedListError(error); }
     const { error } = await client.rpc('noticas_ask_to_take_list', {
       p_list_id: sharedId, p_to: to.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
+      ...(renewing ? { p_renew: true } : {}),
     }).then(answer => answer, failure => ({ error: failure }));
     return error ?? null;
   }
@@ -2104,7 +2118,7 @@ export function createSharedLists({
     }
     if (row.epoch === granted.epoch && namesRecord(row.payload, record)) return;
     const to = (await heirs(sharedId)).find(each => each.id === row.to_user);
-    if (to) await sendRequest(sharedId, granted, to);
+    if (to) await sendRequest(sharedId, granted, to, true);
   }
 
   /**
@@ -2140,8 +2154,8 @@ export function createSharedLists({
 
   /**
    * After each look at the server, for a list with a request to take it over. On the owner's devices, a request
-   * that was declined or ran out is told about once and taken back, and one the list has moved on from is
-   * signed again. On the devices of the person asked, a yes they gave that is waiting for a newer handover is
+   * that was declined or ran out is taken back, and told about once the server has agreed that it ended, and one
+   * the list has moved on from is signed again. On the devices of the person asked, a yes they gave that is waiting for a newer handover is
    * sent again once the owner's device has signed one, after this device has checked it.
    */
   function considerHandover(sharedId, round) {
@@ -2153,15 +2167,19 @@ export function createSharedLists({
       remembered.set(sharedId, row);
       const open = !row.declined_at && (ms(row.expires_at) ?? 0) > now();
       if (row.from_owner === owner && pointer.shared.owner === owner) {
-        if (!open) {
-          const key = `${sharedId}:${row.to_user}:${row.expires_at}`;
-          if (toldEnded.has(key)) return;
-          toldEnded.add(key);
-          const who = (pointer.shared.members ?? []).find(member => member.id === row.to_user)?.email ?? '';
-          const name = lists.get(sharedId)?.container.content?.name ?? pointer.name ?? '';
-          say({ kind: row.declined_at ? 'handover-declined' : 'handover-expired', sharedId, name, to: who });
-          await withdrawHandover(sharedId);
-        } else if (now() - (renewed.get(sharedId) ?? -Infinity) >= RENEW_AGAIN) {
+        const key = `${sharedId}:${row.to_user}:${row.expires_at}`;
+        if (!open && !toldEnded.has(key) && now() - (endTried.get(key) ?? -Infinity) >= RENEW_AGAIN) {
+          endTried.set(key, now());
+          if (await endHandover(sharedId)) {
+            toldEnded.add(key);
+            const who = (pointer.shared.members ?? []).find(member => member.id === row.to_user)?.email ?? '';
+            const name = lists.get(sharedId)?.container.content?.name ?? pointer.name ?? '';
+            say({ kind: row.declined_at ? 'handover-declined' : 'handover-expired', sharedId, name, to: who });
+            return;
+          }
+        }
+        // Open as the server has it, or so it seems: a renewal never starts a request that has ended.
+        if (!row.declined_at && now() - (renewed.get(sharedId) ?? -Infinity) >= RENEW_AGAIN) {
           renewed.set(sharedId, now());
           await renew(sharedId, row);
         }

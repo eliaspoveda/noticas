@@ -157,6 +157,12 @@ export function renderReminderButton(button, reminder, clear) {
   button.classList.toggle('is-overdue', isOverdue({ reminder }));
   button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
   if (clear) clear.hidden = !reminder;
+  // In a card's row of tool icons the bell has no words of its own, so a pointer resting on it names it, as Add image
+  // does; its remove button too.
+  if (button.closest?.('.task-edit-tools')) {
+    button.dataset.tooltip = reminder ? 'Change reminder' : 'Add reminder';
+    if (clear) clear.dataset.tooltip = 'Remove reminder';
+  }
 }
 
 // The rows that read as one panel with the inline subtask editor: the parent task and its

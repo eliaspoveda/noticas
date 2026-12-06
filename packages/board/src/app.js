@@ -80,7 +80,7 @@ try { storage = window.localStorage; } catch { storage = { getItem() { throw new
 const listPreferencePrefix = account.id ? `noticas.account.${account.id}.active-list.` : 'noticas.active-list.';
 const activeLists = new Map();
 const canApplySync = () => !activeInlineEdit && !menu && !taskSearch.active() && !taskSearch.closing() && !searchScreen.open
-  && !dialog.open && !categoryManager.open && !taskScreen?.open && !dragController?.isDragging() && !reminderPickerOpen();
+  && !dialog.open && !categoryManager.open && !taskScreen?.open && !noteScreen?.open && !dragController?.isDragging() && !reminderPickerOpen();
 // Whether the board shows the reminder to create a recovery code. It is checked once per app start.
 let showingRecoveryReminder = false;
 // Whether the board shows the loading status while a newly signed-in device waits for its lists.

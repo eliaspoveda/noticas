@@ -1736,9 +1736,9 @@ body.category-manager-open #desktop-category-manage,
 /* The fade mask makes the title its own layer, so lift it above the field triggers.
    Clicks outside its links still fall through to the triggers below. */
 .task-title-text { display:block; position:relative; z-index:1; pointer-events:none }
-/* A task's card shows up to three lines of a long title, as Google Tasks does; opening or editing it shows the rest.
+/* A task's card shows up to six lines of a long title; opening or editing it shows the rest.
    A note's title is shown whole. */
-.task:not(.note) .task-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; overflow-wrap:anywhere }
+.task:not(.note) .task-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; line-clamp:6; overflow:hidden; overflow-wrap:anywhere }
 .task-title-text a { pointer-events:auto }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
@@ -2663,6 +2663,21 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>.icon-button { flex-shrink:0; align-self:stretch }
 #sync-notice button[hidden] { display:none }
+/* An invite to a shared list floats on its own at the top of the board, ringed in the accent like a raised panel, so it
+   is not missed among the lists or behind another notice. It stays until it is accepted or declined. */
+#share-invite:not([hidden]) {
+  position:absolute; z-index:4; top:var(--space-3); left:50%; translate:-50% 0;
+  inline-size:max-content; max-inline-size:min(560px,calc(100% - 2 * var(--board-gutter)));
+  padding-inline:var(--space-4) var(--space-2); outline:none; background:var(--panel); box-shadow:var(--panel-shadow);
+  font-size:var(--text-md)
+}
+:root[data-platform="android"] .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--space-1) + 44px + var(--space-3)) }
+@media(prefers-reduced-motion:no-preference) {
+  #share-invite:not([hidden]) { animation:invite-enter var(--duration-slow) var(--ease) }
+}
+@keyframes invite-enter {
+  from { opacity:0; translate:-50% -12px }
+}
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 /* After the workspace's first task, an empty list on a wider screen already shows its header with Add task. */
 .list-empty-hint:not([data-first-task]) { display:none }
@@ -2881,6 +2896,17 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     grid-column:1; justify-self:start; min-height:40px; margin-block:0 var(--space-4)
   }
   :is(#recovery-reminder,#notification-prompt,#release-notice,#share-invite)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
+  /* On phones the invite spans the board below the list tabs, its two answers side by side. */
+  #share-invite:not([hidden]) {
+    left:var(--board-gutter); right:var(--board-gutter); translate:none; inline-size:auto; max-inline-size:none;
+    grid-template-columns:auto auto 1fr; column-gap:var(--space-3); padding-inline-end:var(--space-4)
+  }
+  #share-invite>span { grid-column:1 / -1 }
+  #share-invite>button:not(.icon-button) { grid-column:auto }
+  .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--space-1) + 44px + var(--space-3)) }
+  @keyframes invite-enter {
+    from { opacity:0; translate:0 -12px }
+  }
   #task-screen-warning:not([hidden]) { inline-size:auto; max-inline-size:none; margin:var(--space-3) var(--space-5) max(var(--space-4),env(safe-area-inset-bottom)) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }

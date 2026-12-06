@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { createSync } from '../../core/src/sync.js';
+import { parseBackup } from '../../core/src/storage.js';
 import { encodeWorkspaceData, serializeBackup } from '../../core/src/workspace-backup.js';
 import {
   decryptWorkspace, decryptWorkspaceSnapshot, encryptWorkspace, MAX_WORKSPACE_GENERATION, newWorkspaceKey,
@@ -297,4 +298,24 @@ test('keeping this device’s copy uploads it as newer than the cloud copy it re
   assert.equal(generationOf(cloud.row), 4);
   assert.equal(record().generation, 4);
   assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+});
+
+test('each time the cloud copy is chosen, the device copy it replaces is kept as a recovery copy', async t => {
+  const { cloud, open, waitFor, waitForCloud } = await setup(t);
+  const start = await cloud.write(exampleWorkspace(), 4);
+  const device = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 4, pending: null, sent: null });
+  await waitFor(device, 'synced');
+  // Twice the cloud goes back to an older copy while this device has nothing waiting to upload.
+  await cloud.write(add(exampleWorkspace(), 'first'), 3);
+  await waitFor(device, 'conflict');
+  assert.ok(device.resolve('cloud', device.conflict));
+  await waitForCloud(device);
+  await cloud.write(add(exampleWorkspace(), 'second'), 2);
+  await waitFor(device, 'conflict');
+  assert.ok(device.resolve('cloud', device.conflict));
+  await waitForCloud(device);
+  const copies = device.recoveries().map(copy => taskIds(parseBackup(copy.backup)));
+  assert.equal(copies.length, 2);
+  assert.ok(copies.some(ids => ids.has('first')), 'the copy replaced the second time is kept too');
+  assert.ok(copies.some(ids => !ids.has('first') && !ids.has('second')));
 });

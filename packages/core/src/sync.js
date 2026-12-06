@@ -451,7 +451,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function resolve(choice, expected) {
     if (!conflict || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     try {
-      if (choice === 'cloud') archive('device', record.pending, record.workspace);
+      // A copy with nothing waiting to upload is the revision it was synced at, so each one is kept under its own name.
+      if (choice === 'cloud') archive('device', record.pending ?? record.revision ?? crypto.randomUUID(), record.workspace);
       else archive('cloud', conflict.revision, conflict.workspace);
     } catch {
       throw new Error('There is no space for the recovery copy. Download the backups below and free some site storage before continuing.');

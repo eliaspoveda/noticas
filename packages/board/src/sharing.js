@@ -132,3 +132,72 @@ export function clashReviewHTML(items) {
   return compactDialogHTML(t.reviewChanges, `<p class="dialog-description">${t.clashIntro}</p>${fields}
     <p role="alert" class="danger-text share-error" hidden></p>`, actions, { wide: true, form: true });
 }
+
+/**
+ * What a shared list's owner is told about passing it on, in the screen for deleting a category: `heir` as
+ * listDeleteOwnedHTML takes it, with `failed` when it couldn't be asked.
+ */
+export const categoryHandOverScope = (heir, failed) => heir ? p.categoryDeleteHandOverScope(p.person(heir.name, heir.email))
+  : heir === null ? t.categoryDeleteHandOverNobody : failed ? t.categoryDeleteHandOverUnknown : t.categoryDeleteHandOverLoading;
+
+/**
+ * Asks what happens to each shared list in a category before the category is deleted. `entries` are
+ * category-delete.js's `sharedListChoices`; `picks` what is picked now, by list ID; `heirs` who each list this
+ * account owns would pass to, by shared list ID, as listDeleteOwnedHTML takes it, with `failed` for one that
+ * couldn't be asked; `own` the category's own lists and tasks, which Undo brings back; `failure` which list didn't
+ * go through, by its ID, and why (`message`).
+ */
+export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
+  const fields = entries.map(({ list, owns, readable, choices, targets }, index) => {
+    const pick = picks[list.id] ?? {};
+    const name = `category-shared-${index}`;
+    const heir = heirs.get(list.sharedId);
+    const option = (choice, label, scope, extra = '', disabled = false) => `<label class="category-shared-option">
+        <input type="radio" name="${name}" value="${choice}"${pick.choice === choice ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+        <span class="category-shared-label">${label}${extra}</span>
+        <small>${e(scope)}</small>
+      </label>`;
+    const targetsField = `<select name="${name}-to" aria-label="${e(p.categoryDeleteMoveTo(list.name))}">${targets.map(target => `<option value="${e(target.id)}"${(pick.to ?? targets[0].id) === target.id ? ' selected' : ''}>${e(target.name)}</option>`).join('')}</select>`;
+    const options = choices.map(choice => choice === 'move' ? option('move', t.categoryDeleteMove, t.categoryDeleteMoveScope, targetsField)
+      : choice === 'leave' ? option('leave', t.categoryDeleteForMe, t.categoryDeleteLeaveScope)
+      : choice === 'hand-over' ? option('hand-over', t.categoryDeleteForMe, categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed), '', !heir || heir.failed)
+      : option('everyone', t.categoryDeleteForEveryone, readable ? t.categoryDeleteEveryoneScope : t.categoryDeleteEveryoneScopeUnread)).join('');
+    const failed = failure?.listId === list.id;
+    return `<fieldset class="category-shared" data-list="${e(list.id)}"${failed ? ' aria-invalid="true"' : ''}>
+      <legend>${e(list.name)} <small>· ${owns ? t.categoryDeleteSharedByYou : t.categoryDeleteSharedWithYou}</small></legend>
+      ${readable ? '' : `<p class="dialog-description">${t.categoryDeleteUnread}</p>`}
+      ${options}
+      ${failed ? `<p class="danger-text category-shared-error">${e(failure.message)}</p>` : ''}
+    </fieldset>`;
+  }).join('');
+  const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.tasks))}</p>` : ''}
+    <p class="dialog-description">${t.categoryDeleteSharedIntro}</p>`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="submit" class="danger-button" id="confirm-delete">${t.categoryDeleteConfirm}</button>`;
+  return compactDialogHTML(p.deleteTitle('category', category.name), `${intro}${fields}<p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`, actions, { form: true });
+}
+
+/**
+ * Asks what happens to the one list in a category, which is shared, before the category is deleted: as light as
+ * deleting that list alone, with one more answer, moving it to `target`, the category shown once this one is gone,
+ * when there is one. `entry` is one of `sharedListChoices`; `heir` as listDeleteOwnedHTML takes it; `failed`
+ * when who would take the list couldn't be asked.
+ */
+export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, error = '' }) {
+  const { list, owns, readable, choices, targets } = entry;
+  const target = choices.includes('move') ? targets[0] : null;
+  const move = target ? `<button type="button" class="secondary-button" data-category-choice="move">${e(p.categoryDeleteMoveNamed(target.name))}</button>` : '';
+  const handOver = choices.includes('hand-over') && heir && !failed;
+  const forMe = choices.includes('leave') || handOver ? `<button type="button" class="danger-button" data-category-choice="${owns ? 'hand-over' : 'leave'}">${t.categoryDeleteForMe}</button>` : '';
+  // As when the list alone is deleted, Delete for everyone asks once more, and stands apart while Delete for me is offered.
+  const forEveryone = !choices.includes('everyone') ? ''
+    : `<button type="button" class="${forMe || move ? 'text-button danger-text share-delete' : 'danger-button'}" data-category-choice="everyone">${t.shareDeleteForEveryone}</button>`;
+  const scope = !owns ? p.listLeaveScope : !readable ? t.categoryDeleteOnlyUnread
+    : heir ? `${p.listHandOverScope(p.person(heir.name, heir.email))} ${t.listHandOverEveryone}`
+    : heir === null ? t.listHandOverNobody : failed ? t.listHandOverUnknown : t.listHandOverLoading;
+  const body = `<p class="dialog-description">${e(p.categoryDeleteOnly(list.name, category.name))}${target ? ` ${e(p.categoryDeleteOnlyMove(target.name))}` : ''}</p>
+    <p class="dialog-description" id="list-hand-over-scope">${e(scope)}</p>
+    <p role="alert" class="danger-text share-error"${error ? '' : ' hidden'}>${e(error)}</p>`;
+  const actions = `${forEveryone}${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}${move}${forMe}`;
+  return compactDialogHTML(p.deleteTitle('category', category.name), body, actions);
+}

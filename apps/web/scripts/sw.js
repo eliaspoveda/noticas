@@ -169,9 +169,25 @@ async function openPushedReminder(key, { owner, id, due, payload }) {
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
 
+// A notice about a shared list: someone accepted this account's invite and waits for the list, or a list this
+// account had accepted is ready. It names the other person only on a browser that holds the account's key.
+async function showShareNotice(message) {
+  const key = await readDeviceKey(message.owner).catch(() => undefined);
+  if (key === null) await self.registration.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()).catch(() => {});
+  const from = key && typeof message.from === 'string' && message.from.length <= 320 ? message.from : '';
+  const icon = new URL('icon-192.png', scope).href;
+  const [title, body] = !from ? ['Noticas', 'Open Noticas to see what is new in your shared lists.']
+    : message.notice === 'accepted' ? ['Invite accepted', `${from} accepted your invite. Open Noticas to finish sharing the list.`]
+      : ['Your shared list is ready', `The list from ${from} is ready. Open Noticas to see it.`];
+  return self.registration.showNotification(title, { body, tag: `share-${message.notice}-${from}`, icon, badge: icon });
+}
+
 async function showPushedReminder(data) {
   let message = null;
   try { message = data?.json(); } catch { /* Shown as a general reminder. */ }
+  if (message?.v === 1 && message.kind === 'share' && typeof message.owner === 'string' && ['accepted', 'ready'].includes(message.notice)) {
+    return showShareNotice(message);
+  }
   const valid = message?.v === 1 && typeof message.owner === 'string' && typeof message.id === 'string'
     && Number.isSafeInteger(message.due) && typeof message.payload === 'string';
   // undefined when the key store couldn't be read.

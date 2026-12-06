@@ -24,8 +24,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
     failure: null,
     schedules: new Map(),
     limits: { owned: 20, people: 10, joined: 50 },
-    /** The invite emails sent, the addresses that asked for none, and `down` for a function that can't be reached. */
-    mail: { sent: [], stopped: new Set(), down: false },
+    /**
+     * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
+     * and `down` for a function that can't be reached.
+     */
+    mail: { sent: [], stopped: new Set(), notices: [], down: false },
   };
 
   const list = id => tables.noticas_shared_lists.find(row => row.id === id);
@@ -324,6 +327,21 @@ export function sharedListsServer({ now = Date.now } = {}) {
       invoke: async (name, { body } = {}) => {
         calls.push({ caller, invoke: name, body });
         if (name !== 'invite-email' || server.mail.down) return { data: null, error: new Error('The function could not be reached') };
+        // The two notices of the share_notices migration: each is sent once.
+        if (body.notice === 'accepted') {
+          const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.accepted_by === caller && row.expires_at > now() && !row.owner_told_at);
+          if (!invite) return { data: { sent: false }, error: null };
+          invite.owner_told_at = now();
+          server.mail.notices.push({ kind: 'accepted', to: emailOf(invite.invited_by), from: emailOf(caller) });
+          return { data: { sent: 'email' }, error: null };
+        }
+        if (body.notice === 'ready') {
+          const row = member(body.listId, body.userId);
+          if (list(body.listId)?.owner_id !== caller || !row || row.role === 'owner' || !row.accepted_at || row.ready_told_at) return { data: { sent: false }, error: null };
+          row.ready_told_at = now();
+          server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller) });
+          return { data: { sent: 'email' }, error: null };
+        }
         const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email
           && row.invited_by === caller && row.expires_at > now() && !row.accepted_by && !row.emailed_at);
         if (!invite || [...users.values()].some(user => user.email === body.email)) return { data: { sent: false }, error: null };

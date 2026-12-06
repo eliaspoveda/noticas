@@ -145,6 +145,8 @@ Emails go through [Resend](https://resend.com). One-time setup, after `db push`:
 
 Until then the function answers that invite emails are not set up, the invite is made all the same, and the app asks again the next time it is opened.
 
+The same function sends two notices to people who do have an account. Someone who signs up with an invited address can say yes before the list can reach them, because only the owner's device can hand over its key. The owner is then told that they accepted, and to open Noticas; the person is told when the list is ready. A notice goes as a push to the account's browsers where web push is set up (below) and one of them takes it, and as an email otherwise. The `share_notices` migration decides whether one goes: once for an invite, and once an hour between the same two people however many lists there are. A notice names the other person's address and never the list.
+
 ### Web push reminders
 
 After each upload, a device publishes the due times of upcoming reminders, with their text encrypted by the workspace key, for accounts that have a browser subscribed to push. Every minute a reminder is due, `pg_cron` calls `send-reminders`, which sends the pushes and retries passing failures for up to an hour. Until the setup below is done, reminders only work in open tabs.

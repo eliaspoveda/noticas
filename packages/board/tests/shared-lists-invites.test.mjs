@@ -51,6 +51,8 @@ test('someone who signs up with the invited address and says yes gets the list o
   assert.deepEqual(server.tables.noticas_list_invites.map(row => row.accepted_by), [sam.id]);
   assert.deepEqual((await his.shared.invites()).map(each => [each.unnamed, each.waiting]), [[true, true]]);
   assert.equal(his.list('Groceries'), undefined);
+  // Only her device can hand the list over, so she is told that he said yes: once, however often his app looks.
+  assert.deepEqual(server.mail.notices, [{ kind: 'accepted', to: 'pat@example.com', from: 'sam@example.com' }]);
 
   // Her device finds the account behind the address at its next look, and makes the grant.
   clock += 61_000;
@@ -59,6 +61,8 @@ test('someone who signs up with the invited address and says yes gets the list o
   assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.email, member.pending, typeof member.publicKey]), [[sam.id, 'sam@example.com', undefined, 'string']]);
   assert.deepEqual(server.tables.noticas_list_invites, []);
   assert.deepEqual(await states(hers, id), [['sam@example.com', 'accepted']]);
+  // He is told that the list he said yes to is there.
+  assert.deepEqual(server.mail.notices.slice(1), [{ kind: 'ready', to: 'sam@example.com', from: 'pat@example.com' }]);
 
   // He already said yes, so the list comes to his board by itself, in the category that is open, and he is told.
   clock += 61_000;
@@ -91,6 +95,8 @@ test('when the owner’s device makes the grant before the new person answers, t
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['milk']);
   assert.deepEqual(his.notices, []);
+  // Nobody waited for anybody, so nobody is told anything.
+  assert.deepEqual(server.mail.notices, []);
 });
 
 test('an invite that is declined, or cancelled by the owner, leaves the list its owner’s own again', async t => {

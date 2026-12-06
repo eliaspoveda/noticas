@@ -460,7 +460,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       if (!apply(conflict.workspace, conflict.revision, conflict.generation)) return false;
     } else {
       const { revision, workspace } = conflict;
-      if (!commit({ ...record, revision, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } })) return false;
+      // The upload must be newer than both copies, or devices that saw the cloud's would take it for a restored backup.
+      const generation = Math.max(record.generation, conflict.generation);
+      if (!commit({ ...record, revision, generation, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } })) return false;
       setStatus(unavailable, 'waiting');
     }
     conflict = null;

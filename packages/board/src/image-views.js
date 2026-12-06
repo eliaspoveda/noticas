@@ -415,62 +415,88 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   const addButton = given ?? /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
   const error = /** @type {HTMLElement} */ (field.querySelector('.image-field-error'));
 
-  // A picture just removed leaves an Undo tile in its place for a few seconds.
-  /** @type {{ image: import('./core.js').ImageRef, index: number, timer: ReturnType<typeof setTimeout> } | null} */
-  let removed = null;
+  // A picture just removed leaves an Undo tile in its place for a few seconds. Each removal has its own, so removing
+  // several in a row leaves each Undo for its full time. The tiles, pictures and Undos, are kept in the order shown.
+  /** @typedef {{ image: import('./core.js').ImageRef, timer?: ReturnType<typeof setTimeout> }} Removed */
+  /** @type {({ image: import('./core.js').ImageRef } | { undo: Removed })[]} */
+  let slots = current.map(image => ({ image }));
+  signal.addEventListener('abort', () => { for (const slot of slots) if ('undo' in slot) clearTimeout(slot.undo.timer); }, { once: true });
 
   // Pictures still being prepared show as placeholder tiles after the others.
   function render(list = current, waiting = 0) {
-    const shown = list.map((image, index) => `<div class="image-tile-frame"><button type="button" class="image-tile"
-      data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(index + 1, list.length))}"><img
+    const known = new Set(current.map(image => image.id));
+    const shownSlots = [...slots, ...list.filter(image => !known.has(image.id)).map(image => ({ image }))]
+      .filter(slot => !('image' in slot) || list.some(image => image.id === slot.image.id));
+    const total = shownSlots.filter(slot => 'image' in slot).length;
+    let position = 0;
+    const shown = shownSlots.map(slot => {
+      if ('undo' in slot) {
+        return `<button type="button" class="image-tile image-tile-undo" data-undo-image="${e(slot.undo.image.id)}"
+          aria-label="${t.undoRemoveImage}">${t.undo}</button>`;
+      }
+      const { image } = slot;
+      position++;
+      return `<div class="image-tile-frame"><button type="button" class="image-tile"
+      data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(position, total))}"><img
       data-image="${e(image.id)}" alt="" draggable="false"></button><button type="button" class="image-tile-remove"
-      data-remove-image="${e(image.id)}" aria-label="${e(p.removeImage(index + 1, list.length))}">${icon('close')}</button></div>`);
-    if (removed && list === current) {
-      shown.splice(Math.min(removed.index, shown.length), 0, `<button type="button" class="image-tile image-tile-undo"
-        data-undo-image aria-label="${t.undoRemoveImage}">${t.undo}</button>`);
-    }
+      data-remove-image="${e(image.id)}" aria-label="${e(p.removeImage(position, total))}">${icon('close')}</button></div>`;
+    });
     tiles.innerHTML = shown.join('') + '<span class="image-tile is-preparing" aria-hidden="true"></span>'.repeat(waiting);
     tiles.toggleAttribute('aria-busy', Boolean(waiting));
-    tiles.hidden = !list.length && !waiting && !removed;
+    tiles.hidden = !shown.length && !waiting;
     addButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
   }
 
-  function forgetRemoved() {
-    if (removed) clearTimeout(removed.timer);
-    removed = null;
-  }
-
+  // Keeps the tiles in step with a new list of pictures: Undos stay where they are, pictures gone are dropped, new ones
+  // go at the end.
   function set(next) {
     if (!change(next)) return false;
-    forgetRemoved();
+    const ids = new Set(next.map(image => image.id));
+    slots = slots.filter(slot => 'undo' in slot || ids.has(slot.image.id));
+    const have = new Set(slots.flatMap(slot => 'image' in slot ? [slot.image.id] : []));
+    slots.push(...next.filter(image => !have.has(image.id)).map(image => ({ image })));
+    const queue = [...next];
+    slots = slots.map(slot => 'image' in slot ? { image: /** @type {import('./core.js').ImageRef} */ (queue.shift()) } : slot);
     current = next;
     render();
     return true;
   }
 
-  // Removes a picture at once, leaving Undo in its place; the next change or a few seconds end the chance.
+  // Removes a picture at once, leaving Undo in its place for a few seconds.
   function remove(image) {
-    const index = current.findIndex(item => item.id === image.id);
-    if (index < 0 || !set(current.filter(item => item.id !== image.id))) return false;
+    const index = slots.findIndex(slot => 'image' in slot && slot.image.id === image.id);
+    const next = current.filter(item => item.id !== image.id);
+    if (index < 0 || !change(next)) return false;
     playSound('imageRemove');
-    removed = { image, index, timer: setTimeout(() => {
+    /** @type {Removed} */
+    const removed = { image };
+    slots[index] = { undo: removed };
+    current = next;
+    removed.timer = setTimeout(() => {
       const hadFocus = tiles.contains(document.activeElement);
-      forgetRemoved();
+      slots = slots.filter(slot => !('undo' in slot) || slot.undo !== removed);
       render();
-      if (hadFocus && !signal.aborted) (addButton.hidden ? tiles.querySelector('button') : addButton)?.focus({ preventScroll: true });
-    }, UNDO_REMOVE_MS) };
+      if (hadFocus && !tiles.contains(document.activeElement) && !signal.aborted) {
+        (addButton.hidden ? tiles.querySelector('button') : addButton)?.focus({ preventScroll: true });
+      }
+    }, UNDO_REMOVE_MS);
     render();
     return true;
   }
 
-  function restore() {
-    if (!removed) return;
-    const { image, index } = removed;
-    const next = [...current];
-    next.splice(Math.min(index, next.length), 0, image);
-    if (next.length > MAX_IMAGES_PER_ITEM || !set(next)) return;
+  function restore(imageId) {
+    const index = slots.findIndex(slot => 'undo' in slot && slot.undo.image.id === imageId);
+    if (index < 0) return;
+    const { undo } = /** @type {{ undo: Removed }} */ (slots[index]);
+    const trial = slots.map((slot, at) => at === index ? { image: undo.image } : slot);
+    const next = trial.flatMap(slot => 'image' in slot ? [slot.image] : []);
+    if (next.length > MAX_IMAGES_PER_ITEM || !change(next)) return;
+    clearTimeout(undo.timer);
+    slots = trial;
+    current = next;
+    render();
     playSound('image');
-    /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-image-id="${CSS.escape(image.id)}"]`))?.focus({ preventScroll: true });
+    /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-image-id="${CSS.escape(undo.image.id)}"]`))?.focus({ preventScroll: true });
   }
 
   async function add(files) {
@@ -500,11 +526,14 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     const removeButton = /** @type {HTMLElement | null} */ (target.closest('[data-remove-image]'));
     if (removeButton) {
       const image = current.find(item => item.id === removeButton.dataset.removeImage);
-      if (image && remove(image)) /** @type {HTMLElement | null} */ (tiles.querySelector('[data-undo-image]'))?.focus({ preventScroll: true });
+      if (image && remove(image)) {
+        /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-undo-image="${CSS.escape(image.id)}"]`))?.focus({ preventScroll: true });
+      }
       return;
     }
-    if (target.closest('[data-undo-image]')) {
-      restore();
+    const undo = /** @type {HTMLElement | null} */ (target.closest('[data-undo-image]'));
+    if (undo) {
+      restore(undo.dataset.undoImage ?? '');
       return;
     }
     const tile = /** @type {HTMLElement | null} */ (target.closest('.image-tile:not(.is-preparing)'));
@@ -542,7 +571,6 @@ export function attachImageField({ field, scope, addButton: given = null, librar
   }, { signal });
   signal.addEventListener('abort', () => {
     markImageDrop(null);
-    forgetRemoved();
   });
   render();
   return { images: () => current, add };

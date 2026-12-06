@@ -22,6 +22,11 @@ function transaction(mode, run) {
   });
 }
 
+/** Removes every record this device holds for an account, as when the account is deleted. */
+export function clearRecords(owner) {
+  return transaction('readwrite', store => store.delete(IDBKeyRange.bound(`${owner}/`, `${owner}/\uffff`)));
+}
+
 /**
  * One account's records. `owner` is the account's ID.
  * @returns {import('./core.js').RecordStore}

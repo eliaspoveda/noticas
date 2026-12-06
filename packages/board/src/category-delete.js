@@ -17,10 +17,12 @@ export const LISTS_PER_CATEGORY = 30;
  * other answers changes the list for the people on it.
  *
  * The choices: 'move' to another category, which changes nothing for anybody else; 'leave' for a list someone
- * else shared, which takes this account off it; for the owner 'hand-over', which deletes it for them alone and
- * passes it to someone else on it, and 'everyone', which deletes it for everyone. A list this device can't read
- * can't change hands, since its owner's device signs the handover with the list as it stands, so the owner is
- * not offered 'hand-over' for it. `targets` are the categories a list can move to, the default one first.
+ * else shared, which takes this account off it; for the owner 'hand-over', which moves it to another category
+ * and asks someone on it to take it over, so that it goes from the owner's board once they say yes, and
+ * 'everyone', which deletes it for everyone. The list stays the owner's until then, so 'hand-over' needs another
+ * category for it to wait in. A list this device can't read can't change hands, since its owner's device signs
+ * the handover with the list as it stands, so the owner is not offered 'hand-over' for it. `targets` are the
+ * categories a list can move to, the default one first.
  */
 export function sharedListChoices(board, categoryId, accountId) {
   const index = board.categories.findIndex(category => category.id === categoryId);
@@ -33,7 +35,7 @@ export function sharedListChoices(board, categoryId, accountId) {
     const readable = !list.unavailable;
     const choices = [
       ...(others.length ? ['move'] : []),
-      ...(owns ? (readable ? ['hand-over'] : []) : ['leave']),
+      ...(owns ? (readable && others.length ? ['hand-over'] : []) : ['leave']),
       ...(owns ? ['everyone'] : []),
     ];
     const initial = choices.includes('move') ? 'move' : owns ? null : 'leave';
@@ -51,7 +53,7 @@ export function moveWithoutRoom(board, categoryId, picks) {
   const category = board.categories.find(each => each.id === categoryId);
   for (const list of category?.lists.filter(isSharedList) ?? []) {
     const pick = picks[list.id];
-    if (pick?.choice === 'move') arriving.set(pick.to, (arriving.get(pick.to) ?? 0) + 1);
+    if (pick?.choice === 'move' || pick?.choice === 'hand-over') arriving.set(pick.to, (arriving.get(pick.to) ?? 0) + 1);
   }
   for (const [to, count] of arriving) {
     const target = to === categoryId ? null : board.categories.find(each => each.id === to) ?? null;
@@ -64,10 +66,12 @@ export function moveWithoutRoom(board, categoryId, picks) {
  * Carries out what the person picked for the shared lists in a category, so that the category can be deleted.
  * `board()` is the board as it is now; `act(action)` changes it as the app's dispatch does and returns whether it
  * was saved; `shared` is core's shared lists. `picks` are by list ID: `{ choice: 'move', to: categoryId }`,
- * `{ choice: 'leave' }`, `{ choice: 'hand-over', heir: accountId }` or `{ choice: 'everyone' }`.
+ * `{ choice: 'leave' }`, `{ choice: 'hand-over', to: categoryId, heir: accountId }` or `{ choice: 'everyone' }`.
  *
- * Moves go first, since they change nothing for anybody else and can't fail on the way to the server; then the
- * rest, one list at a time, in the order the lists stand. It stops at the first that doesn't go through, and what
+ * Moves go first, since they change nothing for anybody else and can't fail on the way to the server, and with
+ * them the lists to be handed over, which wait in the category they move to; then the rest, one list at a time,
+ * in the order the lists stand: a list to be handed over is asked about there, and a request that can't be sent
+ * leaves it moved, still the owner's. It stops at the first that doesn't go through, and what
  * went through before it stays done. Resolves with `{ failed, done, ready }`: `failed` is null, or the list that
  * failed with its `choice` and the `error` (a SharedListError for the app to put into words); `done` the lists
  * that were dealt with, each with its `choice` and, for the owner's Delete for everyone, whether the list was
@@ -82,9 +86,11 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
   const fail = (list, choice, error) => ({ failed: { list, choice, error }, done, ready: false });
   // The room is checked before anything is done, so a category without it changes nothing.
   const full = moveWithoutRoom(board(), categoryId, picks);
-  if (full) return fail(lists.find(each => picks[each.id].choice === 'move' && picks[each.id].to === full.to), 'move', new SharedListError('category-full'));
+  if (full) return fail(lists.find(each => ['move', 'hand-over'].includes(picks[each.id].choice) && picks[each.id].to === full.to), 'move', new SharedListError('category-full'));
   const still = list => inCategory().some(each => each.id === list.id);
-  for (const list of lists.filter(each => picks[each.id].choice === 'move')) {
+  const moving = choice => ['move', 'hand-over'].includes(choice);
+  const asking = [];
+  for (const list of lists.filter(each => moving(picks[each.id].choice))) {
     if (!still(list)) continue;
     const { to } = picks[list.id];
     const target = board().categories.find(each => each.id === to);
@@ -93,15 +99,19 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
       saved = Boolean(target) && act({ type: 'list.move', categoryId, listId: list.id, toCategoryId: to, index: target.lists.length }) !== false;
     } catch (error) { return fail(list, 'move', error); }
     if (!saved) return fail(list, 'move', new SharedListError('not-saved'));
-    done.push({ list, choice: 'move', to });
+    if (picks[list.id].choice === 'hand-over') asking.push(list);
+    else done.push({ list, choice: 'move', to });
   }
-  for (const list of lists.filter(each => picks[each.id].choice !== 'move')) {
-    if (!still(list)) continue;
+  for (const list of [...asking, ...lists.filter(each => !moving(picks[each.id].choice))]) {
     const pick = picks[list.id];
+    if (pick.choice !== 'hand-over' && !still(list)) continue;
     try {
       if (pick.choice === 'leave') await shared.leave(list.sharedId);
-      else if (pick.choice === 'hand-over') await shared.handOver(list.sharedId, pick.heir);
-      else if (pick.choice === 'everyone') {
+      else if (pick.choice === 'hand-over') {
+        await shared.askToTakeOver(list.sharedId, pick.heir);
+        done.push({ list, choice: 'hand-over', to: pick.to, heir: pick.heir });
+        continue;
+      } else if (pick.choice === 'everyone') {
         done.push({ list, choice: 'everyone', kept: await shared.deleteForEveryone(list.sharedId) });
         continue;
       } else throw new SharedListError('failed');
@@ -113,33 +123,13 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
 
 /**
  * The shared lists deleting an account takes with it, from the board: `owned`, the lists the account shares with
- * others, which are deleted for everyone unless passed on first, each an entry as `sharedListChoices` gives one,
- * with 'hand-over' and 'everyone' as its choices, or only 'everyone' for a list this device can't read; and
- * `joined`, the lists of other people's it will be taken off. Both are empty for an account with no shared list,
- * whose Delete account screen stays as it was.
+ * others, which are deleted for everyone unless someone has taken them over first, each with the `list` and
+ * whether this device can read it (`readable`), since only a list it can read can be handed over; and `joined`,
+ * the lists of other people's it will be taken off. Both are empty for an account with no shared list, whose
+ * Delete account screen stays as it was.
  */
 export function accountSharedLists(board, accountId) {
   const lists = board.categories.flatMap(category => category.lists.filter(isSharedList));
-  const owned = lists.filter(list => list.shared?.owner === accountId).map(list => {
-    const readable = !list.unavailable;
-    return { list, owns: true, readable, choices: readable ? ['hand-over', 'everyone'] : ['everyone'], initial: readable ? null : 'everyone', targets: [] };
-  });
+  const owned = lists.filter(list => list.shared?.owner === accountId).map(list => ({ list, readable: !list.unavailable }));
   return { owned, joined: lists.filter(list => list.shared?.owner !== accountId) };
-}
-
-/**
- * Passes on the lists picked to be, before the account is deleted: `lists` are the owned entries' lists, and
- * `picks` by list ID, `{ choice: 'hand-over', heir }` for those. The rest are left for the deletion, which takes
- * them for everyone. One list at a time; it stops at the first that doesn't go through, and those passed on before
- * it stay passed on. Resolves with `{ failed, done }`: `failed` null, or the list with the `error`.
- */
-export async function passOnSharedLists({ shared, lists, picks }) {
-  const done = [];
-  for (const list of lists) {
-    const pick = picks[list.id];
-    if (pick?.choice !== 'hand-over') continue;
-    try { await shared.handOver(list.sharedId, pick.heir); } catch (error) { return { failed: { list, error }, done }; }
-    done.push(list);
-  }
-  return { failed: null, done };
 }

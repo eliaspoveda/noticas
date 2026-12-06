@@ -2810,21 +2810,21 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note) sits
-     on the name's line, labelled, so new users read what it does instead of guessing at a plus, and the cards start
-     right under the name, leaving more of the list in view. A long name gives way to it. */
+  /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note)
+     is a labelled row of its own under the name, so new users read what it does instead of guessing at a plus.
+     It is a card of its own, as wide as the cards below it, so even an empty list stands on the page as a column.
+     The name sits further from it than the cards do from each other, so it reads as the heading of all of them. */
   .list-head h2:has(>.list-title-drag) { display:block }
   /* A shared list's mark sits on the name's line, after it. */
   .list[data-shared] .list-head h2:has(>.list-title-drag) { display:flex; align-items:center }
   .list[data-shared] .list-title-drag { min-width:0 }
-  .list-head { grid-template-columns:minmax(0,1fr) auto auto; padding-block-end:var(--space-1) }
+  .list-head { row-gap:var(--space-3) }
   .list-head>.task-add-button {
-    display:flex; align-items:center; gap:var(--space-1-5); grid-area:1 / 2; min-height:36px; margin:0;
-    padding-inline:var(--space-2) var(--space-2-5); font-size:var(--text-sm)
+    display:grid; grid-area:2 / 1 / auto / -1;
+    margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
+    background:var(--surface)
   }
-  .list-head>.task-add-button svg { width:18px; height:18px; scale:1 }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
-  .list-head>[data-action="list.menu"] { grid-area:1 / 3 }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {
@@ -3672,8 +3672,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* One image keeps its own shape until it would be taller than the crop. */
 .task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }
-/* An opened note shows its picture whole, up to a limit that still cuts very tall pictures short. */
-.note-editing .task-images[data-count="1"] .task-image { max-height:min(70dvh,640px) }
 :is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 :is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
 .task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }

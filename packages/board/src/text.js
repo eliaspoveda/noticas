@@ -312,7 +312,7 @@ export const copy = {
   sharedClash: 'This shared list can’t be shown beside another one of your shared lists.',
   clashReview: 'Review', clashShow: 'Show', clashYours: 'Yours', clashTheirs: 'Theirs', clashBoth: 'Keep both',
   clashBothTitle: 'Keep both: the other title goes at the top of the details', clashApply: 'Apply',
-  clashTitle: 'Title', clashDetails: 'Details', clashEmpty: 'Empty', trashReplaced: 'Replaced text',
+  clashTitle: 'Title', clashDetails: 'Details', clashEmpty: 'Empty', clashShown: 'in the list now', trashReplaced: 'Replaced text',
   clashIntro: 'You and someone else on this list changed the same text before either of you had seen the other’s change. Choose what to keep. Until you do, the text that is not in the list waits in Recently deleted.',
   clashSettled: 'These changes have already been settled.',
   sharingOn: 'Shared lists are on for this device. They are still being tested.', sharingOff: 'Shared lists are off for this device.',
@@ -410,8 +410,8 @@ export const phrases = {
   sharedGone: (list, kept, unsent) => `You no longer have access to “${list}”.${!kept ? '' : unsent
     ? ' A copy with the changes this device had not sent is in Recovery copies.' : ' A copy is in Recovery copies.'}`,
   sharedGoneNoRoom: list => `You no longer have access to “${list}”. This device has no room to keep a copy of it, so the list stays on this device until it has: free some storage, then open Noticas again.`,
-  sharedReplaced: list => `A newer edit in “${list}” replaced yours. Your text is in Recently deleted.`,
-  sharedClashKept: (list, item) => `Someone else changed “${item}” in “${list}” just before you. Their text is in Recently deleted.`,
+  sharedReplaced: list => `Your edit in “${list}” was replaced by a newer one. You can get it back.`,
+  sharedClashed: list => `You and someone else edited the same text at the same time, in “${list}”.`,
   clashBothLabel: item => `Both versions of the details of “${item}”`,
   sharedOverflow: (list, count, placed) => placed
     ? `“${list}” is full. ${count === 1 ? 'The item you added is' : `The ${count} items you added are`} in a list of your own next to it.`

@@ -4842,11 +4842,9 @@ function sharedListNotice(notice) {
     replacedToShow = notice.entry;
     action = { name: 'shared.show-replaced', label: t.clashShow };
   }
-  const clashed = notice.kind === 'clash' ? state.categories.flatMap(category => category.lists).find(list => list.sharedId === notice.sharedId)
-    ?.tasks.find(task => task.id === notice.clashes[0].id) : null;
   const message = notice.kind === 'gone' ? (notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
-    // This person's edit is the one in the list, or the other person's is.
-    : notice.kind === 'clash' ? (clashed && notice.clashes.every(clash => clash.kept === 'mine') ? p.sharedClashKept(notice.name, itemName(clashed)) : p.sharedReplaced(notice.name))
+    // Which of the two is in the list now is for Review to show.
+    : notice.kind === 'clash' ? p.sharedClashed(notice.name)
     : notice.kind === 'replaced' ? p.sharedReplaced(notice.name)
     : notice.kind === 'overflow' ? p.sharedOverflow(notice.name, notice.count, notice.placed)
     : notice.kind === 'lost' ? p.sharedLost(notice.name)

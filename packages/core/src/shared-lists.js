@@ -8,7 +8,7 @@
 //
 // What is pinned for a list, its owner, the owner's signing key and the epoch floor, is this module's to keep:
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
-import { emptyState, fillSharedList, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
+import { emptyState, fillSharedList, fitWorkspaceLimits, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import { decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
@@ -152,6 +152,28 @@ function trashSharedList(workspace, sharedId, list, at) {
   const next = changeList(workspace, sharedId, () => null);
   const trash = (next.trash ?? []).filter(entry => entry.shared !== sharedId);
   return { ...next, trash: list ? [...trash, { kind: 'list', entity: list, index, categoryId: category.id, deleted: at }] : trash };
+}
+
+// The lists in a workspace's trash that were deleted for everyone while their shared list may still be on the
+// server, by the shared list's ID: each carries the note a taken-back list does until the shared list is deleted.
+function deletingIn(workspace) {
+  const noted = new Map();
+  for (const entry of workspace.trash) {
+    for (const list of entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : []) {
+      if (list.sharing?.hold && !isSharedList(list)) noted.set(list.sharing.id, list.sharing);
+    }
+  }
+  return noted;
+}
+// A workspace whose trash no longer notes that the shared list `sharedId` is still to be deleted.
+function withoutDeleting(workspace, sharedId) {
+  const plain = list => list.sharing?.id === sharedId && !isSharedList(list) ? (({ sharing, ...rest }) => rest)(list) : list;
+  if (!deletingIn(workspace).has(sharedId)) return workspace;
+  return {
+    ...workspace,
+    trash: workspace.trash.map(entry => entry.kind === 'list' ? { ...entry, entity: plain(entry.entity) }
+      : entry.kind === 'category' ? { ...entry, entity: { ...entry.entity, lists: entry.entity.lists.map(plain) } } : entry),
+  };
 }
 
 /**
@@ -588,6 +610,13 @@ export function createSharedLists({
       if (entry.container.status.mode === 'gone' && now() - (entry.tried ?? 0) > RETRY) void gone(id);
     }
     for (const id of [...lists.keys()]) if (!wanted.has(id) && !held.has(id) && !awaited.has(id)) close(id);
+    // A list deleted for everyone that is still on the server is deleted there, by any of its owner's devices.
+    if (finishesSharing && !stopped) {
+      for (const [sharedId, note] of deletingIn(workspace)) {
+        if (note.shared?.owner !== owner || deleting.has(sharedId) || now() - (deleteTried.get(sharedId) ?? -Infinity) < RETRY) continue;
+        finishDeleting(sharedId).catch(() => {});
+      }
+    }
     // Sharing that was interrupted is finished, once, and so is a move between two containers.
     if (!resumed && !stopped) {
       resumed = true;
@@ -1946,9 +1975,31 @@ export function createSharedLists({
     await ask(client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: false }));
   }
 
+  const deleting = new Set();
+  /** When each list deleted for everyone was last tried on the server. @type {Map<string, number>} */
+  const deleteTried = new Map();
+  /**
+   * Deletes from the server a shared list its owner deleted for everyone and holds in their trash, then lets go of
+   * the trash's note that it was still to be deleted. Resolves with whether that is done.
+   */
+  async function finishDeleting(sharedId) {
+    if (deleting.has(sharedId)) return false;
+    deleting.add(sharedId);
+    deleteTried.set(sharedId, now());
+    try {
+      await removeFromServer(sharedId);
+      deleteTried.delete(sharedId);
+      return edit(workspace => withoutDeleting(workspace, sharedId));
+    } finally { deleting.delete(sharedId); }
+  }
+
   /**
    * Deletes a shared list this account owns, for everyone on it. Its owner alone keeps it: the list goes into their
    * trash as a list of their own, as this device holds it, with its pictures copied into their own folder first.
+   * The trash takes the list before the server deletes it, with a note that the shared list is still to be deleted,
+   * so a delete that stops in between, or whose answer is lost, is finished by any of the owner's devices and the
+   * list is never lost. A workspace with no room for the list, even once its trash has made room as for any
+   * deletion, refuses before anything is deleted.
    * Resolves with whether it was kept, which it is not when this device can't read the list.
    */
   async function deleteForEveryone(sharedId) {
@@ -1958,16 +2009,59 @@ export function createSharedLists({
     try {
       const entry = lists.get(sharedId);
       const content = entry?.container.content ?? null;
-      const kept = content ? listOfOwn(sync.workspace, pointer, content).list : null;
-      // The list's folder goes with the list, so the pictures are copied out of it before anything is deleted.
-      if (kept && images?.take) {
-        try { await images.take(kept.tasks, sharedId); } catch (error) { throw sharedListError(error); }
+      if (!content) {
+        // Nothing of a list this device can't read is kept. A pointer left by an answer that was lost goes once
+        // the list is found gone.
+        await removeFromServer(sharedId);
+        if (entry) entry.kept = true;
+        if (!edit(workspace => trashSharedList(workspace, sharedId, null, now()))) throw new SharedListError('not-saved');
+        return false;
       }
-      await removeFromServer(sharedId);
+      const at = now();
+      // The workspace with the list in its trash, carrying the note, or null when it has no room for it.
+      const trashed = workspace => {
+        const current = pointerOf(workspace, sharedId);
+        if (!current) return null;
+        const { list } = listOfOwn(workspace, current, content);
+        const { owner: pinned, signingKey, epoch, handedOver } = current.shared;
+        const noted = { ...list, sharing: { id: sharedId, shared: { owner: pinned, signingKey, epoch, ...(handedOver ? { handedOver } : {}) }, hold: true, at } };
+        const next = stampVersion(trashSharedList(workspace, sharedId, noted, at));
+        try { fitWorkspaceLimits(next, at); } catch { return null; }
+        return next.trash.some(each => each.entity === noted) && validateState(next) ? next : null;
+      };
+      const first = trashed(sync.workspace);
+      if (!first) throw new SharedListError('not-saved');
+      // The list's folder goes with the list, so the pictures are copied out of it before anything is deleted.
+      if (images?.take) {
+        const items = first.trash.find(each => each.entity.sharing?.id === sharedId && each.kind === 'list').entity.tasks;
+        try { await images.take(items, sharedId); } catch (error) { throw sharedListError(error); }
+      }
       // What this device had not sent is in the owner's trash with the rest: no recovery copy is made of it.
       if (entry) entry.kept = true;
-      if (!edit(workspace => trashSharedList(workspace, sharedId, kept, now()))) throw new SharedListError('not-saved');
-      return Boolean(kept);
+      const before = sync.workspace;
+      let next = null;
+      if (!edit(workspace => (next = trashed(workspace)) ?? workspace) || !next) {
+        if (entry) entry.kept = false;
+        throw new SharedListError('not-saved');
+      }
+      const saved = sync.workspace;
+      try {
+        await finishDeleting(sharedId);
+      } catch (error) {
+        // A delete that did not go through, as the server still has the list, changes nothing: the list is put
+        // back on the board, unless the workspace changed meanwhile. Where it can't be told, or the list can't go
+        // back, the note has the delete finished later, also by another of the owner's devices.
+        /** @type {boolean | null} */
+        let stays = null;
+        try { stays = (await fetchHeads()).rows.has(sharedId); } catch { /* Not known. */ }
+        if (stays === false) await finishDeleting(sharedId).catch(() => {});
+        else if (stays && sync.workspace === saved && edit(() => before)) {
+          deleteTried.delete(sharedId);
+          if (entry) entry.kept = false;
+          throw sharedListError(error);
+        }
+      }
+      return true;
     } finally {
       held.delete(sharedId);
       track(sync.workspace);

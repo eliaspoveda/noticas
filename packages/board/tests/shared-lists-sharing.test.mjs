@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryRecordStore, SharedListError, validateState } from '../src/core.js';
+import { memoryRecordStore, serializeBackup, SharedListError, validateState } from '../src/core.js';
+import { MAX_WORKSPACE_BYTES } from '../../core/src/workspace-backup.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage, ok, task } from './shared-lists-devices.mjs';
 
@@ -535,4 +536,117 @@ test('a shared list this device can’t read is deleted for everyone with nothin
   laptop.shared.list(id);
   assert.equal(await laptop.shared.deleteForEveryone(id), false);
   assert.deepEqual([server.tables.noticas_shared_lists, laptop.sync.workspace.trash ?? []], [[], []]);
+});
+
+// The server deletes the list and the answer never arrives.
+const loseDeleteAnswer = (server, id) => {
+  server.failure = call => {
+    if (call.rpc !== 'noticas_delete_shared_list') return null;
+    server.failure = null;
+    server.tables.noticas_shared_lists.splice(server.tables.noticas_shared_lists.findIndex(row => row.id === id), 1);
+    server.tables.noticas_list_members = server.tables.noticas_list_members.filter(row => row.list_id !== id);
+    return { message: 'Failed to fetch' };
+  };
+};
+const deleteNotes = workspace => workspace.trash.filter(entry => entry.kind === 'list' && entry.entity.sharing);
+
+test('a list deleted for everyone whose answer is lost is still in its owner’s Recently deleted, and the delete is finished', async t => {
+  const { server, pat, hers, his, id, add } = await sharedWithSam(t);
+  add(hers, 'salt');
+  loseDeleteAnswer(server, id);
+  assert.equal(await hers.shared.deleteForEveryone(id), true, 'the list is kept, and the rest is finished later');
+  await hers.round();
+  assert.equal(hers.list('Groceries'), undefined);
+  assert.deepEqual(hers.sync.workspace.trash.map(entry => [entry.kind, entry.entity.name, entry.entity.tasks.map(item => item.title)]), [['list', 'Groceries', ['salt', 'milk', 'eggs']]]);
+  assert.ok(validateState(hers.sync.workspace));
+  assert.deepEqual([hers.sync.recoveries(), hers.shared.recoveries()], [[], []]);
+  // Another of her devices finishes the delete it finds noted, and the note goes.
+  const laptop = await device(t, server, pat);
+  for (let count = 0; count < 5 && deleteNotes(laptop.sync.workspace).length; count++) await laptop.round(1);
+  assert.deepEqual(deleteNotes(laptop.sync.workspace), []);
+  await laptop.round();
+  await hers.round();
+  assert.deepEqual(deleteNotes(hers.sync.workspace), []);
+  assert.deepEqual(hers.sync.workspace.trash.map(entry => entry.entity.name), ['Groceries']);
+  await his.round();
+  assert.equal(his.list('Groceries'), undefined);
+});
+
+test('a list deleted for everyone stays where it was when the server still has it after a failed delete', async t => {
+  const { server, hers, his, id } = await sharedWithSam(t);
+  server.failure = call => call.rpc === 'noticas_delete_shared_list' ? { message: 'Failed to fetch' } : null;
+  await rejectsWith(hers.shared.deleteForEveryone(id), 'offline');
+  server.failure = null;
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
+  assert.deepEqual([hers.sync.workspace.trash, hers.sync.recoveries(), hers.notices], [[], [], []]);
+  await hers.round();
+  await his.round();
+  assert.deepEqual([hers.list('Groceries').sharedId, his.titles('Groceries')], [id, ['milk', 'eggs']]);
+  // Tried again, it goes.
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  assert.deepEqual([server.tables.noticas_shared_lists, deleteNotes(hers.sync.workspace)], [[], []]);
+});
+
+test('a list deleted for everyone stays shared until its server copy is gone, and is deleted on the next start if it was not', async t => {
+  const { server, pat, hers, his, id } = await sharedWithSam(t);
+  // The connection drops at the server's delete: whether it went through can't be told, so the list stays in her
+  // trash with a note, and Sam keeps it for now.
+  let down = false;
+  server.failure = call => {
+    down ||= call.rpc === 'noticas_delete_shared_list';
+    return down ? { message: 'Failed to fetch' } : null;
+  };
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  await hers.round();
+  assert.equal(server.tables.noticas_shared_lists.length, 1);
+  assert.equal(deleteNotes(hers.sync.workspace).length, 1);
+  server.failure = null;
+  const again = await device(t, server, pat, { storage: hers.storage, store: hers.store });
+  for (let count = 0; count < 5 && server.tables.noticas_shared_lists.length; count++) await again.round(1);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  await again.round();
+  assert.deepEqual(deleteNotes(again.sync.workspace), []);
+  // Restored, it is a list of her own with nothing of the sharing on it.
+  again.act({ type: 'undo', deletedId: 'groceries' });
+  assert.deepEqual([again.list('Groceries').sharing, again.list('Groceries').sharedId], [undefined, undefined]);
+  await his.round();
+  assert.equal(his.list('Groceries'), undefined);
+});
+
+test('a list deleted for everyone into a full trash makes room in it as any deletion does', async t => {
+  const { server, hers, category, id } = await sharedWithSam(t);
+  const deleted = Date.now() - 1000;
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace,
+    trash: Array.from({ length: 200 }, (_, index) => ({ kind: 'task', entity: task(`old-${index}`), categoryId: category, listId: 'gone', index: 0, deleted: deleted + index })),
+  })));
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+  assert.ok(validateState(hers.sync.workspace));
+  assert.equal(hers.sync.workspace.trash.length, 200);
+  assert.deepEqual([hers.sync.workspace.trash[0].entity.id, hers.sync.workspace.trash.at(-1).entity.name], ['old-1', 'Groceries']);
+});
+
+test('a list is not deleted for everyone when its owner’s workspace has no room for it', async t => {
+  const { server, hers, his, category, id } = await sharedWithSam(t);
+  // The list takes more room in her trash than its pointer does on her board.
+  hers.act({ type: 'task.edit', categoryId: category, listId: 'groceries', taskId: 'milk', title: 'milk', details: 'y'.repeat(5000) });
+  await hers.round();
+  // Her own lists fill her workspace to a few hundred bytes short of its limit.
+  const fill = size => hers.shared.edit(workspace => ({
+    ...workspace,
+    categories: workspace.categories.map(each => each.id !== category ? each : { ...each, lists: [...each.lists.filter(list => list.id !== 'full'), {
+      id: 'full', name: 'Full', tasks: Array.from({ length: Math.ceil(size / 9000) }, (_, index) => task(`full-${index}`, { details: 'x'.repeat(Math.min(9000, size - index * 9000)) })),
+    }] }),
+  }));
+  const used = () => new TextEncoder().encode(serializeBackup(hers.sync.workspace)).byteLength;
+  let size = Math.floor((MAX_WORKSPACE_BYTES - used()) * 0.95);
+  assert.ok(fill(size));
+  for (let count = 0; count < 8; count++) assert.ok(fill(size += Math.floor((MAX_WORKSPACE_BYTES - 40 - used()) * 0.8)));
+  assert.ok(MAX_WORKSPACE_BYTES - used() < 100);
+  await rejectsWith(hers.shared.deleteForEveryone(id), 'not-saved');
+  assert.equal(server.tables.noticas_shared_lists.length, 1, 'nothing is deleted');
+  assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['milk', 'eggs']);
 });

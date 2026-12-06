@@ -278,3 +278,23 @@ test('an upload that was interrupted merges with what another device saved since
     assert.deepEqual(device.conflict.issues.map(issue => issue.field), ['Title']);
   });
 });
+
+test('keeping this device’s copy uploads it as newer than the cloud copy it replaces', async t => {
+  const { key, cloud, open, waitFor, waitForCloud, record } = await setup(t);
+  const start = await cloud.write(exampleWorkspace());
+  const device = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 1, pending: null, sent: null });
+  await waitFor(device, 'synced');
+  const rename = (workspace, title) => transition(workspace, { type: 'task.edit', listId: 'today', taskId: 'draft', title, details: '' });
+  // Other devices save twice while this one holds a change to the same title.
+  assert.ok(device.saveWorkspace(rename(device.workspace, 'Phone title')));
+  await cloud.write(rename(exampleWorkspace(), 'Laptop title'));
+  await cloud.write(rename(exampleWorkspace(), 'Tablet title'));
+  await waitFor(device, 'conflict');
+  assert.equal(device.conflict.older, false);
+  assert.ok(device.resolve('device', device.conflict));
+  await waitForCloud(device);
+  // Anything lower would look, to the devices that saw generation 3, like a server restored from a backup.
+  assert.equal(generationOf(cloud.row), 4);
+  assert.equal(record().generation, 4);
+  assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
+});

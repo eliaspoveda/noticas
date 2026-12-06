@@ -3723,6 +3723,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 :is(.task-image,.image-tile) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none }
 :is(.task-image,.image-tile) img:not([src]) { visibility:hidden }
+/* A picture still on its way waits unseen over its placeholder, then fades in once it can be drawn whole. */
+:is(.task-image,.image-tile) img[data-arriving] { opacity:0 }
+@media(prefers-reduced-motion:no-preference) {
+  :is(.task-image,.image-tile) img[data-arrived] { animation:image-arrive 320ms ease-out }
+}
+@keyframes image-arrive { from { opacity:0 } }
 .task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 .task.completed .task-image img { opacity:.6 }
 .task-image-more {

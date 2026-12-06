@@ -2148,14 +2148,16 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 .account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
 .account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
 .account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:var(--space-2) var(--space-5) var(--space-6) }
+.account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) { padding-inline-start:var(--space-5) }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
     --compact-dialog-width:340px;
     --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
     inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
-    /* One height for every page, so moving between pages never grows or shrinks the panel; longer pages scroll. */
-    height:min(var(--compact-dialog-height),720px); max-height:var(--compact-dialog-height); padding:0;
+    /* One height for every page, the Settings menu's own (see fitAccountPanel), so moving between pages never grows or
+       shrinks the panel; longer pages scroll. */
+    height:min(var(--compact-dialog-height),var(--account-panel-fit,720px),720px); max-height:var(--compact-dialog-height); padding:0;
     border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
@@ -2163,8 +2165,10 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     inset:auto auto var(--account-panel-bottom,12px) var(--account-panel-left,12px);
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,12px) - 12px))
   }
+  /* The popover closes on Escape or a click outside, so Settings shows its title without a close button, its height
+     matching a page's heading with the back button so the title stays put moving between them. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
-    position:absolute; clip-path:inset(50%); padding:0
+    min-height:calc(44px + var(--space-2) + var(--space-1-5)); padding-inline:var(--space-5)
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
@@ -2172,7 +2176,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
     padding-block:var(--space-5)
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="back"]) + .compact-dialog-body:has(>.settings-page) {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading + .compact-dialog-body:has(>.settings-page) {
     padding-top:var(--space-1)
   }
 }
@@ -2207,9 +2211,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
-.account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"])>h2 {
-  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
-}
 .compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:0 }
 .compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
 .compact-dialog-body {

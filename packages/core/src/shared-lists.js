@@ -45,6 +45,8 @@ const MAX_LISTS_PER_CATEGORY = 30;
 const COPY = 'recovery.';
 // How long a list that is gone waits before it is tried again, when there was no room for its recovery copy.
 const RETRY = 30_000;
+// How long a list that is gone is shown as this device has it while the workspace can't say what became of it.
+const SETTLE_WAIT = 2 * 60_000;
 // How old the note on a list that was being shared for an invite must be before another start takes it back:
 // a younger one may be another of the person's devices still at it.
 const ABANDONED = 5 * 60_000;
@@ -480,7 +482,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -670,7 +672,7 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }} */
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }} */
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
@@ -685,7 +687,11 @@ export function createSharedLists({
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
         entry.epoch = rows.get(sharedId)?.epoch;
         const round = context?.round;
-        queueMicrotask(() => { considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round); });
+        queueMicrotask(() => {
+          considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round);
+          // A list found gone that is still on the board, as while the workspace can't be taken in, is tried again.
+          if (lists.get(sharedId) === entry && entry.container.status.mode === 'gone' && now() - (entry.tried ?? 0) > RETRY) void gone(sharedId);
+        });
         return rows;
       },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
@@ -1095,11 +1101,16 @@ export function createSharedLists({
         // Another of the owner's devices deleted the list for everyone or took it back, and what it did with
         // the list is in the workspace it saved. This device looks at the cloud's workspace once more before it
         // lets go of the pointer itself, and shows the list as it has it until then.
-        entry.settling = true;
+        entry.foundGone ??= now();
+        entry.settling = now() - entry.foundGone < SETTLE_WAIT;
         try { await sync.refresh(); } catch { /* Not known: the list stays. */ }
         // Until the workspace is the cloud's, as while the app can't take a newer one in, the list stays on the
-        // board as this device has it, and is tried again: it never leaves the board on the way.
-        if (!sync.inStep) return;
+        // board and is tried again: it never leaves the board on the way. It is shown as this device has it for a
+        // short while, and then as not available, so that nobody goes on editing a list that is gone without a word.
+        if (!sync.inStep) {
+          if (now() - entry.foundGone >= SETTLE_WAIT) entry.settling = false;
+          return;
+        }
         entry.settling = false;
         entry.settled = true;
         if (lists.get(sharedId) !== entry || stopped || entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;

@@ -3478,8 +3478,8 @@ function isListCleared(listId) {
   const list = current()?.lists.find(item => item.id === listId);
   return Boolean(list?.tasks.length) && !list.tasks.some(item => !item.done);
 }
-// The card of the list's open tasks lights up while the last one waits to move. Its completed tasks stay as they are:
-// the celebration is for what was left to do.
+// A band of light crosses the list down to its Completed card, and the card of its open tasks lights up while the
+// last one waits to move: the celebration is for what was left to do.
 function celebrateClearedList(listId) {
   const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
   if (!list) return;
@@ -3488,16 +3488,26 @@ function celebrateClearedList(listId) {
   for (const card of cards) card.classList.remove('cleared-card');
   void list.offsetWidth; // Restart the animation when another list was cleared just before.
   const showing = cards.filter(card => card.offsetHeight > 0);
-  if (!showing.length) return;
+  const completed = list.querySelector('.completed-section-container')?.getBoundingClientRect();
+  if (completed?.height) list.style.setProperty('--cleared-end', `${completed.top - list.getBoundingClientRect().top}px`);
+  else list.style.removeProperty('--cleared-end');
   for (const card of showing) card.classList.add('cleared-card');
   list.classList.add('list-cleared');
-  list.addEventListener('animationend', function done(event) {
-    if (event.animationName !== 'list-cleared-surface' || !event.target.classList.contains('cleared-card')) return;
+  // The card's glow ends last; a list whose open card is already empty, as after a drop into Completed, has only the band.
+  const last = showing.length ? 'list-cleared-surface' : 'list-cleared-sheen';
+  clearedListEnds.get(list)?.abort();
+  const ending = new AbortController();
+  clearedListEnds.set(list, ending);
+  list.addEventListener('animationend', event => {
+    if (event.animationName !== last) return;
+    ending.abort();
     list.classList.remove('list-cleared');
+    list.style.removeProperty('--cleared-end');
     for (const card of showing) card.classList.remove('cleared-card');
-    list.removeEventListener('animationend', done);
-  });
+  }, { signal: ending.signal });
 }
+// Each list's celebration under way, so one that starts again calls off the end of the last.
+const clearedListEnds = new WeakMap();
 
 function trackOverlayHistory() {
   if (android || historyBackPending || activeTaskScreen || !window.history

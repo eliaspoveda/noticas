@@ -526,12 +526,13 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
     /**
      * Keeps a copy of a shared list among this device's recovery copies, as a workspace that holds only that list.
-     * Returns false when the device has no room for it.
+     * `sharedId` names the shared list it was made of, if any. Returns false when the device has no room for it.
      */
-    keepListRecovery(id, name, workspace) {
+    keepListRecovery(id, name, workspace, sharedId) {
       const storageId = `${recoveryPrefix}list.${id}`;
       try {
-        storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), backup: serializeBackup(workspace) }));
+        const from = typeof sharedId === 'string' ? { sharedId } : {};
+        storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), ...from, backup: serializeBackup(workspace) }));
         return true;
       } catch { return false; }
     },

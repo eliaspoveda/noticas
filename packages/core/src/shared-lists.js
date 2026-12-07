@@ -703,7 +703,7 @@ export function createSharedLists({
         // A change that takes away more than the list's trash can hold: the copy from before it is kept first.
         const stays = new Set(change.content?.tasks.map(item => item.id));
         if (change.previous?.tasks.filter(item => !stays.has(item.id)).length > TRASH_LIMIT) {
-          say({ kind: 'emptied', sharedId, name: change.previous.name, kept: keepRecovery(change.previous.name, change.previous) });
+          say({ kind: 'emptied', sharedId, name: change.previous.name, kept: keepRecovery(change.previous.name, change.previous, sharedId) });
         }
         settle(sharedId, change);
         ownReplaced(sharedId, change);
@@ -753,6 +753,17 @@ export function createSharedLists({
       say({ kind: 'gone', sharedId, name: content.name, kept: true, unsent: true });
     }
     await container.remove();
+    if (!own) forgetCopies(sharedId);
+  }
+
+  // A list that was shared with this person has left their board: the copies this device kept of it along the way,
+  // as before a change that took away more than its trash holds, go with it, and so do moves into it still to be
+  // finished, since nothing of a list shared with someone stays with them once they are no longer on it.
+  function forgetCopies(sharedId) {
+    for (const copy of sync.recoveries()) if (copy.sharedId === sharedId) sync.removeRecovery(copy.id);
+    for (const copy of [...copies.values()]) if (copy.sharedId === sharedId) void removeCopy(copy.id);
+    const moves = readMoves().filter(move => move.to === sharedId);
+    if (moves.length) forgetMoves(moves.map(move => move.key));
   }
 
   // Whether the workspace holds as a list of the person's own, on the board or in the trash, the list that the
@@ -940,7 +951,8 @@ export function createSharedLists({
           // The list has left the board. What was on its way there is kept, unless the workspace still has it.
           const own = workspaceIds(sync.workspace, true);
           const lost = move.items.filter(item => !own.has(item.id));
-          if (lost.length) keepRecovery('List', { tasks: lost });
+          // A move this device has let go of meanwhile, as with a list shared with this person that left the board, keeps nothing.
+          if (lost.length && readMoves().some(each => each.key === move.key)) keepRecovery('List', { tasks: lost }, move.to);
           continue;
         }
         const { container } = open(move.to);
@@ -965,8 +977,15 @@ export function createSharedLists({
     tell();
   }
 
-  function keepRecovery(name, content) {
-    try { return sync.keepListRecovery(crypto.randomUUID(), name, listAsWorkspace(name, content)); } catch { return false; }
+  // `sharedId` names the shared list the copy was made of, so that the copy goes with it when the list leaves the
+  // board of someone it was shared with.
+  function keepRecovery(name, content, sharedId) {
+    try { return sync.keepListRecovery(crypto.randomUUID(), name, listAsWorkspace(name, content), sharedId); } catch { return false; }
+  }
+  async function removeCopy(id) {
+    if (!id.startsWith(COPY)) return;
+    await store.remove(id);
+    copies.delete(id);
   }
 
   // A recovery copy of a whole list, which can be as large as the list: when there is no room for it beside the
@@ -1048,7 +1067,7 @@ export function createSharedLists({
       const kept = placed || keepRecovery(name, { tasks: items, kind });
       say({ kind: 'overflow', sharedId, name, placed: Boolean(placed), kept: Boolean(kept), count: items.length });
     }
-    if (lost) say({ kind: 'lost', sharedId, name, kept: keepRecovery(name, lost) });
+    if (lost) say({ kind: 'lost', sharedId, name, kept: keepRecovery(name, lost, sharedId) });
   }
 
   // The list is gone for this account: its owner deleted it, or the account is no longer on it. The copy this
@@ -2629,11 +2648,7 @@ export function createSharedLists({
     edit,
     /** The recovery copies of shared lists that are kept in the record store, shaped like the sync engine's. */
     recoveries: () => [...copies.values()],
-    async removeRecovery(id) {
-      if (!id.startsWith(COPY)) return;
-      await store.remove(id);
-      copies.delete(id);
-    },
+    removeRecovery: removeCopy,
     stop() { stopped = true; },
   };
 }

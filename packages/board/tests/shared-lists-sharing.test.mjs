@@ -722,3 +722,26 @@ test('restoring a recovery copy of the workspace that holds pointers keeps one p
   hers.board = hers.shared.board();
   assert.deepEqual(hers.titles('Groceries'), ['milk', 'eggs']);
 });
+
+test('a copy kept of a shared list on the device of someone it was shared with goes when the list is deleted for everyone', async t => {
+  const many = Array.from({ length: 201 }, (_, index) => task(`item-${index}`));
+  const { server, hers, his, category } = await people(t, { tasks: many });
+  const id = await hers.shared.share('groceries', { email: 'sam@example.com' });
+  await his.shared.accept((await his.shared.invites())[0], his.board.categories[0].id);
+  await his.round();
+  await hers.round();
+  // Pat deletes more than the list's trash can hold in one go, so Sam's device keeps a copy of the list first.
+  const listId = hers.list('Groceries').id;
+  for (const item of many) hers.act({ type: 'task.delete', categoryId: category, listId, taskId: item.id });
+  await hers.round();
+  await his.round();
+  assert.equal(his.sync.recoveries().length + his.shared.recoveries().length, 1);
+  assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept]), [['emptied', true]]);
+
+  // Then she deletes it for everyone: nothing of it stays with Sam, that copy included.
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  await his.round();
+  assert.equal(his.list('Groceries'), undefined);
+  assert.deepEqual([his.sync.recoveries(), his.shared.recoveries()], [[], []]);
+  assert.deepEqual(server.tables.noticas_shared_lists, []);
+});

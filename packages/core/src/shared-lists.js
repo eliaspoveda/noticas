@@ -1263,6 +1263,38 @@ export function createSharedLists({
     };
   }
 
+  // A board's shared lists, each under its own IDs, whatever the board showed its items under.
+  function contentsOf(shownContents) {
+    return new Map([...shownContents].map(([sharedId, content]) => {
+      const back = boardIds.get(sharedId);
+      return [sharedId, back ? renamedContent(content, id => back.get(id) ?? id) : content];
+    }));
+  }
+  /**
+   * This account's role on a list: as its grant says once that has been read, and until then 'viewer' for a
+   * list its pointer notes as shared to view only. Null when nothing says.
+   */
+  const roleOf = sharedId => lists.get(sharedId)?.container.role ?? (pointerOf(sync.workspace, sharedId)?.shared.viewer ? 'viewer' : null);
+  // The first list shared with this account to view only whose name or items a board would change.
+  function changedViewOnly(contents) {
+    for (const [sharedId, content] of contents) {
+      const entry = lists.get(sharedId);
+      if (!entry?.shown || roleOf(sharedId) !== 'viewer') continue;
+      if (!same(stampSharedList(entry.shown, content, now()), entry.shown)) return sharedId;
+    }
+    return null;
+  }
+  /**
+   * Whether a board the app is about to save changes a list that was shared with this account to view only: its
+   * name, its items or what is deleted from it. The server would refuse the save, so the app refuses the change
+   * and says why. The person's own reminders on its tasks are theirs and no change to the list. Returns the
+   * list as the board has it, or null.
+   */
+  function viewOnly(next) {
+    const sharedId = changedViewOnly(contentsOf(splitBoard(next).lists));
+    return sharedId ? next.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId) ?? null : null;
+  }
+
   /**
    * Saves a board the app changed: the workspace's part in the workspace, and each shared list that changed in
    * that list. Returns whether everything was saved on this device.
@@ -1270,10 +1302,10 @@ export function createSharedLists({
   function save(next, preferenceOnly = false) {
     const { workspace: split0, lists: shownContents } = splitBoard(next);
     // Each item of a shared list is saved under the list's own ID, whatever the board showed it under.
-    const contents = new Map([...shownContents].map(([sharedId, content]) => {
-      const back = boardIds.get(sharedId);
-      return [sharedId, back ? renamedContent(content, id => back.get(id) ?? id) : content];
-    }));
+    const contents = contentsOf(shownContents);
+    // Nothing of a board that changes a view-only list is saved: the app asks `viewOnly` first, and this holds
+    // for whatever doesn't.
+    if (changedViewOnly(contents)) return false;
     const parted = !boardIds.size ? split0 : {
       ...split0,
       categories: split0.categories.map(category => !category.lists.some(list => isSharedList(list) && boardIds.has(list.sharedId)) ? category : {
@@ -2683,11 +2715,7 @@ export function createSharedLists({
     /** The container of a shared list on the board. */
     list: sharedId => lists.get(sharedId)?.container ?? null,
     /** This account's role on a list, once its grant has been opened. */
-    /**
-     * This account's role on a list: as its grant says once that has been read, and until then 'viewer' for a
-     * list its pointer notes as shared to view only. Null when nothing says.
-     */
-    role: sharedId => lists.get(sharedId)?.container.role ?? (pointerOf(sync.workspace, sharedId)?.shared.viewer ? 'viewer' : null),
+    role: roleOf, viewOnly,
     /** Keeps a list's container while it has no pointer yet, and lets it go again. */
     hold(sharedId) { held.add(sharedId); return open(sharedId).container; },
     release(sharedId) { held.delete(sharedId); track(sync.workspace); },

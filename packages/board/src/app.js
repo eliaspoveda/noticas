@@ -387,6 +387,14 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   try {
     const previous = state;
     state = transition(state, action);
+    // A list shared with this person to view only is not theirs to change: the server would refuse it. Their
+    // own reminders on its tasks are no change to the list.
+    const locked = shared && previous !== state ? shared.viewOnly(state) : null;
+    if (locked) {
+      state = previous;
+      showActionError(p.sharedViewOnly(locked.name));
+      return false;
+    }
     persist(action.type === 'category.select');
     if (shared && previous !== state && previous.categories.some(category => category.lists.some(isSharedList))) {
       // An item that moved between the person's own lists and a shared one takes its pictures along.

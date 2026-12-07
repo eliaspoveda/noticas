@@ -53,3 +53,56 @@ test('the note goes when a grant says the person can edit, and stays gone when i
   }
   assert.equal(pointer(mergeWorkspace(noted, renamed, noted).workspace, list.id).shared.viewer, true);
 });
+
+// S26: the server refuses a viewer's save, so the device doesn't make one.
+test('a board that changes a view-only list is refused before anything is saved, and the list stays readable', async t => {
+  const { server, list, his } = await sharedWithSam(t, 'viewer');
+  const category = his.board.categories[0].id, groceries = his.list('Groceries').id;
+  const own = his.board.categories[0].lists.find(each => !each.sharedId);
+  his.act({ type: 'task.add', categoryId: category, listId: own.id, id: 'bank', title: 'Call the bank' });
+  await his.round();
+  const before = his.board;
+  const changes = [
+    { type: 'task.add', categoryId: category, listId: groceries, id: 'butter', title: 'Butter' },
+    { type: 'task.toggle', categoryId: category, listId: groceries, taskId: 'milk' },
+    { type: 'task.delete', categoryId: category, listId: groceries, taskId: 'milk' },
+    { type: 'list.rename', categoryId: category, listId: groceries, name: 'Food' },
+    // Into the list, and out of it.
+    { type: 'task.move', categoryId: category, listId: own.id, taskId: 'bank', toCategoryId: category, toListId: groceries, index: 0 },
+    { type: 'task.move', categoryId: category, listId: groceries, taskId: 'milk', toCategoryId: category, toListId: own.id, index: 0 },
+  ];
+  const { transition } = await import('../src/core.js');
+  for (const change of changes) {
+    const next = transition(before, { now: Date.now(), ...change });
+    assert.notEqual(next, before, change.type);
+    assert.equal(his.shared.viewOnly(next)?.sharedId, list.id, change.type);
+    assert.equal(his.shared.save(next), false, `${change.type} is not saved`);
+  }
+  await his.round();
+  assert.equal(server.calls.some(call => call.rpc === 'noticas_save_shared_list'), false, 'nothing went to the server');
+  his.board = his.shared.board();
+  assert.deepEqual([his.titles('Groceries'), his.list('Groceries').unavailable, his.titles(own.name)], [['milk'], undefined, ['Call the bank']]);
+  assert.equal(his.shared.list(list.id).status.mode, 'synced');
+
+  // His own reminder on a task of the list is his, and so is where the list sits and everything in his own lists.
+  for (const change of [
+    { type: 'task.reminder', categoryId: category, listId: groceries, taskId: 'milk', reminder: { date: '2031-05-06', time: '07:30' } },
+    { type: 'task.add', categoryId: category, listId: own.id, id: 'plants', title: 'Water the plants' },
+  ]) {
+    assert.equal(his.shared.viewOnly(transition(his.board, { now: Date.now(), ...change })), null, change.type);
+    his.act(change);
+  }
+  await his.round();
+  assert.deepEqual(his.list('Groceries').tasks[0].reminder, { date: '2031-05-06', time: '07:30' });
+});
+
+test('a list the person can edit is never taken for view only', async t => {
+  const { his } = await sharedWithSam(t, 'editor');
+  const category = his.board.categories[0].id;
+  const { transition } = await import('../src/core.js');
+  const change = { type: 'task.add', categoryId: category, listId: his.list('Groceries').id, id: 'butter', title: 'Butter' };
+  assert.equal(his.shared.viewOnly(transition(his.board, { now: Date.now(), ...change })), null);
+  his.act(change);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['Butter', 'milk']);
+});

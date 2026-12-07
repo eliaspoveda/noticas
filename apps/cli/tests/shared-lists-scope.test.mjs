@@ -428,3 +428,28 @@ test('the help and the switch say what asking at a terminal keeps out, and what 
   assert.match(refused.err, /Shared lists are turned on by running `noticas scope shared on` at a terminal, where it asks you first\./);
   assert.equal(/Only you can/.test(refused.err), false, 'it doesn’t promise more than it does');
 });
+
+// S24: the trash holds every shared list's deletions too, and anyone on a list may have made them.
+test('restore without an ID never brings back what was deleted from a shared list, which may be someone else’s deletion', async t => {
+  const { theirs, cli } = await sharedWithSam(t);
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const shown = (await cli.run('show')).json;
+  const own = shown.categories[0].lists.find(each => !each.shared);
+  const added = (await cli.run('task', 'add', own.id, 'Call the bank')).json;
+  assert.equal((await cli.run('task', 'delete', added.id)).code, 0);
+  // Pat deletes eggs from the shared list, after that.
+  theirs.act({ type: 'task.delete', categoryId: theirs.board.categories[0].id, listId: theirs.list('Groceries').id, taskId: 'eggs' });
+  await theirs.round();
+  const trash = (await cli.run('trash')).json;
+  assert.deepEqual(trash.map(entry => [entry.name, Boolean(entry.fromSharedList)]), [['eggs', true], ['Call the bank', false]]);
+  const refused = await cli.run('restore');
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /The latest deletion is from a shared list, where someone else may have deleted it\. To restore it, give its ID: `noticas restore [0-9a-z-]+`\./);
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries'), ['milk'], 'her deletion stands');
+  // By its ID it comes back, and then the newest deletion is his own.
+  assert.equal((await cli.run('restore', trash[0].id)).code, 0);
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs']);
+  assert.deepEqual((await cli.run('restore')).json.restored, trash[1].id);
+});

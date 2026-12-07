@@ -417,6 +417,7 @@ export const copy = {
   qrCheckWaiting: 'Waiting for you to confirm on the other device…',
   qrNotAnswered: 'The other device didn’t confirm this sign-in. Try again.',
   qrNoReply: 'Couldn’t reach the other device. Check that it still shows its code and try again.',
+  qrTooMany: 'Too many sign-ins were started on this account in a short time. Try again in a few minutes.',
   qrSignInAsBody: 'Continue only if this is your account. What you add on this device will be saved to it.',
   qrOfferUsed: 'This code was already used or has expired. Scan the new code on the other device.',
   qrScanNeedsSignedIn: 'That code is from a device that isn’t signed in. Scan the code on a device where you’re signed in, under Settings, Account, Sign in on another device.',

@@ -226,3 +226,74 @@ test('scanners ignore codes that are not Noticas sign-in codes, and know an olde
   assert.deepEqual(readQrSignInCode(`noticas-sign-in-v1.${'A'.repeat(22)}.${'A'.repeat(87)}`), { kind: 'old' });
   assert.deepEqual(readQrSignInCode(`noticas-sign-in-offer-v1.${'A'.repeat(22)}.${'A'.repeat(43)}`), { kind: 'old' });
 });
+
+// R20: the server lets an account have five sign-ins going at once, and each code shown used to take one for three
+// minutes, so opening the screen a few times ran out of them.
+test('opening “Sign in on another device” again shows the code it already has instead of offering another', async () => {
+  const { shownQrOffers, spendQrOffers } = await import('../src/qr-sign-in-offers.js');
+  const { QR_SIGN_IN_LIFETIME_MS } = await import('../src/core.js');
+  spendQrOffers();
+  const offered = [];
+  // The server's rule: at most five rows for an account, each kept three minutes.
+  const account = id => ({ id, async offerQrSignIn(offerId) {
+    if (offered.filter(row => row.account === id && row.until > now).length >= 5) throw Object.assign(new Error('Too many sign-ins at once'), { code: '54000' });
+    offered.push({ account: id, id: offerId, until: now + 3 * 60 * 1000 });
+  } });
+  const owner = account('owner');
+  let now = 1_800_000_000_000;
+
+  // Opened eight times within a few seconds: one offer, the same code every time.
+  const first = await shownQrOffers(owner, { now });
+  assert.equal(first.made, true);
+  for (let opened = 1; opened < 8; opened++) {
+    now += 1000;
+    const again = await shownQrOffers(owner, { now });
+    assert.equal(again.made, false);
+    assert.equal(again.offers[0].code, first.offers[0].code);
+  }
+  assert.equal(offered.length, 1);
+
+  // The code still changes when it runs out, and the one before it is watched for a minute more.
+  now = first.offers[0].expires;
+  const second = await shownQrOffers(owner, { now });
+  assert.equal(second.made, true);
+  assert.deepEqual(second.offers.map(offer => offer.id), [second.offers[0].id, first.offers[0].id]);
+  assert.equal(second.offers[0].expires, now + QR_SIGN_IN_LIFETIME_MS);
+  now += 61 * 1000;
+  assert.deepEqual((await shownQrOffers(owner, { now })).offers.map(offer => offer.id), [second.offers[0].id]);
+
+  // A code that took a key is not shown again, and another account on this device never sees this one's codes.
+  spendQrOffers();
+  const third = await shownQrOffers(owner, { now });
+  assert.equal(third.made, true);
+  assert.notEqual(third.offers[0].id, second.offers[0].id);
+  const other = await shownQrOffers(account('other'), { now });
+  assert.equal(other.made, true);
+  assert.deepEqual(other.offers.length, 1);
+  assert.equal(offered.filter(row => row.account === 'owner').length, 3);
+
+  // An offer the server refuses is not kept, so no code shows that leads nowhere.
+  spendQrOffers();
+  const refusing = { id: 'owner', offerQrSignIn: async () => { throw new Error('offline'); } };
+  await assert.rejects(shownQrOffers(refusing, { now }));
+  const after = await shownQrOffers(owner, { now });
+  assert.equal(after.made, true);
+});
+
+test('too many sign-ins at once is said as that, not as a lost connection', async () => {
+  const { qrFailure } = await import('../src/qr-sign-in-answer.js');
+  const tooMany = Object.assign(new Error('Too many sign-ins at once'), { code: '54000' });
+  assert.equal(qrFailure(tooMany, copy.showSignInFailed), copy.qrTooMany);
+  assert.equal(qrFailure(tooMany, copy.qrNoReply), copy.qrTooMany);
+  assert.doesNotMatch(copy.qrTooMany, /connection/i);
+  // Anything else keeps the words of the place it happened, and being offline is said first.
+  assert.equal(qrFailure(new Error('fetch failed'), copy.showSignInFailed), copy.showSignInFailed);
+  assert.equal(qrFailure(undefined, copy.qrNoReply), copy.qrNoReply);
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  try { assert.equal(qrFailure(new Error('fetch failed'), copy.qrNoReply), copy.qrSignInOffline); }
+  finally {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
+    else delete globalThis.navigator;
+  }
+});

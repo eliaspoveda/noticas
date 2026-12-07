@@ -1,7 +1,7 @@
-import {
-  acceptQrSignInHello, finishQrSignInHello, newQrSignInOffer, QR_SIGN_IN_LIFETIME_MS, readQrSignInCode, sayQrSignInHello,
-} from './core.js';
+import { acceptQrSignInHello, finishQrSignInHello, readQrSignInCode, sayQrSignInHello } from './core.js';
 import { canScan, scanFirst, startQrCamera } from './qr-camera.js';
+import { qrFailure } from './qr-sign-in-answer.js';
+import { shownQrOffers, spendQrOffers } from './qr-sign-in-offers.js';
 import { qrCodeSVG } from './qr-sign-in-page.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { icon } from './icons.js';
@@ -88,8 +88,8 @@ export function showSignInOtherDevice({ dialog, account, open, done }) {
         await wait(1000);
       }
       if (live(current)) failed(t.qrNoReply, scan);
-    } catch {
-      if (live(current)) failed(navigator.onLine ? t.qrNoReply : t.qrSignInOffline, scan);
+    } catch (error) {
+      if (live(current)) failed(qrFailure(error, t.qrNoReply), scan);
     }
   }
 
@@ -120,7 +120,9 @@ export function showSignInOtherDevice({ dialog, account, open, done }) {
     const status = /** @type {HTMLElement} */ (root.querySelector('[role="status"]'));
     const alert = /** @type {HTMLElement} */ (root.querySelector('[role="alert"]'));
     /** @type {(import('./core.js').ShownQrSignIn & { expires: number })[]} */
-    let offers = [];
+    let offers;
+    // The ID of the offer whose code is on screen, and whether the offers to show could be had this time round.
+    let drawn = null, have = false;
     while (live(current)) {
       if (document.hidden) {
         status.textContent = t.qrSignInPaused;
@@ -128,13 +130,16 @@ export function showSignInOtherDevice({ dialog, account, open, done }) {
         continue;
       }
       try {
-        if (!offers.length || Date.now() >= offers[0].expires) {
-          const offer = { ...await newQrSignInOffer(), expires: Date.now() + QR_SIGN_IN_LIFETIME_MS };
-          await account.offerQrSignIn(offer.id);
-          const svg = await qrCodeSVG(offer.code, t.qrSignInImage);
+        // The code this device already shows is shown again when the screen is reopened; a new one is offered only
+        // once that one has run out or been used.
+        have = false;
+        ({ offers } = await shownQrOffers(account));
+        have = true;
+        if (!live(current)) return;
+        if (drawn !== offers[0].id) {
+          const svg = await qrCodeSVG(offers[0].code, t.qrSignInImage);
           if (!live(current)) return;
-          // An offer lasts a minute past its code, for a scan made just before the code changed.
-          offers = [offer, ...offers.filter(old => old.expires + 60 * 1000 > Date.now())].slice(0, 2);
+          drawn = offers[0].id;
           box.innerHTML = svg;
           box.removeAttribute('aria-busy');
           status.textContent = t.qrSignInWaiting;
@@ -145,22 +150,24 @@ export function showSignInOtherDevice({ dialog, account, open, done }) {
           if (!live(current)) return;
           if (!sealed) continue;
           // An offer takes one key, so whatever came this code is spent and a new one shows unless it leads on.
-          offers = [];
+          spendQrOffers();
           const accepted = await acceptQrSignInHello(offer, sealed).catch(() => null);
           if (!accepted || !await account.revealQrSignIn(offer.id, accepted.reveal)) break;
           if (!live(current)) return;
           confirm(accepted.exchange, showCode);
           return;
         }
-      } catch {
+        alert.textContent = '';
+      } catch (error) {
         if (!live(current)) return;
         // Without an offer saved, a code would lead nowhere, so none shows until one is.
-        if (!offers.length) {
+        if (!have) {
+          drawn = null;
           box.replaceChildren();
           box.setAttribute('aria-busy', 'true');
           status.textContent = '';
         }
-        alert.textContent = navigator.onLine ? t.showSignInFailed : t.qrSignInOffline;
+        alert.textContent = qrFailure(error, t.showSignInFailed);
       }
       await wait(POLL_MS);
     }

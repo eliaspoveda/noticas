@@ -79,6 +79,8 @@ test('deleting from Settings signs in again with the derived credential in a sep
   assert.equal(result.client, login);
   assert.deepEqual(result.user, { id: owner });
   assert.equal(result.wrappingKey, 'wrap:owner@noticas.test');
+  // A password change sends this along as the current password.
+  assert.equal(result.credential, 'derived:owner@noticas.test:correct horse battery');
   assert.deepEqual(calls.signIn, { email: 'owner@noticas.test', password: 'derived:owner@noticas.test:correct horse battery' });
   assert.equal(calls.signedOut, false);
 });
@@ -153,4 +155,15 @@ test('the sign-out screen warns when changes or pictures on this device have not
   for (const state of [{ pendingChanges: true, waitingImages: 0 }, { pendingChanges: false, waitingImages: 2 }]) {
     assert.deepEqual(signOutPrompt(state), { unsynced: true, detail: copy.signOutUnsynced, confirm: copy.signOutAnyway });
   }
+});
+
+test('every password the open session saves is sent with the current one', async () => {
+  // Auth can be set to refuse a new password that comes without the current one. A new password and a new address
+  // both save new sign-in details, since the details are made from the address.
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/auth.js', import.meta.url), 'utf8');
+  const saves = [...source.matchAll(/client\.auth\.updateUser\(([\s\S]*?)\);/g)].map(match => match[1]);
+  const credentials = saves.filter(save => /credentials|changeAccountCredentials/.test(save));
+  assert.equal(credentials.length, 3);
+  for (const save of credentials) assert.match(save, /current_password: \w/);
 });

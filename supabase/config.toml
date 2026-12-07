@@ -19,10 +19,14 @@ minimum_password_length = 8
 
 [auth.email]
 enable_confirmations = true
-otp_length = 6
+# Eight digits: the limit on wrong tries counts per network address, so six could be guessed from many addresses.
+otp_length = 8
 otp_expiry = 600
 # Changing the email needs a code from both the current and the new address.
 double_confirm_changes = true
+# A password change needs the current password, unless the session came from an emailed code, which is how a
+# forgotten password is reset and how a new account gets its first one.
+require_current_password = true
 
 [auth.email.template.confirmation]
 subject = "Verify your email for Noticas"

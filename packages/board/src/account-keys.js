@@ -119,8 +119,43 @@ export async function changeAccountCredentials(email, password, key, user) {
   return (await accountCredentials(email, password, key, keyPair)).credentials;
 }
 
-async function accountCredentials(email, password, key, keyPair = {}) {
-  const { credential, wrappingKey } = await deriveAccountKeys(email, password);
+/**
+ * What the device that just proved an address by its code saves, so the account is its own: a password, a workspace
+ * key under it and a key pair. `credentials` is null when the account already opens with this password, as it does
+ * when nobody else signed up with the address first and the server kept what this sign-up sent.
+ *
+ * Otherwise whatever an earlier sign-up left is replaced, and the name and the signing pair it could have left
+ * are taken away. `trusted` is the workspace key this device already holds for the account, if any; an account
+ * that has one is an older account of the person's, so its key and key pairs stay.
+ * @param {string} email the address that was proved
+ * @param {string} password
+ * @param {any} user the account as the server has it now, not as the answer to the code showed it
+ * @param {CryptoKey | null} [trusted]
+ */
+export async function claimAccountCredentials(email, password, user, trusted = null) {
+  const derived = await deriveAccountKeys(email, password);
+  if (hasPasswordKey(user) && await unlockPasswordKey(user, derived.wrappingKey, email).then(Boolean, () => false)) {
+    return { credentials: null, wrappingKey: derived.wrappingKey };
+  }
+  if (trusted) {
+    const keyPair = accountPublicKey(user) ? {} : await newKeyPairFields(trusted);
+    return accountCredentials(email, password, trusted, keyPair, derived);
+  }
+  const key = await newWorkspaceKey();
+  const { credentials, wrappingKey } = await accountCredentials(email, password, key, await newKeyPairFields(key), derived);
+  // Auth merges what it is sent into what the account holds, and null removes a field.
+  const data = { [signingPublicKeyField]: null, [signingPrivateKeyField]: null, [nameField]: null, ...credentials.data };
+  return { credentials: { ...credentials, data }, wrappingKey };
+}
+
+/** Whether the account, as the server shows it, holds the password envelope these credentials carry. */
+export function holdsCredentials(user, credentials) {
+  return hasPasswordKey(user) && user.user_metadata[passwordEnvelopeField] === credentials.data?.[passwordEnvelopeField];
+}
+
+/** @param {{ credential: string, wrappingKey: CryptoKey } | null} [derived] the keys from this email and password, when already worked out */
+async function accountCredentials(email, password, key, keyPair = {}, derived = null) {
+  const { credential, wrappingKey } = derived ?? await deriveAccountKeys(email, password);
   // Auth updates the password and its encrypted envelope in the same transaction.
   const data = key ? {
     [passwordEnvelopeField]: await sealWorkspaceKey(key, wrappingKey, passwordContext(email)),

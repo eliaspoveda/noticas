@@ -29,6 +29,14 @@ Deno.serve(async request => {
     return Response.json({ error: 'Sign in required' }, { status: 401, headers });
   }
 
+  // A session opened with this token looks like a sign-in by an emailed code, which is enough to delete the account.
+  // The token's time is recorded first, so deleting can leave such a sign-in out; without the record, no token.
+  const { error: noteError } = await admin.rpc('noticas_note_sign_in_token', { p_user_id: user.id });
+  if (noteError) {
+    console.error('Sign-in token record failed', noteError.code);
+    return Response.json({ error: 'Could not create a sign-in' }, { status: 500, headers });
+  }
+
   const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: user.email });
   const hashedToken = data?.properties?.hashed_token;
   if (error || !hashedToken || data.user?.id !== user.id) {

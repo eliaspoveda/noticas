@@ -1,18 +1,18 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
-import { fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
+import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
-  changeAccountCredentials, hasPasswordKey, newAccountCredentials,
+  changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
   openRecoveryCode,
 } from './account-keys.js';
+import { claimAccount } from './sign-up-claim.js';
 
 const emailField = email => `
   <label class="field-label" for="auth-email">${t.email}</label>
   <input id="auth-email" name="email" type="email" autocomplete="username" value="${e(email)}" required>`;
 const codeField = `
   <label class="field-label" for="auth-code">${t.emailCode}</label>
-  <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
-    pattern="[0-9]{6}" maxlength="6" required>`;
+  <input id="auth-code" name="code" ${emailCodeAttributes}>`;
 
 // An email code screen survives a reload, such as Android closing the app while someone checks their
 // email. Only the address and the kind of code are kept, never the password, and only while the code is valid.
@@ -182,7 +182,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         const password = fields.password.value;
         const mismatch = passwordMismatch(fields);
         if (mismatch) return mismatch;
-        const { credentials, wrappingKey } = await newAccountCredentials(address, password);
+        const { credentials } = await newAccountCredentials(address, password);
         if (!isCurrent()) return;
         const error = await request(async auth => {
           const result = await auth.signUp({
@@ -195,7 +195,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           return result.error;
         });
         if (error && !['user_already_exists', 'email_exists'].includes(error.code)) return errorMessage(error);
-        if (isCurrent()) verifyEmail(address, wrappingKey);
+        if (isCurrent()) verifyEmail(address, password);
       },
     });
   }
@@ -215,13 +215,55 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     });
   }
 
-  // With the wrapping key from the password just entered, a verified account opens right away.
-  // It stays in memory only while this form is open; otherwise the person signs in after verifying.
-  function verifyEmail(email, wrappingKey) {
-    enterCode(email, 'signup', wrappingKey);
+  // Whoever enters the code owns the account, so their password and keys are saved once it is accepted, replacing
+  // what an earlier sign-up with the same address may have left. The password just entered stays in memory only
+  // while this form is open; without it the person is asked to choose one after the code.
+  function verifyEmail(email, password) {
+    enterCode(email, 'signup', password);
   }
 
-  function enterCode(email, type, wrappingKey, { resumed = false } = {}) {
+  // Saves the person's password and keys on the account their code just proved, then opens it on this device.
+  async function finishSignUp(client, session, email, password, isCurrent, trusted = null) {
+    const { user, wrappingKey } = await claimAccount(client.auth, { email, password, trusted });
+    if (!isCurrent()) return { saved: false };
+    return openSession({ ...session, user }, wrappingKey, isCurrent);
+  }
+
+  // The address is proved and this device holds the only session, but the account has no password yet: the
+  // password wasn't in memory any more, saving it failed, or the account was left like this earlier.
+  function firstPassword(client, session, email, { error = '', trusted = null } = {}) {
+    const { auth } = client;
+    let finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      void discardSession(auth);
+    }
+    const form = render({ title: t.choosePassword, description: t.choosePasswordIntro,
+      fields: `<input type="email" name="email" autocomplete="username" value="${e(email)}" hidden readonly>`
+        + newPasswordFields({ id: 'auth-password' }),
+      submit: t.createAccount, email, back: finish,
+      async action(fields, isCurrent) {
+        const mismatch = passwordMismatch(fields);
+        if (mismatch) return mismatch;
+        let result;
+        try { result = await finishSignUp(client, session, email, fields.password.value, isCurrent, trusted); }
+        catch (failure) { return errorMessage(failure, t.signUpUnfinished); }
+        if (result.saved) {
+          // The saved session now belongs to this device.
+          finished = true;
+          await auth.dispose();
+          return;
+        }
+        // The password is saved, so signing in works even though the account couldn't open here.
+        if (isCurrent()) showSignIn({ email, notice: t.emailVerified });
+        finish();
+      },
+    });
+    form.querySelector('[role="alert"]').textContent = error;
+  }
+
+  function enterCode(email, type, password, { resumed = false } = {}) {
     const recovering = type === 'recovery';
     // A resumed screen keeps the time its code was sent, so it still expires when the code does.
     if (!resumed) rememberPendingCode(email, type);
@@ -244,25 +286,38 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         let keepSession = false;
         let saved = false;
         try {
-          const { data, error } = await auth.verifyOtp({ email, token: fields.code.value, type });
+          const { data, error } = await auth.verifyOtp({ email, token: fields.code.value.trim(), type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
           // The code is used up either way, so a reload can't return to this screen.
           forgetPendingCode();
           if (!isCurrent()) return;
           if (recovering) {
-            if (!hasPasswordKey(data.user)) return t.accountNotesLocked;
-            const trusted = await trustedDeviceKey(data.user.id).catch(() => null);
+            // Read from the server: the answer to the code can show the account as it was before the code.
+            const { data: read, error: readError } = await auth.getUser();
+            if (readError || !read?.user) return errorMessage(readError);
+            const { user } = read;
+            const trusted = await trustedDeviceKey(user.id).catch(() => null);
             if (!isCurrent()) return;
-            choosePassword(client, data.user, trusted);
+            // An account without a password envelope never finished signing up, so it gets its first password.
+            if (hasPasswordKey(user)) choosePassword(client, user, trusted);
+            else firstPassword(client, data.session, email, { trusted });
             keepSession = true;
             return;
           }
-          // The code is used up, so if the account can't open here, signing in still works.
-          if (wrappingKey) {
-            try { saved = (await openSession(data.session, wrappingKey, isCurrent)).saved; }
-            catch { /* Fall back to signing in. */ }
+          let failure = '';
+          // A password typed into the sign-in form may be shorter than a new account's has to be.
+          if (password && [...password].length >= minimumPasswordLength) {
+            try {
+              const result = await finishSignUp(client, data.session, email, password, isCurrent);
+              saved = result.saved;
+              // The password is saved, so signing in works even though the account couldn't open here.
+              if (!saved && isCurrent()) showSignIn({ email, notice: t.emailVerified });
+              return;
+            } catch (problem) { failure = errorMessage(problem, t.signUpUnfinished); }
           }
-          if (!saved && isCurrent()) showSignIn({ email, notice: t.emailVerified });
+          if (!isCurrent()) return;
+          firstPassword(client, data.session, email, { error: failure });
+          keepSession = true;
         } finally {
           // A saved session now belongs to this device.
           if (saved) await auth.dispose();
@@ -337,7 +392,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     };
   }
 
-  // Reopens the code screen saved before a reload. Without the password, a verified sign-up then signs in.
+  // Reopens the code screen saved before a reload. Without the password, a verified sign-up then chooses one.
   function resumeCode({ email, type }) {
     enterCode(email, type, undefined, { resumed: true });
   }

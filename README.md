@@ -110,7 +110,7 @@ apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remot
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, six-digit codes that expire in ten minutes, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
+Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
 
 ### Signing in by QR code
 

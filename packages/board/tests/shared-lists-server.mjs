@@ -9,6 +9,19 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const refusal = (code, message, status) => ({ code, message, ...(status ? { status } : {}) });
 const NOT_ALLOWED = refusal('42501', 'Not allowed to change this list');
+/**
+ * The mailbox an address reaches, as noticas_invite_mailbox works it out: without a +tag, and at Gmail without
+ * dots. The invite-email limits and the stop list count by it.
+ */
+export function inviteMailbox(email) {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf('@');
+  if (at < 1) return address;
+  const gmail = ['gmail.com', 'googlemail.com'].includes(address.slice(at + 1));
+  let local = address.slice(0, at).split('+')[0];
+  if (gmail) local = local.replaceAll('.', '');
+  return local ? `${local}@${gmail ? 'gmail.com' : address.slice(at + 1)}` : address;
+}
 
 export function sharedListsServer({ now = Date.now } = {}) {
   /** @type {Map<string, any>} */
@@ -28,7 +41,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
      */
-    mail: { sent: [], stopped: new Set(), notices: [], down: false },
+    mail: {
+      sent: [], stopped: new Set(), notices: [], down: false,
+      /** What the stop link of an email to `email` does. */
+      stop(email) { server.mail.stopped.add(inviteMailbox(email)); },
+    },
     /** When each owner last had someone told they were asked to take a list over, by `owner:person`. */
     askedTold: new Map(),
   };
@@ -512,10 +529,17 @@ export function sharedListsServer({ now = Date.now } = {}) {
         const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email
           && row.invited_by === caller && row.expires_at > now() && !row.accepted_by && !row.emailed_at);
         if (!invite || [...users.values()].some(user => user.email === body.email)) return { data: { sent: false }, error: null };
+        // The invite_email_mailbox migration: the limits and the stop list count the mailbox the address reaches.
+        const box = inviteMailbox(body.email);
+        const recent = server.mail.sent.some(mail => mail.box === box && mail.sender === caller && mail.at > now() - 3 * DAY);
+        if (server.mail.stopped.has(box) || server.mail.stopped.has(body.email) || recent) {
+          invite.emailed_at = now();
+          return { data: { sent: false }, error: null };
+        }
+        // Too many today from everyone together: the invite stays as it is, and a later try may send.
+        if (server.mail.sent.filter(mail => mail.box === box && mail.at > now() - DAY).length >= 3) return { data: { sent: false }, error: null };
         invite.emailed_at = now();
-        const recent = server.mail.sent.some(mail => mail.to === body.email && mail.sender === caller && mail.at > now() - 3 * DAY);
-        if (server.mail.stopped.has(body.email) || recent) return { data: { sent: false }, error: null };
-        server.mail.sent.push({ to: body.email, from: emailOf(caller), sender: caller, at: now(), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
+        server.mail.sent.push({ to: body.email, box, from: emailOf(caller), sender: caller, at: now(), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
         return { data: { sent: true }, error: null };
       },
     },
@@ -545,6 +569,19 @@ export function sharedListsServer({ now = Date.now } = {}) {
         signingKey: await openSigningPrivateKey(workspaceKey, signature.publicKey, signature.privateKey),
       },
     };
+  };
+
+  /**
+   * Deletes an account as far as these tests need it: the lists it owns and its invites go with it, and the
+   * emails it sent stay counted against their mailboxes, with no sender.
+   */
+  server.deleteAccount = id => {
+    const owned = new Set(tables.noticas_shared_lists.filter(row => row.owner_id === id).map(row => row.id));
+    tables.noticas_shared_lists = tables.noticas_shared_lists.filter(row => !owned.has(row.id));
+    tables.noticas_list_members = tables.noticas_list_members.filter(row => !owned.has(row.list_id) && row.user_id !== id);
+    tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !owned.has(row.list_id) && row.invited_by !== id);
+    for (const mail of server.mail.sent) if (mail.sender === id) mail.sender = null;
+    users.delete(id);
   };
 
   return server;

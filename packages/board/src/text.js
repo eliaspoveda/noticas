@@ -546,6 +546,7 @@ export const phrases = {
   sharedOwned: (list, from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
   invitedTakeOver: (from, list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
   takenOver: list => `“${list}” is yours now.`,
+  takeOverBlocked: (list, reason) => `You said yes to taking over “${list}”, but ${reason === 'no-room' ? 'you don’t have room for the pictures in it' : 'you have reached the limit of 20 shared lists'}. Make room, and it becomes yours while the request lasts.`,
   accountDeleteOwned: n => n === 1 ? 'The list you share with others will be deleted for everyone on it, unless someone takes it over first. Ask below, and come back once they have said yes.'
     : `The ${n} lists you share with others will be deleted for everyone on them, except those someone takes over first. Ask below, and come back once they have said yes.`,
   accountDeleteJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you. Everyone else on it keeps it.'

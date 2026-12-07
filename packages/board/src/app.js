@@ -5160,7 +5160,9 @@ function sharedListNotice(notice) {
     // Someone this person asked to take over a list of theirs said yes, said no, or didn't answer in time.
     : notice.kind === 'taken' ? p.sharedTaken(notice.name, notice.to, notice.kept)
     : notice.kind === 'handover-declined' ? p.handoverDeclined(notice.name, notice.to)
-    : notice.kind === 'handover-expired' ? p.handoverExpired(notice.name, notice.to) : '';
+    : notice.kind === 'handover-expired' ? p.handoverExpired(notice.name, notice.to)
+    // This person said yes to taking over a list, and it doesn't fit their limits now.
+    : notice.kind === 'take-over-blocked' ? p.takeOverBlocked(notice.name, notice.reason) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
   toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });

@@ -499,6 +499,9 @@ export function createSharedLists({
   const toldEnded = new Set();
   /** When each request was last renewed here. */
   const renewed = new Map();
+  /** When this device last sent again a yes that waits, and the limits it was stopped by and told about. */
+  const yesTried = new Map();
+  const toldBlocked = new Set();
   /** When this device last tried to take back each request it took for ended. */
   const endTried = new Map();
   /** Lists whose pointer is on its way in a workspace that is being merged. */
@@ -2140,11 +2143,12 @@ export function createSharedLists({
   // 'waiting' when the owner's device has to sign it again.
   async function sayYes(sharedId, row) {
     await checkRequest(sharedId, row);
-    answered.set(sharedId, row.signature);
     taking.add(sharedId);
     let result;
     try {
       result = await ask(client.rpc('noticas_answer_list_handover', { p_list_id: sharedId, p_accept: true, p_signature: row.signature, p_payload: row.payload }));
+      // Only a yes the server took counts as given: one that didn't reach it, or didn't fit, is given again.
+      answered.set(sharedId, row.signature);
     } finally {
       if (result !== 'taken') taking.delete(sharedId);
     }
@@ -2155,8 +2159,10 @@ export function createSharedLists({
   /**
    * After each look at the server, for a list with a request to take it over. On the owner's devices, a request
    * that was declined or ran out is taken back, and told about once the server has agreed that it ended, and one
-   * the list has moved on from is signed again. On the devices of the person asked, a yes they gave that is waiting for a newer handover is
-   * sent again once the owner's device has signed one, after this device has checked it.
+   * the list has moved on from is signed again. On the devices of the person asked, a yes they gave that is
+   * waiting for a newer handover is sent again once the owner's device has signed one, after this device has
+   * checked it, and again a minute later when it didn't go through. One their limits stop is told about once,
+   * and goes through by itself once they have made room, while the request lasts.
    */
   function considerHandover(sharedId, round) {
     if (!rotates || stopped || held.has(sharedId) || !lists.has(sharedId)) return;
@@ -2183,8 +2189,17 @@ export function createSharedLists({
           renewed.set(sharedId, now());
           await renew(sharedId, row);
         }
-      } else if (row.to_user === owner && row.accepted_at && open && answered.get(sharedId) !== row.signature) {
-        await sayYes(sharedId, row);
+      } else if (row.to_user === owner && row.accepted_at && open && answered.get(sharedId) !== row.signature
+        && now() - (yesTried.get(sharedId) ?? -Infinity) >= RENEW_AGAIN) {
+        yesTried.set(sharedId, now());
+        try { await sayYes(sharedId, row); } catch (error) {
+          const { code } = sharedListError(error);
+          const key = `${sharedId}:${code}`;
+          if (!['no-room', 'list-limit'].includes(code) || toldBlocked.has(key)) return;
+          toldBlocked.add(key);
+          const name = lists.get(sharedId)?.container.content?.name ?? pointer.name ?? '';
+          say({ kind: 'take-over-blocked', sharedId, name, reason: code });
+        }
       }
     }).catch(() => {});
   }

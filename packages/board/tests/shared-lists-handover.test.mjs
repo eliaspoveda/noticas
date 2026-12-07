@@ -566,6 +566,40 @@ test('a yes given after the list moved on waits for the owner’s device to sign
   assert.equal(hers.list('Groceries'), undefined);
 });
 
+test('a waiting yes that doesn’t go through is sent again, and the person is told once when their limits stop it', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his, kims], id, row, until, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  await kims.shared.leave(id);
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  // The owner's device signs again for Sam alone; meanwhile his pictures fill his storage, and the first try is lost.
+  await until(hers, () => row().epoch === 2);
+  time.now += 61_000;
+  await hers.round();
+  server.files.set(`${sam.id}/own`, { bytes: new Uint8Array(10), created_at: new Date().toISOString() });
+  server.limits.imageBytes = 5;
+  let lost = 1;
+  server.failure = call => call.rpc === 'noticas_answer_list_handover' && lost-- > 0 ? { message: 'Failed to fetch' } : null;
+  await his.round();
+  await his.round();
+  assert.deepEqual(his.notices, []);
+  // A minute on it is sent again, and his limits stop it: he is told once.
+  for (let count = 0; count < 3; count++) {
+    time.now += 61_000;
+    await his.round();
+    await his.round();
+  }
+  assert.deepEqual(his.notices.map(({ kind, name, reason }) => [kind, name, reason]), [['take-over-blocked', 'Groceries', 'no-room']]);
+  assert.equal(row().owner_id, pat.id);
+  // He makes room, and it goes through by itself.
+  server.limits.imageBytes = 104857600;
+  time.now += 61_000;
+  await his.round();
+  await his.round();
+  await until(his, () => !row());
+  assert.ok(server.tables.noticas_list_members.every(entry => entry.user_id !== pat.id));
+});
+
 test('a request whose handover the owner didn’t sign is never offered or answered', async t => {
   const { server, pat, others: [sam, kim], hers, theirs: [his], id, row, time } = await shared(t);
   await hers.shared.askToTakeOver(id, sam.id);

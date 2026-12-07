@@ -1,5 +1,5 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
-import { fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
+import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
 import {
   changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
@@ -12,8 +12,7 @@ const emailField = email => `
   <input id="auth-email" name="email" type="email" autocomplete="username" value="${e(email)}" required>`;
 const codeField = `
   <label class="field-label" for="auth-code">${t.emailCode}</label>
-  <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
-    pattern="[0-9]{6}" maxlength="6" required>`;
+  <input id="auth-code" name="code" ${emailCodeAttributes}>`;
 
 // An email code screen survives a reload, such as Android closing the app while someone checks their
 // email. Only the address and the kind of code are kept, never the password, and only while the code is valid.

@@ -2,6 +2,10 @@ import { icon } from './icons.js';
 import { copy as t, phrases as p } from './text.js';
 import { minimumPasswordLength } from './account-keys.js';
 
+// What a field for an emailed code accepts. The codes have 8 digits; 6 are accepted too, because the server that
+// sends them may still be set to the shorter ones the app began with.
+export const emailCodeAttributes = 'type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}([0-9]{2})?" maxlength="8" required';
+
 // `action` is an optional control, such as a Forgot password link, shown on the label's row.
 // A new password's field shows the length rule and counts toward it as the person types.
 export function passwordField({ id, label = t.password, isNew = false, name = 'password', hint = isNew, action = '' }) {

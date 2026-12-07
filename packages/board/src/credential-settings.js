@@ -1,11 +1,10 @@
 import { account } from './account.js';
 import { ACCOUNT_NAME_LIMIT } from './core.js';
-import { fieldProblem, newPasswordFields, passwordField, passwordMismatch, prepareAccountForm } from './password-field.js';
+import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordField, passwordMismatch, prepareAccountForm } from './password-field.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { compactDialogHTML } from './view.js';
 
-const codeInput = (id, name) => `<input id="${id}" name="${name}" type="text" inputmode="numeric" autocomplete="one-time-code"
-  pattern="[0-9]{6}" maxlength="6" required>`;
+const codeInput = (id, name) => `<input id="${id}" name="${name}" ${emailCodeAttributes}>`;
 
 const editable = 'input:not([disabled]):not([hidden])';
 

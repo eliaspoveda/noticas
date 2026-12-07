@@ -105,3 +105,20 @@ test('a list whose pointer the owner’s workspace lost comes back to the board 
   assert.equal(await hers.shared.deleteForEveryone(id), true);
   assert.equal(row(), undefined);
 });
+
+test('a server that shows an old key version can’t put back someone the owner removed', async t => {
+  const { server, sam, hers, id, row, record, later } = await shared(t);
+  const old = server.tables.noticas_list_members.find(entry => entry.list_id === id && entry.user_id === sam.id);
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  assert.equal(row().epoch, 2);
+  assert.deepEqual(record(), ['kim@example.com']);
+  // The server goes back to the list as it was before: the old version of the key, with Sam's grant from then,
+  // which the owner did sign.
+  row().epoch = 1;
+  for (const entry of server.tables.noticas_list_members.filter(each => each.list_id === id)) entry.epoch = 1;
+  server.tables.noticas_list_members.push({ ...old });
+  await hers.round();
+  later(6 * 60_000);
+  await hers.round();
+  assert.deepEqual(record(), ['kim@example.com'], 'Sam stays off the record');
+});

@@ -199,7 +199,8 @@ test('a list with a change of key due gets it before it changes hands, and with 
   assert.equal(heir.id, kim.id);
   await handOver(hers, kims, id, heir.id);
   const [handover] = server.tables.noticas_list_handovers;
-  assert.deepEqual([handover.epoch, handover.to_owner, row().epoch, row().owner_id, row().rotation_due], [2, kim.id, 2, kim.id, true]);
+  // The list changed hands at the key it had after the change that was due; Kim's device may change it again at once.
+  assert.deepEqual([handover.epoch, handover.to_owner, row().owner_id], [2, kim.id, kim.id]);
   assert.deepEqual(JSON.parse(handover.payload).members.map(member => member.email), ['kim@example.com', 'lee@example.com']);
   await until(kims, () => row().epoch === 3);
   await kims.round();

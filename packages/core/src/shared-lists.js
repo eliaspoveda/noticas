@@ -10,7 +10,9 @@
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
 import { emptyState, fillSharedList, fitWorkspaceLimits, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
-import { decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant, openListHandover } from './shared-list-crypto.js';
+import {
+  decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant, openListHandover, verifyListGrant,
+} from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
 import { accountName, isAccountPublicKey } from './workspace-crypto.js';
 import { serializeBackup } from './workspace-backup.js';
@@ -47,6 +49,8 @@ const RETRY = 30_000;
 const ABANDONED = 5 * 60_000;
 // How long after a grant was accepted a device waits before putting its list on the board itself.
 const ADOPT_AFTER = 60_000;
+// How often the owner's device checks the grants of a list it owns for people its record has lost.
+const RECORD_AGAIN = 5 * 60_000;
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const ms = value => value ? new Date(value).getTime() : null;
@@ -475,7 +479,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -665,7 +669,7 @@ export function createSharedLists({
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
         entry.epoch = rows.get(sharedId)?.epoch;
         const round = context?.round;
-        queueMicrotask(() => { considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round); });
+        queueMicrotask(() => { considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round); });
         return rows;
       },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
@@ -1722,6 +1726,72 @@ export function createSharedLists({
     } catch { return new Map(); }
   }
 
+  /**
+   * The people this account gave a list it owns to at `epoch`, as the grants on the server prove them: a grant
+   * counts only when this account's own signing key signed it, over the public key it names, so the server can
+   * put nobody into the owner's record. The key and address come from the owner's records of their other lists
+   * when those know the person, and otherwise from the server, whose key is then checked by the signature and
+   * whose address only labels the person. People in `known` are left out.
+   * @returns {Promise<{ id: string, email: string, role: string, publicKey: string }[]>}
+   */
+  async function provenPeople(sharedId, epoch, known = new Set()) {
+    const rows = await ask(client.from('noticas_list_members').select('user_id,epoch,role,wrapped_key,signature').eq('list_id', sharedId)) ?? [];
+    const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
+    if (!others.length) return [];
+    const [found, keys] = await Promise.all([ask(client.rpc('noticas_list_people_keys', { p_list_id: sharedId })), accountKeys()]);
+    const pinned = pointersOf(sync.workspace).flatMap(({ list }) => list.shared.members ?? []).filter(member => !member.pending);
+    const people = [];
+    for (const row of others) {
+      const before = pinned.find(member => member.id === row.user_id);
+      const told = (found ?? []).find(each => each.user_id === row.user_id);
+      const publicKey = before?.publicKey ?? told?.public_key;
+      const email = before?.email ?? (typeof told?.email === 'string' ? told.email.trim().toLowerCase() : '');
+      if (!isAccountPublicKey(publicKey) || !email) continue;
+      try {
+        await verifyListGrant({
+          ownerSigningKey: keys.signingPublicKey, listId: sharedId, ownerId: owner, recipientId: row.user_id, recipientPublicKey: publicKey,
+          epoch, role: row.role, wrappedKey: row.wrapped_key, signature: row.signature,
+        });
+      } catch { continue; }
+      people.push({ id: row.user_id, email, role: row.role, publicKey });
+    }
+    return people;
+  }
+
+  /**
+   * Puts back into the owner's record of a list anyone its grants prove this account gave the list's current key
+   * to, whom the record doesn't name: the record lost them, as when the workspace came back from a copy made
+   * before they were added. Another of the owner's devices puts someone into the record before it gives them a
+   * grant, so only a device whose workspace is as the cloud has it does this, and the person it puts back is one
+   * that device's own record would name. Resolves with whether anyone was put back.
+   */
+  async function completeRecord(sharedId) {
+    const entry = lists.get(sharedId);
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || takingOver(sharedId) || !sync.syncedRevision) return false;
+    const named = new Set((pointer.shared.members ?? []).filter(member => !member.pending).map(member => member.id));
+    const people = await provenPeople(sharedId, entry.epoch, named);
+    if (!people.length || !sync.syncedRevision || lists.get(sharedId) !== entry) return false;
+    const current = pointerOf(sync.workspace, sharedId)?.shared.members ?? [];
+    const missing = people.filter(person => !current.some(member => member.id === person.id));
+    if (!missing.length) return false;
+    // An address that was waiting for an account is the person who has one now.
+    const saved = edit(workspace => changePinned(workspace, sharedId, ({ members = [], ...pinned }) => ({
+      ...pinned, members: [...members.filter(member => !missing.some(person => person.id === member.id || (member.pending && person.email === member.email))), ...missing],
+    })));
+    if (saved) tell();
+    return saved;
+  }
+  // After each look at the server, every few minutes for each list this account owns.
+  function considerRecord(sharedId) {
+    const entry = lists.get(sharedId);
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!rotates || stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId) || !sync.syncedRevision) return;
+    if (now() - (entry.recorded ?? -Infinity) < RECORD_AGAIN) return;
+    entry.recorded = now();
+    completeRecord(sharedId).catch(() => {});
+  }
+
   /** Changes of key under way, one for each list. @type {Map<string, Promise<boolean>>} */
   const rotating = new Map();
 
@@ -1759,7 +1829,12 @@ export function createSharedLists({
         accountKeys(),
       ]);
       const onList = new Set((rows ?? []).map(row => row.user_id));
-      if ([...onList].some(id => id !== owner && !record.some(member => member.id === id))) return false;
+      if ([...onList].some(id => id !== owner && !record.some(member => member.id === id))) {
+        // Someone the owner's own signature gave the key to, whom the record has lost, is put back for the next
+        // round; anyone else waits for the record to arrive from another of the owner's devices.
+        await completeRecord(sharedId).catch(() => false);
+        return false;
+      }
       const going = record.filter(member => member.removing);
       const staying = record.filter(member => !member.removing && onList.has(member.id));
       // People in the record who are neither on the list nor invited to it have gone on their own.
@@ -2219,11 +2294,15 @@ export function createSharedLists({
       ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner)),
       ask(client.from('noticas_list_invites').select('list_id,role,invited_by,accepted_by')).catch(() => []),
     ]);
-    const known = new Set(listsOf(sync.workspace).map(list => list.sharedId ?? list.sharing?.id));
+    const known = new Set([...listsOf(sync.workspace).map(list => list.sharedId ?? list.sharing?.id), ...deletingIn(sync.workspace).keys()]);
     const offers = [];
     for (const grant of grants ?? []) {
       const sharedId = grant.list_id;
-      if (known.has(sharedId) || grant.role === 'owner') continue;
+      if (known.has(sharedId)) continue;
+      if (grant.role === 'owner') {
+        try { await rebuildPointer(grant, categoryId); } catch { /* Tried again at the next look. */ }
+        continue;
+      }
       // A grant that is already accepted and has no list on the board is one this person said yes to before the
       // owner's device had made it: the list goes on the board now. A moment is left for a list that was just
       // accepted on another of the person's devices to arrive with the workspace instead.
@@ -2286,6 +2365,52 @@ export function createSharedLists({
       });
     }
     return offers;
+  }
+
+  /**
+   * A list this account owns that its workspace no longer points to, while the list is still on the server for
+   * the people it is shared with: the pointer was lost. Once the workspace is as the cloud has it and the list
+   * has been there a while, so that one another of the owner's devices is sharing has had time to arrive, the
+   * pointer is made again: from the owner's own grant, which its own signing key signed, and with the people
+   * whose grants it signed (provenPeople). Invites still waiting for an account are named by nothing the owner
+   * signed, so they are cancelled rather than trusted, and the owner can invite those people again. The list
+   * goes into the category the person has open, or else the first with room, and they are told.
+   */
+  async function rebuildPointer(grant, categoryId) {
+    const sharedId = grant.list_id;
+    const since = grant.accepted_at ? new Date(grant.accepted_at).getTime() : NaN;
+    if (!rotates || stopped || !sync.syncedRevision || !(now() - since >= ABANDONED)) return;
+    if (held.has(sharedId) || awaited.has(sharedId) || deleting.has(sharedId) || takingBack.has(sharedId) || lists.has(sharedId)) return;
+    const [row, keys] = await Promise.all([
+      ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()), accountKeys(),
+    ]);
+    if (!row || row.owner_id !== owner || row.epoch !== grant.epoch) return;
+    const opened = await openListGrant({
+      privateKey: keys.privateKey, listId: sharedId, ownerId: owner, ownerSigningKey: keys.signingPublicKey, recipientId: owner,
+      recipientPublicKey: keys.publicKey, epoch: grant.epoch, role: 'owner', wrappedKey: grant.wrapped_key, signature: grant.signature,
+    });
+    const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
+    const content = readSharedList(list, now());
+    const members = await provenPeople(sharedId, row.epoch);
+    if (holderOf(sync.workspace, sharedId) || deletingIn(sync.workspace).has(sharedId) || !sync.syncedRevision || stopped) return;
+    const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
+      ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
+    if (!category) return;
+    const pointer = {
+      id: uid(), name: content.name, ...(content.kind ? { kind: content.kind } : {}), tasks: [], sharedId,
+      shared: { owner, signingKey: keys.signingPublicKey, epoch: row.epoch, members },
+    };
+    if (!edit(workspace => holderOf(workspace, sharedId) ? workspace
+      : { ...workspace, categories: workspace.categories.map(each => each.id === category.id ? { ...each, lists: [...each.lists, pointer] } : each) })) return;
+    if (!pointerOf(sync.workspace, sharedId)) return;
+    const waiting = await ask(client.from('noticas_list_invites').select('email').eq('list_id', sharedId)).catch(() => []);
+    for (const invite of waiting ?? []) {
+      await client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: invite.email }).then(() => {}, () => {});
+    }
+    track(sync.workspace);
+    sync.wake();
+    tell();
+    say({ kind: 'restored', sharedId, name: content.name });
   }
 
   // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.

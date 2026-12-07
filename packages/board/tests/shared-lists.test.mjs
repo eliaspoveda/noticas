@@ -28,7 +28,10 @@ test('a shared list sits on the board among the person’s own lists, and its it
     // The workspace holds the pointer: the list's place, its last known name and what was pinned.
     const saved = pointer(each.sync.workspace, list.id);
     assert.deepEqual(saved.tasks, []);
-    assert.deepEqual(saved.shared, list.pins);
+    // The owner's device fills its record of the people in from the grants it signed, since this list was made without one.
+    const { members, ...pinned } = saved.shared;
+    assert.deepEqual(pinned, list.pins);
+    assert.deepEqual(members?.map(member => member.email), each === hers ? ['sam@example.com'] : undefined);
     assert.equal(each.sync.workspace.version, WORKSPACE_VERSION);
     assert.ok(validateState(each.sync.workspace));
     assert.ok(validateState(each.board));

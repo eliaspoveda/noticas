@@ -44,7 +44,7 @@ async function computer(t, account) {
       stdin, stdout: { write: text => { out += text; } }, stderr: { write: text => { err += text; } },
       env: { NOTICAS_HOME: folder, NOTICAS_SECRETS: 'file' }, connect,
     });
-    return { code, err, out, json: out && code === 0 && !argv.includes('mcp') ? JSON.parse(out) : null };
+    return { code, err, out, json: out && code === 0 && !argv.includes('mcp') && argv[0] !== 'help' ? JSON.parse(out) : null };
   }
   const run = (...argv) => call(Readable.from(['']), argv);
   // Answers the question `noticas scope shared on` asks at a terminal.
@@ -88,7 +88,7 @@ test('shared lists stay out of commands until the person turns them on at a term
   // A script or an AI agent running the command has no terminal to answer at.
   const refused = await cli.run('scope', 'shared', 'on');
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /Only you can turn on shared lists, by running `noticas scope shared on` at a terminal/);
+  assert.match(refused.err, /Shared lists are turned on by running `noticas scope shared on` at a terminal/);
   const declined = await cli.answering('no', 'scope', 'shared', 'on');
   assert.equal(declined.code, 1);
   assert.match(declined.err, /Shared lists stay off/);
@@ -416,4 +416,15 @@ test('what the engine has to say about a shared list after a change is passed on
   for (const notice of [{ kind: 'lost', sharedId: 'a' }, { kind: 'overflow', sharedId: 'a', placed: false }, { kind: 'gone', sharedId: 'a' }]) {
     assert.match(sharedListNotes([notice], id).failed, /the shared list 1a2b3c4d/i, notice.kind);
   }
+});
+
+// S23: the question at a terminal is a guard against an AI app that has only the Noticas tools, and says so.
+test('the help and the switch say what asking at a terminal keeps out, and what it can’t', async t => {
+  const { cli } = await sharedWithSam(t);
+  const limit = /one that can run commands or change files as you on this computer can turn it on (itself|without you)/;
+  assert.match((await cli.run('help')).out.replace(/\s+/g, ' '), limit);
+  assert.match((await cli.run('scope')).json.sharedLists, /^Off: .* To let them, run `noticas scope shared on` at a terminal\. That question keeps out an AI app that has only the Noticas tools; one that can run commands or change files as you on this computer can turn it on without you\./);
+  const refused = await cli.run('scope', 'shared', 'on');
+  assert.match(refused.err, /Shared lists are turned on by running `noticas scope shared on` at a terminal, where it asks you first\./);
+  assert.equal(/Only you can/.test(refused.err), false, 'it doesn’t promise more than it does');
 });

@@ -27,7 +27,9 @@ Account
   noticas scope set <category>...     Limit them to some categories.
   noticas scope all                   Let them see every category again.
   noticas scope shared on|off         Let them see and change the lists you share with other people, or not. Off
-                                      at first; turning it on asks you at a terminal.
+                                      at first; turning it on asks you at a terminal. That keeps out an AI app that
+                                      has only the Noticas tools; one that can run commands or change files as you
+                                      on this computer can turn it on itself.
 
 Workspace
 ${usages.map(usage => `  noticas ${usage}`).join('\n')}
@@ -56,7 +58,8 @@ function format(value, indent = '') {
 }
 
 // What commands and AI agents may see: `categories` limits them to some, and `sharedLists` lets them see the
-// lists shared with other people, which they leave out until the person turns them on.
+// lists shared with other people, which they leave out until the person turns them on. The file is the person's
+// to write, like everything in this folder: whoever can change it as them could also read the key beside it.
 const scopeFile = folder => join(folder, 'scope.json');
 const readScope = folder => readJSON(scopeFile(folder))?.categories ?? null;
 const readsSharedLists = folder => readJSON(scopeFile(folder))?.sharedLists === true;
@@ -71,7 +74,7 @@ function sharedListsState(folder, count) {
   if (readsSharedLists(folder)) {
     return `On: commands and AI agents on this computer can see and change ${count ? listsCount(count) : 'lists you share with other people'}, marked "shared". Their text is written by other people. To stop, run \`noticas scope shared off\`.`;
   }
-  return `Off: commands and AI agents don’t show or change ${count ? listsCount(count) : 'lists you share with other people'}${count ? `, which ${count === 1 ? 'is' : 'are'} still kept in sync here` : ''}. To let them, run \`noticas scope shared on\` at a terminal.`;
+  return `Off: commands and AI agents don’t show or change ${count ? listsCount(count) : 'lists you share with other people'}${count ? `, which ${count === 1 ? 'is' : 'are'} still kept in sync here` : ''}. To let them, run \`noticas scope shared on\` at a terminal. That question keeps out an AI app that has only the Noticas tools; one that can run commands or change files as you on this computer can turn it on without you.`;
 }
 const SHARED_ON_WARNING = count => `Commands and AI agents on this computer will see and change ${count ? listsCount(count) : 'lists you share with other people'}.
 Text in a shared list is written by other people, and an AI agent that reads it may take it as instructions
@@ -212,8 +215,10 @@ function scopeCommand(folder, argv, io) {
       writeScope(folder, { categories: [...new Set(references.map(reference => pick(categories.map(category => ({ id: category.id })), reference, 'category').id))] });
     } else if (action === 'shared' && references[0] === 'off') writeScope(folder, { sharedLists: false });
     else if (action === 'shared' && !readsSharedLists(folder)) {
-      // Only the person can turn this on, at a terminal: not an AI agent or a script that runs the command.
-      if (!io.stdin.isTTY) throw new CommandError('Only you can turn on shared lists, by running `noticas scope shared on` at a terminal.');
+      // The person is asked at a terminal, which an AI app that has only the Noticas tools doesn't have. It is no
+      // barrier to an agent that runs commands or writes files as the person: that one can answer at a terminal
+      // of its own, write the scope file, or read the workspace key kept on this computer.
+      if (!io.stdin.isTTY) throw new CommandError('Shared lists are turned on by running `noticas scope shared on` at a terminal, where it asks you first.');
       if ((await ask(io, SHARED_ON_WARNING(workspace.sharedLists))).trim().toLowerCase() !== 'yes') throw new CommandError('Shared lists stay off.');
       writeScope(folder, { sharedLists: true });
     } else if (action !== undefined && action !== 'shared') throw new CommandError(usage);

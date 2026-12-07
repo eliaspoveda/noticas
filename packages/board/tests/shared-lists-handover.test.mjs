@@ -312,18 +312,34 @@ test('a handover says only what its signer signed', async () => {
   await assert.rejects(make({ epoch: 0 }));
 });
 
-test('invites the old owner sent that are still open go with them, and the new owner’s record lets go of them', async t => {
-  const { server, others: [sam], hers, theirs: [his], id, row, until, time } = await shared(t, ['sam', 'kim']);
+test('invites nobody has answered go with the old owner, and one someone said yes to is finished by the new owner', async t => {
+  const { server, others: [sam], hers, theirs: [his], id, row, until, time, now } = await shared(t, ['sam', 'kim']);
   assert.equal(await hers.shared.invite(id, 'lee@example.com'), 'pending');
-  await handOver(hers, his, id, sam.id);
-  // Nobody is named as having sent an invite they never sent.
-  assert.deepEqual(server.tables.noticas_list_invites, []);
+  assert.equal(await hers.shared.invite(id, 'max@example.com'), 'pending');
+  await hers.shared.askToTakeOver(id, sam.id);
+  // Max signs up from the invite email and says yes before the list changes hands; Lee doesn't answer.
+  const max = await server.account('max@example.com');
+  const maxs = await device(t, server, max, { now });
+  const [invite] = await maxs.shared.invites();
+  await maxs.shared.accept(invite, maxs.board.categories[0].id);
+  await his.shared.accept(await offerOf(his, id));
+  assert.equal(row().owner_id, sam.id);
+  // Nobody is named as having sent an invite they never sent: Lee's goes, and Max's stays for Sam's device.
+  assert.deepEqual(server.tables.noticas_list_invites.map(entry => [entry.email, entry.accepted_by]), [['max@example.com', max.id]]);
   await until(his, () => row().epoch === 2);
-  time.now += 61_000;
-  await his.round();
-  await his.round();
-  assert.deepEqual((await his.shared.people(id)).map(person => person.email), ['kim@example.com']);
-  assert.deepEqual(pointer(his.sync.workspace, id).shared.members.map(member => member.email), ['kim@example.com']);
+  for (let count = 0; count < 3; count++) {
+    time.now += 61_000;
+    await his.round();
+  }
+  assert.deepEqual((await his.shared.people(id)).map(person => person.email).sort(), ['kim@example.com', 'max@example.com']);
+  assert.deepEqual(pointer(his.sync.workspace, id).shared.members.map(member => member.email).sort(), ['kim@example.com', 'max@example.com']);
+  // Max gets the list he said yes to, from Sam, as the app's next look for invites finds it.
+  for (let count = 0; count < 3 && !maxs.list('Groceries'); count++) {
+    time.now += 61_000;
+    await maxs.shared.invites(maxs.board.categories[0].id);
+    await maxs.round();
+  }
+  assert.deepEqual([maxs.titles('Groceries'), pointer(maxs.sync.workspace, id).shared.owner], [['milk'], sam.id]);
 });
 
 test('the list goes from the old owner’s other devices too, with a copy of what one of them had not sent', async t => {

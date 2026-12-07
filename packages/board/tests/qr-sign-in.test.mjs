@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   acceptQrSignInHello, encryptWorkspace, decryptWorkspace, finishQrSignInHello, initialState, MAX_QR_SIGN_IN_ENVELOPE,
-  MAX_QR_SIGN_IN_REQUEST, newQrSignIn, newQrSignInOffer, newWorkspaceKey, openQrSignIn, readQrSignInCode, sayQrSignInHello,
-  sealQrSignIn,
+  MAX_QR_SIGN_IN_REQUEST, newQrSignIn, newQrSignInOffer, newWorkspaceKey, openQrSignIn, QrSignInAnsweredError, readQrSignInCode,
+  sayQrSignInHello, sealQrSignIn,
 } from '../src/core.js';
-import { takeQrSignInAnswer } from '../src/qr-sign-in-answer.js';
+import { qrFailure, takeQrSignInAnswer } from '../src/qr-sign-in-answer.js';
 import { copy, phrases } from '../src/text.js';
 
 const user = crypto.randomUUID();
@@ -102,7 +102,7 @@ test('a device in the middle can’t choose its keys to make the two honest scre
   const other = await newQrSignInOffer();
   const forgedOffer = { ...other, id: offer.id, secret: offer.secret, kind: offer.kind };
   const { reveal: forged } = await acceptQrSignInHello(forgedOffer, scanner.hello);
-  await assert.rejects(finishQrSignInHello(scanner.keys, forged), /do not match/);
+  await assert.rejects(finishQrSignInHello(scanner.keys, forged), QrSignInAnsweredError);
   // A reveal can't be replayed as a hello, nor moved to the other kind of code or another code.
   const { reveal } = await acceptQrSignInHello(offer, scanner.hello);
   await assert.rejects(acceptQrSignInHello(offer, reveal));
@@ -296,4 +296,47 @@ test('too many sign-ins at once is said as that, not as a lost connection', asyn
     if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
     else delete globalThis.navigator;
   }
+});
+
+// Someone who saw a code can answer it before the device that showed it. The scanning device refuses, and says why.
+test('a code answered by another device than the one that showed it is refused and said as that, in both directions', async () => {
+  for (const shown of [await newQrSignIn(), await newQrSignInOffer()]) {
+    const code = readQrSignInCode(shown.code);
+    const { hello, keys } = await sayQrSignInHello(code);
+    // The onlooker read the code, so they hold its secret and can seal a reveal, but only of a key of their own.
+    const onlooker = await newQrSignIn();
+    const forged = await acceptQrSignInHello({ ...shown, publicKey: onlooker.publicKey, privateKey: onlooker.privateKey }, hello);
+    const refused = await finishQrSignInHello(keys, forged.reveal).then(() => null, error => error);
+    assert.ok(refused instanceof QrSignInAnsweredError);
+    // Without the code's secret the reveal doesn't even open, which is the same thing to the person.
+    const stranger = await newQrSignIn();
+    const blind = await acceptQrSignInHello(stranger, (await sayQrSignInHello(readQrSignInCode(stranger.code))).hello);
+    await assert.rejects(finishQrSignInHello(keys, blind.reveal), QrSignInAnsweredError);
+    await assert.rejects(finishQrSignInHello(keys, 'v1.AAAAAAAAAAAAAAAA.AAAA'), QrSignInAnsweredError);
+    // The device that did show the code is still accepted.
+    const { reveal } = await acceptQrSignInHello(shown, hello);
+    assert.match((await finishQrSignInHello(keys, reveal)).check, /^\d{3} \d{3}$/);
+
+    // Both screens word a failure through qrFailure: this one gets its own words, whatever the screen would say for
+    // a reply that never came, and even while offline.
+    for (const otherwise of [copy.qrNoReply, copy.qrSignInFailed]) assert.equal(qrFailure(refused, otherwise), copy.qrAnsweredByOther);
+  }
+  assert.match(copy.qrAnsweredByOther, /another device/);
+  assert.match(copy.qrAnsweredByOther, /new code/);
+  assert.ok(![copy.qrNoReply, copy.qrSignInFailed, copy.qrSignInOffline, copy.scanCodeUsed].includes(copy.qrAnsweredByOther));
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  try { assert.equal(qrFailure(new QrSignInAnsweredError(), copy.qrNoReply), copy.qrAnsweredByOther); }
+  finally {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
+    else delete globalThis.navigator;
+  }
+});
+
+test('the two screens that scan a code say what stopped the sign-in through the same wording', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
+  // The signed-in device that scanned (connect) and the device signing in that scanned (ask).
+  assert.match(await source('qr-sign-in-settings.js'), /catch \(error\) \{\s+if \(live\(current\)\) failed\(qrFailure\(error, t\.qrNoReply\), scan\);/);
+  assert.match(await source('qr-sign-in-page.js'), /catch \(error\) \{\s+if \(live\(current\)\) begin\('scan', qrFailure\(error, t\.qrSignInFailed\)\);/);
 });

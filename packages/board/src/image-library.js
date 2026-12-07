@@ -1,7 +1,8 @@
 // The images of the open workspace on this device: adding one, showing one, uploading what was added here and
 // clearing away what nothing refers to any more. The files themselves are described in core's images.js.
 import {
-  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, sortImageFiles, UNREFERENCED_IMAGE_MS,
+  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, parseBackup, sortImageFiles,
+  UNREFERENCED_IMAGE_MS,
 } from './core.js';
 import { createImageStore } from './image-store.js';
 import { shrinkImage } from './image-shrink.js';
@@ -12,24 +13,47 @@ const RETRY_MS = 30_000;
 const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * The pictures the recovery copies on a device refer to, each with the folder it was in: the account's own, or the
+ * shared list's for a copy of one. A copy that can't be read has none.
+ * @param {{ backup: string, sharedId?: string }[]} recoveries
+ * @returns {Map<string, { image: import('./core.js').ImageRef, folders: string[] }>}
+ */
+export function recoveryImages(recoveries) {
+  const found = new Map();
+  for (const copy of recoveries) {
+    try {
+      const folder = typeof copy.sharedId === 'string' ? copy.sharedId : '';
+      for (const [id, { image }] of boardImages(parseBackup(copy.backup))) {
+        const known = found.get(id);
+        if (!known) found.set(id, { image, folders: [folder] });
+        else if (!known.folders.includes(folder)) known.folders.push(folder);
+      }
+    } catch { /* It can't be restored either. */ }
+  }
+  return found;
+}
+
+/**
  * @param {{
  *   owner: string, files?: ReturnType<typeof import('./core.js').createImageFiles> | null, workspace: () => any,
  *   listFiles?: ((sharedId: string) => ReturnType<typeof import('./core.js').createImageFiles>) | null,
  *   online?: () => boolean, full?: (shared: boolean) => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
- *   waitingChanged?: () => void,
+ *   waitingChanged?: () => void, kept?: () => Map<string, { image: import('./core.js').ImageRef, folders: string[] }>,
+ *   store?: ReturnType<typeof createImageStore>,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `listFiles` gives the
  * folder of a shared list, where the pictures of its items are kept; `workspace` is the board, shared lists
  * included. `full` runs when an upload is refused because image storage is full: the account's own, or, with
  * `shared`, that of a shared list's owner. `nearlyFull` runs once when uploads take the
  * account past IMAGE_NEARLY_FULL_BYTES, and again only after it has dropped below. `waitingChanged` runs when the
- * number of pictures waiting to be uploaded changes.
+ * number of pictures waiting to be uploaded changes. `kept` gives the pictures that copies kept on this device
+ * refer to though the board no longer does, as a recovery copy's, each with the folders it was in: see
+ * recoveryImages. `store` is where this device keeps pictures, its own unless a test brings one.
  */
 export function createImageLibrary({
   owner, files = null, listFiles = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
-  waitingChanged = () => {},
+  waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner),
 }) {
-  const store = createImageStore(owner);
   /** The folders of shared lists, by list ID. @type {Map<string, ReturnType<typeof import('./core.js').createImageFiles>>} */
   const folders = new Map();
   // The files of a folder: '' is the account's own, anything else a shared list's.
@@ -275,21 +299,47 @@ export function createImageLibrary({
     } catch { /* Check now. */ }
     // The account's own folder holds the pictures of its own lists; a shared list's are in the list's folder.
     const referenced = new Map([...boardImages(synced)].filter(([, { folders }]) => folders.includes('')).map(([id, { image }]) => [id, image]));
-    const lost = await clearFolder(files, referenced, now);
+    const spared = await keepCopied();
+    const lost = await clearFolder(files, referenced, now, spared);
     const kept = await store.list();
     // A draft's images are not in the workspace yet, so only old copies go. While a shared list can't be shown,
     // nothing says which pictures it holds, so every copy stays.
     const hidden = workspace().categories.some(category => category.lists.some(list => list.unavailable));
-    const stale = hidden ? [] : kept.filter(entry => !referenced.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
+    const stale = hidden ? [] : kept.filter(entry => !referenced.has(entry.id) && !spared.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
     if (stale.length) await store.remove(stale.map(entry => entry.id));
     soon = false;
     try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
     if (lost) await upload();
   }
 
+  // A recovery copy is a workspace the board no longer holds, so nothing on the board refers to its pictures. They
+  // stay on this device for as long as the copy does, fetched first where this device never showed them, and this
+  // device leaves their files on the server. Another device knows nothing of the copy and may remove those files
+  // after a day, which is why they are fetched here. Returns the IDs of the pictures to leave alone.
+  async function keepCopied() {
+    let copied;
+    try { copied = kept(); } catch { copied = new Map(); }
+    if (!copied.size) return copied;
+    const here = new Set((await store.list()).map(entry => entry.id));
+    for (const [id, { image, folders }] of copied) {
+      if (here.has(id)) continue;
+      try {
+        for (const folder of folders) {
+          const file = await filesOf(folder)?.download(id);
+          if (!file) continue;
+          await store.put(id, (await decryptImage(image, file)).buffer, false);
+          break;
+        }
+      } catch { /* Tried again at the next collection, while the server still has it. */ }
+    }
+    return copied;
+  }
+
   // Removes a folder's files that nothing refers to, and marks for upload the ones it lacks that are kept here.
-  async function clearFolder(folder, referenced, now) {
-    const { remove, missing } = sortImageFiles(await folder.list(), referenced, now);
+  // `spared` are files to leave though nothing refers to them; they are not uploaded again if the server lacks them.
+  async function clearFolder(folder, referenced, now, spared = new Map()) {
+    const sorted = sortImageFiles(await folder.list(), referenced, now);
+    const remove = sorted.remove.filter(id => !spared.has(id)), missing = sorted.missing;
     if (remove.length) {
       await folder.remove(remove);
       void usage();
@@ -318,7 +368,9 @@ export function createImageLibrary({
     for (const item of [...content.tasks, ...content.trash.flatMap(entry => [entry.entity, ...entry.children ?? []])]) {
       for (const image of item.images ?? []) referenced.set(image.id, image);
     }
-    const lost = await clearFolder(folder, referenced, now);
+    let spared;
+    try { spared = kept(); } catch { spared = new Map(); }
+    const lost = await clearFolder(folder, referenced, now, spared);
     write(key, String(now));
     if (lost) await upload();
   }

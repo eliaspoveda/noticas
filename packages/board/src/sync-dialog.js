@@ -1,5 +1,5 @@
 import { taskCount, serializeBackup, STORAGE_CONFLICT } from './core.js';
-import { copy as t, escapeHTML as e } from './text.js';
+import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
 
@@ -70,7 +70,7 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
 }
 
 export function showSyncDialog(options) {
-  const { sync, workspace, dialog, open, close, download } = options;
+  const { sync, workspace, dialog, open, close, download, resolved } = options;
   const { label, mode, error } = sync.status;
   const detail = mode === 'reload' ? `${sync.status.detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : sync.status.detail;
   const conflict = sync.conflict;
@@ -121,8 +121,8 @@ export function showSyncDialog(options) {
   if (retry) retry.onclick = () => { close(); sync.wake(); };
 
   if (conflict) {
-    dialog.querySelector('#sync-export-device').onclick = () => download(serializeBackup(workspace), 'device');
-    dialog.querySelector('#sync-export-cloud').onclick = () => download(serializeBackup(conflict.workspace), 'cloud');
+    dialog.querySelector('#sync-export-device').onclick = () => downloadCopy(download, serializeBackup(workspace), 'device', showError);
+    dialog.querySelector('#sync-export-cloud').onclick = () => downloadCopy(download, serializeBackup(conflict.workspace), 'cloud', showError);
     if (review) {
       form.onchange = ({ target }) => {
         if (target.type !== 'radio') return;
@@ -142,19 +142,27 @@ export function showSyncDialog(options) {
         try {
           const result = sync.resolveMerge(choices, conflict);
           if (result === 'review') showSyncDialog(options);
-          else if (result) close();
+          else if (result) { resolved?.(); close(); }
           else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
     } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
-          if (sync.resolve(choice, conflict)) close();
+          if (sync.resolve(choice, conflict)) { resolved?.(); close(); }
           else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
     }
   }
+}
+
+// `download` saves a copy with its pictures and resolves to how many of them it couldn't get, which is said.
+async function downloadCopy(download, backup, suffix, say) {
+  try {
+    const missing = await download(backup, suffix);
+    if (missing) say(p.backupImagesMissing(missing));
+  } catch { say(t.backupExportFailed); }
 }
 
 // Another tab's save is taken up once this dialog closes, so only its own changes need reviewing again.
@@ -186,7 +194,12 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
   open(compactDialogHTML(t.recoveryCopies, content, null, { wide: true, headerBack: true }));
   dialog.querySelector('#dialog-title').focus();
   for (const button of dialog.querySelectorAll('[data-recovery]')) {
-    button.onclick = () => download(recoveries[button.dataset.recovery].backup, 'recovery');
+    button.onclick = () => downloadCopy(download, recoveries[button.dataset.recovery].backup, 'recovery', message => {
+      const error = dialog.querySelector('.sync-recoveries [role="alert"]');
+      if (!error) return;
+      error.textContent = message;
+      error.hidden = false;
+    });
   }
   for (const button of dialog.querySelectorAll('[data-add-recovery]')) {
     button.onclick = async () => {

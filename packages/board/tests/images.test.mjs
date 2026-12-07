@@ -303,3 +303,103 @@ test('a picture dragged onto a card in a list with another folder is copied ther
   await delay(0);
   assert.ok(copies().some(copy => copy.id === picture.id && copy.folder === '' && copy.from === 'shared-list'));
 });
+
+test('the pictures of a recovery copy stay on the device and on the server while the copy does', async () => {
+  const { createImageLibrary, recoveryImages } = await import('../src/image-library.js');
+  const DAY = 24 * 60 * 60 * 1000;
+  // Four pictures the discarded side of a choice held: one this device never showed, one it has, one it has and the
+  // server lost, and one only a shared list's copy refers to. And one nothing refers to at all.
+  const [unseen, shown, lost, shared, orphan] = [image(), image(), image(), image(), image()];
+  const bytes = picture => Uint8Array.from({ length: 64 }, (_, index) => (index + picture.id.charCodeAt(0)) % 251);
+  const holding = (...pictures) => {
+    const workspace = exampleWorkspace();
+    workspace.categories[0].lists[0].tasks[0].images = pictures;
+    return serializeBackup(workspace);
+  };
+  let recoveries = [
+    { id: 'r1', side: 'device', savedAt: T, backup: holding(unseen, shown, lost) },
+    { id: 'r2', side: 'list', name: 'Shared', sharedId: 'shared-list', savedAt: T, backup: holding(shared) },
+    { id: 'r3', side: 'cloud', savedAt: T, backup: 'not a backup' },
+  ];
+  assert.deepEqual([...recoveryImages(recoveries)].map(([id, { folders }]) => [id, folders]),
+    [[unseen.id, ['']], [shown.id, ['']], [lost.id, ['']], [shared.id, ['shared-list']]]);
+
+  // The device's own store of pictures, and the server's folders, in memory.
+  const local = new Map();
+  const store = /** @type {any} */ ({
+    get: async id => local.get(id),
+    put: async (id, buffer, pending) => { local.set(id, { bytes: buffer, pending, added: T + 3 * DAY }); },
+    setPending: async (id, pending) => { local.get(id).pending = pending; },
+    remove: async ids => { for (const id of ids) local.delete(id); },
+    list: async () => [...local].map(([id, { pending, added }]) => ({ id, pending, added })),
+  });
+  const folder = () => {
+    const kept = new Map();
+    return /** @type {any} */ ({
+      kept, usage: async () => 0,
+      list: async () => [...kept].map(([id]) => ({ id, uploaded: T })),
+      download: async id => kept.get(id) ?? null,
+      remove: async ids => { for (const id of ids) kept.delete(id); },
+    });
+  };
+  const own = folder(), listFolder = folder();
+  for (const picture of [unseen, shown, orphan]) own.kept.set(picture.id, await encryptImage(picture, bytes(picture)));
+  listFolder.kept.set(shared.id, await encryptImage(shared, bytes(shared)));
+  for (const picture of [shown, lost, orphan]) local.set(picture.id, { bytes: bytes(picture).buffer, pending: false, added: T });
+
+  const values = new Map();
+  const storage = /** @type {Storage} */ (/** @type {unknown} */ ({
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key),
+  }));
+  const board = exampleWorkspace();
+  const library = createImageLibrary({
+    owner: 'a', files: own, listFiles: () => listFolder, workspace: () => board, storage, online: () => true, store,
+    kept: () => recoveryImages(recoveries),
+  });
+
+  // Three days on, every file is old enough to go. Only the one nothing refers to does.
+  await library.collect(board, { now: T + 3 * DAY });
+  assert.deepEqual([...own.kept.keys()].sort(), [unseen.id, shown.id].sort());
+  assert.deepEqual([...local.keys()].sort(), [unseen.id, shown.id, lost.id, shared.id].sort());
+  // What this device never showed was fetched and opened, so the copy can be downloaded whole even after another
+  // device, which knows nothing of the copy, has removed the files.
+  assert.deepEqual(new Uint8Array(local.get(unseen.id).bytes), bytes(unseen));
+  assert.deepEqual(new Uint8Array(local.get(shared.id).bytes), bytes(shared));
+  // The file the server lost is not put back for a copy: another device would only remove it again.
+  assert.equal(local.get(lost.id).pending, false);
+  await library.collectList('shared-list', { tasks: [], trash: [] }, { now: T + 3 * DAY });
+  assert.deepEqual([...listFolder.kept.keys()], [shared.id]);
+
+  // With the copies removed, their pictures go like any others nothing refers to.
+  recoveries = [];
+  await library.collect(board, { force: true, now: T + 5 * DAY });
+  assert.deepEqual([...own.kept.keys()], []);
+  assert.deepEqual([...local.keys()], []);
+  await library.collectList('shared-list', { tasks: [], trash: [] }, { force: true, now: T + 5 * DAY });
+  assert.deepEqual([...listFolder.kept.keys()], []);
+});
+
+test('a recovery copy is downloaded with its pictures, and says which it could not get', async () => {
+  const { createBackups } = await import('../src/backups.js');
+  const { readBackupFile } = await import('../src/core.js');
+  const [here, gone] = [image(), image()];
+  const workspace = exampleWorkspace();
+  workspace.categories[0].lists[0].tasks[0].images = [here, gone];
+  const saved = [];
+  const jpeg = Uint8Array.of(0xff, 0xd8, 1, 2, 3);
+  const backups = createBackups(/** @type {any} */ ({
+    exportToFiles: (file, name) => { saved.push({ file, name }); return true; }, storage: null,
+    picture: async picture => picture.id === here.id ? jpeg : null,
+  }));
+  assert.equal(await backups.downloadCopy(serializeBackup(workspace), 'recovery'), 1);
+  assert.match(saved[0].name, /-recovery\.zip$/);
+  const read = await readBackupFile(saved[0].file);
+  assert.deepEqual(read.workspace.categories[0].lists[0].tasks[0].images, [here, gone]);
+  assert.deepEqual([...read.pictures.keys()], [here.id]);
+  assert.deepEqual(await read.pictures.get(here.id)(), jpeg);
+
+  // A copy without pictures, or one that can't be read, is still the text it always was.
+  assert.equal(await backups.downloadCopy(serializeBackup(exampleWorkspace()), 'device'), 0);
+  assert.equal(await backups.downloadCopy('not a backup', 'cloud'), 0);
+  assert.deepEqual(saved.slice(1).map(({ file, name }) => [typeof file, /\.json$/.test(name)]), [['string', true], ['string', true]]);
+});

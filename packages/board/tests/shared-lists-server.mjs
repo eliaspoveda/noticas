@@ -294,7 +294,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       saved.owner_id = caller;
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
       removeMember(member(p_list_id, asked.from_owner), caller);
-      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_list_id);
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_list_id || row.accepted_by);
       leaveNotice(asked.from_owner, p_list_id, 'handed_over');
       return 'taken';
     },

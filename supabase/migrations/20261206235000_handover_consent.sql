@@ -20,8 +20,10 @@
 -- new owner's device finishes once it has checked the new signature.
 --
 -- The yes is held to the person's limits as they stand at the yes, with their account held while it is
--- checked, so that two lists taken at once can't pass a limit together. Open invites go with the old owner,
--- who sent them, instead of being rewritten to name the new owner as their sender.
+-- checked, so that two lists taken at once can't pass a limit together. Invites nobody has answered go with
+-- the old owner, who sent them, instead of being rewritten to name the new owner as their sender. One someone
+-- has said yes to stays for the new owner's device to finish, since the handover names that person; the
+-- old owner stays its sender.
 begin;
 
 create function public.noticas_list_handover_days() returns integer
@@ -244,7 +246,8 @@ begin
   delete from public.noticas_list_handover_requests r where r.list_id = p_list_id;
   -- The trigger on this marks the list for a change of key, as it does when anyone leaves.
   delete from public.noticas_list_members m where m.list_id = p_list_id and m.user_id = request.from_owner;
-  delete from public.noticas_list_invites i where i.list_id = p_list_id;
+  -- Invites nobody has said yes to go with the old owner; the new owner's device finishes the others.
+  delete from public.noticas_list_invites i where i.list_id = p_list_id and i.accepted_by is null;
   insert into public.noticas_list_notices as n (user_id, list_id, reason)
   values (request.from_owner, p_list_id, 'handed_over')
   on conflict (user_id, list_id) do update set reason = excluded.reason, created_at = now();

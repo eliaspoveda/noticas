@@ -340,6 +340,18 @@ const encoder = new TextEncoder();
  */
 export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;
 
+// How many of a list's items count toward the limits: the open ones. Completed tasks are history, held back only by
+// the workspace's size. A note is never completed, so every note counts.
+const openCount = tasks => tasks.reduce((n, task) => n + (task?.done === true ? 0 : 1), 0);
+
+// A shared list is one record of its own with room for MAX_TASKS_PER_LIST items, completed ones included
+// (shared-list.js). A list of the person's own can have that many open.
+function listCountError(list) {
+  if (!Array.isArray(list?.tasks)) return '';
+  if (isSharedList(list)) return list.tasks.length > MAX_TASKS_PER_LIST ? `A shared list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.` : '';
+  return openCount(list.tasks) > MAX_TASKS_PER_LIST ? `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'open tasks'}.` : '';
+}
+
 export function workspaceCountError(workspace) {
   if (!Array.isArray(workspace?.categories)) return '';
   if (workspace.categories.length > MAX_CATEGORIES) return `A workspace can have up to ${MAX_CATEGORIES} categories.`;
@@ -351,11 +363,12 @@ export function workspaceCountError(workspace) {
     if (lists.length > MAX_LISTS_PER_CATEGORY) return `A category can have up to ${MAX_LISTS_PER_CATEGORY} lists.`;
     for (const list of lists) {
       if (!Array.isArray(list?.tasks)) continue;
-      if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.`;
+      const message = listCountError(list);
+      if (message) return message;
       // A shared list's items are not in the workspace, so they don't count toward its total.
       if (isSharedList(list)) continue;
-      tasks += list.tasks.length;
-      if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`;
+      tasks += openCount(list.tasks);
+      if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} open tasks.`;
     }
   }
   return '';
@@ -423,9 +436,26 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 3 added shared lists. A version that came before them would show a pointer as an empty list of the
 // person's own and let it be filled, renamed and deleted, so a workspace says it is version 3 while it holds a
 // pointer: only an account with a shared list asks an older Noticas to update.
-export const WORKSPACE_VERSION = 3;
+//
+// Version 4 stopped counting completed tasks toward the limits. A version that came before would refuse a list of
+// more than 500 items, or a workspace of more than 2,000, as over a limit, with no word about updating. So a
+// workspace says it is version 4 while it holds more than those versions allowed, in its lists or in a deleted list:
+// only an account with that much history asks an older Noticas to update.
+export const WORKSPACE_VERSION = 4;
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
-const versionOf = workspace => hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+function pastOldCounts(workspace) {
+  let total = 0;
+  for (const category of workspace.categories) {
+    for (const list of category.lists) {
+      if (list.tasks.length > MAX_TASKS_PER_LIST) return true;
+      if (!isSharedList(list)) total += list.tasks.length;
+    }
+  }
+  if (total > MAX_TASKS_PER_WORKSPACE) return true;
+  return (workspace.trash ?? []).some(entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
+    .some(list => list.tasks.length > MAX_TASKS_PER_LIST));
+}
+const versionOf = workspace => pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -941,7 +971,7 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountError(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
     && (c.sharedId === undefined || pointerOk(c));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;

@@ -10,21 +10,25 @@ import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
 const items = (count, create) => Array.from({ length: count }, (_, i) => create(i));
 const category = (id, lists = []) => ({ id, name: id, lists });
-const list = (id, count = 0) => ({
-  id, name: id, tasks: items(count, i => ({ id: `${id}-${i}`, title: 'Task', details: '', done: true })),
+// A list of `count` open tasks and `completed` completed ones.
+const list = (id, count = 0, completed = 0) => ({
+  id, name: id, tasks: [
+    ...items(count, i => ({ id: `${id}-${i}`, title: 'Task', details: '', done: false })),
+    ...items(completed, i => ({ id: `${id}-done-${i}`, title: 'Done', details: '', done: true, completedOrder: completed - i })),
+  ],
 });
 const workspace = (...categories) => ({ ...emptyState(), categories, selectedId: categories[0].id });
 
-test('creation and backup restore enforce each count limit, including completed tasks', () => {
+test('creation and backup restore enforce each count limit', () => {
   const cases = [
     [workspace(...items(24, i => category(`category-${i}`))), { type: 'category.add', name: 'New' }, /25 categories/,
       state => state.categories.push(category('extra-category'))],
     [workspace(category('home', items(29, i => list(`list-${i}`)))), { type: 'list.add', name: 'New' }, /30 lists/,
       state => state.categories[0].lists.push(list('extra-list'))],
-    [workspace(category('home', [list('today', 499)])), { type: 'task.add', listId: 'today', title: 'New' }, /500 tasks/,
+    [workspace(category('home', [list('today', 499)])), { type: 'task.add', listId: 'today', title: 'New' }, /500 open tasks/,
       state => state.categories[0].lists[0].tasks.push(...list('extra', 1).tasks)],
     [workspace(category('home', [500, 500, 500, 499, 0].map((count, i) => list(`list-${i}`, count)))),
-      { type: 'task.add', listId: 'list-4', title: 'New' }, /2,000 tasks/,
+      { type: 'task.add', listId: 'list-4', title: 'New' }, /2,000 open tasks/,
       state => state.categories[0].lists[4].tasks.push(...list('extra', 1).tasks)],
   ];
   for (const [base, action, message, exceed] of cases) {
@@ -37,14 +41,47 @@ test('creation and backup restore enforce each count limit, including completed 
   }
 });
 
+test('completed tasks do not count toward the limits, and reopening one does', () => {
+  // 499 open tasks and more completed ones than a list could once hold in all.
+  const board = workspace(category('home', [list('today', 499, 600), list('later', 400, 1200)]));
+  assert.equal(validateState({ ...board, version: 4 }), true);
+  const full = transition(board, { type: 'task.add', listId: 'today', title: 'New' });
+  assert.equal(full.categories[0].lists[0].tasks.length, 1100);
+  assert.deepEqual(parseBackup(serializeBackup(full)), full);
+  // The list has its 500 open tasks: no more can be added, and none of the completed can be reopened.
+  assert.throws(() => transition(full, { type: 'task.add', listId: 'today', title: 'One more' }), /500 open tasks/);
+  assert.throws(() => transition(full, { type: 'task.toggle', listId: 'today', taskId: 'today-done-0' }), /500 open tasks/);
+  // Completing one makes room for another.
+  const completed = transition(full, { type: 'task.toggle', listId: 'today', taskId: 'today-0' });
+  assert.equal(transition(completed, { type: 'task.add', listId: 'today', title: 'One more' }).categories[0].lists[0].tasks.length, 1101);
+});
+
+test('a workspace states version 4 only while it holds more than older versions allowed', () => {
+  const small = transition(workspace(category('home', [list('today', 10, 490)])), { type: 'list.rename', listId: 'today', name: 'Today' });
+  assert.equal(small.version, 1);
+  // One more completed task than a list could hold, and an older Noticas would call the list over its limit.
+  const long = transition(small, { type: 'task.toggle', listId: 'today', taskId: 'today-0' });
+  const longer = transition(long, { type: 'task.add', listId: 'today', title: 'New' });
+  assert.equal(longer.categories[0].lists[0].tasks.length, 501);
+  assert.equal(longer.version, 4);
+  assert.equal(transition(longer, { type: 'list.delete-completed', listId: 'today' }).version, 1);
+  // More than 2,000 in all, with no list over 500.
+  const wide = transition(workspace(category('home', items(5, i => list(`list-${i}`, 1, 400)))), { type: 'task.add', listId: 'list-0', title: 'New' });
+  assert.equal(wide.version, 4);
+  // A deleted list keeps the version up while the trash holds it.
+  const deleted = transition(longer, { type: 'list.delete', listId: 'today' });
+  assert.equal(deleted.version, 4);
+  assert.equal(transition(deleted, { type: 'trash.purge' }).version, 1);
+});
+
 test('moves and undo preserve existing content when the destination is full', () => {
   const board = workspace(category('home', [list('source', 1), list('full', 500)]),
     category('work', items(30, i => list(`work-${i}`))));
-  assert.throws(() => transition(board, { type: 'task.move', listId: 'source', taskId: 'source-0', toListId: 'full', index: 0 }), /500 tasks/);
+  assert.throws(() => transition(board, { type: 'task.move', listId: 'source', taskId: 'source-0', toListId: 'full', index: 0 }), /500 open tasks/);
   assert.throws(() => transition(board, { type: 'list.move', listId: 'source', toCategoryId: 'work', index: 0 }), /30 lists/);
   const deleted = transition(board, { type: 'task.delete', listId: 'full', taskId: 'full-0' });
   const fullAgain = transition(deleted, { type: 'task.add', listId: 'full', title: 'Replacement' });
-  assert.throws(() => transition(fullAgain, { type: 'undo' }), /500 tasks/);
+  assert.throws(() => transition(fullAgain, { type: 'undo' }), /500 open tasks/);
   assert.equal(fullAgain.trash[0].entity.id, 'full-0');
   assert.equal(board.categories[0].lists[0].tasks[0].id, 'source-0');
 });

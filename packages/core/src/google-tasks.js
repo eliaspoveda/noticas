@@ -4,7 +4,7 @@
 // Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
 // parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
 import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, transition, uid } from './model.js';
-import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
+import { WORKSPACE_SIZE_ERROR, WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
 import { isZip, readZip } from './backup-archive.js';
 
@@ -150,19 +150,20 @@ const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 
 
 /**
  * Adds the lists to the workspace in a new Google Tasks category, or more than one when there
- * are over 30 lists. When the workspace limits don't leave room for everything, the oldest
- * completed tasks are left out; open tasks are never left out.
+ * are over 30 lists. Only open tasks count toward the workspace's limits. When the workspace's size doesn't leave
+ * room for everything, the oldest completed tasks are left out; open tasks are never left out.
  * @param {any} workspace @param {ReturnType<typeof parseGoogleTasks>} lists
  */
 export function importGoogleTasks(workspace, lists) {
-  const existingTasks = workspace.categories.reduce((n, category) => n + category.lists.reduce((m, list) => m + list.tasks.length, 0), 0);
+  // A shared list's items are not in the workspace and don't count toward its total.
+  const existingTasks = workspace.categories.reduce((n, category) => n + category.lists.reduce((m, list) => m
+    + (typeof list.sharedId === 'string' ? 0 : list.tasks.filter(task => !task.done).length), 0), 0);
   const categoryCount = Math.max(1, Math.ceil(lists.length / LISTS_PER_CATEGORY));
   if (workspace.categories.length + categoryCount > MAX_CATEGORIES) {
     throw new WorkspaceLimitError(`A workspace can have up to ${MAX_CATEGORIES} categories. Delete ${plural(workspace.categories.length + categoryCount - MAX_CATEGORIES, 'category', 'categories')} to make room for Google Tasks.`);
   }
 
   const leftOut = new Set();
-  const count = groups => groups.flat().filter(task => !leftOut.has(task)).length;
   const leaveOut = (units, excess) => {
     for (const unit of units.slice().reverse()) {
       if (excess <= 0) break;
@@ -172,16 +173,14 @@ export function importGoogleTasks(workspace, lists) {
     }
   };
   for (const { name, groups } of lists) {
-    leaveOut(completedUnits(groups), count(groups) - TASKS_PER_LIST);
     const open = groups.flat().filter(task => !task.done).length;
-    if (open > TASKS_PER_LIST) throw new WorkspaceLimitError(`“${name}” has ${plural(open, 'open task')}. A Noticas list can have up to ${TASKS_PER_LIST}.`);
+    if (open > TASKS_PER_LIST) throw new WorkspaceLimitError(`“${name}” has ${plural(open, 'open task')}. A Noticas list can have up to ${TASKS_PER_LIST} open tasks.`);
   }
   const allGroups = lists.flatMap(list => list.groups);
   const room = TASKS_PER_WORKSPACE - existingTasks;
-  leaveOut(completedUnits(allGroups), count(allGroups) - room);
   const open = allGroups.flat().filter(task => !task.done).length;
   if (open > room) {
-    throw new WorkspaceLimitError(`Google Tasks has ${plural(open, 'open task')}, and your workspace has room for ${plural(Math.max(0, room), 'more task', 'more tasks')}. A workspace can have up to ${TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`);
+    throw new WorkspaceLimitError(`Google Tasks has ${plural(open, 'open task')}, and your workspace has room for ${plural(Math.max(0, room), 'more open task', 'more open tasks')}. A workspace can have up to ${TASKS_PER_WORKSPACE.toLocaleString('en')} open tasks.`);
   }
 
   const taken = new Set(workspace.categories.map(category => category.name.toLocaleLowerCase()));
@@ -206,11 +205,16 @@ export function importGoogleTasks(workspace, lists) {
     taken.clear();
     names.forEach(name => taken.add(name));
     const categories = build();
-    const next = transition(workspace, { type: 'category.import', categories });
-    try { encodeWorkspaceData(serializeBackup(next)); }
-    catch (error) {
+    let next;
+    // Adding the lists checks the workspace's limits as every change does, its size among them.
+    try {
+      next = transition(workspace, { type: 'category.import', categories });
+      encodeWorkspaceData(serializeBackup(next));
+    } catch (error) {
+      // Only the size gives way to leaving completed tasks out; anything else is said as it is.
+      if (!(error instanceof WorkspaceLimitError) || error.message !== WORKSPACE_SIZE_ERROR) throw error;
       const units = completedUnits(allGroups).filter(unit => !unit.tasks.some(task => leftOut.has(task)));
-      if (!(error instanceof WorkspaceLimitError) || !units.length) {
+      if (!units.length) {
         throw new WorkspaceLimitError('Google Tasks doesn’t fit in your workspace, which can hold up to 1 MiB. Delete some tasks or lists and try again.');
       }
       leaveOut(units, Math.ceil(units.reduce((n, unit) => n + unit.tasks.length, 0) / 4));

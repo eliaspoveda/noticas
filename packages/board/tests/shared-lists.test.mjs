@@ -32,7 +32,8 @@ test('a shared list sits on the board among the person’s own lists, and its it
     const { members, ...pinned } = saved.shared;
     assert.deepEqual(pinned, list.pins);
     assert.deepEqual(members?.map(member => member.email), each === hers ? ['sam@example.com'] : undefined);
-    assert.equal(each.sync.workspace.version, WORKSPACE_VERSION);
+    // Version 3 is the one a workspace with a pointer states.
+    assert.equal(each.sync.workspace.version, 3);
     assert.ok(validateState(each.sync.workspace));
     assert.ok(validateState(each.board));
   }

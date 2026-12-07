@@ -333,3 +333,29 @@ test('a task moved with its pictures between the person’s own lists and a shar
   assert.equal(home.code, 0, home.err);
   assert.deepEqual(server.files.get(`${sam.id}/${back.id}`)?.bytes, new Uint8Array([4, 5]), 'and one moved out of the list is in his own');
 });
+
+// S21: the role is read with the list's key from the server, and a computer that can't read it still knows.
+test('someone who can only view a shared list is still refused when their role can’t be read, and the list stays available', async t => {
+  const { server, list, theirs, cli } = await sharedWithSam(t, { role: 'viewer' });
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+  assert.deepEqual(groceries.shared, { owner: 'pat@example.com', viewOnly: true });
+  // The grant can't be read; then nothing can.
+  for (const failure of [
+    call => call.table === 'noticas_list_members' ? { message: 'Failed to fetch' } : undefined,
+    () => ({ message: 'Failed to fetch' }),
+  ]) {
+    server.failure = failure;
+    const shown = lists((await cli.run('show')).json).find(each => each.shared);
+    assert.equal(shown.shared.viewOnly, true, 'still shown as view only');
+    const result = await cli.run('task', 'add', groceries.id, 'Butter');
+    assert.equal(result.code, 1);
+    assert.match(result.err, /was shared with you to view only, so its tasks and notes can’t be changed/);
+  }
+  server.failure = null;
+  const after = lists((await cli.run('show')).json).find(each => each.shared);
+  assert.deepEqual([after.unavailable, after.tasks.map(each => each.title)], [undefined, ['milk', 'eggs']]);
+  assert.equal(listSaves(server, list.id), 0);
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs']);
+});

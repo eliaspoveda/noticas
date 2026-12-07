@@ -594,7 +594,7 @@ export function createSharedLists({
       const heir = members.find(member => member.id === pin.owner);
       const saved = edit(workspace => changeList(workspace, sharedId, list => {
         if (done(list.shared)) return list;
-        const { members: _, email: __, ...pinned } = list.shared;
+        const { members: _, email: __, viewer: ___, ...pinned } = list.shared;
         return {
           ...list,
           shared: {
@@ -650,6 +650,19 @@ export function createSharedLists({
     });
   }
 
+  // A list shared to view only says so on its pointer, so every device of the person knows it while the grant
+  // that says it can't be read: offline, or before the first look at the server. Only that role is noted, and
+  // the note goes when a grant says otherwise.
+  function noteRole(sharedId, role) {
+    const viewer = role === 'viewer';
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!pointer || Boolean(pointer.shared.viewer) === viewer) return;
+    edit(workspace => !pointerOf(workspace, sharedId) ? workspace : changeList(workspace, sharedId, list => {
+      const { viewer: _, ...pinned } = list.shared;
+      return { ...list, shared: viewer ? { ...pinned, viewer: true } : pinned };
+    }));
+  }
+
   // Every list this account can read, without its contents, once for each round of checks.
   async function fetchHeads() {
     const at = ++fetches;
@@ -695,6 +708,7 @@ export function createSharedLists({
         return rows;
       },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
+      noteRole: role => noteRole(sharedId, role),
       wake: delay => sync.wake(delay),
       canUpload: () => canUploadList(sharedId),
       changed: () => {
@@ -2414,7 +2428,7 @@ export function createSharedLists({
         const offer = {
           sharedId, name: content.name, kind: content.kind, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
           fromName: called.get(row.owner_id) ?? '',
-          shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}) },
+          shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}), ...(grant.role === 'viewer' ? { viewer: true } : {}) },
         };
         if (accepted === null) offers.push(offer);
         else {
@@ -2669,7 +2683,11 @@ export function createSharedLists({
     /** The container of a shared list on the board. */
     list: sharedId => lists.get(sharedId)?.container ?? null,
     /** This account's role on a list, once its grant has been opened. */
-    role: sharedId => lists.get(sharedId)?.container.role ?? null,
+    /**
+     * This account's role on a list: as its grant says once that has been read, and until then 'viewer' for a
+     * list its pointer notes as shared to view only. Null when nothing says.
+     */
+    role: sharedId => lists.get(sharedId)?.container.role ?? (pointerOf(sync.workspace, sharedId)?.shared.viewer ? 'viewer' : null),
     /** Keeps a list's container while it has no pointer yet, and lets it go again. */
     hold(sharedId) { held.add(sharedId); return open(sharedId).container; },
     release(sharedId) { held.delete(sharedId); track(sync.workspace); },

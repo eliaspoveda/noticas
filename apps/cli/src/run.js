@@ -82,10 +82,13 @@ and change anything in your workspace. Sharing, inviting, removing people, leavi
 stay in the Noticas app.
 Type yes to turn this on: `;
 
-function keepBackup(folder, workspace) {
+// Returns the file it wrote. `label` marks a backup that is not the usual one kept before a change.
+function keepBackup(folder, workspace, label = '') {
   const backups = privateFolder(join(folder, 'backups'));
-  writePrivateFile(join(backups, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`), serializeBackup(workspace));
+  const file = join(backups, `${new Date().toISOString().replace(/[:.]/g, '-')}${label}.json`);
+  writePrivateFile(file, serializeBackup(workspace));
   for (const old of readdirSync(backups).filter(name => name.endsWith('.json')).sort().slice(0, -BACKUPS_KEPT)) rmSync(join(backups, old), { force: true });
+  return file;
 }
 
 const reminderSignature = workspace => JSON.stringify(pendingReminders(workspace).map(({ id, title, details, date, time }) => [id, title, details, date, time]));
@@ -204,6 +207,12 @@ async function withWorkspace(folder, io, run) {
   try {
     if (!workspace.hasWorkspace) throw new CommandError(`${OFFLINE} The workspace has not been downloaded to this computer yet.`);
     if (workspace.state !== 'synced') io.stderr.write(`noticas: ${OFFLINE} This is the copy saved on this computer.\n`);
+    // An earlier command said its change would upload with this one. It could not, so the person is told, and what
+    // this computer held is kept among the backups, where the oldest make room for the newest.
+    if (workspace.droppedEarlier) {
+      const file = keepBackup(folder, ownWorkspace(workspace.droppedEarlier), '-not-uploaded');
+      io.stderr.write(`noticas: A change that an earlier command left waiting on this computer could not be combined with changes made on another device since, so it was not kept. Run that command again. This computer’s copy from before is in ${file}.\n`);
+    }
     for (const listId of workspace.refusedEarlier) {
       io.stderr.write(`noticas: The server refused the changes to ${sharedListRef(shortIds(workspace.workspace)(listId))} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command.\n`);
     }

@@ -283,8 +283,14 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     throw error;
   }
   // A change this computer made earlier and the cloud changed since could not be combined. The cloud's version is
-  // kept: a command either lands whole or not at all, and the one that did not can be run again.
-  if (state === 'conflict') state = await dropPending();
+  // kept: a command either lands whole or not at all, and the one that did not can be run again. That earlier
+  // command said its change would upload with the next one, so this computer's version is handed to the command
+  // that finds out, which keeps a copy of it and says so.
+  let droppedEarlier = null;
+  if (state === 'conflict') {
+    droppedEarlier = withoutSharedLists(sync.workspace);
+    state = await dropPending();
+  }
 
   async function dropPending() {
     sync.resolve('cloud', sync.conflict);
@@ -335,6 +341,11 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   };
   return {
     account, state,
+    /**
+     * The person's own lists as this computer held them, when a change an earlier command left waiting could not be
+     * combined with the cloud's and was dropped as this command began; null otherwise.
+     */
+    droppedEarlier,
     /** What commands show and change: the person's own lists, or with `sharedLists` the shared ones too. */
     get workspace() { return sharedLists ? board() : own(); },
     /** The person's own lists, which backups hold. */

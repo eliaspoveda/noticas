@@ -1699,29 +1699,25 @@ body.category-manager-open #desktop-category-manage,
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
 }
 /* The last open task in a list is done. Once its tick has finished (CLEARED_PAUSE in sounds.js), a band of accent
-   light crosses the list above its Completed card, in step with the rising notes of the cleared sound, then fades
-   at its far edge as the card of open tasks glows at its border and surface on the last note (34ms + 3 × 70ms).
-   celebrateClearedList in app.js marks that card .cleared-card while the last task waits to move.
-   Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */
+   light sweeps across the card of open tasks, starting on the first of the rising notes of the cleared sound, and the
+   card glows at its border and surface on the last note (34ms + 3 × 70ms). Only that card lights up: the header,
+   the page around it and the Completed card stay as they are. celebrateClearedList in app.js marks it .cleared-card
+   while the last task waits to move. Keep in step with CLEARED_NOTES and CLEARED_STEP in sounds.js. */
 .list-cleared .cleared-card { position:relative; overflow:clip; animation:list-cleared-surface 700ms 244ms ease-out both }
 .list-cleared .cleared-card::before {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
   animation:list-cleared-edge 700ms 244ms ease-out both
 }
-/* The band crosses the list down to its Completed card, where celebrateClearedList puts --cleared-end. It moves by its
-   background, so the edge the mask cuts stays where the card begins. */
-.list.list-cleared::after {
+/* The band is drawn three times the card's width, so it enters wholly from beyond the left edge and leaves past the right. */
+.list-cleared .cleared-card::after {
   content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
-  background:linear-gradient(100deg,transparent 40%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 60%)
-    0 0 / 200% 100% no-repeat;
-  mask:linear-gradient(#000 var(--cleared-end,100%),transparent var(--cleared-end,100%));
-  animation:list-cleared-sheen 210ms 34ms linear both
+  background:linear-gradient(100deg,transparent 40%,color-mix(in srgb,var(--accent) 32%,transparent) 50%,transparent 60%)
+    0 0 / 300% 100% no-repeat;
+  animation:list-cleared-sheen 480ms 34ms ease-in-out both
 }
 @keyframes list-cleared-sheen {
-  /* The band's centre starts at the list's left edge and reaches the right edge on the last note. */
-  0% { background-position-x:100%; opacity:1 }
-  80% { opacity:1 }
-  100% { background-position-x:0%; opacity:0 }
+  0% { background-position-x:100% }
+  100% { background-position-x:0% }
 }
 @keyframes list-cleared-sweep {
   /* The band's centre starts at the cards' left edge and reaches the right edge on the last note. */

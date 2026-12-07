@@ -3478,8 +3478,8 @@ function isListCleared(listId) {
   const list = current()?.lists.find(item => item.id === listId);
   return Boolean(list?.tasks.length) && !list.tasks.some(item => !item.done);
 }
-// A band of light crosses the list down to its Completed card, and the card of its open tasks lights up while the
-// last one waits to move: the celebration is for what was left to do.
+// The card of the list's open tasks lights up, a band of light crossing it, while the last one waits to move. The
+// rest of the list stays as it is: the celebration is for what was left to do.
 function celebrateClearedList(listId) {
   const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
   if (!list) return;
@@ -3488,21 +3488,16 @@ function celebrateClearedList(listId) {
   for (const card of cards) card.classList.remove('cleared-card');
   void list.offsetWidth; // Restart the animation when another list was cleared just before.
   const showing = cards.filter(card => card.offsetHeight > 0);
-  const completed = list.querySelector('.completed-section-container')?.getBoundingClientRect();
-  if (completed?.height) list.style.setProperty('--cleared-end', `${completed.top - list.getBoundingClientRect().top}px`);
-  else list.style.removeProperty('--cleared-end');
+  if (!showing.length) return;
   for (const card of showing) card.classList.add('cleared-card');
   list.classList.add('list-cleared');
-  // The card's glow ends last; a list whose open card is already empty, as after a drop into Completed, has only the band.
-  const last = showing.length ? 'list-cleared-surface' : 'list-cleared-sheen';
   clearedListEnds.get(list)?.abort();
   const ending = new AbortController();
   clearedListEnds.set(list, ending);
   list.addEventListener('animationend', event => {
-    if (event.animationName !== last) return;
+    if (event.animationName !== 'list-cleared-surface' || !event.target.classList.contains('cleared-card')) return;
     ending.abort();
     list.classList.remove('list-cleared');
-    list.style.removeProperty('--cleared-end');
     for (const card of showing) card.classList.remove('cleared-card');
   }, { signal: ending.signal });
 }

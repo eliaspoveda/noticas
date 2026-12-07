@@ -5159,6 +5159,8 @@ function sharedListNotice(notice) {
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name)
     // A list this person said yes to before it could be named has reached their board.
     : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name)
+    // A list this person shares that their workspace had lost the pointer to is back on the board.
+    : notice.kind === 'restored' ? p.sharedRestored(notice.name)
     // The person who shared a list asked this person to take it over, and they said yes on another device.
     : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from)
     // Someone this person asked to take over a list of theirs said yes, said no, or didn't answer in time.

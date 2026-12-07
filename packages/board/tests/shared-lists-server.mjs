@@ -244,6 +244,12 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_list_heir(caller, { p_list_id }) {
       return heirsOf(p_list_id, caller);
     },
+    // The list_people_keys migration: for the list's owner, the account, address and public key of everyone else on it.
+    noticas_list_people_keys(caller, { p_list_id }) {
+      if (list(p_list_id)?.owner_id !== caller) return [];
+      return tables.noticas_list_members.filter(row => row.list_id === p_list_id && row.user_id !== caller)
+        .map(row => ({ user_id: row.user_id, email: emailOf(row.user_id) ?? null, public_key: users.get(row.user_id)?.publicKey ?? null }));
+    },
     noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;

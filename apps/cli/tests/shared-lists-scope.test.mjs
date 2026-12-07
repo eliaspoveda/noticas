@@ -179,9 +179,10 @@ test('what only the apps do with a shared list is refused, and nothing changes',
   const shown = (await cli.run('show')).json;
   const groceries = lists(shown).find(each => each.shared);
   const refusals = [
-    [['list', 'delete', groceries.id], /is shared with other people, so it can only be deleted or left in the Noticas app/],
+    [['list', 'delete', groceries.id], new RegExp(`^noticas: The shared list ${groceries.id} is shared with other people, so it can only be deleted or left in the Noticas app`)],
     [['category', 'delete', shown.categories[0].id], /holds a list you share with other people, so it can’t be deleted here/],
-    [['list', 'edit', groceries.id, '--kind', 'notes'], /is shared with other people, so it stays a tasks list/],
+    [['list', 'edit', groceries.id, '--kind', 'notes'], new RegExp(`The shared list ${groceries.id} is shared with other people, so it stays a tasks list`)],
+    [['task', 'remind', groceries.tasks[0].id, '2031-05-06', '--every', '1', '--unit', 'week'], new RegExp(`so the shared list ${groceries.id} can’t hold a repeating one`)],
     [['share', groceries.id], /Unknown command/],
     [['list', 'share', groceries.id], /Unknown command/],
   ];
@@ -189,6 +190,8 @@ test('what only the apps do with a shared list is refused, and nothing changes',
     const result = await cli.run(...argv);
     assert.equal(result.code, 1, argv.join(' '));
     assert.match(result.err, message);
+    // S25: a shared list's name is other people's text, and the command line's own sentences don't carry it.
+    assert.equal(result.err.includes('Groceries'), false, argv.join(' '));
   }
   // In a batch too: none of it is applied.
   const batch = await cli.mcp(['change', { commands: [['task', 'add', groceries.id, 'Butter'], ['list', 'delete', groceries.id]] }]);
@@ -216,7 +219,8 @@ test('someone who can only view a shared list is refused when changing its items
   ]) {
     const result = await cli.run(...argv);
     assert.equal(result.code, 1, argv.join(' '));
-    assert.match(result.err, /“Groceries” was shared with you to view only, so its tasks and notes can’t be changed/);
+    assert.match(result.err, new RegExp(`The shared list ${groceries.id} was shared with you to view only, so its tasks and notes can’t be changed`));
+    assert.equal(result.err.includes('Groceries'), false);
   }
   const reminder = await cli.run('task', 'remind', groceries.tasks[0].id, '2031-05-06');
   assert.equal(reminder.code, 0, reminder.err);
@@ -238,7 +242,8 @@ test('a shared list that has not loaded is shown as unavailable, never as empty,
   for (const argv of [['task', 'add', groceries.id, 'Butter'], ['list', 'edit', groceries.id, '--name', 'Food']]) {
     const result = await cli.run(...argv);
     assert.equal(result.code, 1, argv.join(' '));
-    assert.match(result.err, /isn’t available on this computer right now, so it can’t be changed/);
+    assert.match(result.err, new RegExp(`(That shared list|The shared list ${groceries.id}) isn’t available on this computer right now, so it can’t be changed`));
+    assert.equal(result.err.includes('Groceries'), false);
   }
   const mcp = await cli.mcp(['change', { commands: [['task', 'add', groceries.id, 'Butter']] }], ['show', {}]);
   assert.equal(mcp[0].isError, true);

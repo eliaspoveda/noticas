@@ -21,7 +21,8 @@ import { parseBackup } from './storage.js';
 /**
  * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
  * 'list-limit', 'not-owner', 'no-account', 'already', 'full', 'invite-limit', 'key-changed', 'joined-limit',
- * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room' and 'failed'.
+ * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room', 'unsent' and
+ * 'failed'.
  */
 export class SharedListError extends Error {
   /** @param {string} code @param {any} [cause] */
@@ -2078,7 +2079,10 @@ export function createSharedLists({
     held.add(sharedId);
     try {
       const entry = lists.get(sharedId);
+      // What this device changed goes to the list first, since nothing of it is kept once the person has left: while
+      // it can't be sent, as while offline, they stay on the list and are told why.
       for (let round = 0; round < 3 && entry?.container.hasPendingChanges; round++) await entry.container.check({ round: {} });
+      if (entry?.container.hasPendingChanges) throw new SharedListError('unsent');
       await ask(client.rpc('noticas_leave_list', { p_list_id: sharedId }));
       // The person chose to let go of it: no copy is made, and no notice follows.
       if (entry) entry.kept = true;

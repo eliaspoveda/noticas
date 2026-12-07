@@ -559,7 +559,15 @@ export const phrases = {
   accountDeleteAsk: who => `Ask ${who} to take it over`,
   accountDeleteWaiting: (who, until) => `Waiting for ${who} to say yes, until ${until}. Until they do, it is deleted with your account.`,
   accountDeleteAccepted: who => `${who} said yes. It passes to them in a moment.`,
-  accountDeleteMoreOwned: n => `${n === 1 ? 'A shared list was' : `${n} shared lists were`} handed over to you on another device, so you own ${n === 1 ? 'it' : 'them'} now. Deleting your account deletes ${n === 1 ? 'it' : 'them'} for everyone on ${n === 1 ? 'it' : 'them'}. Choose Delete account again to go ahead, or ask someone to take ${n === 1 ? 'it' : 'them'} over first.`,
+  accountDeleteMoreOwned: (handed, offBoard = 0) => {
+    const n = handed + offBoard;
+    const them = n === 1 ? 'it' : 'them';
+    const said = [
+      handed ? `${handed === 1 ? 'A shared list was' : `${handed} shared lists were`} handed over to you on another device, so you own ${handed === 1 ? 'it' : 'them'} now.` : '',
+      offBoard ? `You own ${offBoard === 1 ? 'a shared list that isn’t' : `${offBoard} shared lists that aren’t`} on your board on this device.` : '',
+    ].filter(Boolean).join(' ');
+    return `${said} Deleting your account deletes ${them} for everyone on ${them}. Choose Delete account again to go ahead${handed ? `, or ask someone to take ${them} over first` : ''}.`;
+  },
   accountDeleteHeld: (list, who) => `${who} said yes to taking over “${list}”, and it passes to them in a moment. Try again then, so that it isn’t deleted with your account.`,
   startOverOwned: (lists, people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
     : ` for everyone on ${lists === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person' : `${people} people`}, who keep no copy.`}`,

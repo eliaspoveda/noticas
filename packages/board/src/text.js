@@ -195,7 +195,7 @@ export const copy = {
   accountNameHint: 'Optional. It is shown in place of your email address.', accountNameSave: 'Save',
   accountNameSaved: 'Name saved.', accountNameRemoved: 'Name removed.',
   accountNamePrompt: 'What’s your name?', accountNameLater: 'Not now',
-  nameInvalid: 'Use a name of up to 50 characters, without links or email addresses.',
+  nameInvalid: 'Use a name of up to 50 characters, without links, email addresses or phone numbers.',
   nameOffline: 'Connect to the internet to save your name.', nameFailed: 'Couldn’t save your name. Try again.',
   shareYourName: 'Your name (optional)',
   signOut: 'Sign out', signOutTitle: 'Sign out?', signOutDetail: 'You’ll need to sign in again to see your tasks.',

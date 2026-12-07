@@ -48,7 +48,8 @@ export function inviteMessage({ from, fromName, to, site, token }: { from: strin
   const stop = stopLink(site, token);
   const who = personWithAddress(fromName, from);
   const short = fromName || from;
-  const subject = `${short} invited you to a list on Noticas`;
+  // The subject is read before anything else, so the name never stands there alone: the address is what was checked.
+  const subject = `${who} invited you to a list on Noticas`;
   const text = `${who} wants to share a list with you on Noticas, an app for tasks and notes.
 
 To see it, create a Noticas account with this email address (${to}):

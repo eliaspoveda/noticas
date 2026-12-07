@@ -19,7 +19,10 @@ test('a name is tidied, and one that could carry a link or an address into an em
   for (const bad of [
     'x'.repeat(ACCOUNT_NAME_LIMIT + 1), 'pat@example.com', 'Win at bit.ly', 'www.example.com', 'http://x', 'a/b', 'a\\b',
     '<b>Pat</b>', 'Pat\u0000Smith', 'Free prizes: click',
+    // A phone number: more digits than a name has.
+    'Call 0800 123 456', 'Bank +1 (555) 010-9999', '٠٨٠٠١٢٣',
   ]) assert.equal(accountName(bad), null, bad);
+  for (const name of ['Pat 2', 'R2-D2', 'Agent 1984']) assert.equal(accountName(name), name);
   assert.equal(accountName('x'.repeat(ACCOUNT_NAME_LIMIT)), 'x'.repeat(ACCOUNT_NAME_LIMIT));
   // Counted in characters, not in the units a string holds them in.
   assert.equal(accountName('😀'.repeat(ACCOUNT_NAME_LIMIT)), '😀'.repeat(ACCOUNT_NAME_LIMIT));
@@ -38,7 +41,8 @@ test('the account keeps its name beside its keys, and one that breaks the rules 
 
 test('an invite email from someone with a name leads with it and still gives their address', async () => {
   const named = inviteMessage({ from: 'pat@example.com', fromName: 'Pat Smith', to: 'sam@example.com', site, token });
-  assert.equal(named.subject, 'Pat Smith invited you to a list on Noticas');
+  // The subject is what a mail program shows first: the name never stands there without the address that was checked.
+  assert.equal(named.subject, 'Pat Smith (pat@example.com) invited you to a list on Noticas');
   assert.ok(named.text.startsWith('Pat Smith (pat@example.com) wants to share a list with you'));
   assert.ok(named.html.includes('<strong>Pat Smith</strong> (pat@example.com) wants to share'));
   assert.ok(named.text.includes('If you don\'t know Pat Smith, you can ignore this email.'));
@@ -54,7 +58,7 @@ test('an invite email from someone with a name leads with it and still gives the
   const store = { async claim() { return { sender_email: 'pat@example.com', stop_token: token }; }, async release() {} };
   const invite = { sender: 'pat-id', senderName: 'Pat Smith', listId: '0b0e6f0e-8f0c-4a55-9d0e-0d5c1f3a2b4c', email: 'sam@example.com' };
   await sendInviteEmail(store, async mail => { mails.push(mail); return true; }, invite, { site, stopEndpoint: 'https://project.example/functions/v1/invite-email' });
-  assert.deepEqual([mails[0].subject, mails[0].replyTo], ['Pat Smith invited you to a list on Noticas', 'pat@example.com']);
+  assert.deepEqual([mails[0].subject, mails[0].replyTo], ['Pat Smith (pat@example.com) invited you to a list on Noticas', 'pat@example.com']);
 });
 
 test('the notices name the other person, in the email with their address', async () => {

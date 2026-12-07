@@ -13,7 +13,7 @@ const NOT_ALLOWED = refusal('42501', 'Not allowed to change this list');
 export function sharedListsServer({ now = Date.now } = {}) {
   /** @type {Map<string, any>} */
   const users = new Map();
-  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [] };
+  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [], noticas_list_handover_requests: [] };
   /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
   const files = new Map();
   /** Every request, for tests that count them. */
@@ -23,12 +23,14 @@ export function sharedListsServer({ now = Date.now } = {}) {
     /** Set to a function of a request that returns an error to answer it with. */
     failure: null,
     schedules: new Map(),
-    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000 },
+    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000, generationStep: 1000, handoverDays: 7 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
      */
     mail: { sent: [], stopped: new Set(), notices: [], down: false },
+    /** When each owner last had someone told they were asked to take a list over, by `owner:person`. */
+    askedTold: new Map(),
   };
 
   const list = id => tables.noticas_shared_lists.find(row => row.id === id);
@@ -47,17 +49,23 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const generationOf = ciphertext => Number(/^v2\.([1-9][0-9]{0,14})\./.exec(ciphertext ?? '')?.[1]);
   const folderHasFiles = folder => [...files.keys()].some(name => name.startsWith(`${folder}/`));
   // Why a list went away, for the person it went away from, until their app has shown it.
-  const leaveNotice = (userId, listId, reason) => {
+  const leaveNotice = (userId, listId, reason, otherUser = null) => {
     tables.noticas_list_notices = tables.noticas_list_notices.filter(row => !(row.user_id === userId && row.list_id === listId));
-    tables.noticas_list_notices.push({ user_id: userId, list_id: listId, reason });
+    tables.noticas_list_notices.push({ user_id: userId, list_id: listId, reason, other_user: otherUser });
   };
   // A member row that goes marks the list for a change of key. Someone who had the list on their board and
   // didn't take themself off it is told.
   const removeMember = (row, caller) => {
     tables.noticas_list_members.splice(tables.noticas_list_members.indexOf(row), 1);
+    // The handover_consent migration: someone asked to take a list who goes from it ends the request.
+    endRequest(row.list_id, row.user_id);
     const shared = list(row.list_id);
     if (shared) shared.rotation_due = true;
     if (shared && row.accepted_at && row.role !== 'owner' && caller !== row.user_id && users.has(row.user_id)) leaveNotice(row.user_id, row.list_id, 'removed');
+  };
+
+  const endRequest = (listId, userId) => {
+    tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !(row.list_id === listId && row.to_user === userId));
   };
 
   const readable = {
@@ -67,6 +75,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_list_invites: (row, caller) => list(row.list_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
     noticas_list_notices: (row, caller) => row.user_id === caller,
     noticas_list_handovers: (row, caller) => isMember(row.list_id, caller),
+    noticas_list_handover_requests: (row, caller) => row.from_owner === caller || row.to_user === caller,
   };
   // The bytes of images an account keeps: its own folder and the folders of the lists it owns.
   const imageBytesOf = account => {
@@ -81,19 +90,33 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const imageRoom = account => imageFilesOf(account) < server.limits.imageFiles && imageBytesOf(account) < server.limits.imageBytes;
   const folderFiles = folder => [...files.keys()].filter(name => name.startsWith(`${folder}/`)).length;
   const folderBytes = folder => [...files].reduce((sum, [name, file]) => sum + (name.startsWith(`${folder}/`) ? file.bytes.length : 0), 0);
-  // The list_handovers migration: who an owned list would pass to, the person longest on it who can take it.
-  const heirOf = (listId, caller) => {
+  // The handover_consent migration: the people an owner can ask to take a list, the person longest on it first.
+  const heirsOf = (listId, caller) => {
     const saved = list(listId);
-    if (!saved || saved.owner_id !== caller) return null;
-    const [first] = tables.noticas_list_members
-      .filter(row => row.list_id === listId && row.user_id !== caller && row.accepted_at && row.role === 'editor'
-        && users.get(row.user_id)?.signingPublicKey
-        && tables.noticas_shared_lists.filter(each => each.owner_id === row.user_id).length < server.limits.owned
-        && imageBytesOf(row.user_id) + folderBytes(listId) <= server.limits.imageBytes
-        && imageFilesOf(row.user_id) + folderFiles(listId) <= server.limits.imageFiles)
-      .sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.user_id < b.user_id ? -1 : 1);
-    return first ? { user_id: first.user_id, signing_key: users.get(first.user_id).signingPublicKey } : null;
+    if (!saved || saved.owner_id !== caller) return [];
+    return tables.noticas_list_members
+      .filter(row => row.list_id === listId && row.user_id !== caller && row.accepted_at && row.role === 'editor' && users.get(row.user_id)?.signingPublicKey)
+      .sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.user_id < b.user_id ? -1 : 1)
+      .map(row => ({ user_id: row.user_id, signing_key: users.get(row.user_id).signingPublicKey }));
   };
+  // What keeps a handover from going through now, as noticas_list_handover_problem says it, or null.
+  const handoverProblem = (listId, from, to, epoch, payload) => {
+    const saved = list(listId);
+    const own = member(listId, from);
+    if (!saved || saved.owner_id !== from || saved.rotation_due || saved.epoch !== epoch || own?.role !== 'owner' || own.epoch !== saved.epoch) return 'rest';
+    const heir = member(listId, to);
+    const heirKey = to !== from && heir?.accepted_at && heir.role === 'editor' ? users.get(to)?.signingPublicKey : null;
+    if (!heirKey) return 'heir';
+    let handover;
+    try { handover = JSON.parse(payload); } catch { return 'invalid'; }
+    if (!handover || typeof handover !== 'object' || handover.list !== listId || handover.epoch !== saved.epoch || handover.from !== from
+      || handover.to !== to || handover.signingKey !== heirKey || !Array.isArray(handover.members)) return 'invalid';
+    const others = tables.noticas_list_members.filter(row => row.list_id === listId && row.user_id !== from).map(row => row.user_id);
+    const named = handover.members.filter(each => each.pending === undefined).map(each => each.id);
+    if (others.some(id => !named.includes(id)) || named.some(id => !others.includes(id))) return 'people';
+    return null;
+  };
+  const request = listId => tables.noticas_list_handover_requests.find(row => row.list_id === listId);
 
   const functions = {
     // The account_shared_lists migration: what deleting the caller's account takes from the lists it shares.
@@ -128,7 +151,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
       if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
       const generation = generationOf(p_ciphertext);
-      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared list');
       Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext });
       return [];
     },
@@ -215,32 +238,65 @@ export function sharedListsServer({ now = Date.now } = {}) {
       tables.noticas_list_members = tables.noticas_list_members.filter(row => row.list_id !== p_id);
       tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_id);
       tables.noticas_list_handovers = tables.noticas_list_handovers.filter(row => row.list_id !== p_id);
+      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_id);
       return null;
     },
     noticas_list_heir(caller, { p_list_id }) {
-      const heir = heirOf(p_list_id, caller);
-      return heir ? [heir] : [];
+      return heirsOf(p_list_id, caller);
     },
-    noticas_hand_over_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature }) {
+    noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
-      const own = member(p_list_id, caller);
-      if (saved.rotation_due || saved.epoch !== p_epoch || own?.role !== 'owner' || own.epoch !== saved.epoch) throw refusal('NS001', 'The list is not at rest');
-      const heir = heirOf(p_list_id, caller);
-      if (!heir || heir.user_id !== p_to) throw refusal('NS003', 'That person can\'t take this list');
-      let handover;
-      try { handover = JSON.parse(p_payload); } catch { throw refusal('22023', 'Invalid handover'); }
-      if (!handover || typeof handover !== 'object' || handover.list !== p_list_id || handover.epoch !== saved.epoch || handover.from !== caller
-        || handover.to !== heir.user_id || handover.signingKey !== heir.signing_key || !Array.isArray(handover.members)
-        || !/^v1\.[\w-]{86}$/.test(p_signature ?? '')) throw refusal('22023', 'Invalid handover');
-      const others = tables.noticas_list_members.filter(row => row.list_id === p_list_id && row.user_id !== caller).map(row => row.user_id);
-      const named = handover.members.filter(each => each.pending === undefined).map(each => each.id);
-      if (others.some(id => !named.includes(id)) || named.some(id => !others.includes(id))) throw refusal('NS001', 'The people on this list have changed');
-      tables.noticas_list_handovers.push({ list_id: p_list_id, epoch: saved.epoch, from_owner: caller, to_owner: heir.user_id, payload: p_payload, signature: p_signature, created_at: now() });
-      saved.owner_id = heir.user_id;
-      removeMember(own, caller);
-      for (const invite of tables.noticas_list_invites) if (invite.list_id === p_list_id) invite.invited_by = heir.user_id;
+      if (!/^v1\.[\w-]{86}$/.test(p_signature ?? '') || typeof p_payload !== 'string') throw refusal('22023', 'Invalid handover');
+      const problem = handoverProblem(p_list_id, caller, p_to, p_epoch, p_payload);
+      if (problem === 'heir') throw refusal('NS003', 'That person can\'t take this list');
+      if (problem === 'invalid') throw refusal('22023', 'Invalid handover');
+      if (problem) throw refusal('NS001', 'The list is not at rest');
+      const existing = request(p_list_id);
+      if (existing && existing.from_owner === caller && existing.to_user === p_to && !existing.declined_at && existing.expires_at > now()) {
+        Object.assign(existing, { epoch: p_epoch, payload: p_payload, signature: p_signature });
+        return null;
+      }
+      if (p_renew) throw refusal('NS005', 'That request is no longer open');
+      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
+      tables.noticas_list_handover_requests.push({
+        list_id: p_list_id, from_owner: caller, to_user: p_to, epoch: p_epoch, payload: p_payload, signature: p_signature,
+        created_at: now(), expires_at: now() + server.limits.handoverDays * DAY, accepted_at: null, declined_at: null, told_at: null,
+      });
       return null;
+    },
+    noticas_withdraw_list_handover(caller, { p_list_id, p_ended }) {
+      const ends = row => row.list_id === p_list_id && row.from_owner === caller && (!p_ended || row.declined_at || row.expires_at <= now());
+      const before = tables.noticas_list_handover_requests.length;
+      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !ends(row));
+      return tables.noticas_list_handover_requests.length < before;
+    },
+    noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature, p_payload }) {
+      if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');
+      const saved = list(p_list_id);
+      const asked = request(p_list_id);
+      if (!saved || !asked || asked.to_user !== caller || asked.from_owner !== saved.owner_id || asked.declined_at || asked.expires_at <= now()) {
+        throw refusal('NS005', 'That request is no longer open');
+      }
+      if (!p_accept) {
+        asked.declined_at = now();
+        return 'declined';
+      }
+      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
+      if (imageBytesOf(caller) + folderBytes(p_list_id) > server.limits.imageBytes || imageFilesOf(caller) + folderFiles(p_list_id) > server.limits.imageFiles) {
+        throw refusal('NL005', 'Image storage is full');
+      }
+      asked.accepted_at ??= now();
+      if (p_signature !== asked.signature || p_payload !== asked.payload || handoverProblem(p_list_id, asked.from_owner, caller, asked.epoch, asked.payload)) return 'waiting';
+      tables.noticas_list_handovers.push({
+        list_id: p_list_id, epoch: asked.epoch, from_owner: asked.from_owner, to_owner: caller, payload: asked.payload, signature: asked.signature, created_at: now(),
+      });
+      saved.owner_id = caller;
+      tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
+      removeMember(member(p_list_id, asked.from_owner), caller);
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_list_id || row.accepted_by);
+      leaveNotice(asked.from_owner, p_list_id, 'handed_over', caller);
+      return 'taken';
     },
     noticas_clear_list_notice(caller, { p_list_id }) {
       tables.noticas_list_notices = tables.noticas_list_notices.filter(row => !(row.user_id === caller && row.list_id === p_list_id));
@@ -253,7 +309,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
       if (p_new_epoch !== saved.epoch + 1) throw refusal('22023', 'Wrong list key epoch');
       const generation = generationOf(p_ciphertext);
-      if (!(generation > saved.generation)) throw refusal('22023', 'Invalid shared list');
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared list');
       const removed = p_removed ?? [];
       const named = Array.isArray(p_grants) ? p_grants.map(grant => grant.user_id) : null;
       if (!named || named.length < 1 || named.length > server.limits.people || new Set(named).size !== named.length || !named.includes(caller)
@@ -266,6 +322,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       }
       for (const row of rows) if (removed.includes(row.user_id)) removeMember(row, caller);
       for (const grant of p_grants) {
+        if (grant.role !== 'editor') endRequest(p_id, grant.user_id);
         Object.assign(member(p_id, grant.user_id), { epoch: p_new_epoch, role: grant.role, wrapped_key: grant.wrapped_key, signature: grant.signature });
       }
       Object.assign(saved, { epoch: p_new_epoch, revision: p_new_revision, generation, ciphertext: p_ciphertext, rotation_due: false });
@@ -428,6 +485,20 @@ export function sharedListsServer({ now = Date.now } = {}) {
           handover.told_at = now();
           if (recent) return { data: { sent: false }, error: null };
           server.mail.notices.push({ kind: 'owned', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
+          return { data: { sent: 'email' }, error: null };
+        }
+        // The handover_consent migration: for an open request the caller made in the last hour, to the person it
+        // names, once, and once an hour between the same two people, counted apart from the requests.
+        if (body.notice === 'asked') {
+          const asked = tables.noticas_list_handover_requests.find(row => row.list_id === body.listId && row.from_owner === caller && row.to_user === body.userId
+            && !row.told_at && !row.declined_at && row.created_at > now() - 60 * 60 * 1000 && list(body.listId)?.owner_id === caller);
+          if (!asked) return { data: { sent: false }, error: null };
+          const pair = `${caller}:${body.userId}`;
+          const recent = server.askedTold.get(pair) > now() - 60 * 60 * 1000;
+          asked.told_at = now();
+          if (recent) return { data: { sent: false }, error: null };
+          server.askedTold.set(pair, now());
+          server.mail.notices.push({ kind: 'asked', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
         const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.email === body.email

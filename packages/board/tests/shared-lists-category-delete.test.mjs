@@ -87,7 +87,7 @@ test('someone a list was shared with moves it to another category or leaves it, 
   assert.deepEqual(kims.titles('Groceries'), ['eggs', 'Groceries item']);
 });
 
-test('the owner moves a list, passes it on, or deletes it for everyone; a list nobody can take only goes for everyone', async t => {
+test('the owner moves a list, asks someone to take it over, or deletes it for everyone; a list nobody can take only goes for everyone', async t => {
   const { server, pat, sam, hers, his, kims, ids, listId } = await home(t);
   const choices = Object.fromEntries(sharedListChoices(hers.board, 'home', pat.id).map(each => [each.list.name, each]));
   assert.deepEqual(Object.keys(choices), ['Groceries', 'Party', 'Trip']);
@@ -99,26 +99,56 @@ test('the owner moves a list, passes it on, or deletes it for everyone; a list n
   assert.equal(await hers.shared.heir(ids.party), null);
 
   const result = await clear(hers, 'home', {
-    [listId('Groceries')]: { choice: 'hand-over', heir: sam.id },
+    [listId('Groceries')]: { choice: 'hand-over', to: 'work', heir: sam.id },
     [listId('Party')]: { choice: 'everyone' },
     [listId('Trip')]: { choice: 'move', to: 'work' },
   });
   assert.equal(result.failed, null);
   assert.equal(result.ready, true);
-  // Moves go first, then the rest in the order the lists stand.
+  // Moves go first, with the list to be handed over, then the rest in the order the lists stand.
   assert.deepEqual(result.done.map(each => [each.list.name, each.choice]), [['Trip', 'move'], ['Groceries', 'hand-over'], ['Party', 'everyone']]);
   assert.equal(result.done.at(-1).kept, true);
   assert.deepEqual(names(hers.category('Home')), ['Chores']);
-  assert.deepEqual(names(hers.category('Work')), ['Trip']);
-  // Groceries is Sam's now, and Party is gone for Kim, who never took it, and in Pat's Recently deleted.
-  const row = server.tables.noticas_shared_lists.find(each => each.id === ids.groceries);
-  assert.equal(row.owner_id, sam.id);
+  // Groceries waits in Work, still Pat's, until Sam says yes. Party is gone for Kim, who never took it, and in
+  // Pat's Recently deleted.
+  assert.deepEqual(names(hers.category('Work')), ['Groceries', 'Trip']);
+  const row = () => server.tables.noticas_shared_lists.find(each => each.id === ids.groceries);
+  assert.equal(row().owner_id, pat.id);
+  assert.equal((await hers.shared.handoverRequest(ids.groceries)).to, sam.id);
   assert.equal(server.tables.noticas_shared_lists.some(each => each.id === ids.party), false);
   assert.ok(hers.board.trash.some(entry => entry.kind === 'list' && entry.entity.name === 'Party'));
+  hers.act({ type: 'category.delete', categoryId: 'home' });
+  const offer = (await his.shared.invites()).find(each => each.handover);
+  await his.shared.accept(offer);
+  assert.equal(row().owner_id, sam.id);
+  await hers.round();
+  assert.deepEqual(names(hers.category('Work')), ['Trip']);
   await his.round();
   await kims.round();
   assert.deepEqual(kims.titles('Groceries'), ['Groceries item']);
   assert.equal(pointer(his.sync.workspace, ids.groceries).shared.owner, sam.id);
+});
+
+test('a list can only be handed over from a category when there is another for it to wait in', async t => {
+  const { pat, hers, listId } = await home(t);
+  hers.act({ type: 'list.move', categoryId: 'home', listId: listId('Trip'), toCategoryId: 'work', index: 0 });
+  const [groceries] = sharedListChoices(hers.board, 'home', pat.id);
+  assert.deepEqual(groceries.choices, ['move', 'hand-over', 'everyone']);
+  // A request that can't be sent leaves the list moved, still the owner's, and the category can be deleted.
+  const result = await clear(hers, 'home', {
+    [listId('Groceries')]: { choice: 'hand-over', to: 'work', heir: 'nobody' },
+    [listId('Party')]: { choice: 'everyone' },
+  });
+  assert.deepEqual([result.failed.list.name, result.failed.choice, result.failed.error.code], ['Groceries', 'hand-over', 'heir-changed']);
+  assert.deepEqual(names(hers.category('Work')), ['Trip', 'Groceries']);
+  for (const category of hers.board.categories.filter(each => each.id !== 'home')) {
+    for (const list of category.lists.filter(each => !each.sharedId)) hers.act({ type: 'list.delete', categoryId: category.id, listId: list.id });
+  }
+  hers.act({ type: 'list.move', categoryId: 'work', listId: listId('Groceries'), toCategoryId: 'home', index: 0 });
+  hers.act({ type: 'list.move', categoryId: 'work', listId: listId('Trip'), toCategoryId: 'home', index: 0 });
+  hers.act({ type: 'category.delete', categoryId: 'work' });
+  const [alone] = sharedListChoices(hers.board, 'home', pat.id).filter(each => each.list.name === 'Groceries');
+  assert.deepEqual(alone.choices, ['everyone']);
 });
 
 test('a list this device can’t read is moved, left or deleted for everyone, but not passed on', () => {
@@ -127,7 +157,8 @@ test('a list this device can’t read is moved, left or deleted for everyone, bu
     version: 1, selectedId: 'a', haptics: true, trash: [],
     categories: [{ id: 'a', name: 'A', lists: [list('mine', 'me', 'error'), list('theirs', 'them', 'error'), { id: 'own', name: 'Own', tasks: [] }] }],
   };
-  // In the only category, the owner's unreadable list has no answer picked for it: each of the ones left changes it for others.
+  // In the only category, the owner's unreadable list has no answer picked for it: each of the ones left changes it
+  // for others. A readable one can't be handed over there either, since it would have nowhere to wait.
   const [mine, theirs] = sharedListChoices(board, 'a', 'me');
   assert.deepEqual([mine.readable, mine.choices, mine.initial], [false, ['everyone'], null]);
   assert.deepEqual([theirs.choices, theirs.initial], [['leave'], 'leave']);

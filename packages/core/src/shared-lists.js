@@ -2508,7 +2508,8 @@ export function createSharedLists({
 
   /**
    * Deletes a shared list this account owns, for everyone on it. Its owner alone keeps it: the list goes into their
-   * trash as a list of their own, as this device holds it, with its pictures copied into their own folder first.
+   * trash as a list of their own, as this device holds it after one look at the server, with its pictures copied
+   * into their own folder first.
    * The trash takes the list before the server deletes it, with a note that the shared list is still to be deleted,
    * so a delete that stops in between, or whose answer is lost, is finished by any of the owner's devices and the
    * list is never lost. A workspace with no room for the list, even once its trash has made room as for any
@@ -2521,6 +2522,9 @@ export function createSharedLists({
     held.add(sharedId);
     try {
       const entry = lists.get(sharedId);
+      // One look at the server first, so the copy the owner keeps has what the others wrote that this device
+      // has not fetched yet, as well as what it has not sent. Without the server, it is the copy this device has.
+      try { await entry?.container.check({ round: {} }); } catch { /* Kept as this device has it. */ }
       const content = entry?.container.content ?? null;
       if (!content) {
         // Nothing of a list this device can't read is kept. A pointer left by an answer that was lost goes once

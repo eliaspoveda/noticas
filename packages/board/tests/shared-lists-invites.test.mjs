@@ -277,3 +277,56 @@ test('an invite that waited for an account goes on waiting when finishing it fai
   assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.pending]), [[sam.id, undefined]]);
   assert.deepEqual(server.tables.noticas_list_invites, []);
 });
+
+// S17: the limits and the stop list count a mailbox, not the address as typed.
+async function sharing(t, server, email) {
+  const target = await device(t, server, await server.account(email));
+  let count = 0;
+  target.invite = async address => {
+    const id = `list-${++count}`;
+    target.act({ type: 'list.add', categoryId: target.board.categories[0].id, name: `List ${count}`, id });
+    await target.round();
+    return target.shared.share(id, { email: address });
+  };
+  return target;
+}
+
+test('addresses that reach one mailbox share its invite emails: a +tag, and dots at Gmail', async t => {
+  const server = sharedListsServer();
+  const hers = await sharing(t, server, 'pat@example.com');
+  await hers.invite('sam+one@example.com');
+  await hers.invite('sam+two@example.com');
+  await hers.invite('sam@example.com');
+  assert.deepEqual(server.mail.sent.map(mail => mail.to), ['sam+one@example.com'], 'one email for the three ways to write the address');
+  await hers.invite('lee.smith@gmail.com');
+  await hers.invite('leesmith@gmail.com');
+  await hers.invite('l.e.e.smith+lists@googlemail.com');
+  assert.deepEqual(server.mail.sent.map(mail => mail.to).slice(1), ['lee.smith@gmail.com']);
+  // Dots count everywhere else.
+  await hers.invite('kim.lee@example.com');
+  await hers.invite('kimlee@example.com');
+  assert.deepEqual(server.mail.sent.map(mail => mail.to).slice(2), ['kim.lee@example.com', 'kimlee@example.com']);
+});
+
+test('stopping invite emails from one way of writing an address stops them for the mailbox', async t => {
+  const server = sharedListsServer();
+  const hers = await sharing(t, server, 'pat@example.com');
+  server.mail.stop('sam+one@example.com');
+  await hers.invite('sam@example.com');
+  await hers.invite('sam+two@example.com');
+  assert.deepEqual(server.mail.sent, []);
+});
+
+test('a mailbox gets three invite emails a day from everyone together, however it is written, and a deleted sender still counts', async t => {
+  const server = sharedListsServer();
+  for (const [index, name] of ['pat', 'kim', 'lee'].entries()) {
+    const sender = await sharing(t, server, `${name}@example.com`);
+    await sender.invite(`sam+${index}@example.com`);
+    if (name === 'pat') server.deleteAccount(sender.account.id);
+  }
+  assert.equal(server.mail.sent.length, 3);
+  const fourth = await sharing(t, server, 'ana@example.com');
+  const id = await fourth.invite('sam+4@example.com');
+  assert.equal(server.mail.sent.length, 3, 'the fourth of the day is not sent');
+  assert.deepEqual((await fourth.shared.people(id)).map(person => person.state), ['pending'], 'the invite stands');
+});

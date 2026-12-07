@@ -5182,6 +5182,8 @@ function sharedListNotice(notice) {
     : notice.kind === 'restored' ? p.sharedRestored(notice.name)
     // The person who shared a list asked this person to take it over, and they said yes on another device.
     : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from)
+    // That list is theirs, and their workspace has no room to note who is on it.
+    : notice.kind === 'owned-no-room' ? p.sharedOwnedNoRoom(notice.name)
     // Someone this person asked to take over a list of theirs said yes, said no, or didn't answer in time.
     : notice.kind === 'taken' ? p.sharedTaken(notice.name, notice.to, notice.kept)
     : notice.kind === 'handover-declined' ? p.handoverDeclined(notice.name, notice.to)

@@ -544,6 +544,7 @@ export const phrases = {
   sharedTaken: (list, who, kept) => `${who || 'Someone'} took over “${list}”, so it is no longer on your board.${kept ? ' A copy with the changes this device had not sent is in Recovery copies.' : ''}`,
   handoverDeclined: (list, who) => `${who || 'The person you asked'} said no to taking over “${list}”. It is still yours.`,
   handoverExpired: (list, who) => `${who || 'The person you asked'} didn’t answer in time about taking over “${list}”. It is still yours.`,
+  sharedOwnedNoRoom: list => `“${list}” is yours now, but your workspace is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
   sharedOwned: (list, from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
   invitedTakeOver: (from, list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
   takenOver: list => `“${list}” is yours now.`,

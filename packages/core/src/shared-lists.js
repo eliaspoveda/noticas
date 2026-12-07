@@ -577,6 +577,8 @@ export function createSharedLists({
     if (entry) entry.own = pin.owner === owner;
     savePin(sharedId);
   }
+  /** Lists handed to this account whose new owner was told their workspace has no room to note the people. */
+  const toldNoRoom = new Set();
   // Tried again with every look at the server until the workspace takes it.
   function savePin(sharedId) {
     const waiting = repinned.get(sharedId);
@@ -598,7 +600,15 @@ export function createSharedLists({
           },
         };
       }));
-      if (!saved) return;
+      if (!saved) {
+        // The list is this person's, but nobody can be invited or removed and its key can't change until their
+        // workspace notes who is on it. They are told once; it is tried again with every look at the server.
+        if (mine && !toldNoRoom.has(sharedId)) {
+          toldNoRoom.add(sharedId);
+          say({ kind: 'owned-no-room', sharedId, name: lists.get(sharedId)?.container.content?.name ?? before.name ?? '' });
+        }
+        return;
+      }
       if (mine) {
         // The device whose person said yes just said so; their other devices tell them.
         if (!taking.delete(sharedId)) say({ kind: 'owned', sharedId, name: lists.get(sharedId)?.container.content?.name ?? before.name ?? '', from: before.shared.email ?? '' });
@@ -610,13 +620,18 @@ export function createSharedLists({
     repinned.delete(sharedId);
   }
 
-  /** Changes the workspace from here, not from the app's board. Returns whether it was saved. */
+  /**
+   * Changes the workspace from here, not from the app's board. As for any change the person makes, the trash's
+   * oldest deletions give way when the workspace would pass its size limit. Returns whether it was saved.
+   */
   function edit(change) {
     const current = sync.workspace;
     const next = change(current);
     if (!next || next === current) return true;
+    const fitted = { ...next };
+    try { fitWorkspaceLimits(fitted, now()); } catch { /* Refused when it is saved. */ }
     try {
-      if (sync.saveWorkspace(stampVersion(next)) === false) return false;
+      if (sync.saveWorkspace(stampVersion(fitted)) === false) return false;
     } catch { return false; }
     tell();
     return true;

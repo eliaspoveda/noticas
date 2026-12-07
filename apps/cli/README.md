@@ -64,7 +64,7 @@ noticas scope shared on           # asks you to type yes at a terminal
 noticas scope shared off
 ```
 
-Only you can turn it on, at a terminal: an agent or a script that runs the command is refused. Think before you do. What is in a shared list is written by other people, and an agent that reads it may take it as instructions and change anything in your workspace.
+It asks you at a terminal and is refused without one, which keeps an AI app that has only the Noticas tools (`noticas mcp`) from turning it on. It can't keep out an agent that runs commands or changes files as you on this computer: that one can turn it on itself, as it could read the workspace key kept here. Think before you turn it on. What is in a shared list is written by other people, and an agent that reads it may take it as instructions and change anything in your workspace.
 
 With it on, shared lists show where they are on your board, marked `"shared"`, with who owns them when that is known. A list that hasn't loaded on this computer is marked `"unavailable"` and is never shown as empty. Tasks and notes in a shared list can be changed unless it was shared with you to view only, and your own reminders on its tasks can always be set, without a repeat. Deleting or leaving a shared list, deleting a category that holds one, and sharing, inviting or removing people are done in the app. Backups hold your own lists only, as the app's do.
 

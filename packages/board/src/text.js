@@ -591,6 +591,7 @@ export const phrases = {
   sharedOverflow: (list, count, placed) => placed
     ? `“${list}” is full. ${count === 1 ? 'The item you added is' : `The ${count} items you added are`} in a list of your own next to it.`
     : `“${list}” is full. What you added is in Recovery copies.`,
+  sharedViewOnly: list => `“${list}” was shared with you to view only, so it can’t be changed. Your own reminders on its tasks can.`,
   sharedLost: list => `Your changes to “${list}” couldn’t be combined with the others’. Your version is in Recovery copies.`,
   movedIntoShared: (list, repeat) => `Everyone on “${list}” can see it now.${repeat ? ' Its reminder no longer repeats.' : ''}`,
   movedOutOfShared: list => `It was removed from “${list}” for everyone on it.`,

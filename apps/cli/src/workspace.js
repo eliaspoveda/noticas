@@ -38,8 +38,6 @@ export function sharedListNotes(notices, id) {
   return { notes, failed };
 }
 
-/** A shared list's name as messages give it. */
-export const sharedListName = list => `“${list.name}”`;
 
 /**
  * How a shared list is marked: who owns it, when that is known, and whether this account can only view it.

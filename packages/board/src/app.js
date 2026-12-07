@@ -3187,9 +3187,12 @@ function confirmDeleteAccount() {
     // A list someone said yes to taking over would be deleted for everyone if the account went before it
     // passed to them, which takes a moment: the deletion waits for it.
     const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
-    // A list handed to this account on another device, which this device has not followed yet, is deleted for
-    // everyone with the account: the person is told once, and the screen drawn again from the board as it is now.
-    const unseen = shared && !underWay ? (await ownedUnseen({ shared, stake }))?.join(',') ?? '' : '';
+    // A list the account owns that the screen didn't show as theirs, as one handed to them on another device that
+    // this device has not followed yet, is deleted for everyone with the account: the person is told once, and the
+    // screen drawn again from the board as it is now.
+    takeSharedLists();
+    const found = shared && !underWay ? await ownedUnseen({ shared, stake, board: state }) : null;
+    const unseen = found ? [...found.handed, ...found.offBoard].join(',') : '';
     const moreOwned = unseen && unseen !== unseenTold ? unseen.split(',').length : 0;
     if (moreOwned) {
       unseenTold = unseen;
@@ -3204,7 +3207,7 @@ function confirmDeleteAccount() {
       drawShared();
     }
     const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
-      : moreOwned ? p.accountDeleteMoreOwned(moreOwned)
+      : moreOwned && found ? p.accountDeleteMoreOwned(found.handed.length, found.offBoard.length)
       : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;

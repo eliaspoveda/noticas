@@ -133,9 +133,22 @@ test('a list handed to the account that this device has not followed yet is caug
   const stake = accountSharedLists(laptop.board, sam.id);
   assert.deepEqual([names(stake.owned), names(stake.joined)], [['Trip'], ['Groceries', 'Books']]);
   // The server says he owns it, so the screen doesn't let it go for everyone without saying so.
-  assert.deepEqual(await ownedUnseen({ shared: laptop.shared, stake }), [ids.groceries]);
-  assert.deepEqual(await ownedUnseen({ shared: his.shared, stake: { owned: [{ list: { sharedId: ids.groceries } }, { list: { sharedId: ids.trip } }] } }), []);
+  assert.deepEqual(await ownedUnseen({ shared: laptop.shared, stake, board: laptop.board }), { handed: [ids.groceries], offBoard: [] });
+  const both = { owned: [{ list: { sharedId: ids.groceries } }, { list: { sharedId: ids.trip } }] };
+  assert.deepEqual(await ownedUnseen({ shared: his.shared, stake: both, board: his.board }), { handed: [], offBoard: [] });
+  // A list the board holds as one being shared, or in Recently deleted with its delete for everyone still to be
+  // finished, is no surprise; one that isn't on the board at all is told as such, not as handed over.
+  const noted = list => ({ id: 'noted', name: 'Noted', tasks: [], sharing: { id: list, shared: { owner: sam.id, signingKey: 'k', epoch: 1 } } });
+  const board = {
+    categories: [{ id: 'a', name: 'A', lists: [noted(ids.trip)] }],
+    trash: [{ kind: 'category', entity: { id: 'b', name: 'B', lists: [noted(ids.groceries)] } }],
+  };
+  assert.deepEqual(await ownedUnseen({ shared: his.shared, stake: { owned: [] }, board }), { handed: [], offBoard: [] });
+  assert.deepEqual(await ownedUnseen({ shared: his.shared, stake: { owned: [] }, board: { ...board, trash: [] } }), { handed: [], offBoard: [ids.groceries] });
+  const { phrases } = await import('../src/text.js');
+  assert.doesNotMatch(phrases.accountDeleteMoreOwned(0, 1), /handed over/);
+  assert.match(phrases.accountDeleteMoreOwned(1, 0), /handed over/);
   const broken = { ownedLists: async () => { throw new SharedListError('offline'); } };
-  assert.equal(await ownedUnseen({ shared: broken, stake }), null);
+  assert.equal(await ownedUnseen({ shared: broken, stake, board: laptop.board }), null);
   void pat;
 });

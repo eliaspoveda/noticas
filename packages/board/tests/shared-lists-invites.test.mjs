@@ -330,3 +330,22 @@ test('a mailbox gets three invite emails a day from everyone together, however i
   assert.equal(server.mail.sent.length, 3, 'the fourth of the day is not sent');
   assert.deepEqual((await fourth.shared.people(id)).map(person => person.state), ['pending'], 'the invite stands');
 });
+
+// S20: once an hour between two people, for the yes and for the list being ready as for the other notices. That
+// two calls started together can't both be the first is the database's lock, checked against a real database.
+test('a yes to two lists of one person within the hour tells them once, and so does the two lists being ready', async t => {
+  let clock = Date.now();
+  const { server, hers } = await invited(t, { now: () => clock });
+  hers.act({ type: 'list.add', categoryId: hers.board.categories[0].id, name: 'Chores', id: 'chores' });
+  await hers.round();
+  await hers.shared.share('chores', { email: 'sam@example.com' });
+  const his = await device(t, server, await server.account('sam@example.com'), { now: () => clock });
+  for (const offer of await his.shared.invites()) await his.shared.accept(offer, his.board.categories[0].id);
+  assert.deepEqual(server.tables.noticas_list_invites.map(row => Boolean(row.accepted_by && row.owner_told_at)), [true, true]);
+  assert.deepEqual(server.mail.notices.map(notice => notice.kind), ['accepted']);
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.equal(server.tables.noticas_list_members.filter(row => row.role !== 'owner' && row.ready_told_at).length, 2);
+  assert.deepEqual(server.mail.notices.map(notice => notice.kind), ['accepted', 'ready']);
+});

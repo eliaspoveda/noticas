@@ -490,14 +490,19 @@ export function sharedListsServer({ now = Date.now } = {}) {
         if (body.notice === 'accepted') {
           const invite = tables.noticas_list_invites.find(row => row.list_id === body.listId && row.accepted_by === caller && row.expires_at > now() && !row.owner_told_at);
           if (!invite) return { data: { sent: false }, error: null };
+          // Once an hour between the two people, as for the other notices.
+          const recent = tables.noticas_list_invites.some(row => row.invited_by === invite.invited_by && row.accepted_by === caller && row.owner_told_at > now() - 60 * 60 * 1000);
           invite.owner_told_at = now();
+          if (recent) return { data: { sent: false }, error: null };
           server.mail.notices.push({ kind: 'accepted', to: emailOf(invite.invited_by), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
         if (body.notice === 'ready') {
           const row = member(body.listId, body.userId);
           if (list(body.listId)?.owner_id !== caller || !row || row.role === 'owner' || !row.accepted_at || row.ready_told_at) return { data: { sent: false }, error: null };
+          const recent = tables.noticas_list_members.some(each => each.user_id === body.userId && list(each.list_id)?.owner_id === caller && each.ready_told_at > now() - 60 * 60 * 1000);
           row.ready_told_at = now();
+          if (recent) return { data: { sent: false }, error: null };
           server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }

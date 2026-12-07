@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SharedListError } from '../src/core.js';
-import { accountSharedLists } from '../src/category-delete.js';
+import { accountSharedLists, takeOverUnderWay } from '../src/category-delete.js';
 import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device } from './shared-lists-devices.mjs';
@@ -106,4 +106,19 @@ test('a list nobody can take can only go with the account', async t => {
   const party = hers.list('Party');
   const unread = accountSharedLists({ categories: [{ id: 'a', name: 'A', lists: [{ ...party, unavailable: 'error' }] }] }, pat.id);
   assert.equal(unread.owned[0].readable, false);
+});
+
+test('the account isn’t deleted while a list someone said yes to taking over is still on its way to them', async t => {
+  const { server, pat, sam, hers, his, kims, ids, row } = await people(t);
+  const lists = () => accountSharedLists(hers.board, pat.id).owned.map(entry => entry.list);
+  await hers.shared.askToTakeOver(ids.groceries, sam.id);
+  assert.equal(await takeOverUnderWay({ shared: hers.shared, lists: lists() }), null, 'asked, with no yes yet');
+  // Kim leaves, so his yes waits for Pat's device to sign again.
+  await kims.shared.leave(ids.groceries);
+  const offer = (await his.shared.invites()).find(each => each.handover && each.sharedId === ids.groceries);
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  const held = await takeOverUnderWay({ shared: hers.shared, lists: lists() });
+  assert.deepEqual([held.list.name, held.request.email, held.request.accepted], ['Groceries', 'sam@example.com', true]);
+  assert.equal(row(ids.groceries).owner_id, pat.id);
+  void server;
 });

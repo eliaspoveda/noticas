@@ -125,6 +125,12 @@ function selectedAccount() {
   } catch { return ''; }
 }
 
+// Why the server refused to delete the account, as its answer names it.
+async function deleteRefusal(response) {
+  try { return (await response.clone().json())?.code; }
+  catch { return undefined; }
+}
+
 async function deleteRemoteAccount(id, client) {
   if (!navigator.onLine) return t.deleteAccountOffline;
   const { data: { session }, error: sessionError } = await client.auth.getSession();
@@ -133,6 +139,7 @@ async function deleteRemoteAccount(id, client) {
   const { data, error, response } = await client.functions.invoke('delete-account', {
     headers: { Authorization: `Bearer ${session.access_token}` },
   });
+  if (response?.status === 403 && await deleteRefusal(response) === 'password_changed_recently') return t.deleteAccountPasswordChanged;
   if (response?.status === 401 || response?.status === 403) return t.deleteAccountExpired;
   return error || data?.deleted !== true ? t.deleteAccountFailed : null;
 }
@@ -193,6 +200,7 @@ function leaveWorkspace() {
 
 function credentialUpdateError(error, { expired, failed }) {
   if (error.status === 429) return t.codeRateLimit;
+  if (error.code === 'current_password_invalid') return t.passwordRejected;
   if (error.code === 'same_password') return t.samePassword;
   if (error.code === 'weak_password') return t.passwordTooWeak;
   if (error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code)) return expired;
@@ -285,6 +293,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
 
   // Confirms the password with a separate sign-in and opens the workspace key it protects. The
   // changes themselves go through the open session, because a new password ends every other one.
+  // Auth can be set to change a password only when given the current one, so each change sends `credential`.
   async function confirmPassword(password, errors) {
     const result = await reauthenticate({
       createClient, deriveAccountKeys, id, email: normalizeAccountEmail(account.email || ''), password, errors,
@@ -292,7 +301,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     if (result.error) return result;
     try {
       const key = await unlockPasswordKey(result.user, result.wrappingKey).catch(() => null);
-      return key ? { key, user: result.user } : { error: t.accountNotesLocked };
+      return key ? { key, user: result.user, credential: result.credential } : { error: t.accountNotesLocked };
     } finally { await endLogin(result.client); }
   }
 
@@ -317,10 +326,10 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     const length = [...newPassword].length;
     if (length < minimumPasswordLength) return p.passwordTooShort(length, minimumPasswordLength);
     try {
-      const { key, user, error } = await confirmPassword(password, passwordErrors);
+      const { key, user, credential, error } = await confirmPassword(password, passwordErrors);
       if (error) return error;
       const credentials = await changeAccountCredentials(account.email, newPassword, key, user);
-      const { error: saveError } = await client.auth.updateUser(credentials);
+      const { error: saveError } = await client.auth.updateUser({ ...credentials, current_password: credential });
       return saveError ? credentialUpdateError(saveError, passwordErrors) : null;
     } catch { return passwordErrors.failed; }
   };
@@ -353,12 +362,13 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     const next = normalizeAccountEmail(requested);
     if (next === current) return { error: t.sameEmail };
     try {
-      const { key, user, error } = await confirmPassword(password, emailErrors);
+      const { key, user, credential, error } = await confirmPassword(password, emailErrors);
       if (error) return { error };
       const credentials = await changeAccountCredentials(next, password, key);
       const { error: requestError } = await client.auth.updateUser(emailChangeRequest(user, next));
       if (requestError) return { error: credentialUpdateError(requestError, emailErrors) };
-      return { pending: { current, email: next, credentials, confirmed: new Set() } };
+      // The password Auth holds until the new address's is saved: the one made from the current address.
+      return { pending: { current, email: next, credentials, currentPassword: credential, confirmed: new Set() } };
     } catch { return { error: emailErrors.failed }; }
   };
 
@@ -379,7 +389,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
       if (normalizeAccountEmail(data.user.email || '') !== pending.email) return emailErrors.failed;
       rememberEmail(pending.email);
       account.emailChangeUnfinished = true;
-      const { error: saveError } = await client.auth.updateUser(pending.credentials);
+      const { error: saveError } = await client.auth.updateUser({ ...pending.credentials, current_password: pending.currentPassword });
       if (saveError) return credentialUpdateError(saveError, emailErrors);
       account.emailChangeUnfinished = false;
       return null;
@@ -400,10 +410,12 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
         return null;
       }
       const previous = passwordKeyEmail(user);
-      const { wrappingKey } = await deriveAccountKeys(previous, password);
+      const { credential, wrappingKey } = await deriveAccountKeys(previous, password);
       const key = await unlockPasswordKey(user, wrappingKey, previous).catch(() => null);
       if (!key) return t.passwordRejected;
-      const { error: saveError } = await client.auth.updateUser(await changeAccountCredentials(user.email, password, key));
+      const { error: saveError } = await client.auth.updateUser({
+        ...await changeAccountCredentials(user.email, password, key), current_password: credential,
+      });
       if (saveError) return credentialUpdateError(saveError, emailErrors);
       account.emailChangeUnfinished = false;
       return null;
@@ -585,7 +597,7 @@ function bindSignIn(form, { message = '', verifyEmail }) {
       const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
       if (error?.code === 'email_not_confirmed') {
-        verifyEmail(submittedEmail, wrappingKey);
+        verifyEmail(submittedEmail, password.value);
         return;
       }
       if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {

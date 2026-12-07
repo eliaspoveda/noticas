@@ -479,7 +479,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -654,7 +654,7 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number }} */
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }} */
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
@@ -722,7 +722,10 @@ export function createSharedLists({
     const { container } = entry;
     await container.load();
     const content = container.content;
-    if (leaves && !entry.kept && !entry.own && container.unsent && content) {
+    // A list that is this person's own now, taken back or deleted for everyone by another of their devices, is
+    // theirs also when this device still had someone else pinned as its owner, as when it was handed to them.
+    const own = entry.own || ownNow(entry);
+    if (leaves && !entry.kept && !own && container.unsent && content) {
       say({ kind: 'gone', sharedId, name: content.name, kept: false, reason: await reasonGone(sharedId) });
     } else if (leaves && !entry.kept && container.unsent && content) {
       const kept = await keepCopy(content.name, content);
@@ -735,6 +738,16 @@ export function createSharedLists({
       say({ kind: 'gone', sharedId, name: content.name, kept: true, unsent: true });
     }
     await container.remove();
+  }
+
+  // Whether the workspace holds as a list of the person's own, on the board or in the trash, the list that the
+  // pointer of `entry` was: the pointer's list keeps its ID when the list is taken back or deleted for everyone.
+  function ownNow(entry) {
+    if (!entry.listId) return false;
+    const own = list => list.id === entry.listId && !isSharedList(list);
+    const { categories, trash = [] } = sync.workspace;
+    return categories.some(category => category.lists.some(own))
+      || trash.some(each => each.kind === 'list' ? own(each.entity) : each.kind === 'category' && each.entity.lists.some(own));
   }
 
   // Records left in the store by a device that stopped before it could let go of them are let go of now, with a
@@ -763,6 +776,7 @@ export function createSharedLists({
     const wanted = new Set(pointersOf(workspace).map(({ list }) => list.sharedId));
     for (const id of wanted) {
       const entry = open(id);
+      entry.listId = pointerOf(workspace, id)?.id ?? entry.listId;
       awaited.delete(id);
       // A list that is gone and could not leave the board, for want of room for its copy, is tried again.
       if (entry.container.status.mode === 'gone' && now() - (entry.tried ?? 0) > RETRY) void gone(id);
@@ -1040,7 +1054,9 @@ export function createSharedLists({
       // devices the list goes the same way, except that what a device changed and never sent is kept as a
       // recovery copy first.
       const own = entry.own = pointer.shared.owner === owner;
-      if (own && !entry.settled) {
+      // A list handed to this person that their other device took back as their own may still have its old
+      // owner pinned here: what this device had not sent is then only kept once the workspace says so.
+      if ((own || entry.container.unsent) && !entry.settled) {
         // Another of the owner's devices deleted the list for everyone or took it back, and what it did with
         // the list is in the workspace it saved. This device looks at the cloud's workspace once more before it
         // lets go of the pointer itself, and shows the list as it has it until then.

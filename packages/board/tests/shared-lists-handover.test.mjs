@@ -128,6 +128,23 @@ test('a list shared with one person becomes that person’s own list when its ow
   assert.equal(validateState(his.sync.workspace), true);
 });
 
+test('the new owner’s other device keeps what it had not sent when a list shared with only them becomes their own', async t => {
+  const { server, others: [sam], hers, theirs: [his], id, row, add, until, now } = await shared(t, ['sam']);
+  const laptop = await device(t, server, sam, { now });
+  assert.deepEqual(laptop.titles('Groceries'), ['milk']);
+  // His laptop, which still has Pat pinned as the owner, holds an edit it has not sent.
+  add(laptop, 'Unsent');
+  await handOver(hers, his, id, sam.id);
+  await until(his, () => !row());
+  await his.round();
+  await laptop.round();
+  // The list is his own on the laptop too, and what it had not sent is kept, as on any owner's other device.
+  assert.deepEqual([laptop.titles('Groceries'), laptop.list('Groceries').sharedId], [['milk'], undefined]);
+  assert.deepEqual(laptop.notices.map(({ kind, name, kept, unsent }) => [kind, name, kept, unsent]), [['gone', 'Groceries', true, true]]);
+  const copies = [...laptop.sync.recoveries(), ...laptop.shared.recoveries()];
+  assert.equal(copies.length, 1);
+});
+
 test('a yes that doesn’t fit the person’s limits is refused with the reason, and the list stays its owner’s', async t => {
   const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row } = await shared(t);
   const file = bytes => ({ bytes: new Uint8Array(bytes), created_at: new Date().toISOString() });

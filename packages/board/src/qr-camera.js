@@ -113,22 +113,3 @@ export function startQrCamera({ video, status, read, found }) {
   void start();
   return { stop };
 }
-
-/** How the device signing in names itself to the one asked to let it in, such as "Chrome on Android". */
-export function deviceName(userAgent = navigator.userAgent, touch = navigator.maxTouchPoints > 1) {
-  if (isAndroid) return t.qrDeviceAndroidApp;
-  const system = /Android/.test(userAgent) ? 'Android'
-    : /iPhone|iPod/.test(userAgent) ? 'iPhone'
-      : /iPad/.test(userAgent) || (/Macintosh/.test(userAgent) && touch) ? 'iPad'
-        : /Windows/.test(userAgent) ? 'Windows'
-          : /Macintosh|Mac OS X/.test(userAgent) ? 'Mac'
-            : /CrOS/.test(userAgent) ? 'ChromeOS'
-              : /Linux/.test(userAgent) ? 'Linux' : '';
-  const browser = /Edg\//.test(userAgent) ? 'Edge'
-    : /Firefox\/|FxiOS\//.test(userAgent) ? 'Firefox'
-      : /OPR\//.test(userAgent) ? 'Opera'
-        : /Chrome\/|CriOS\//.test(userAgent) ? 'Chrome'
-          : /Safari\//.test(userAgent) ? 'Safari' : '';
-  if (!browser) return system ? `${t.qrDeviceBrowser} on ${system}` : t.qrDeviceBrowser;
-  return system ? `${browser} on ${system}` : browser;
-}

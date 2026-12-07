@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  encryptWorkspace, decryptWorkspace, initialState, MAX_QR_SIGN_IN_ENVELOPE, MAX_QR_SIGN_IN_REQUEST, newQrSignIn,
-  newQrSignInKeys, newQrSignInOffer, newWorkspaceKey, openQrSignIn, openQrSignInRequest, readQrSignInCode, sealQrSignIn,
-  sealQrSignInRequest,
+  acceptQrSignInHello, encryptWorkspace, decryptWorkspace, finishQrSignInHello, initialState, MAX_QR_SIGN_IN_ENVELOPE,
+  MAX_QR_SIGN_IN_REQUEST, newQrSignIn, newQrSignInOffer, newWorkspaceKey, openQrSignIn, readQrSignInCode, sayQrSignInHello,
+  sealQrSignIn,
 } from '../src/core.js';
+import { takeQrSignInAnswer } from '../src/qr-sign-in-answer.js';
+import { copy, phrases } from '../src/text.js';
 
 const user = crypto.randomUUID();
-const answer = async key => ({ user, email: 'test@noticas.invalid', token: 'a'.repeat(56), key });
+const email = 'test@noticas.invalid';
+const answer = async (key, changes = {}) => ({ user, email, token: 'a'.repeat(56), key, ...changes });
 
 async function opensWorkspace(sentKey, openedKey) {
   const owner = crypto.randomUUID();
@@ -16,94 +19,210 @@ async function opensWorkspace(sentKey, openedKey) {
   assert.equal((await decryptWorkspace(openedKey, owner, { revision: 'revision', ciphertext })).selectedId, workspace.selectedId);
 }
 
-test('a code shown by the device signing in passes it the sign-in token and the workspace key', async () => {
+// One device shows a code, the other scans it, and they swap keys. Returns what each holds afterwards.
+async function exchange(shown) {
+  const scanned = readQrSignInCode(shown.code);
+  const { hello, keys } = await sayQrSignInHello(scanned);
+  const { reveal, exchange: shower } = await acceptQrSignInHello(shown, hello);
+  return { shower, scanner: await finishQrSignInHello(keys, reveal), hello, reveal, keys, scanned };
+}
+
+// A sign-in client that records whether the one-time token was spent.
+const loginFor = (session, calls = []) => ({
+  calls,
+  auth: { async verifyOtp(options) { calls.push(options); return { data: { session }, error: null }; } },
+});
+
+test('a code shown by the device signing in gives both devices the same digits, then the token and the workspace key', async () => {
   const request = await newQrSignIn();
-  const scanned = readQrSignInCode(` ${request.code}\n`);
-  assert.deepEqual(scanned, { kind: 'request', id: request.id, publicKey: request.code.split('.').at(-1) });
   assert.equal(request.privateKey.extractable, false);
+  assert.ok(!request.code.includes(request.publicKey), 'the code commits to the key without showing it');
+  const { shower: signingIn, scanner: signedIn, hello, reveal, scanned } = await exchange(request);
+  assert.deepEqual({ kind: scanned.kind, id: scanned.id, secret: scanned.secret }, { kind: 'request', id: request.id, secret: request.secret });
+  assert.match(signedIn.check, /^\d{3} \d{3}$/);
+  assert.equal(signedIn.check, signingIn.check);
+  for (const sealed of [hello, reveal]) {
+    assert.ok(sealed.length <= MAX_QR_SIGN_IN_REQUEST);
+    assert.ok(!sealed.includes(signedIn.publicKey) && !sealed.includes(signingIn.publicKey), 'the keys travel sealed');
+  }
 
   const key = await newWorkspaceKey();
-  const envelope = await sealQrSignIn(scanned, await answer(key));
+  const envelope = await sealQrSignIn(signedIn, await answer(key));
   assert.ok(envelope.length <= MAX_QR_SIGN_IN_ENVELOPE);
   assert.ok(!envelope.includes(request.id), 'the envelope does not name the code it answers');
-
-  const opened = await openQrSignIn(request, envelope);
-  assert.equal(opened.user, user);
-  assert.equal(opened.email, 'test@noticas.invalid');
-  assert.equal(opened.token, 'a'.repeat(56));
+  const opened = await openQrSignIn(signingIn, envelope);
+  assert.deepEqual({ user: opened.user, email: opened.email, token: opened.token }, { user, email, token: 'a'.repeat(56) });
   await opensWorkspace(key, opened.key);
 });
 
-test('a code shown by the signed-in device lets the device that scans it ask, and be answered', async () => {
-  const offer = newQrSignInOffer();
-  const scanned = readQrSignInCode(offer.code);
-  assert.deepEqual(scanned, { kind: 'offer', id: offer.id, secret: offer.secret });
-
-  // The device signing in makes a key pair for the offer's ID and sends its public key, sealed with the secret.
-  const keys = await newQrSignInKeys(scanned.id);
-  const sealed = await sealQrSignInRequest(scanned, { publicKey: keys.publicKey, device: 'Chrome on Android' });
-  assert.ok(sealed.length <= MAX_QR_SIGN_IN_REQUEST);
-  assert.ok(!sealed.includes(keys.publicKey), 'the public key travels sealed');
-
-  const request = await openQrSignInRequest(offer, sealed);
-  assert.deepEqual(request, { kind: 'request', id: offer.id, publicKey: keys.publicKey, device: 'Chrome on Android' });
+test('a code shown by the signed-in device gives both devices the same digits, then the token and the workspace key', async () => {
+  const offer = await newQrSignInOffer();
+  const { shower: signedIn, scanner: signingIn, scanned } = await exchange(offer);
+  assert.equal(scanned.kind, 'offer');
+  assert.equal(signedIn.check, signingIn.check);
   const key = await newWorkspaceKey();
-  const opened = await openQrSignIn(keys, await sealQrSignIn(request, await answer(key)));
+  const opened = await openQrSignIn(signingIn, await sealQrSignIn(signedIn, await answer(key)));
   assert.equal(opened.user, user);
   await opensWorkspace(key, opened.key);
 });
 
-test('a request sealed for another offer, or by someone without the secret, is refused', async () => {
-  const offer = newQrSignInOffer();
-  const keys = await newQrSignInKeys(offer.id);
-  const sealed = await sealQrSignInRequest(offer, { publicKey: keys.publicKey, device: 'x' });
-  // The server knows the ID but not the secret, so it can't put its own key in a request.
-  const forged = await sealQrSignInRequest({ id: offer.id, secret: newQrSignInOffer().secret }, { publicKey: keys.publicKey, device: 'x' });
-  await assert.rejects(openQrSignInRequest(offer, forged));
-  await assert.rejects(openQrSignInRequest({ ...offer, id: newQrSignInOffer().id }, sealed));
-  await assert.rejects(openQrSignInRequest(offer, `${sealed}.extra`));
-  const long = await sealQrSignInRequest(offer, { publicKey: keys.publicKey, device: 'd'.repeat(500) });
-  assert.equal((await openQrSignInRequest(offer, long)).device.length, 80);
+test('the digits differ for every sign-in', async () => {
+  const seen = new Set();
+  for (let index = 0; index < 20; index++) seen.add((await exchange(await newQrSignIn())).shower.check);
+  assert.ok(seen.size >= 19, 'twenty sign-ins give twenty codes, give or take a one-in-a-million repeat');
 });
 
-test('only the device signing in can open the answer', async () => {
-  const request = await newQrSignIn();
-  const envelope = await sealQrSignIn(readQrSignInCode(request.code), await answer(await newWorkspaceKey()));
+// R11: someone who sees a signed-in device's code answers it before the owner's phone does.
+test('someone who photographed a signed-in device’s code can’t make the owner’s phone show the digits their request gets', async () => {
+  const offer = await newQrSignInOffer();
+  const photographed = readQrSignInCode(offer.code);
+  // The attacker scans first, so the signed-in device shows digits for the attacker's key.
+  const attacker = await sayQrSignInHello(photographed);
+  const { exchange: signedIn, reveal } = await acceptQrSignInHello(offer, attacker.hello);
+  const attackerSide = await finishQrSignInHello(attacker.keys, reveal);
+  assert.equal(attackerSide.check, signedIn.check, 'only the attacker’s own screen matches');
 
-  // Someone who photographed the code has its ID and public key, but not the private key.
-  const other = await newQrSignIn();
-  await assert.rejects(openQrSignIn({ id: request.id, privateKey: other.privateKey }, envelope));
+  // The owner's phone can only show digits from an exchange it took part in. Even with the same code and the reveal
+  // the attacker got, its own key gives other digits.
+  const phone = await sayQrSignInHello(photographed);
+  const phoneSide = await finishQrSignInHello(phone.keys, reveal);
+  assert.notEqual(phoneSide.check, signedIn.check);
+  // And an answer sealed for the attacker is nothing the phone can open, nor the reverse.
+  const envelope = await sealQrSignIn(signedIn, await answer(await newWorkspaceKey()));
+  await assert.rejects(openQrSignIn(phoneSide, envelope));
+});
+
+// R12 and the device in the middle: the attacker puts a code of their own between two honest devices.
+test('a device in the middle can’t choose its keys to make the two honest screens match', async () => {
+  const offer = await newQrSignInOffer();
+  const victim = readQrSignInCode(offer.code);
+  // The key behind a code is fixed when the code is made: a reveal of any other key, even one sealed with the code's
+  // own secret by someone who saw it, is refused. So whoever shows a code can't pick a key after seeing the hello.
+  const scanner = await sayQrSignInHello(victim);
+  const other = await newQrSignInOffer();
+  const forgedOffer = { ...other, id: offer.id, secret: offer.secret, kind: offer.kind };
+  const { reveal: forged } = await acceptQrSignInHello(forgedOffer, scanner.hello);
+  await assert.rejects(finishQrSignInHello(scanner.keys, forged), /do not match/);
+  // A reveal can't be replayed as a hello, nor moved to the other kind of code or another code.
+  const { reveal } = await acceptQrSignInHello(offer, scanner.hello);
+  await assert.rejects(acceptQrSignInHello(offer, reveal));
+  await assert.rejects(finishQrSignInHello({ ...scanner.keys, kind: 'request' }, reveal));
+  await assert.rejects(finishQrSignInHello({ ...scanner.keys, id: other.id }, reveal));
+
+  // With keys it can't steer, the middle device holds two exchanges whose digits it didn't pick.
+  const toSignedIn = await exchange(offer);
+  const toPhone = await exchange(await newQrSignInOffer());
+  assert.notEqual(toSignedIn.shower.check, toPhone.scanner.check);
+});
+
+test('a hello sealed without the code’s secret, or for another code, is refused', async () => {
+  const offer = await newQrSignInOffer();
+  const scanned = readQrSignInCode(offer.code);
+  const { hello } = await sayQrSignInHello(scanned);
+  // The server knows the ID but not the secret, so it can't put a key of its own in a hello.
+  const { hello: forged } = await sayQrSignInHello({ ...scanned, secret: (await newQrSignInOffer()).secret });
+  await assert.rejects(acceptQrSignInHello(offer, forged));
+  await assert.rejects(acceptQrSignInHello({ ...offer, id: (await newQrSignInOffer()).id }, hello));
+  await assert.rejects(acceptQrSignInHello(offer, `${hello}.extra`));
+  await assert.rejects(acceptQrSignInHello(offer, `${hello}${'A'.repeat(MAX_QR_SIGN_IN_REQUEST)}`));
+});
+
+test('only the device whose digits were compared can open the answer, and only an answer from the device it compared with', async () => {
+  const request = await newQrSignIn();
+  const { shower: signingIn, scanner: signedIn } = await exchange(request);
+  const envelope = await sealQrSignIn(signedIn, await answer(await newWorkspaceKey()));
+
+  // Someone who photographed the code has its ID, secret and commitment, but not the private key.
+  const other = await exchange(await newQrSignIn());
+  await assert.rejects(openQrSignIn({ ...signingIn, privateKey: other.shower.privateKey }, envelope));
   // An answer kept for another ID is refused, so the server can't hand one code's answer to another.
-  await assert.rejects(openQrSignIn({ id: other.id, privateKey: request.privateKey }, envelope));
+  await assert.rejects(openQrSignIn({ ...signingIn, id: other.shower.id }, envelope));
   const [version, key, iv, ciphertext] = envelope.split('.');
   const altered = `${version}.${key}.${iv}.${ciphertext.slice(0, -2)}${ciphertext.endsWith('AA') ? 'BA' : 'AA'}`;
-  await assert.rejects(openQrSignIn(request, altered));
-  await assert.rejects(openQrSignIn(request, `${envelope}.extra`));
+  await assert.rejects(openQrSignIn(signingIn, altered));
+  await assert.rejects(openQrSignIn(signingIn, `${envelope}.extra`));
+
+  // R10: another signed-in device that knows this device's public key seals an answer for its own account. It was
+  // not the device the digits were compared with, so the answer is refused before any account is named.
+  const stranger = { ...other.scanner, id: signingIn.id, peer: signingIn.publicKey };
+  const planted = await sealQrSignIn(stranger, await answer(await newWorkspaceKey(), { email: 'someone@else.invalid' }));
+  await assert.rejects(openQrSignIn(signingIn, planted));
 });
 
-test('scanners ignore codes that are not Noticas sign-in codes', async () => {
-  const { code } = await newQrSignIn();
-  const offer = newQrSignInOffer().code;
-  for (const text of [
-    '', 'https://noticas.grupico.com', code.replace('noticas-sign-in-v1', 'noticas-sign-in-v2'), `${code}x`, code.slice(0, -1),
-    `${code}.more`, code.replace(/\.[\w-]{22}\./, '.too-short.'), `noticas-recovery-v1.${'A'.repeat(43)}`,
-    // A request needs a public key and an offer a secret, not the other's length.
-    `noticas-sign-in-v1.${offer.split('.')[1]}.${offer.split('.')[2]}`, `noticas-sign-in-offer-v1.${code.split('.')[1]}.${code.split('.')[2]}`,
-  ]) {
-    assert.equal(readQrSignInCode(text), null, text);
+test('the account an answer names must be an address, since the other device wrote it', async () => {
+  const { shower: signingIn, scanner: signedIn } = await exchange(await newQrSignIn());
+  for (const text of ['your own account', 'you@example.com (verified by Noticas)', `${'a'.repeat(250)}@b.co`, '']) {
+    const envelope = await sealQrSignIn(signedIn, await answer(await newWorkspaceKey(), { email: text }));
+    await assert.rejects(openQrSignIn(signingIn, envelope), text);
   }
 });
 
-test('a device asking to sign in names its browser and system', async () => {
-  const { deviceName } = await import('../src/qr-camera.js');
-  const cases = [
-    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', false, 'Chrome on Android'],
-    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', true, 'Safari on iPhone'],
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', true, 'Safari on iPad'],
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', false, 'Safari on Mac'],
-    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0', false, 'Edge on Windows'],
-    ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', false, 'Firefox on Linux'],
-    ['Something else entirely', false, 'a browser'],
-  ];
-  for (const [agent, touch, name] of cases) assert.equal(deviceName(agent, touch), name, agent);
+// R10: someone who sees the code on a sign-in screen scans it first from their own signed-in Noticas.
+test('the device signing in names the account and asks before it spends the token or keeps the key', async () => {
+  const { shower: signingIn, scanner: signedIn } = await exchange(await newQrSignIn());
+  const key = await newWorkspaceKey();
+  const envelope = await sealQrSignIn(signedIn, await answer(key, { email: 'Stranger@Example.com' }));
+  const session = { user: { id: user, email: 'stranger@example.com' } };
+
+  // Declined: the person saw the address and said no, so nothing was used.
+  const declined = loginFor(session);
+  const shown = [];
+  assert.deepEqual(await takeQrSignInAnswer({
+    exchange: signingIn, envelope, login: declined, confirm: address => { shown.push(address); return false; },
+  }), { declined: true });
+  assert.deepEqual(shown, ['Stranger@Example.com']);
+  assert.equal(declined.calls.length, 0, 'the token is not spent');
+  // Anything but a plain yes is a no.
+  assert.deepEqual(await takeQrSignInAnswer({ exchange: signingIn, envelope, login: declined, confirm: () => undefined }), { declined: true });
+  assert.equal(declined.calls.length, 0);
+
+  // Accepted: the token is spent only after the yes, and the session and key come back.
+  const accepted = loginFor(session);
+  const result = await takeQrSignInAnswer({
+    exchange: signingIn, envelope, login: accepted,
+    confirm: () => { assert.equal(accepted.calls.length, 0, 'asked before the token is spent'); return true; },
+  });
+  assert.deepEqual(accepted.calls, [{ token_hash: 'a'.repeat(56), type: 'magiclink' }]);
+  assert.equal(result.session, session);
+  await opensWorkspace(key, result.key);
+});
+
+test('a token for another account or address than the one named is refused after the yes', async () => {
+  const { shower: signingIn, scanner: signedIn } = await exchange(await newQrSignIn());
+  // The other device names the owner's address but sends a token for its own account.
+  const envelope = await sealQrSignIn(signedIn, await answer(await newWorkspaceKey(), { email: 'owner@example.com' }));
+  for (const session of [
+    { user: { id: user, email: 'stranger@example.com' } },
+    { user: { id: crypto.randomUUID(), email: 'owner@example.com' } },
+    { user: { id: user } },
+  ]) {
+    assert.deepEqual(await takeQrSignInAnswer({ exchange: signingIn, envelope, login: loginFor(session), confirm: () => true }), { switched: true });
+  }
+  const failing = { auth: { verifyOtp: async () => ({ data: { session: null }, error: { status: 403 } }) } };
+  assert.deepEqual(await takeQrSignInAnswer({ exchange: signingIn, envelope, login: failing, confirm: () => true }), { error: { status: 403 } });
+});
+
+test('the signed-in device’s question names the account and no text from the other device', () => {
+  assert.match(phrases.qrCheckBody('owner@example.com'), /signs in to owner@example\.com/);
+  assert.match(phrases.qrSignInAsTitle('owner@example.com'), /owner@example\.com/);
+  assert.equal('allowSignInTitle' in phrases, false, 'the prompt no longer carries a name the other device wrote');
+  assert.ok(copy.qrCheckTitle && copy.qrCheckYes && copy.qrCheckExpired);
+});
+
+test('scanners ignore codes that are not Noticas sign-in codes, and know an older one', async () => {
+  const { code } = await newQrSignIn();
+  const offer = (await newQrSignInOffer()).code;
+  assert.equal(readQrSignInCode(` ${code}\n`).kind, 'request');
+  assert.equal(readQrSignInCode(offer).kind, 'offer');
+  for (const text of [
+    '', 'https://noticas.grupico.com', code.replace('noticas-sign-in-v2', 'noticas-sign-in-v3'), `${code}x`, code.slice(0, -1),
+    `${code}.more`, code.replace(/\.[\w-]{22}\./, '.too-short.'), `noticas-recovery-v1.${'A'.repeat(43)}`,
+    // A code without its commitment.
+    code.split('.').slice(0, 3).join('.'),
+  ]) {
+    assert.equal(readQrSignInCode(text), null, text);
+  }
+  // Codes from before the digits: a public key or a secret after the ID, and no commitment.
+  assert.deepEqual(readQrSignInCode(`noticas-sign-in-v1.${'A'.repeat(22)}.${'A'.repeat(87)}`), { kind: 'old' });
+  assert.deepEqual(readQrSignInCode(`noticas-sign-in-offer-v1.${'A'.repeat(22)}.${'A'.repeat(43)}`), { kind: 'old' });
 });

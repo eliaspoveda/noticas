@@ -5,7 +5,7 @@ export const account = {
   id: null, email: '', name: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
   prepareToLeave: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
   setName: null,
-  approveQrSignIn: null, qrSignInCollected: null, offerQrSignIn: null, qrSignInRequest: null,
+  approveQrSignIn: null, qrSignInCollected: null, offerQrSignIn: null, startQrSignIn: null, revealQrSignIn: null, qrSignInMessages: null,
 };
 
 /** What the account is called where a name is enough: its name, or its address while it has none. */

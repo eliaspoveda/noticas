@@ -458,3 +458,47 @@ test('restore without an ID never brings back what was deleted from a shared lis
   assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs']);
   assert.deepEqual((await cli.run('restore')).json.restored, trash[1].id);
 });
+
+// Review of S22: only the server's refusal of the person's writes drops what this computer holds for a list.
+const failingSaves = (server, failure) => { server.failure = failure && (call => call.rpc === 'noticas_save_shared_list' ? failure : undefined); };
+
+test('a change to a shared list that fails for another reason than a refusal stays on this computer for a later try', async t => {
+  const { server, theirs, cli } = await sharedWithSam(t);
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+  // Too many requests, an expired sign-in, a list whose key is being changed: none says the change is not allowed.
+  for (const [title, failure] of [['Jam', { message: 'Too many requests', status: 429 }], ['Rice', { message: 'JWT expired', code: 'PGRST301', status: 401 }], ['Tea', { message: 'Wrong list key epoch', code: '22023' }]]) {
+    failingSaves(server, failure);
+    const kept = await cli.run('task', 'add', groceries.id, title);
+    assert.equal(kept.code, 0, kept.err);
+    assert.match(kept.json.sync, new RegExp(`The change to the shared list ${groceries.id} is saved on this computer, but the server did not take it now\\. It is tried again with the next command\\.`));
+    // While the server goes on failing, the list can't be changed, and nothing is dropped.
+    const blocked = await cli.run('task', 'add', groceries.id, 'Butter');
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.err, /isn’t available on this computer right now, so it can’t be changed/);
+    assert.equal(/refused/.test(blocked.err), false);
+    failingSaves(server, null);
+    assert.equal((await cli.run('show')).code, 0);
+  }
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries'), ['Tea', 'Rice', 'Jam', 'milk', 'eggs'], 'each went up with the next command');
+});
+
+test('a refusal of changes that an earlier command left waiting is said, and the list is usable again', async t => {
+  const { server, theirs, cli } = await sharedWithSam(t);
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+  failingSaves(server, { message: 'Failed to fetch' });
+  assert.match((await cli.run('task', 'add', groceries.id, 'Butter')).json.sync, /uploads with the next command/);
+  failingSaves(server, { code: '42501', message: 'Not allowed to change this list' });
+  const refused = await cli.run('show');
+  assert.equal(refused.code, 0);
+  assert.match(refused.err, new RegExp(`The server refused the changes to the shared list ${groceries.id} that earlier commands left waiting on this computer, so they are not in the list\\.`));
+  failingSaves(server, null);
+  const after = await cli.run('show');
+  assert.equal(after.err, '');
+  assert.deepEqual(lists(after.json).find(each => each.shared).tasks.map(each => each.title), ['milk', 'eggs']);
+  assert.equal((await cli.run('task', 'add', groceries.id, 'Jam')).code, 0);
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries'), ['Jam', 'milk', 'eggs']);
+});

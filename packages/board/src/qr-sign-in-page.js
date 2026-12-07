@@ -1,6 +1,6 @@
 import { acceptQrSignInHello, finishQrSignInHello, newQrSignIn, QR_SIGN_IN_LIFETIME_MS, readQrSignInCode, sayQrSignInHello } from './core.js';
 import { canScan, scanFirst, startQrCamera } from './qr-camera.js';
-import { takeQrSignInAnswer } from './qr-sign-in-answer.js';
+import { qrFailure, takeQrSignInAnswer } from './qr-sign-in-answer.js';
 import { authUnavailable } from './self-service-auth.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 
@@ -203,8 +203,8 @@ export function showQrSignIn({ panel, createClient, openSession, back }) {
       if (!live(current)) return;
       if (!exchange) return begin('scan', t.qrNoReply);
       if (!await awaitAnswer(current, exchange) && live(current)) begin('scan', alert.textContent);
-    } catch {
-      if (live(current)) begin('scan', t.qrSignInFailed);
+    } catch (error) {
+      if (live(current)) begin('scan', qrFailure(error, t.qrSignInFailed));
     }
   }
 

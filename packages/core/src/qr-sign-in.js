@@ -181,15 +181,29 @@ export async function acceptQrSignInHello(shown, hello) {
 }
 
 /**
- * The device that scanned a code opens the reveal. Throws unless it holds the very key the code committed to, so
- * the device showing the code could not choose its key after seeing the hello.
+ * The reveal that came for a code was not made by the device that showed it: it wasn't sealed with the code's secret,
+ * or it holds another key than the one the code committed to. Someone else who saw the code answered first. The
+ * sign-in ends there, and the code is no use any more.
+ */
+export class QrSignInAnsweredError extends Error {
+  constructor() {
+    super('The sign-in code was answered by another device than the one that showed it.');
+    this.name = 'QrSignInAnsweredError';
+  }
+}
+
+/**
+ * The device that scanned a code opens the reveal. Throws QrSignInAnsweredError unless it holds the very key the
+ * code committed to, so the device showing the code could not choose its key after seeing the hello.
  * @param {Awaited<ReturnType<typeof sayQrSignInHello>>['keys']} keys
  * @param {string} reveal
  * @returns {Promise<QrSignInExchange>}
  */
 export async function finishQrSignInHello(keys, reveal) {
-  const peer = await openKey(keys, REVEAL_INFO, reveal);
-  if (await commitmentTo(keys.kind, keys.id, peer) !== keys.commitment) throw new Error('The sign-in code and its key do not match.');
+  let peer;
+  try { peer = await openKey(keys, REVEAL_INFO, reveal); }
+  catch { throw new QrSignInAnsweredError(); }
+  if (await commitmentTo(keys.kind, keys.id, peer) !== keys.commitment) throw new QrSignInAnsweredError();
   return {
     id: keys.id, privateKey: keys.privateKey, publicKey: keys.publicKey, peer,
     check: await checkDigits(keys.kind, keys.id, peer, keys.publicKey),

@@ -1,4 +1,4 @@
-import { normalizeAccountEmail, openQrSignIn } from './core.js';
+import { normalizeAccountEmail, openQrSignIn, QrSignInAnsweredError } from './core.js';
 import { copy as t } from './text.js';
 
 /**
@@ -8,6 +8,9 @@ import { copy as t } from './text.js';
  * @param {string} otherwise
  */
 export function qrFailure(error, otherwise) {
+  // Someone else who saw the code answered it before the device that showed it. This device refused; a slow
+  // connection looks nothing like it, so it is not said as one.
+  if (error instanceof QrSignInAnsweredError) return t.qrAnsweredByOther;
   // The server lets an account have a few sign-ins going at once and refuses more until some have run out.
   if (error?.code === '54000') return t.qrTooMany;
   return globalThis.navigator?.onLine === false ? t.qrSignInOffline : otherwise;

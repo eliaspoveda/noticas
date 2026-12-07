@@ -181,6 +181,10 @@ const listArrivals = new Map();
 let lastInteraction = -Infinity;
 let interactionWake = null;
 const interactionPause = 450;
+// Until when a completed or reopened task is still on its way, held in place through its tick and a cleared list's
+// celebration, then moving. Changes from another device or a shared list wait for it too: drawing the board again
+// would cut it short.
+let taskMotionUntil = -Infinity;
 // The first check after opening or returning to Noticas shows a progress line when the cloud is slow to answer.
 let showNextSyncCheck = true;
 let syncCheckDelay = null;
@@ -600,7 +604,7 @@ function markOverdue(control, host, show, description) {
   control.setAttribute('aria-description', description);
 }
 function interactionSettled() {
-  const wait = lastInteraction + interactionPause - performance.now();
+  const wait = Math.max(lastInteraction + interactionPause, taskMotionUntil) - performance.now();
   if (wait <= 0) return true;
   clearTimeout(interactionWake);
   interactionWake = setTimeout(() => sync?.wake(), wait + 20);
@@ -3321,6 +3325,8 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
   const tickDelay = 600 + Math.max(0, ...delays.values());
   const delay = Math.max(run ? Math.max(tickDelay, RUN_HOLD) : tickDelay, hold);
   const moveAt = now + delay;
+  // The rows move out, then into place: two moves.
+  taskMotionUntil = Math.max(taskMotionUntil, moveAt + 2 * taskMoveTiming.duration);
   const outgoing = [...rows, ...relocating].map(({ card }) => card);
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   // The open tasks' card shrinks away with its last rows, and grows back with the first reopened ones, along with

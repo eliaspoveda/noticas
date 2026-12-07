@@ -1,4 +1,17 @@
 import { normalizeAccountEmail, openQrSignIn } from './core.js';
+import { copy as t } from './text.js';
+
+/**
+ * What to say when signing in by QR code stopped on an error: its own words where the error says what happened,
+ * `otherwise` where it doesn't.
+ * @param {any} error
+ * @param {string} otherwise
+ */
+export function qrFailure(error, otherwise) {
+  // The server lets an account have a few sign-ins going at once and refuses more until some have run out.
+  if (error?.code === '54000') return t.qrTooMany;
+  return globalThis.navigator?.onLine === false ? t.qrSignInOffline : otherwise;
+}
 
 /**
  * The last step on the device signing in by QR code. Opens the answer, names the account it is for and asks before

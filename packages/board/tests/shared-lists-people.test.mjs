@@ -156,6 +156,22 @@ test('a removal waits while the owner’s device holds changes it has not sent, 
   assert.deepEqual(kims.titles('Groceries'), ['Bread', 'milk']);
 });
 
+test('someone can’t leave a list while their latest changes haven’t reached it, and leaves once they have', async t => {
+  const { server, pat, kim, hers, his, id, onList, add } = await shared(t);
+  add(his, 'Bread');
+  server.failure = call => call.rpc === 'noticas_save_shared_list' ? { message: 'Failed to fetch' } : null;
+  await rejectsWith(his.shared.leave(id), 'unsent');
+  // Nothing has changed: the list and his change are still on his board, and he is still on it.
+  assert.deepEqual(his.titles('Groceries'), ['Bread', 'milk']);
+  assert.equal(onList().length, 3);
+  server.failure = null;
+  await his.shared.leave(id);
+  assert.equal(his.list('Groceries'), undefined);
+  assert.deepEqual(onList().sort(), [pat.id, kim.id].sort());
+  await hers.round();
+  assert.deepEqual(hers.titles('Groceries'), ['Bread', 'milk'], 'his change reached the list before he left');
+});
+
 test('only the people a list was shared with leave it, and only its owner removes people', async t => {
   const { sam, kim, hers, his, id, row } = await shared(t);
   await rejectsWith(hers.shared.leave(id), 'owner-stays');

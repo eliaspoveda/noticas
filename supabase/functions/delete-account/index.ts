@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { type Admin, removeAccountImages } from './account-images.ts';
-import { signedInRecently } from './recent-sign-in.ts';
+import { accountProofs, signInProof } from './recent-sign-in.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -29,7 +29,20 @@ Deno.serve(async request => {
   if (authError || !user || user.is_anonymous) {
     return Response.json({ error: 'Sign in required' }, { status: 401, headers });
   }
-  if (!signedInRecently(token)) {
+  // What the account's sessions could have made by themselves: a new password, a sign-in token. See recent-sign-in.ts.
+  const { data: row, error: proofsError } = await admin.from('noticas_account_proofs')
+    .select('password_changed_at, sign_in_token_at').eq('user_id', user.id).maybeSingle();
+  const proofs = proofsError ? null : accountProofs(row);
+  if (!proofs) {
+    console.error('Account proofs failed', proofsError?.code);
+    return Response.json({ error: 'Could not verify the account' }, { status: 503, headers });
+  }
+  const proof = signInProof(token, proofs);
+  if (proof === 'password_changed') {
+    return Response.json({ error: 'The password changed too recently to delete the account with it', code: 'password_changed_recently' },
+      { status: 403, headers });
+  }
+  if (proof !== 'recent') {
     return Response.json({ error: 'Sign in again to delete the account', code: 'reauthentication_needed' },
       { status: 403, headers });
   }

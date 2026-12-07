@@ -5,7 +5,7 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { accountSharedLists, clearSharedLists, moveWithoutRoom, sharedListChoices } from './category-delete.js';
+import { accountSharedLists, clearSharedLists, moveWithoutRoom, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -3182,7 +3182,11 @@ function confirmDeleteAccount() {
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
-    const error = await account.deleteAccount({ password: password.value });
+    // A list someone said yes to taking over would be deleted for everyone if the account went before it
+    // passed to them, which takes a moment: the deletion waits for it.
+    const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
+    const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
+      : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;
     back.disabled = cancel.disabled = confirm.disabled = password.disabled = false;

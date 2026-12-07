@@ -133,3 +133,17 @@ export function accountSharedLists(board, accountId) {
   const owned = lists.filter(list => list.shared?.owner === accountId).map(list => ({ list, readable: !list.unavailable }));
   return { owned, joined: lists.filter(list => list.shared?.owner !== accountId) };
 }
+
+/**
+ * The first of the account's lists that someone has said yes to taking over and that hasn't passed to them yet,
+ * which deleting the account now would delete for everyone: `{ list, request }`, as core's `handoverRequest`
+ * gives the request, or null. `lists` are the owned entries' lists. The screen holds the deletion while there is
+ * one, since the list passes to that person as soon as the owner's device has signed the handover again.
+ */
+export async function takeOverUnderWay({ shared, lists }) {
+  for (const list of lists) {
+    const request = await shared.handoverRequest(list.sharedId).catch(() => null);
+    if (request?.accepted && !request.declined && !request.expired) return { list, request };
+  }
+  return null;
+}

@@ -67,6 +67,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
+  // Whether the last check reached the cloud, so that `cloud` is the revision it holds now.
+  let reached = false;
   let refreshRequest;
   // The containers beside the workspace, by ID, in the order they were attached.
   /** @type {Map<string, { id: string, check: (context: { key: CryptoKey, round: object }) => Promise<void>, hasPendingChanges?: boolean, stop?: () => void }>} */
@@ -377,12 +379,15 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     try {
       if (blocked || !current() || conflict) return;
       if (!online()) {
+        reached = false;
         setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
         return;
       }
       // The board can show that it is checking when the cloud is slow to answer.
       checking(true);
+      reached = false;
       cloud = await remoteRevision();
+      reached = true;
       if (blocked || !current()) return;
       checked = true;
       if (!cloud && record.revision) {
@@ -510,6 +515,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     get hasPendingChanges() { return Boolean(record.pending) || [...containers.values()].some(container => container.hasPendingChanges); },
     // The cloud revision this device's workspace matches, or null while it has changes to upload.
     get syncedRevision() { return record.pending || readOnly ? null : record.revision; },
+    // Whether this device's workspace is the one the cloud holds, as the last check found it: nothing waits to
+    // upload, and nothing newer waits to be taken in, as one does while the app can't apply it.
+    get inStep() { return reached && !record.pending && !readOnly && Boolean(record.revision) && cloud === record.revision; },
     get status() { return status; },
     get error() { return error; },
     get readOnly() { return readOnly; },

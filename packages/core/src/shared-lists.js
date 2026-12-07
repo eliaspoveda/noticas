@@ -1061,10 +1061,12 @@ export function createSharedLists({
         // the list is in the workspace it saved. This device looks at the cloud's workspace once more before it
         // lets go of the pointer itself, and shows the list as it has it until then.
         entry.settling = true;
-        try { await sync.refresh(); } finally {
-          entry.settling = false;
-          entry.settled = true;
-        }
+        try { await sync.refresh(); } catch { /* Not known: the list stays. */ }
+        // Until the workspace is the cloud's, as while the app can't take a newer one in, the list stays on the
+        // board as this device has it, and is tried again: it never leaves the board on the way.
+        if (!sync.inStep) return;
+        entry.settling = false;
+        entry.settled = true;
         if (lists.get(sharedId) !== entry || stopped || entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
       }
       const unsent = own && Boolean(content) && Boolean(entry.container.unsent);
@@ -1784,10 +1786,10 @@ export function createSharedLists({
   async function completeRecord(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
-    if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || takingOver(sharedId) || !sync.syncedRevision) return false;
+    if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || takingOver(sharedId) || !sync.inStep) return false;
     const named = new Set((pointer.shared.members ?? []).filter(member => !member.pending).map(member => member.id));
     const people = await provenPeople(sharedId, entry.epoch, named);
-    if (!people.length || !sync.syncedRevision || lists.get(sharedId) !== entry) return false;
+    if (!people.length || !sync.inStep || lists.get(sharedId) !== entry) return false;
     const current = pointerOf(sync.workspace, sharedId)?.shared.members ?? [];
     const missing = people.filter(person => !current.some(member => member.id === person.id));
     if (!missing.length) return false;
@@ -1802,7 +1804,7 @@ export function createSharedLists({
   function considerRecord(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
-    if (!rotates || stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId) || !sync.syncedRevision) return;
+    if (!rotates || stopped || !entry || !pointer || pointer.shared.owner !== owner || held.has(sharedId) || !sync.inStep) return;
     if (now() - (entry.recorded ?? -Infinity) < RECORD_AGAIN) return;
     entry.recorded = now();
     completeRecord(sharedId).catch(() => {});
@@ -2323,7 +2325,7 @@ export function createSharedLists({
       // owner's device had made it: the list goes on the board now. A moment is left for a list that was just
       // accepted on another of the person's devices to arrive with the workspace instead.
       const accepted = grant.accepted_at ? new Date(grant.accepted_at).getTime() : null;
-      if (accepted !== null && (!sync.syncedRevision || now() - accepted < ADOPT_AFTER)) continue;
+      if (accepted !== null && (!sync.inStep || now() - accepted < ADOPT_AFTER)) continue;
       try {
         const [row, signingKey, email, keys, called] = await Promise.all([
           ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()),
@@ -2395,7 +2397,7 @@ export function createSharedLists({
   async function rebuildPointer(grant, categoryId) {
     const sharedId = grant.list_id;
     const since = grant.accepted_at ? new Date(grant.accepted_at).getTime() : NaN;
-    if (!rotates || stopped || !sync.syncedRevision || !(now() - since >= ABANDONED)) return;
+    if (!rotates || stopped || !sync.inStep || !(now() - since >= ABANDONED)) return;
     if (held.has(sharedId) || awaited.has(sharedId) || deleting.has(sharedId) || takingBack.has(sharedId) || lists.has(sharedId)) return;
     const [row, keys] = await Promise.all([
       ask(client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,ciphertext').eq('id', sharedId).maybeSingle()), accountKeys(),
@@ -2408,7 +2410,7 @@ export function createSharedLists({
     const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
     const content = readSharedList(list, now());
     const members = await provenPeople(sharedId, row.epoch);
-    if (holderOf(sync.workspace, sharedId) || deletingIn(sync.workspace).has(sharedId) || !sync.syncedRevision || stopped) return;
+    if (holderOf(sync.workspace, sharedId) || deletingIn(sync.workspace).has(sharedId) || !sync.inStep || stopped) return;
     const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
       ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
     if (!category) return;

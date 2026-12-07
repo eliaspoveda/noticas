@@ -40,6 +40,10 @@ let noiseBuffer = null;
 // The next press wakes it again before its sound plays.
 const IDLE_MS = 4000;
 let idleTimer = 0;
+// Seconds every sound starts ahead of the audio clock. A note timed for the clock's own moment is already past
+// if the clock is a little behind, and a click that reaches full volume in a millisecond loses its crisp start;
+// this short a wait can't be heard.
+const LEAD = 0.01;
 // Seconds every note of the sound being played waits, to start with an animation that begins later.
 let soundDelay = 0;
 let streakStep = -1;
@@ -124,9 +128,9 @@ export function primeSounds() {
 // later notes start that much earlier so they still land with the animation.
 function startTime(ac, at) {
   at += soundDelay;
-  if (!at) return ac.currentTime;
+  if (!at) return ac.currentTime + LEAD;
   const audioLag = ac.outputLatency || ac.baseLatency || 0;
-  return ac.currentTime + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
+  return ac.currentTime + LEAD + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
 }
 
 function envelope(ac, start, peak, attack, length) {
@@ -378,15 +382,21 @@ let nextTask = null;
 
 // Firefox holds the audio clock still while a task runs and hands its notes over only when the task ends, so a
 // sound asked for amid other work, as a drop is while the board settles, was timed for a moment already past and
-// a short click was lost whole. Each sound starts in a task of its own instead, in the order asked for.
+// a short click was lost whole. Each sound starts in a task of its own instead, in the order asked for. One task
+// later isn't enough: Firefox moves the clock on in tasks it queues as the work goes, and a task queued amid that
+// work runs ahead of the ones for the work still to come, so it would read the old time when more work follows
+// the sound. That first task queues a second, which runs behind them all, and the sound starts there.
 function afterTask(start) {
   if (!nextTask) {
     const channel = new MessageChannel();
-    channel.port1.onmessage = () => waiting.shift()?.();
+    channel.port1.onmessage = ({ data }) => {
+      if (data === 'queued') channel.port2.postMessage('ready');
+      else waiting.shift()?.();
+    };
     nextTask = channel.port2;
   }
   waiting.push(start);
-  nextTask.postMessage(0);
+  nextTask.postMessage('queued');
 }
 
 function play(name, delay, detail = undefined) {

@@ -21,8 +21,8 @@ import { parseBackup } from './storage.js';
 /**
  * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
  * 'list-limit', 'not-owner', 'no-account', 'already', 'full', 'invite-limit', 'key-changed', 'joined-limit',
- * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room', 'unsent' and
- * 'failed'.
+ * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room', 'unsent',
+ * 'unsent-stuck' and 'failed'.
  */
 export class SharedListError extends Error {
   /** @param {string} code @param {any} [cause] */
@@ -2076,17 +2076,24 @@ export function createSharedLists({
    * devices and nothing of it is kept; everyone else keeps it. What this device changed and had not sent goes
    * to the list first.
    */
-  async function leave(sharedId) {
+  /**
+   * @param {string} sharedId
+   * @param {{ dropUnsent?: boolean }} [options] `dropUnsent` when the person has been told that what this device
+   *   changed can't be sent, and leaves without it
+   */
+  async function leave(sharedId, { dropUnsent = false } = {}) {
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!pointer) throw new SharedListError('missing');
     if (pointer.shared.owner === owner) throw new SharedListError('owner-stays');
     held.add(sharedId);
     try {
       const entry = lists.get(sharedId);
-      // What this device changed goes to the list first, since nothing of it is kept once the person has left: while
-      // it can't be sent, as while offline, they stay on the list and are told why.
+      // What this device changed goes to the list first, since nothing of it is kept once the person has left. While
+      // it can't be sent for want of a connection, they stay on the list. When it can't be sent otherwise, as when
+      // the server refuses it or the list can't be read, they are told, and can then leave without it.
       for (let round = 0; round < 3 && entry?.container.hasPendingChanges; round++) await entry.container.check({ round: {} });
-      if (entry?.container.hasPendingChanges) throw new SharedListError('unsent');
+      if (entry?.container.hasPendingChanges && online && !online()) throw new SharedListError('unsent');
+      if (entry?.container.hasPendingChanges && !dropUnsent) throw new SharedListError('unsent-stuck');
       await ask(client.rpc('noticas_leave_list', { p_list_id: sharedId }));
       // The person chose to let go of it: no copy is made, and no notice follows.
       if (entry) entry.kept = true;

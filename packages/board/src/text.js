@@ -395,6 +395,7 @@ export const copy = {
     closed: 'That invite or request is no longer open.',
     'not-saved': 'Couldn’t save the change on this device.',
     unsent: 'Your latest changes haven’t reached this list yet. Try again once you’re online.',
+    'unsent-stuck': 'Your latest changes to this list can’t be sent. Delete it again to leave without them.',
     failed: 'Sharing didn’t work. Try again.',
   },
   recoveryReminder: 'Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.',

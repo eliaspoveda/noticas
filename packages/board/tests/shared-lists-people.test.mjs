@@ -12,10 +12,10 @@ const pointer = (workspace, sharedId) => workspace.categories.flatMap(category =
 const rejectsWith = (promise, code) => assert.rejects(promise, error => error instanceof SharedListError && error.code === code);
 
 // Pat's Groceries, shared with Sam and Kim, who both have it on their boards.
-async function shared(t, { lists } = {}) {
+async function shared(t, { lists, online } = {}) {
   const server = sharedListsServer();
   const [pat, sam, kim] = await Promise.all(['pat', 'sam', 'kim'].map(name => server.account(`${name}@example.com`)));
-  const [hers, his, kims] = await Promise.all([device(t, server, pat, { lists }), device(t, server, sam), device(t, server, kim)]);
+  const [hers, his, kims] = await Promise.all([device(t, server, pat, { lists }), device(t, server, sam, { online }), device(t, server, kim)]);
   const category = hers.board.categories[0].id;
   hers.act({ type: 'list.add', categoryId: category, name: 'Groceries', id: 'groceries' });
   hers.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'milk', title: 'milk' });
@@ -157,19 +157,38 @@ test('a removal waits while the owner’s device holds changes it has not sent, 
 });
 
 test('someone can’t leave a list while their latest changes haven’t reached it, and leaves once they have', async t => {
-  const { server, pat, kim, hers, his, id, onList, add } = await shared(t);
+  let connected = true;
+  const { server, pat, kim, hers, his, id, onList, add } = await shared(t, { online: () => connected });
   add(his, 'Bread');
-  server.failure = call => call.rpc === 'noticas_save_shared_list' ? { message: 'Failed to fetch' } : null;
+  // Offline, he stays on the list until his change has gone.
+  connected = false;
+  server.failure = () => ({ message: 'Failed to fetch' });
   await rejectsWith(his.shared.leave(id), 'unsent');
-  // Nothing has changed: the list and his change are still on his board, and he is still on it.
   assert.deepEqual(his.titles('Groceries'), ['Bread', 'milk']);
   assert.equal(onList().length, 3);
+  connected = true;
   server.failure = null;
   await his.shared.leave(id);
   assert.equal(his.list('Groceries'), undefined);
   assert.deepEqual(onList().sort(), [pat.id, kim.id].sort());
   await hers.round();
   assert.deepEqual(hers.titles('Groceries'), ['Bread', 'milk'], 'his change reached the list before he left');
+});
+
+test('someone whose change the server keeps refusing is told so, and can then leave without it', async t => {
+  const { server, pat, kim, hers, his, id, onList, add } = await shared(t);
+  add(his, 'Bread');
+  server.failure = call => call.rpc === 'noticas_save_shared_list' ? { message: 'refused', code: 'P0001' } : null;
+  await rejectsWith(his.shared.leave(id), 'unsent-stuck');
+  // The list stays on his board, shown as one whose change can't be saved.
+  assert.ok(his.list('Groceries'));
+  assert.equal(onList().length, 3);
+  await his.shared.leave(id, { dropUnsent: true });
+  assert.equal(his.list('Groceries'), undefined);
+  assert.deepEqual(onList().sort(), [pat.id, kim.id].sort());
+  server.failure = null;
+  await hers.round();
+  assert.deepEqual(hers.titles('Groceries'), ['milk']);
 });
 
 test('only the people a list was shared with leave it, and only its owner removes people', async t => {

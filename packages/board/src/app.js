@@ -5612,16 +5612,19 @@ function confirmLeaveList(listId) {
   const returnTo = menu?.trigger;
   openDialog(listLeaveHTML(list), returnTo);
   const confirm = dialog.querySelector('#confirm-list-leave');
+  // Once told that their latest changes can't be sent, the person leaves without them when they confirm again.
+  let dropUnsent = false;
   confirm.onclick = async () => {
     if (confirm.disabled) return;
     confirm.disabled = true;
     try {
-      await shared.leave(list.sharedId);
+      await shared.leave(list.sharedId, { dropUnsent });
       closeDialog(true);
       toasts.show({ message: t.sharedLeft, wrap: true, timed: true });
       announce(t.sharedLeft);
     } catch (error) {
       confirm.disabled = false;
+      if (/** @type {any} */ (error)?.code === 'unsent-stuck') dropUnsent = true;
       const alert = dialog.querySelector('[role="alert"]');
       alert.hidden = false;
       alert.textContent = sharingError(error);
@@ -5640,6 +5643,9 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
   const act = action => dispatch(action, { render: false });
   /** Who each list this account owns would be asked to take it over, by shared list ID, as categoryHandOverScope takes it. */
   const heirs = new Map();
+  // The lists whose person has been told that their latest changes can't be sent: deleting again leaves without them.
+  const dropUnsent = new Set();
+  const stuck = failed => { if (failed?.error?.code === 'unsent-stuck') dropUnsent.add(failed.list.sharedId); };
   const loadHeir = (sharedId, then) => {
     if (heirs.has(sharedId)) return;
     heirs.set(sharedId, undefined);
@@ -5729,7 +5735,8 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
     const button = dialog.querySelector('#confirm-delete');
     button.disabled = true;
     const name = category()?.name ?? '';
-    const result = await clearSharedLists({ board, act, shared, categoryId, picks });
+    const result = await clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent });
+    stuck(result.failed);
     busy = false;
     if (result.ready) return remove(p.deletedCategoryShared(name));
     if (result.failed) {
@@ -5765,7 +5772,8 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
       if (control.disabled) return;
       control.disabled = true;
       const name = category()?.name ?? '';
-      const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick } });
+      const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick }, dropUnsent });
+      stuck(result.failed);
       if (result.ready) return remove(p.deletedCategoryShared(name));
       control.disabled = false;
       const problem = result.failed ? `${p.categoryDeleteFailed(list.name, pick.choice)} ${failureMessage(result.failed, { [list.id]: pick })}` : t.categoryDeleteChoose;

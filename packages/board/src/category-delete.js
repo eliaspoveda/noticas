@@ -79,7 +79,7 @@ export function moveWithoutRoom(board, categoryId, picks) {
  * A list that has gone from the category meanwhile is passed over; one that arrived meanwhile has no pick, and
  * keeps the category from being ready.
  */
-export async function clearSharedLists({ board, act, shared, categoryId, picks }) {
+export async function clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent = new Set() }) {
   const done = [];
   const inCategory = () => board().categories.find(category => category.id === categoryId)?.lists.filter(isSharedList) ?? [];
   const lists = inCategory().filter(list => picks[list.id]);
@@ -106,7 +106,7 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
     const pick = picks[list.id];
     if (pick.choice !== 'hand-over' && !still(list)) continue;
     try {
-      if (pick.choice === 'leave') await shared.leave(list.sharedId);
+      if (pick.choice === 'leave') await shared.leave(list.sharedId, { dropUnsent: dropUnsent.has(list.sharedId) });
       else if (pick.choice === 'hand-over') {
         await shared.askToTakeOver(list.sharedId, pick.heir);
         done.push({ list, choice: 'hand-over', to: pick.to, heir: pick.heir });

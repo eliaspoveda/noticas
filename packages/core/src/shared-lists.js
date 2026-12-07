@@ -1822,8 +1822,12 @@ export function createSharedLists({
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || takingOver(sharedId) || !sync.inStep) return false;
+    // Only the grants of the key version this device has pinned count: one the owner signed for an older version may
+    // be for someone they have removed since, which a server showing that older version would bring back.
+    const pinned = Math.max(pointer.shared.epoch, floors.get(sharedId) ?? 1);
+    if (entry.epoch !== pinned) return false;
     const named = new Set((pointer.shared.members ?? []).filter(member => !member.pending).map(member => member.id));
-    const people = await provenPeople(sharedId, entry.epoch, named);
+    const people = await provenPeople(sharedId, pinned, named);
     if (!people.length || !sync.inStep || lists.get(sharedId) !== entry) return false;
     const current = pointerOf(sync.workspace, sharedId)?.shared.members ?? [];
     const missing = people.filter(person => !current.some(member => member.id === person.id));

@@ -198,9 +198,12 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   // show a notice or a recovery copy, and holds no pictures to put into a shared list's folder. Changing a list's
   // key after someone has gone from it is left to the apps too, so a command never waits on it.
   let accountKeys = null;
+  const listRecords = fileRecordStore(join(folder, 'lists'));
+  // What the engine had to say about a shared list, for the command that changed it to pass on.
+  const notices = [];
   const shared = createSharedLists({
-    sync, client, owner: account.id, store: fileRecordStore(join(folder, 'lists')), online: () => reachable, leaves: false,
-    finishesSharing: false, rotates: false,
+    sync, client, owner: account.id, store: listRecords, online: () => reachable, leaves: false,
+    finishesSharing: false, rotates: false, notice: notice => notices.push(notice),
     accountKeys() {
       accountKeys ??= ensureAccountKeyPairs(client, data.session?.user, key).catch(failure => { accountKeys = null; throw failure; });
       return accountKeys;
@@ -212,6 +215,12 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     return Boolean(list) && (list.known || list.status.mode !== 'waiting');
   });
 
+  // The shared lists with a change that has not reached the server, and whether the server refused it.
+  const unsentLists = () => pointersOf(sync.workspace).flatMap(pointer => {
+    const list = shared.list(pointer.sharedId);
+    return list?.hasPendingChanges ? [{ id: pointer.id, sharedId: pointer.sharedId, refused: list.status.mode === 'error' }] : [];
+  });
+
   // Runs sync until it has nothing left to do or cannot go on.
   async function settle() {
     for (let round = 0; round < 12; round++) {
@@ -221,7 +230,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       if (sync.conflict) return 'conflict';
       if (sync.status.mode === 'synced') {
         shared.board();
-        if (!sync.hasPendingChanges && listsRead()) return 'synced';
+        // A shared list still on its way up gets the rounds that are left.
+        if (!sync.hasPendingChanges && listsRead() && !unsentLists().some(list => !list.refused)) return 'synced';
         continue;
       }
       if (stopped(sync.status)) break;
@@ -301,6 +311,9 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       }
     }
   }
+  /** @type {{ unsent: { id: string, sharedId: string, refused: boolean }[], notices: any[] }} */
+  let outcome = { unsent: [], notices: [] };
+  const refused = new Set();
   let drawn = { from: null, board: null };
   const board = () => {
     if (drawn.from !== sync.workspace || shared.behind) drawn = { from: sync.workspace, board: shared.board() };
@@ -328,6 +341,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
      */
     async save(workspace, { restoring: restore = false } = {}) {
       if (sharedLists && !restore) await copyMovedImages(board(), workspace);
+      const said = notices.length;
       // A restored backup holds the person's own lists, and the shared ones stay where they are.
       const saved = restore ? sync.saveWorkspace(restoring(workspace, sync.workspace))
         : sharedLists ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace));
@@ -335,10 +349,20 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       // A change to a shared list alone leaves the workspace as it was: the board is drawn again.
       drawn = { from: null, board: null };
       const result = await settle();
+      const unsent = unsentLists();
+      // A change the server refused would be refused again with every command, and keep the list from being read
+      // on this computer: its record here is dropped when the command ends, and the list is read anew.
+      for (const list of unsent) if (list.refused) refused.add(list.sharedId);
+      outcome = { unsent, notices: notices.slice(said) };
       if (result !== 'conflict') return result;
       await dropPending();
       return 'conflict';
     },
+    /**
+     * What became of the shared lists in the last `save`: the ones whose change has not reached the server, each
+     * with the ID of its list on the board and whether the server refused it, and what the engine said meanwhile.
+     */
+    get sharedOutcome() { return outcome; },
     publishReminders,
     /** The account's image files on the server. */
     images,
@@ -347,6 +371,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     async close() {
       sync.stop();
       shared.stop();
+      for (const sharedId of refused) await listRecords.remove(sharedId).catch(() => {});
       await client.auth.dispose?.();
     },
   };

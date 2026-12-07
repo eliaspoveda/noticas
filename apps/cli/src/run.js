@@ -10,7 +10,7 @@ import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOu
 import { execute, usages } from './commands.js';
 import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
 import { serve } from './mcp.js';
-import { imageId, pick, records, shortIds } from './workspace.js';
+import { imageId, pick, records, sharedListNotes, sharedListRef, shortIds } from './workspace.js';
 
 const BACKUPS_KEPT = 20;
 const OFFLINE = 'Noticas could not be reached.';
@@ -173,9 +173,18 @@ async function commit(folder, workspace, before, after, output, options) {
   if (saved === 'conflict') {
     throw new CommandError('The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.');
   }
-  const notes = [];
+  // A change to a shared list is saved in that list alone, and may not have landed when the workspace has.
+  const { unsent, notices } = workspace.sharedOutcome;
+  const id = shortIds(workspace.workspace);
+  const refused = unsent.find(list => list.refused);
+  if (refused) throw new CommandError(`The server refused the change to ${sharedListRef(id(refused.id))}, so it was not made. Anything else the command changed was saved.`);
+  const shownId = sharedId => { const list = workspace.workspace.categories.flatMap(category => category.lists).find(each => each.sharedId === sharedId); return list && id(list.id); };
+  const said = sharedListNotes(notices, shownId);
+  if (said.failed) throw new CommandError(`${said.failed} Anything else the command changed was saved.`);
+  const notes = [...said.notes];
   if (saved === 'offline') notes.push(`${OFFLINE} The change is saved on this computer and uploads with the next command.`);
-  else if (reminderSignature(before) !== reminderSignature(workspace.workspace) && !await workspace.publishReminders()) {
+  else for (const list of unsent) notes.push(`The change to ${sharedListRef(id(list.id))} is saved on this computer and uploads with the next command.`);
+  if (saved !== 'offline' && reminderSignature(before) !== reminderSignature(workspace.workspace) && !await workspace.publishReminders()) {
     notes.push('The reminder times could not be sent to the server. They are sent again when Noticas is next opened on a device.');
   }
   return notes.length && output && typeof output === 'object' && !Array.isArray(output) ? { ...output, sync: notes.join(' ') } : output;

@@ -64,7 +64,7 @@ import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
-import { createImageLibrary } from './image-library.js';
+import { createImageLibrary, recoveryImages } from './image-library.js';
 import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
@@ -144,7 +144,7 @@ let state = shared ? shared.board() : loaded.state;
 const images = createImageLibrary({
   owner: account.id || 'local', files: account.client ? createImageFiles({ client: account.client, owner: account.id }) : null,
   listFiles: account.client ? sharedId => createImageFiles({ client: account.client, owner: account.id, folder: sharedId }) : null,
-  workspace: () => state, storage, full: ofSharedList => showActionError(ofSharedList ? t.imagesFullShared : t.imagesFull),
+  workspace: () => state, storage, kept: () => recoveryImages(recoveryCopies.recoveries()), full: ofSharedList => showActionError(ofSharedList ? t.imagesFullShared : t.imagesFull),
   nearlyFull: used => {
     const message = p.imagesNearlyFull(used, IMAGE_QUOTA_BYTES);
     toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open });
@@ -4898,8 +4898,10 @@ document.addEventListener('click', event => {
     case 'sync':
       activeInlineEdit?.();
       showSyncDialog({
-        sync, workspace: state, dialog, close: closeDialog, download: backups.download,
+        sync, workspace: state, dialog, close: closeDialog, download: backups.downloadCopy,
         open: content => openDialog(content, target),
+        // The copy just kept may hold pictures the board no longer does: the next collection fetches and keeps them.
+        resolved: () => images.collectSoon(),
       });
       break;
     case 'settings': settings(); break;
@@ -5277,7 +5279,7 @@ const recoveryCopies = {
   removeRecovery: id => id.startsWith('recovery.') ? shared.removeRecovery(id) : sync.removeRecovery(id),
 };
 function showRecoveryCopiesPage() {
-  showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.download, addList: addRecoveredList,
+  showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.downloadCopy, addList: addRecoveredList,
     open: content => openBackupsPanel('backup.recovery', content),
     confirm: content => openSettingsSurface(content, 'forward'),
     restore: content => openSettingsSurface(content, 'back'),

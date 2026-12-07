@@ -1,6 +1,6 @@
 import {
   GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_WORKSPACE_BYTES, createBackupFile, createMarkdownExport, isZip, parseGoogleTasks,
-  readBackupFile, readGoogleTasksFile, serializeBackup, workspaceImages,
+  parseBackup, readBackupFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
 import { describeRepeat } from './reminder-format.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -59,6 +59,20 @@ export function createBackups({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     announce(saved);
     onSaved?.();
+  }
+
+  // A copy of a workspace kept as a backup's text, as a recovery copy is, downloaded with the pictures it refers
+  // to: without them it would restore notes that lost theirs. Resolves to how many pictures couldn't be had.
+  async function downloadCopy(backup, suffix = '') {
+    let workspace = null;
+    try { workspace = parseBackup(backup); } catch { /* Downloaded as it is. */ }
+    if (!workspace || !workspaceImages(workspace).size) {
+      download(backup, suffix);
+      return 0;
+    }
+    const file = await createBackupFile(workspace, picture);
+    download(file.bytes, suffix);
+    return file.missing;
   }
 
   // A workspace with images is exported with its pictures, which may first have to be downloaded.
@@ -294,7 +308,7 @@ export function createBackups({
     };
   }
 
-  return { download, exportWorkspace, showMarkdown, showRestore, showGoogleTasks, lastExport };
+  return { download, downloadCopy, exportWorkspace, showMarkdown, showRestore, showGoogleTasks, lastExport };
 }
 
 // A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.

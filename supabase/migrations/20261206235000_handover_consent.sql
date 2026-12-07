@@ -24,6 +24,8 @@
 -- the old owner, who sent them, instead of being rewritten to name the new owner as their sender. One someone
 -- has said yes to stays for the new owner's device to finish, since the handover names that person; the
 -- old owner stays its sender.
+--
+-- The old owner is told the list was taken over, and by whom: the notice names the new owner.
 begin;
 
 create function public.noticas_list_handover_days() returns integer
@@ -66,7 +68,8 @@ grant select on public.noticas_list_handover_requests to authenticated;
 create policy "Read the handover requests this account made or was sent" on public.noticas_list_handover_requests
   for select to authenticated using (from_owner = (select auth.uid()) or to_user = (select auth.uid()));
 
--- The old owner is told why the list went from their board.
+-- The old owner is told why the list went from their board, and who took it.
+alter table public.noticas_list_notices add column other_user uuid references auth.users(id) on delete set null;
 alter table public.noticas_list_notices drop constraint noticas_list_notices_reason_check;
 alter table public.noticas_list_notices add constraint noticas_list_notices_reason_check
   check (reason in ('removed', 'list_deleted', 'owner_deleted', 'handed_over'));
@@ -248,9 +251,9 @@ begin
   delete from public.noticas_list_members m where m.list_id = p_list_id and m.user_id = request.from_owner;
   -- Invites nobody has said yes to go with the old owner; the new owner's device finishes the others.
   delete from public.noticas_list_invites i where i.list_id = p_list_id and i.accepted_by is null;
-  insert into public.noticas_list_notices as n (user_id, list_id, reason)
-  values (request.from_owner, p_list_id, 'handed_over')
-  on conflict (user_id, list_id) do update set reason = excluded.reason, created_at = now();
+  insert into public.noticas_list_notices as n (user_id, list_id, reason, other_user)
+  values (request.from_owner, p_list_id, 'handed_over', caller)
+  on conflict (user_id, list_id) do update set reason = excluded.reason, other_user = excluded.other_user, created_at = now();
   return 'taken';
 end $$;
 

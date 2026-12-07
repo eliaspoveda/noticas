@@ -266,6 +266,11 @@ const commands = {
       const entries = visibleTrash(state, scope()).map(entry => ({ id: entry.entity.id, entry }));
       if (!entries.length) throw new CommandError('The trash is empty.');
       const { entry } = positionals.length ? pick(entries, positionals[0], 'deleted item') : entries.at(-1);
+      // The trash holds the deletions of every shared list too, and the latest of those may be another person's:
+      // it is restored only when it is asked for by its ID.
+      if (!positionals.length && entry.shared) {
+        throw new CommandError(`The latest deletion is from a shared list, where someone else may have deleted it. To restore it, give its ID: \`noticas restore ${id()(entry.entity.id)}\`.`);
+      }
       apply({ type: 'undo', deletedId: entry.entity.id });
       return { restored: id()(entry.entity.id) };
     },

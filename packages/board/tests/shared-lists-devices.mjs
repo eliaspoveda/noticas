@@ -20,19 +20,19 @@ export function memoryStorage() {
  * One device of an account. `board` is what its app shows; `act` changes it as the app's dispatch does, and
  * `round` runs one check against the server.
  */
-export async function device(t, server, account, { storage = memoryStorage(), store = memoryRecordStore(), now = Date.now, canApply = () => true, images = null, lists = {} } = {}) {
+export async function device(t, server, account, { storage = memoryStorage(), store = memoryRecordStore(), now = Date.now, canApply = () => true, images = null, lists = {}, online = () => true } = {}) {
   const notices = [];
   /** @type {any} */
   const self = { account, storage, store, notices, board: null, uploads: 0 };
   const sync = createSync({
     storage, owner: account.id, client: account.client, readKey: async () => account.workspaceKey, canApply,
     applyWorkspace: workspace => { self.board = shared.board(workspace); },
-    changed() {}, uploaded: () => { self.uploads++; }, online: () => true,
+    changed() {}, uploaded: () => { self.uploads++; }, online,
     beforeMerge: (base, mine, theirs) => shared.beforeMerge(base, mine, theirs),
     canUpload: () => shared.canUploadWorkspace(),
   });
   const shared = createSharedLists({
-    sync, client: account.client, owner: account.id, store, accountKeys: async () => account.keys, now, online: () => true,
+    sync, client: account.client, owner: account.id, store, accountKeys: async () => account.keys, now, online,
     changed: () => { self.board = shared.board(); },
     notice: notice => notices.push(notice), images, ...lists,
   });

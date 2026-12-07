@@ -21,8 +21,8 @@ import { parseBackup } from './storage.js';
 /**
  * Why sharing could not be done, for the app to put into words: `code` is one of 'offline', 'missing', 'too-large',
  * 'list-limit', 'not-owner', 'no-account', 'already', 'full', 'invite-limit', 'key-changed', 'joined-limit',
- * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room', 'unsent' and
- * 'failed'.
+ * 'category-full', 'closed', 'not-saved', 'not-ready', 'not-now', 'no-heir', 'heir-changed', 'no-room', 'unsent',
+ * 'unsent-stuck' and 'failed'.
  */
 export class SharedListError extends Error {
   /** @param {string} code @param {any} [cause] */
@@ -45,6 +45,8 @@ const MAX_LISTS_PER_CATEGORY = 30;
 const COPY = 'recovery.';
 // How long a list that is gone waits before it is tried again, when there was no room for its recovery copy.
 const RETRY = 30_000;
+// How long a list that is gone is shown as this device has it while the workspace can't say what became of it.
+const SETTLE_WAIT = 2 * 60_000;
 // How old the note on a list that was being shared for an invite must be before another start takes it back:
 // a younger one may be another of the person's devices still at it.
 const ABANDONED = 5 * 60_000;
@@ -480,7 +482,7 @@ export function createSharedLists({
    * list was shown as unavailable; `behind` says the list has moved on since.
    * `kept` says a recovery copy of the list has been made or none is wanted, `tried` when one was last tried, and
    * `told` that the person has been told there is no room for one.
-   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }>}
+   * @type {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }>}
    */
   const lists = new Map();
   /** The highest epoch accepted for each list, also while the workspace can't be saved. @type {Map<string, number>} */
@@ -670,7 +672,7 @@ export function createSharedLists({
   function open(sharedId) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
-    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string }} */
+    /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }} */
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
@@ -685,7 +687,11 @@ export function createSharedLists({
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
         entry.epoch = rows.get(sharedId)?.epoch;
         const round = context?.round;
-        queueMicrotask(() => { considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round); });
+        queueMicrotask(() => {
+          considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round);
+          // A list found gone that is still on the board, as while the workspace can't be taken in, is tried again.
+          if (lists.get(sharedId) === entry && entry.container.status.mode === 'gone' && now() - (entry.tried ?? 0) > RETRY) void gone(sharedId);
+        });
         return rows;
       },
       raiseFloor: epoch => raiseFloor(sharedId, epoch),
@@ -1095,11 +1101,16 @@ export function createSharedLists({
         // Another of the owner's devices deleted the list for everyone or took it back, and what it did with
         // the list is in the workspace it saved. This device looks at the cloud's workspace once more before it
         // lets go of the pointer itself, and shows the list as it has it until then.
-        entry.settling = true;
+        entry.foundGone ??= now();
+        entry.settling = now() - entry.foundGone < SETTLE_WAIT;
         try { await sync.refresh(); } catch { /* Not known: the list stays. */ }
         // Until the workspace is the cloud's, as while the app can't take a newer one in, the list stays on the
-        // board as this device has it, and is tried again: it never leaves the board on the way.
-        if (!sync.inStep) return;
+        // board and is tried again: it never leaves the board on the way. It is shown as this device has it for a
+        // short while, and then as not available, so that nobody goes on editing a list that is gone without a word.
+        if (!sync.inStep) {
+          if (now() - entry.foundGone >= SETTLE_WAIT) entry.settling = false;
+          return;
+        }
         entry.settling = false;
         entry.settled = true;
         if (lists.get(sharedId) !== entry || stopped || entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
@@ -1822,8 +1833,12 @@ export function createSharedLists({
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!entry?.epoch || !pointer || pointer.shared.owner !== owner || takingOver(sharedId) || !sync.inStep) return false;
+    // Only the grants of the key version this device has pinned count: one the owner signed for an older version may
+    // be for someone they have removed since, which a server showing that older version would bring back.
+    const pinned = Math.max(pointer.shared.epoch, floors.get(sharedId) ?? 1);
+    if (entry.epoch !== pinned) return false;
     const named = new Set((pointer.shared.members ?? []).filter(member => !member.pending).map(member => member.id));
-    const people = await provenPeople(sharedId, entry.epoch, named);
+    const people = await provenPeople(sharedId, pinned, named);
     if (!people.length || !sync.inStep || lists.get(sharedId) !== entry) return false;
     const current = pointerOf(sync.workspace, sharedId)?.shared.members ?? [];
     const missing = people.filter(person => !current.some(member => member.id === person.id));
@@ -2072,17 +2087,24 @@ export function createSharedLists({
    * devices and nothing of it is kept; everyone else keeps it. What this device changed and had not sent goes
    * to the list first.
    */
-  async function leave(sharedId) {
+  /**
+   * @param {string} sharedId
+   * @param {{ dropUnsent?: boolean }} [options] `dropUnsent` when the person has been told that what this device
+   *   changed can't be sent, and leaves without it
+   */
+  async function leave(sharedId, { dropUnsent = false } = {}) {
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!pointer) throw new SharedListError('missing');
     if (pointer.shared.owner === owner) throw new SharedListError('owner-stays');
     held.add(sharedId);
     try {
       const entry = lists.get(sharedId);
-      // What this device changed goes to the list first, since nothing of it is kept once the person has left: while
-      // it can't be sent, as while offline, they stay on the list and are told why.
+      // What this device changed goes to the list first, since nothing of it is kept once the person has left. While
+      // it can't be sent for want of a connection, they stay on the list. When it can't be sent otherwise, as when
+      // the server refuses it or the list can't be read, they are told, and can then leave without it.
       for (let round = 0; round < 3 && entry?.container.hasPendingChanges; round++) await entry.container.check({ round: {} });
-      if (entry?.container.hasPendingChanges) throw new SharedListError('unsent');
+      if (entry?.container.hasPendingChanges && online && !online()) throw new SharedListError('unsent');
+      if (entry?.container.hasPendingChanges && !dropUnsent) throw new SharedListError('unsent-stuck');
       await ask(client.rpc('noticas_leave_list', { p_list_id: sharedId }));
       // The person chose to let go of it: no copy is made, and no notice follows.
       if (entry) entry.kept = true;
@@ -2469,14 +2491,16 @@ export function createSharedLists({
     if (!edit(workspace => holderOf(workspace, sharedId) ? workspace
       : { ...workspace, categories: workspace.categories.map(each => each.id === category.id ? { ...each, lists: [...each.lists, pointer] } : each) })) return;
     if (!pointerOf(sync.workspace, sharedId)) return;
+    // The invites that were waiting are cancelled, and named in the notice, so the owner can send them again.
     const waiting = await ask(client.from('noticas_list_invites').select('email').eq('list_id', sharedId)).catch(() => []);
+    const cancelled = [];
     for (const invite of waiting ?? []) {
-      await client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: invite.email }).then(() => {}, () => {});
+      if (await ask(client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: invite.email })).then(() => true, () => false)) cancelled.push(invite.email);
     }
     track(sync.workspace);
     sync.wake();
     tell();
-    say({ kind: 'restored', sharedId, name: content.name });
+    say({ kind: 'restored', sharedId, name: content.name, cancelled });
   }
 
   // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.

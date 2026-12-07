@@ -66,7 +66,8 @@
   /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
-  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
+  /* The search target's tint is as strong as it can be while a task's text keeps 4.5:1 on it; Tokyo Night is the closest. */
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 28%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
   --toast:var(--panel);
@@ -128,7 +129,7 @@
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
-  --theme-quiet-strength:initial;
+  --theme-quiet-strength:initial; --theme-search-match-ink:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -143,6 +144,9 @@
   --success:var(--green-text);
   --success-ink:var(--theme-background);
   --search-match-fill:var(--theme-yellow);
+  /* Search matches take dark text on the theme's yellow, which is light in every theme so far. A theme with a deep yellow
+     sets --theme-search-match-ink. */
+  --search-match-ink:var(--theme-search-match-ink,#211600);
   /* Notices take a tint of their colour behind the main text. */
   --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
   --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
@@ -906,7 +910,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta { font-size:var(--text-xs) }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
-  color:#211600; background:var(--search-match-fill); border-radius:0
+  color:var(--search-match-ink); background:var(--search-match-fill); border-radius:0
 }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
@@ -2073,7 +2077,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-subtask-handle {
   width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3));
   /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
-  color:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
+  color:var(--field-line);
   cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
 }
 .task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }

@@ -135,6 +135,18 @@ export function accountSharedLists(board, accountId) {
 }
 
 /**
+ * The lists the server says the account owns that `stake`, from accountSharedLists, doesn't show as owned: one
+ * handed to the account that this device has not followed yet, which deleting the account deletes for everyone
+ * though the screen didn't ask about it. Sorted IDs, or null when the server can't be asked.
+ * @returns {Promise<string[] | null>}
+ */
+export async function ownedUnseen({ shared, stake }) {
+  let owned;
+  try { owned = await shared.ownedLists(); } catch { return null; }
+  return owned.filter(id => !stake.owned.some(entry => entry.list.sharedId === id)).sort();
+}
+
+/**
  * The first of the account's lists that someone has said yes to taking over and that hasn't passed to them yet,
  * which deleting the account now would delete for everyone: `{ list, request }`, as core's `handoverRequest`
  * gives the request, or null. `lists` are the owned entries' lists. The screen holds the deletion while there is

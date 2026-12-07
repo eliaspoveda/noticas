@@ -5,7 +5,7 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { accountSharedLists, clearSharedLists, moveWithoutRoom, sharedListChoices, takeOverUnderWay } from './category-delete.js';
+import { accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -3119,6 +3119,8 @@ function confirmDeleteAccount() {
   const heirs = new Map();
   const requests = new Map();
   let failure = null;
+  // The lists the server said the account owns that the screen didn't show as owned, once the person was told.
+  let unseenTold = '';
   const description = `<p class="dialog-description">${t.deleteAccountDetail}
       <button type="button" class="delete-account-export" data-action="backup.export">${t.deleteAccountExport}</button></p>
     <p id="backup-export-error" class="danger-text" role="alert" hidden></p>
@@ -3185,7 +3187,24 @@ function confirmDeleteAccount() {
     // A list someone said yes to taking over would be deleted for everyone if the account went before it
     // passed to them, which takes a moment: the deletion waits for it.
     const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
+    // A list handed to this account on another device, which this device has not followed yet, is deleted for
+    // everyone with the account: the person is told once, and the screen drawn again from the board as it is now.
+    const unseen = shared && !underWay ? (await ownedUnseen({ shared, stake }))?.join(',') ?? '' : '';
+    const moreOwned = unseen && unseen !== unseenTold ? unseen.split(',').length : 0;
+    if (moreOwned) {
+      unseenTold = unseen;
+      takeSharedLists();
+      const fresh = accountSharedLists(state, account.id);
+      for (const entry of fresh.owned) {
+        if (stake.owned.some(each => each.list.sharedId === entry.list.sharedId)) continue;
+        stake.owned.push(entry);
+        if (entry.readable) load(entry);
+      }
+      stake.joined = fresh.joined;
+      drawShared();
+    }
     const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
+      : moreOwned ? p.accountDeleteMoreOwned(moreOwned)
       : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;

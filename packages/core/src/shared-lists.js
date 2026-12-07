@@ -2108,6 +2108,16 @@ export function createSharedLists({
     };
   }
 
+  /**
+   * The shared lists this account owns as the server has them, by ID: also one handed to it that this device has
+   * not followed yet, which its board still shows as someone else's.
+   * @returns {Promise<string[]>}
+   */
+  async function ownedLists() {
+    const rows = await ask(client.from('noticas_shared_lists').select('id').eq('owner_id', owner));
+    return (rows ?? []).map(row => row.id);
+  }
+
   /** Takes back the request to take over a list this account owns. */
   async function withdrawHandover(sharedId) {
     await ask(client.rpc('noticas_withdraw_list_handover', { p_list_id: sharedId }));
@@ -2588,7 +2598,7 @@ export function createSharedLists({
 
   return {
     board, peek, save, carry, pins, beforeMerge, share, invite, people, names, invites, accept, decline, deleteForEveryone, remove, leave, rotate, takeBack,
-    heir, heirs, askToTakeOver, handoverRequest, withdrawHandover,
+    heir, heirs, askToTakeOver, handoverRequest, withdrawHandover, ownedLists,
     canUploadWorkspace,
     /** Whether `board` is the one last made or saved here: nothing in it waits to be saved. */
     saved: candidate => candidate === lastBoard,

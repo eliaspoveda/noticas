@@ -3187,9 +3187,12 @@ function confirmDeleteAccount() {
     // A list someone said yes to taking over would be deleted for everyone if the account went before it
     // passed to them, which takes a moment: the deletion waits for it.
     const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
-    // A list handed to this account on another device, which this device has not followed yet, is deleted for
-    // everyone with the account: the person is told once, and the screen drawn again from the board as it is now.
-    const unseen = shared && !underWay ? (await ownedUnseen({ shared, stake }))?.join(',') ?? '' : '';
+    // A list the account owns that the screen didn't show as theirs, as one handed to them on another device that
+    // this device has not followed yet, is deleted for everyone with the account: the person is told once, and the
+    // screen drawn again from the board as it is now.
+    takeSharedLists();
+    const found = shared && !underWay ? await ownedUnseen({ shared, stake, board: state }) : null;
+    const unseen = found ? [...found.handed, ...found.offBoard].join(',') : '';
     const moreOwned = unseen && unseen !== unseenTold ? unseen.split(',').length : 0;
     if (moreOwned) {
       unseenTold = unseen;
@@ -3204,7 +3207,7 @@ function confirmDeleteAccount() {
       drawShared();
     }
     const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
-      : moreOwned ? p.accountDeleteMoreOwned(moreOwned)
+      : moreOwned && found ? p.accountDeleteMoreOwned(found.handed.length, found.offBoard.length)
       : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;
@@ -5179,7 +5182,7 @@ function sharedListNotice(notice) {
     // A list this person said yes to before it could be named has reached their board.
     : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name)
     // A list this person shares that their workspace had lost the pointer to is back on the board.
-    : notice.kind === 'restored' ? p.sharedRestored(notice.name)
+    : notice.kind === 'restored' ? p.sharedRestored(notice.name, notice.cancelled)
     // The person who shared a list asked this person to take it over, and they said yes on another device.
     : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from)
     // That list is theirs, and their workspace has no room to note who is on it.
@@ -5612,16 +5615,19 @@ function confirmLeaveList(listId) {
   const returnTo = menu?.trigger;
   openDialog(listLeaveHTML(list), returnTo);
   const confirm = dialog.querySelector('#confirm-list-leave');
+  // Once told that their latest changes can't be sent, the person leaves without them when they confirm again.
+  let dropUnsent = false;
   confirm.onclick = async () => {
     if (confirm.disabled) return;
     confirm.disabled = true;
     try {
-      await shared.leave(list.sharedId);
+      await shared.leave(list.sharedId, { dropUnsent });
       closeDialog(true);
       toasts.show({ message: t.sharedLeft, wrap: true, timed: true });
       announce(t.sharedLeft);
     } catch (error) {
       confirm.disabled = false;
+      if (/** @type {any} */ (error)?.code === 'unsent-stuck') dropUnsent = true;
       const alert = dialog.querySelector('[role="alert"]');
       alert.hidden = false;
       alert.textContent = sharingError(error);
@@ -5640,6 +5646,9 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
   const act = action => dispatch(action, { render: false });
   /** Who each list this account owns would be asked to take it over, by shared list ID, as categoryHandOverScope takes it. */
   const heirs = new Map();
+  // The lists whose person has been told that their latest changes can't be sent: deleting again leaves without them.
+  const dropUnsent = new Set();
+  const stuck = failed => { if (failed?.error?.code === 'unsent-stuck') dropUnsent.add(failed.list.sharedId); };
   const loadHeir = (sharedId, then) => {
     if (heirs.has(sharedId)) return;
     heirs.set(sharedId, undefined);
@@ -5729,7 +5738,8 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
     const button = dialog.querySelector('#confirm-delete');
     button.disabled = true;
     const name = category()?.name ?? '';
-    const result = await clearSharedLists({ board, act, shared, categoryId, picks });
+    const result = await clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent });
+    stuck(result.failed);
     busy = false;
     if (result.ready) return remove(p.deletedCategoryShared(name));
     if (result.failed) {
@@ -5765,7 +5775,8 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
       if (control.disabled) return;
       control.disabled = true;
       const name = category()?.name ?? '';
-      const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick } });
+      const result = await clearSharedLists({ board, act, shared, categoryId, picks: { [list.id]: pick }, dropUnsent });
+      stuck(result.failed);
       if (result.ready) return remove(p.deletedCategoryShared(name));
       control.disabled = false;
       const problem = result.failed ? `${p.categoryDeleteFailed(list.name, pick.choice)} ${failureMessage(result.failed, { [list.id]: pick })}` : t.categoryDeleteChoose;

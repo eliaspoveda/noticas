@@ -395,6 +395,7 @@ export const copy = {
     closed: 'That invite or request is no longer open.',
     'not-saved': 'Couldn’t save the change on this device.',
     unsent: 'Your latest changes haven’t reached this list yet. Try again once you’re online.',
+    'unsent-stuck': 'Your latest changes to this list can’t be sent. Delete it again to leave without them.',
     failed: 'Sharing didn’t work. Try again.',
   },
   recoveryReminder: 'Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.',
@@ -526,7 +527,8 @@ export const phrases = {
   invitedUnnamed: from => `${from || 'Someone'} invited you to a shared list.`,
   inviteAcceptedEarly: from => `Accepted. The list will appear on your board once ${from || 'the person who invited you'} next opens Noticas.`,
   inviteArrived: (from, list) => from ? `“${list}” from ${from} is now on your board.` : `“${list}” is now on your board.`,
-  sharedRestored: list => `“${list}”, a list you share, had gone missing from your board. It is back.`,
+  sharedRestored: (list, cancelled = []) => `“${list}”, a list you share, had gone missing from your board. It is back.${cancelled.length
+    ? ` Your ${cancelled.length === 1 ? 'invite' : 'invites'} to ${cancelled.join(', ')} ${cancelled.length === 1 ? 'was' : 'were'} cancelled. Invite them again if you still want them on it.` : ''}`,
   sharedGone: (list, kept, unsent) => `You no longer have access to “${list}”.${!kept ? '' : unsent
     ? ' A copy with the changes this device had not sent is in Recovery copies.' : ' A copy is in Recovery copies.'}`,
   recoveryListAdded: list => `“${list}” is on your board again, as a list of your own.`,
@@ -557,7 +559,15 @@ export const phrases = {
   accountDeleteAsk: who => `Ask ${who} to take it over`,
   accountDeleteWaiting: (who, until) => `Waiting for ${who} to say yes, until ${until}. Until they do, it is deleted with your account.`,
   accountDeleteAccepted: who => `${who} said yes. It passes to them in a moment.`,
-  accountDeleteMoreOwned: n => `${n === 1 ? 'A shared list was' : `${n} shared lists were`} handed over to you on another device, so you own ${n === 1 ? 'it' : 'them'} now. Deleting your account deletes ${n === 1 ? 'it' : 'them'} for everyone on ${n === 1 ? 'it' : 'them'}. Choose Delete account again to go ahead, or ask someone to take ${n === 1 ? 'it' : 'them'} over first.`,
+  accountDeleteMoreOwned: (handed, offBoard = 0) => {
+    const n = handed + offBoard;
+    const them = n === 1 ? 'it' : 'them';
+    const said = [
+      handed ? `${handed === 1 ? 'A shared list was' : `${handed} shared lists were`} handed over to you on another device, so you own ${handed === 1 ? 'it' : 'them'} now.` : '',
+      offBoard ? `You own ${offBoard === 1 ? 'a shared list that isn’t' : `${offBoard} shared lists that aren’t`} on your board on this device.` : '',
+    ].filter(Boolean).join(' ');
+    return `${said} Deleting your account deletes ${them} for everyone on ${them}. Choose Delete account again to go ahead${handed ? `, or ask someone to take ${them} over first` : ''}.`;
+  },
   accountDeleteHeld: (list, who) => `${who} said yes to taking over “${list}”, and it passes to them in a moment. Try again then, so that it isn’t deleted with your account.`,
   startOverOwned: (lists, people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
     : ` for everyone on ${lists === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person' : `${people} people`}, who keep no copy.`}`,

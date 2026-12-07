@@ -79,7 +79,7 @@ export function moveWithoutRoom(board, categoryId, picks) {
  * A list that has gone from the category meanwhile is passed over; one that arrived meanwhile has no pick, and
  * keeps the category from being ready.
  */
-export async function clearSharedLists({ board, act, shared, categoryId, picks }) {
+export async function clearSharedLists({ board, act, shared, categoryId, picks, dropUnsent = new Set() }) {
   const done = [];
   const inCategory = () => board().categories.find(category => category.id === categoryId)?.lists.filter(isSharedList) ?? [];
   const lists = inCategory().filter(list => picks[list.id]);
@@ -106,7 +106,7 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks }
     const pick = picks[list.id];
     if (pick.choice !== 'hand-over' && !still(list)) continue;
     try {
-      if (pick.choice === 'leave') await shared.leave(list.sharedId);
+      if (pick.choice === 'leave') await shared.leave(list.sharedId, { dropUnsent: dropUnsent.has(list.sharedId) });
       else if (pick.choice === 'hand-over') {
         await shared.askToTakeOver(list.sharedId, pick.heir);
         done.push({ list, choice: 'hand-over', to: pick.to, heir: pick.heir });
@@ -135,15 +135,25 @@ export function accountSharedLists(board, accountId) {
 }
 
 /**
- * The lists the server says the account owns that `stake`, from accountSharedLists, doesn't show as owned: one
- * handed to the account that this device has not followed yet, which deleting the account deletes for everyone
- * though the screen didn't ask about it. Sorted IDs, or null when the server can't be asked.
- * @returns {Promise<string[] | null>}
+ * The lists the server says the account owns that `stake`, from accountSharedLists, doesn't show as owned, which
+ * deleting the account deletes for everyone though the screen didn't ask about them: `handed`, those on the
+ * `board` as another person's, as one handed to the account that this device has not followed yet, and
+ * `offBoard`, those the board doesn't hold at all. A list the board notes as being shared, or holds in Recently
+ * deleted with its delete for everyone still to be finished, is neither. Sorted IDs, or null when the server
+ * can't be asked.
+ * @returns {Promise<{ handed: string[], offBoard: string[] } | null>}
  */
-export async function ownedUnseen({ shared, stake }) {
+export async function ownedUnseen({ shared, stake, board }) {
   let owned;
   try { owned = await shared.ownedLists(); } catch { return null; }
-  return owned.filter(id => !stake.owned.some(entry => entry.list.sharedId === id)).sort();
+  const lists = [
+    ...board.categories.flatMap(category => category.lists),
+    ...(board.trash ?? []).flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : []),
+  ];
+  const noted = new Set(lists.map(list => list.sharing?.id).filter(Boolean));
+  const pointed = new Set(lists.map(list => list.sharedId).filter(Boolean));
+  const unseen = owned.filter(id => !stake.owned.some(entry => entry.list.sharedId === id) && !noted.has(id)).sort();
+  return { handed: unseen.filter(id => pointed.has(id)), offBoard: unseen.filter(id => !pointed.has(id)) };
 }
 
 /**

@@ -585,7 +585,7 @@ function bindSignIn(form, { message = '', verifyEmail }) {
       const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
       if (error?.code === 'email_not_confirmed') {
-        verifyEmail(submittedEmail, wrappingKey);
+        verifyEmail(submittedEmail, password.value);
         return;
       }
       if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {

@@ -342,6 +342,18 @@ test('invites nobody has answered go with the old owner, and one someone said ye
   assert.deepEqual([maxs.titles('Groceries'), pointer(maxs.sync.workspace, id).shared.owner], [['milk'], sam.id]);
 });
 
+test('a device of the old owner opened only after the yes still says who took the list over', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row, now } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await his.shared.accept(await offerOf(his, id));
+  assert.equal(row().owner_id, sam.id);
+  const later = await device(t, server, pat, { now });
+  await later.round();
+  await later.round();
+  assert.equal(later.list('Groceries'), undefined);
+  assert.deepEqual(later.notices.map(({ kind, to }) => [kind, to]), [['taken', 'sam@example.com']]);
+});
+
 test('the list goes from the old owner’s other devices too, with a copy of what one of them had not sent', async t => {
   const { server, pat, others: [sam], hers, theirs, id, add, now } = await shared(t, ['sam', 'kim']);
   const second = await device(t, server, pat, { now });

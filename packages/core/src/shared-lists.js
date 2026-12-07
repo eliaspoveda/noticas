@@ -1058,13 +1058,17 @@ export function createSharedLists({
       // Nothing more is to be kept of it when the record goes.
       entry.kept = true;
       if (entry.container.status.mode !== 'gone' || !pointerOf(sync.workspace, sharedId)) return;
-      // Whom this account last asked to take the list over, from the record, for when they did.
-      const asked = remembered.get(sharedId);
-      const to = asked ? (pointer.shared.members ?? []).find(member => member.id === asked.to_user)?.email ?? '' : '';
+      // The people in the record, to name whoever took the list over: the server's notice says who, and this
+      // device remembers whom it last asked.
+      const members = pointer.shared.members ?? [];
+      const asked = remembered.get(sharedId)?.to_user;
       if (!edit(workspace => changeList(workspace, sharedId, () => null))) return;
-      if (!own) say({ kind: 'gone', sharedId, name, kept: false, reason: await reasonGone(sharedId) });
-      else if (await reasonGone(sharedId) === 'handed_over') say({ kind: 'taken', sharedId, name, to, kept: unsent });
-      else if (unsent) say({ kind: 'gone', sharedId, name, kept: true, unsent: true });
+      const notice = await noticeGone(sharedId);
+      if (!own) say({ kind: 'gone', sharedId, name, kept: false, reason: notice.reason });
+      else if (notice.reason === 'handed_over') {
+        const to = members.find(member => member.id === (notice.other ?? asked))?.email ?? '';
+        say({ kind: 'taken', sharedId, name, to, kept: unsent });
+      } else if (unsent) say({ kind: 'gone', sharedId, name, kept: true, unsent: true });
     } finally {
       leaving.delete(sharedId);
       // A list that stays after the wait is shown as gone from now on.
@@ -1080,16 +1084,18 @@ export function createSharedLists({
 
   // Why a list went away from this account, as the server noted it for the person's app to say: 'removed' when
   // the owner took them off the list, 'list_deleted' when the owner deleted it for everyone, 'owner_deleted'
-  // when the owner's account went. The note is cleared once read. Null when there is none, as when the person
-  // left the list themself, or when it can't be read.
-  async function reasonGone(sharedId) {
+  // when the owner's account went, 'handed_over' when someone took over a list this account owned, with that
+  // person as `other`. The note is cleared once read. A null reason when there is none, as when the person left
+  // the list themself, or when it can't be read.
+  async function noticeGone(sharedId) {
     try {
-      const row = await ask(client.from('noticas_list_notices').select('reason').eq('list_id', sharedId).eq('user_id', owner).maybeSingle());
-      if (!row) return null;
+      const row = await ask(client.from('noticas_list_notices').select('reason,other_user').eq('list_id', sharedId).eq('user_id', owner).maybeSingle());
+      if (!row) return { reason: null, other: null };
       void client.rpc('noticas_clear_list_notice', { p_list_id: sharedId }).then(() => {}, () => {});
-      return typeof row.reason === 'string' ? row.reason : null;
-    } catch { return null; }
+      return { reason: typeof row.reason === 'string' ? row.reason : null, other: typeof row.other_user === 'string' ? row.other_user : null };
+    } catch { return { reason: null, other: null }; }
   }
+  const reasonGone = async sharedId => (await noticeGone(sharedId)).reason;
 
   // Why a list can't be shown now, or null when it can.
   function unavailable(entry) {

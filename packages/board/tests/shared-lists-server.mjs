@@ -49,9 +49,9 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const generationOf = ciphertext => Number(/^v2\.([1-9][0-9]{0,14})\./.exec(ciphertext ?? '')?.[1]);
   const folderHasFiles = folder => [...files.keys()].some(name => name.startsWith(`${folder}/`));
   // Why a list went away, for the person it went away from, until their app has shown it.
-  const leaveNotice = (userId, listId, reason) => {
+  const leaveNotice = (userId, listId, reason, otherUser = null) => {
     tables.noticas_list_notices = tables.noticas_list_notices.filter(row => !(row.user_id === userId && row.list_id === listId));
-    tables.noticas_list_notices.push({ user_id: userId, list_id: listId, reason });
+    tables.noticas_list_notices.push({ user_id: userId, list_id: listId, reason, other_user: otherUser });
   };
   // A member row that goes marks the list for a change of key. Someone who had the list on their board and
   // didn't take themself off it is told.
@@ -295,7 +295,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
       removeMember(member(p_list_id, asked.from_owner), caller);
       tables.noticas_list_invites = tables.noticas_list_invites.filter(row => row.list_id !== p_list_id || row.accepted_by);
-      leaveNotice(asked.from_owner, p_list_id, 'handed_over');
+      leaveNotice(asked.from_owner, p_list_id, 'handed_over', caller);
       return 'taken';
     },
     noticas_clear_list_notice(caller, { p_list_id }) {

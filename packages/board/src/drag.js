@@ -129,10 +129,11 @@ function attachReorderDrag({
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
   // Moves an item without losing the focus inside it: a subtask being typed in keeps its field, and on a phone
-  // its keyboard, while its row changes places. moveBefore keeps the focus; elsewhere it is given back.
+  // its keyboard, while its row changes places. moveBefore keeps the focus; elsewhere it is given back. It refuses an
+  // element not yet on the page, such as a list's card carried in from another category, which is inserted instead.
   function place(element, next) {
     const focused = document.activeElement;
-    if (board.moveBefore && (!next || next.parentNode === board)) board.moveBefore(element, next);
+    if (board.moveBefore && element.isConnected && (!next || next.parentNode === board)) board.moveBefore(element, next);
     else board.insertBefore(element, next);
     if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
   }

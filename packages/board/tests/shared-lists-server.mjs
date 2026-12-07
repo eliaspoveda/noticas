@@ -91,7 +91,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_list_members: (row, caller) => row.user_id === caller || list(row.list_id)?.owner_id === caller,
     noticas_list_invites: (row, caller) => list(row.list_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
     noticas_list_notices: (row, caller) => row.user_id === caller,
-    noticas_list_handovers: (row, caller) => isMember(row.list_id, caller),
+    // The handover_readers migration: only the handovers made since this account was given the list.
+    noticas_list_handovers: (row, caller) => isMember(row.list_id, caller) && member(row.list_id, caller).joined_at <= row.created_at,
     noticas_list_handover_requests: (row, caller) => row.from_owner === caller || row.to_user === caller,
   };
   // The bytes of images an account keeps: its own folder and the folders of the lists it owns.
@@ -157,7 +158,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       });
       tables.noticas_list_members.push({
         list_id: p_id, user_id: caller, epoch: 1, role: 'owner', wrapped_key: p_wrapped_key, signature: p_signature,
-        accepted_at: new Date(now()).toISOString(), expires_at: null,
+        accepted_at: new Date(now()).toISOString(), expires_at: null, joined_at: now(),
       });
       return null;
     },
@@ -204,7 +205,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const accepted = invite.accepted_by === p_user_id;
       tables.noticas_list_members.push({
         list_id: p_list_id, user_id: p_user_id, epoch: saved.epoch, role: invite.role, wrapped_key: p_wrapped_key, signature: p_signature,
-        accepted_at: accepted ? new Date(now()).toISOString() : null, expires_at: accepted ? null : invite.expires_at,
+        accepted_at: accepted ? new Date(now()).toISOString() : null, expires_at: accepted ? null : invite.expires_at, joined_at: now(),
       });
       tables.noticas_list_invites.splice(tables.noticas_list_invites.indexOf(invite), 1);
       return null;

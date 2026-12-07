@@ -126,6 +126,8 @@ const stopped = status => status.mode !== 'waiting' || Boolean(status.detail);
 // they are left out of what commands show and change: the workspace a command works on is the person's own
 // lists, and the pointers go back where they were when it is saved.
 const MAX_LISTS_PER_CATEGORY = 30;
+// What the database answers when an account may not change a shared list (insufficient privilege).
+const NOT_ALLOWED = '42501';
 const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList));
 const withoutSharedLists = workspace => !pointersOf(workspace).length ? workspace : {
   ...workspace,
@@ -215,10 +217,15 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     return Boolean(list) && (list.known || list.status.mode !== 'waiting');
   });
 
-  // The shared lists with a change that has not reached the server, and whether the server refused it.
+  // The shared lists with a change that has not reached the server. `stuck` is one the server answered with an
+  // error that waiting within this command won't cure. `refused` is the one error that says this account may
+  // not change the list, which the server gives for every save of it, now and later. Any other error may pass:
+  // too many requests, a sign-in that ran out, a list whose key is being changed.
   const unsentLists = () => pointersOf(sync.workspace).flatMap(pointer => {
     const list = shared.list(pointer.sharedId);
-    return list?.hasPendingChanges ? [{ id: pointer.id, sharedId: pointer.sharedId, refused: list.status.mode === 'error' }] : [];
+    if (!list?.hasPendingChanges) return [];
+    const stuck = list.status.mode === 'error';
+    return [{ id: pointer.id, sharedId: pointer.sharedId, stuck, refused: stuck && list.status.error?.code === NOT_ALLOWED }];
   });
 
   // Runs sync until it has nothing left to do or cannot go on.
@@ -231,7 +238,7 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       if (sync.status.mode === 'synced') {
         shared.board();
         // A shared list still on its way up gets the rounds that are left.
-        if (!sync.hasPendingChanges && listsRead() && !unsentLists().some(list => !list.refused)) return 'synced';
+        if (!sync.hasPendingChanges && listsRead() && !unsentLists().some(list => !list.stuck)) return 'synced';
         continue;
       }
       if (stopped(sync.status)) break;
@@ -311,9 +318,13 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       }
     }
   }
-  /** @type {{ unsent: { id: string, sharedId: string, refused: boolean }[], notices: any[] }} */
+  /** @type {{ unsent: { id: string, sharedId: string, stuck: boolean, refused: boolean, earlier: boolean }[], notices: any[] }} */
   let outcome = { unsent: [], notices: [] };
   const refused = new Set();
+  // A change an earlier command left waiting that the server has now refused: the list can't be read here while
+  // its record holds it, so the record goes when this command ends, and the person is told.
+  const refusedEarlier = unsentLists().filter(list => list.refused);
+  for (const list of refusedEarlier) refused.add(list.sharedId);
   let drawn = { from: null, board: null };
   const board = () => {
     if (drawn.from !== sync.workspace || shared.behind) drawn = { from: sync.workspace, board: shared.board() };
@@ -342,6 +353,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     async save(workspace, { restoring: restore = false } = {}) {
       if (sharedLists && !restore) await copyMovedImages(board(), workspace);
       const said = notices.length;
+      // The lists that already held a change from an earlier command that had not gone up.
+      const waiting = new Set(unsentLists().map(list => list.sharedId));
       // A restored backup holds the person's own lists, and the shared ones stay where they are.
       const saved = restore ? sync.saveWorkspace(restoring(workspace, sync.workspace))
         : sharedLists ? shared.save(workspace) : sync.saveWorkspace(withSharedLists(workspace, sync.workspace));
@@ -349,9 +362,11 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
       // A change to a shared list alone leaves the workspace as it was: the board is drawn again.
       drawn = { from: null, board: null };
       const result = await settle();
-      const unsent = unsentLists();
-      // A change the server refused would be refused again with every command, and keep the list from being read
-      // on this computer: its record here is dropped when the command ends, and the list is read anew.
+      const unsent = unsentLists().map(list => ({ ...list, earlier: waiting.has(list.sharedId) }));
+      // A change the server refuses because the account may not change the list would be refused again with
+      // every command, and keep the list from being read on this computer: its record here is dropped when the
+      // command ends, and the list is read anew. What an earlier command left waiting in it goes too, as it
+      // would be refused the same way, and the command says so. Any other error keeps the record for a later try.
       for (const list of unsent) if (list.refused) refused.add(list.sharedId);
       outcome = { unsent, notices: notices.slice(said) };
       if (result !== 'conflict') return result;
@@ -360,9 +375,13 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
     },
     /**
      * What became of the shared lists in the last `save`: the ones whose change has not reached the server, each
-     * with the ID of its list on the board and whether the server refused it, and what the engine said meanwhile.
+     * with the ID of its list on the board, whether the server answered with an error (`stuck`), whether that
+     * was its refusal of this account's changes (`refused`) and whether the list already held an unsent change
+     * from an earlier command (`earlier`), and what the engine said meanwhile.
      */
     get sharedOutcome() { return outcome; },
+    /** The IDs, on the board, of the shared lists whose changes from earlier commands the server refused when this one opened. */
+    refusedEarlier: refusedEarlier.map(list => list.id),
     publishReminders,
     /** The account's image files on the server. */
     images,

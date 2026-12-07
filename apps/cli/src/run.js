@@ -180,13 +180,19 @@ async function commit(folder, workspace, before, after, output, options) {
   const { unsent, notices } = workspace.sharedOutcome;
   const id = shortIds(workspace.workspace);
   const refused = unsent.find(list => list.refused);
-  if (refused) throw new CommandError(`The server refused the change to ${sharedListRef(id(refused.id))}, so it was not made. Anything else the command changed was saved.`);
+  if (refused) {
+    throw new CommandError(`The server refused the change to ${sharedListRef(id(refused.id))}, so it was not made.${refused.earlier
+      ? ' Changes to that list from earlier commands that were still waiting on this computer were refused with it and are not in the list either.' : ''} Anything else the command changed was saved.`);
+  }
   const shownId = sharedId => { const list = workspace.workspace.categories.flatMap(category => category.lists).find(each => each.sharedId === sharedId); return list && id(list.id); };
   const said = sharedListNotes(notices, shownId);
   if (said.failed) throw new CommandError(`${said.failed} Anything else the command changed was saved.`);
   const notes = [...said.notes];
   if (saved === 'offline') notes.push(`${OFFLINE} The change is saved on this computer and uploads with the next command.`);
-  else for (const list of unsent) notes.push(`The change to ${sharedListRef(id(list.id))} is saved on this computer and uploads with the next command.`);
+  else for (const list of unsent) {
+    notes.push(list.stuck ? `The change to ${sharedListRef(id(list.id))} is saved on this computer, but the server did not take it now. It is tried again with the next command.`
+      : `The change to ${sharedListRef(id(list.id))} is saved on this computer and uploads with the next command.`);
+  }
   if (saved !== 'offline' && reminderSignature(before) !== reminderSignature(workspace.workspace) && !await workspace.publishReminders()) {
     notes.push('The reminder times could not be sent to the server. They are sent again when Noticas is next opened on a device.');
   }
@@ -198,6 +204,9 @@ async function withWorkspace(folder, io, run) {
   try {
     if (!workspace.hasWorkspace) throw new CommandError(`${OFFLINE} The workspace has not been downloaded to this computer yet.`);
     if (workspace.state !== 'synced') io.stderr.write(`noticas: ${OFFLINE} This is the copy saved on this computer.\n`);
+    for (const listId of workspace.refusedEarlier) {
+      io.stderr.write(`noticas: The server refused the changes to ${sharedListRef(shortIds(workspace.workspace)(listId))} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command.\n`);
+    }
     return await run(workspace);
   } finally {
     await workspace.close();

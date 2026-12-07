@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SharedListError } from '../src/core.js';
-import { accountSharedLists, takeOverUnderWay } from '../src/category-delete.js';
+import { accountSharedLists, ownedUnseen, takeOverUnderWay } from '../src/category-delete.js';
 import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device } from './shared-lists-devices.mjs';
@@ -121,4 +121,21 @@ test('the account isn’t deleted while a list someone said yes to taking over i
   assert.deepEqual([held.list.name, held.request.email, held.request.accepted], ['Groceries', 'sam@example.com', true]);
   assert.equal(row(ids.groceries).owner_id, pat.id);
   void server;
+});
+
+test('a list handed to the account that this device has not followed yet is caught before the account goes', async t => {
+  const { server, pat, sam, hers, his, ids } = await people(t);
+  // Sam's laptop holds the board from before he took Groceries over on his phone, and hasn't looked since.
+  const laptop = await device(t, server, sam);
+  await hers.shared.askToTakeOver(ids.groceries, sam.id);
+  const offer = (await his.shared.invites()).find(each => each.handover && each.sharedId === ids.groceries);
+  assert.equal(await his.shared.accept(offer), 'taken');
+  const stake = accountSharedLists(laptop.board, sam.id);
+  assert.deepEqual([names(stake.owned), names(stake.joined)], [['Trip'], ['Groceries', 'Books']]);
+  // The server says he owns it, so the screen doesn't let it go for everyone without saying so.
+  assert.deepEqual(await ownedUnseen({ shared: laptop.shared, stake }), [ids.groceries]);
+  assert.deepEqual(await ownedUnseen({ shared: his.shared, stake: { owned: [{ list: { sharedId: ids.groceries } }, { list: { sharedId: ids.trip } }] } }), []);
+  const broken = { ownedLists: async () => { throw new SharedListError('offline'); } };
+  assert.equal(await ownedUnseen({ shared: broken, stake }), null);
+  void pat;
 });

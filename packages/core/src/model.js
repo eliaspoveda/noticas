@@ -188,7 +188,6 @@ const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 // needs converting. A change an older Noticas would misread is a different matter: see the version numbers.
 export const isNotesList = list => list?.kind === 'notes';
 const listKinds = ['tasks', 'notes'];
-const createNotesList = name => ({ ...createList(name, []), kind: 'notes' });
 
 // A note without a title is named by the first line of its text, and one that is only images is called Image.
 export function itemName(item) {
@@ -438,14 +437,56 @@ export function emptyState() {
   return { version: 1, categories: [], selectedId: null, haptics: true, trash: [] };
 }
 
-export function initialState() {
+// The IDs of an account's starter workspace are worked out from the account's ID, so every device of the account
+// starts the same one. Two devices that each started before either reached the cloud then hold copies of one
+// workspace, which merge like any others; two unrelated ones could only be chosen between. The IDs look like any
+// other and differ from account to account, so nothing of one account's ever meets its like in a shared list.
+// A string hash (cyrb128) seeds a small generator (sfc32): the IDs have to be spread out, not secret.
+function starterIds(owner) {
+  let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+  const text = `noticas.starter.v1:${owner}`;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = h2 ^ Math.imul(h1 ^ code, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ code, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ code, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ code, 2716044179);
+  }
+  let a = Math.imul(h3 ^ (h1 >>> 18), 597399067), b = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  let c = Math.imul(h1 ^ (h3 >>> 17), 951274213), d = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  const word = () => {
+    const sum = (a + b + d) | 0;
+    d = (d + 1) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = ((c << 21) | (c >>> 11)) + sum | 0;
+    return (sum >>> 0).toString(16).padStart(8, '0');
+  };
+  return () => {
+    const hex = word() + word() + word() + word();
+    const variant = '89ab'[Number.parseInt(hex[16], 16) & 3];
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20)}`;
+  };
+}
+
+/**
+ * The workspace a new account starts with. Given the account's ID, its categories and lists have the same IDs on
+ * every device; without one, as for a workspace kept on one device only, they are new each time.
+ * @param {string} [owner]
+ */
+export function initialState(owner) {
   // A new workspace starts with a few common categories so the category bar shows what it is for, each with two lists
   // so it shows from the start that a category can hold more than one. Ideas holds notes lists, so a list for notes
   // is there to be found without making one.
+  // The IDs are taken in the order written here, a category's before its lists'. Keep that order when the starter
+  // workspace changes, and take IDs for anything new after these, so devices on two versions still start alike.
+  const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
+  const list = name => ({ ...createList(name, []), id: id() });
+  const notes = name => ({ ...list(name), kind: 'notes' });
   const categories = [
-    { id: uid(), name: 'Personal', icon: 'home', lists: [createList('To-Do', []), createList('Shopping', [])] },
-    { id: uid(), name: 'Work', icon: 'briefcase', lists: [createList('Tasks', []), createList('Waiting on', [])] },
-    { id: uid(), name: 'Ideas', icon: 'idea', lists: [createNotesList('Inbox'), createNotesList('Side project')] },
+    { id: id(), name: 'Personal', icon: 'home', lists: [list('To-Do'), list('Shopping')] },
+    { id: id(), name: 'Work', icon: 'briefcase', lists: [list('Tasks'), list('Waiting on')] },
+    { id: id(), name: 'Ideas', icon: 'idea', lists: [notes('Inbox'), notes('Side project')] },
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
 }

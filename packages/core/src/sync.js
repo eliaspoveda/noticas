@@ -16,6 +16,12 @@ const KEY_READ_ATTEMPTS = 3;
 const KEY_READ_PATIENCE = 60_000;
 const describeError = error => error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
+// Whether two workspaces hold the same things, whatever order their fields were written in. The open category is
+// each device's own.
+const ordered = (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+const sameContents = (a, b) => JSON.stringify({ ...a, selectedId: null }, ordered) === JSON.stringify({ ...b, selectedId: null }, ordered);
+
 function parseRecord(raw) {
   if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
   const record = JSON.parse(raw);
@@ -337,6 +343,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return merge;
   }
 
+  // What this device's changes and the cloud's are both measured from. A device that has never synced started from
+  // the account's starter workspace, as did any other device that put a workspace in the cloud before it: one that
+  // sent nothing yet, or sent it a moment too late, merges with what is there instead of asking which to keep.
+  // A cloud workspace that began as something else merges too: it then reads as having removed the starter lists.
+  const mergeBase = () => record.base?.workspace ?? (record.revision === null ? initialState(owner) : null);
+
   function reviewCloud(workspace, revision, generation) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
@@ -344,8 +356,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     // Merging from the base it was made on is right if it never arrived, and if it did, both sides hold what it
     // changed, which merges as the same change made twice. The cost: something it added and another device has
     // since deleted comes back.
-    const canMerge = !older && record.base;
-    const merge = canMerge ? combine(record.base.workspace, record.workspace, workspace) : {};
+    const base = mergeBase();
+    const canMerge = !older && base;
+    const merge = canMerge ? combine(base, record.workspace, workspace) : {};
     if (merge.workspace) return merge.workspace;
     conflict = {
       workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
@@ -396,7 +409,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       }
       // Wait for the cloud check so a new device does not seed an existing account.
       if (!cloud && raw === null) {
-        if (!canApply() || !commit({ ...record, workspace: initialState() })) return;
+        if (!canApply() || !commit({ ...record, workspace: initialState(owner) })) return;
         applyWorkspace(record.workspace);
       }
       if (!key && !keyRejected) {
@@ -436,7 +449,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         const { workspace, generation } = snapshot;
         if (record.pending || generation < record.generation) {
           const merged = reviewCloud(workspace, cloud, generation);
-          if (merged && canApply()) apply(workspace, cloud, generation, merged);
+          // A merge that comes out as the cloud's workspace leaves nothing to upload.
+          if (merged && canApply()) apply(workspace, cloud, generation, sameContents(merged, workspace) ? undefined : merged);
         } else if (canApply()) apply(workspace, cloud, generation);
       }
     } catch (error) {
@@ -481,7 +495,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function resolveMerge(choices, expected) {
     if (!conflict?.issues || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     const selections = new Map([...conflict.choices, ...choices]);
-    const merge = combine(record.base.workspace, record.workspace, conflict.workspace, selections);
+    const merge = combine(mergeBase(), record.workspace, conflict.workspace, selections);
     if (!merge.workspace) {
       conflict = { ...conflict, issues: merge.issues, choices: selections, limit: merge.limit, complex: !merge.issues && !merge.limit };
       setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));

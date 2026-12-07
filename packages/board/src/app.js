@@ -5,9 +5,9 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { accountSharedLists, clearSharedLists, moveWithoutRoom, passOnSharedLists, sharedListChoices } from './category-delete.js';
+import { accountSharedLists, clearSharedLists, moveWithoutRoom, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { accountDeleteSharedHTML, accountHandOverScope, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
@@ -3111,9 +3111,13 @@ function confirmDeleteAccount() {
   if (shared) takeSharedLists();
   const stake = shared ? accountSharedLists(state, account.id) : { owned: [], joined: [] };
   const sharing = stake.owned.length > 0 || stake.joined.length > 0;
-  /** What happens to each list the account owns, by list ID, and who each would pass to, as on the category screen. */
-  const picks = Object.fromEntries(stake.owned.filter(entry => entry.initial).map(entry => [entry.list.id, { choice: entry.initial }]));
+  /**
+   * For each list the account owns, by shared list ID: who would be asked to take it over, as on the category
+   * screen, and the request that waits, if any. Deleting the account deletes every list nobody has taken over yet,
+   * so the screen asks and says to come back once they have said yes; it doesn't wait for them.
+   */
   const heirs = new Map();
+  const requests = new Map();
   let failure = null;
   const description = `<p class="dialog-description">${t.deleteAccountDetail}
       <button type="button" class="delete-account-export" data-action="backup.export">${t.deleteAccountExport}</button></p>
@@ -3135,80 +3139,54 @@ function confirmDeleteAccount() {
   cancel.onclick = back.onclick;
   password.focus();
   const block = dialog.querySelector('.account-delete-shared');
-  // The lists still owned are drawn again after lists were passed on, so only what is left is asked about.
+  // A list someone took over goes from the board, and from the screen when it is drawn again.
   function drawShared() {
-    if (!block) return;
+    if (!block?.isConnected) return;
     stake.owned = stake.owned.filter(entry => shared.pins(entry.list.sharedId));
-    block.innerHTML = accountDeleteSharedHTML({ stake, picks, heirs, failure });
+    block.innerHTML = accountDeleteSharedHTML({ stake, heirs, requests, failure });
   }
-  // Who each list would pass to arrives after the screen, and is written in where it stands.
-  function showHeir(entry) {
-    const { list } = entry;
-    const heir = heirs.get(list.sharedId);
-    const input = block?.isConnected && block.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="hand-over"]`);
-    if (!input) return;
-    const able = Boolean(heir) && !heir.failed;
-    input.disabled = !able;
-    input.closest('label').querySelector('small').textContent = accountHandOverScope(heir?.failed ? undefined : heir, heir?.failed);
-    // Passing a list on keeps it for the others, so it is picked once someone can take it; a list nobody can take only goes.
-    const pick = able ? 'hand-over' : 'everyone';
-    if (!picks[list.id] || (!able && picks[list.id].choice === 'hand-over')) {
-      picks[list.id] = { choice: pick };
-      const radio = block.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="${pick}"]`);
-      if (radio) radio.checked = true;
-    }
+  function load(entry) {
+    const { sharedId } = entry.list;
+    heirs.set(sharedId, undefined);
+    void Promise.allSettled([shared.heir(sharedId), shared.handoverRequest(sharedId)]).then(([heir, request]) => {
+      heirs.set(sharedId, heir.status === 'fulfilled' ? heir.value : { failed: true });
+      requests.set(sharedId, request.status === 'fulfilled' ? request.value : null);
+      drawShared();
+    });
   }
   if (block) {
     drawShared();
-    block.onchange = ({ target }) => {
-      const field = target.closest('.category-shared');
-      const choice = field?.querySelector('input[type="radio"]:checked')?.value;
-      if (choice) picks[field.dataset.list] = { choice };
+    for (const entry of stake.owned) if (entry.readable) load(entry);
+    block.onclick = async ({ target }) => {
+      const ask = target.closest('[data-ask-list]');
+      if (!ask || ask.disabled) return;
+      ask.disabled = true;
+      const entry = stake.owned.find(each => each.list.sharedId === ask.dataset.askList);
+      failure = null;
+      try {
+        await shared.askToTakeOver(ask.dataset.askList, ask.dataset.heir);
+        const heir = heirs.get(ask.dataset.askList);
+        announce(p.listHandOverAsked(p.person(heir?.name, heir?.email)));
+      } catch (error) {
+        if (entry) failure = { listId: entry.list.id, message: sharingError(error) };
+      }
+      // Whom it waits for now, or who can be asked when that changed.
+      if (entry) load(entry);
     };
-    loadHeirs();
-  }
-  function loadHeirs() {
-    for (const entry of stake.owned) {
-      if (!entry.choices.includes('hand-over') || heirs.has(entry.list.sharedId)) continue;
-      heirs.set(entry.list.sharedId, undefined);
-      void shared.heir(entry.list.sharedId).then(heir => heirs.set(entry.list.sharedId, heir), () => heirs.set(entry.list.sharedId, { failed: true }))
-        .then(() => showHeir(entry));
-    }
-  }
-  // Runs once the password is confirmed: the lists picked are passed on, and the first that can't be stops the deletion.
-  async function passOn() {
-    const result = await passOnSharedLists({ shared, lists: stake.owned.map(entry => entry.list), picks });
-    if (!result.failed) return null;
-    const { list, error } = result.failed;
-    if (['heir-changed', 'no-heir'].includes(error?.code)) heirs.delete(list.sharedId);
-    failure = { listId: list.id, message: sharingError(error) };
-    drawShared();
-    // Someone else may take the list by now, or nobody: the screen asks again before it is tried again.
-    loadHeirs();
-    return p.accountDeletePassOnFailed(list.name, sharingError(error));
   }
   form.onsubmit = async event => {
     event.preventDefault();
     if (confirm.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
-    // Every list the account shares has its answer, and one to be passed on has someone to pass it to.
-    if (stake.owned.some(({ list }) => {
-      const pick = picks[list.id];
-      if (pick?.choice !== 'hand-over') return !pick;
-      const heir = heirs.get(list.sharedId);
-      if (!heir || heir.failed) return true;
-      pick.heir = heir.id;
-      return false;
-    })) {
-      alert.textContent = t.accountDeleteChoose;
-      return;
-    }
-    failure = null;
     accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
-    const error = await account.deleteAccount({ password: password.value, ...(sharing ? { beforeDelete: passOn } : {}) });
+    // A list someone said yes to taking over would be deleted for everyone if the account went before it
+    // passed to them, which takes a moment: the deletion waits for it.
+    const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
+    const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
+      : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;
     back.disabled = cancel.disabled = confirm.disabled = password.disabled = false;
@@ -5166,7 +5144,7 @@ function sharedListNotice(notice) {
   } else if (notice.kind === 'replaced') {
     replacedToShow = notice.entry;
     action = { name: 'shared.show-replaced', label: t.clashShow };
-  } else if (notice.kind === 'gone' && notice.kept) {
+  } else if ((notice.kind === 'gone' || notice.kind === 'taken') && notice.kept) {
     // The copy can go back on the board from the page this opens.
     action = { name: 'shared.show-copies', label: t.recoveryShow };
   }
@@ -5181,8 +5159,14 @@ function sharedListNotice(notice) {
     : notice.kind === 'emptied' ? p.sharedEmptied(notice.name)
     // A list this person said yes to before it could be named has reached their board.
     : notice.kind === 'joined' ? p.inviteArrived(notice.fromName || notice.from, notice.name)
-    // The person who shared a list deleted it for themself, and it passed to this person.
-    : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from) : '';
+    // The person who shared a list asked this person to take it over, and they said yes on another device.
+    : notice.kind === 'owned' ? p.sharedOwned(notice.name, notice.from)
+    // Someone this person asked to take over a list of theirs said yes, said no, or didn't answer in time.
+    : notice.kind === 'taken' ? p.sharedTaken(notice.name, notice.to, notice.kept)
+    : notice.kind === 'handover-declined' ? p.handoverDeclined(notice.name, notice.to)
+    : notice.kind === 'handover-expired' ? p.handoverExpired(notice.name, notice.to)
+    // This person said yes to taking over a list, and it doesn't fit their limits now.
+    : notice.kind === 'take-over-blocked' ? p.takeOverBlocked(notice.name, notice.reason) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
   toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
@@ -5305,7 +5289,12 @@ function refreshShareInvite() {
   const show = Boolean(offer) && !showingRecoveryReminder;
   // Saying yes or no to someone is where it matters who they are: their name comes with their address.
   const from = show ? p.person(offer.fromName, offer.from) : '';
-  if (show) banner.querySelector('#share-invite-text').textContent = offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
+  if (show) {
+    banner.querySelector('#share-invite-text').textContent = offer.handover ? p.invitedTakeOver(from, offer.name)
+      : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
+    banner.querySelector('[data-action="shareInvite.accept"]').textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
+    banner.querySelector('[data-action="shareInvite.decline"]').textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
+  }
   if (banner.hidden === show) {
     banner.hidden = !show;
     noticesChanged();
@@ -5318,13 +5307,14 @@ async function answerShareInvite(accept) {
   if (!offer || shareOfferBusy) return;
   shareOfferBusy = true;
   try {
-    if (accept) await shared.accept(offer, state.selectedId ?? state.categories[0]?.id);
-    else await shared.decline(offer);
+    const answer = accept ? await shared.accept(offer, state.selectedId ?? state.categories[0]?.id) : await shared.decline(offer);
     shareOffers = shareOffers.filter(each => each !== offer);
-    const message = !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from) : p.inviteAccepted(offer.name);
+    // Taking over a list: it is this person's at once, or once the owner's device has signed it again.
+    const message = offer.handover ? (!accept ? t.takeOverDeclined : answer === 'waiting' ? t.takeOverWaiting : p.takenOver(offer.name))
+      : !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from) : p.inviteAccepted(offer.name);
     toasts.show({ message, timed: true, wrap: true });
     announce(message);
-    if (accept) offerAccountName();
+    if (accept && !offer.handover) offerAccountName();
   } catch (error) {
     showActionError(sharingError(error));
     // An invite that is no longer open goes from the banner.
@@ -5523,46 +5513,69 @@ function confirmDeleteForEveryone(list, sharedId, returnTo) {
     }
   };
 }
-// Deletes a shared list its owner no longer wants. They choose: for themself alone, and the list passes to the
-// person who has been on it longest and can take it, named here before they decide; or for everyone. When
-// nobody can take the list, only the second is offered.
+// Deletes a shared list its owner no longer wants. They choose: for themself alone, by asking someone on it to
+// take it over, the one longest on it picked to start with, so that it goes from their board once that person says
+// yes; or for everyone. While a request waits, the screen says whom for and until when, and can cancel it. When
+// nobody can take the list, only deleting it for everyone is offered.
 function confirmDeleteOwnedList(list) {
   const { sharedId } = list;
   const returnTo = menu?.trigger;
-  /** Who the list would pass to: undefined until the server has said, null when nobody can take it. */
-  let heir;
+  /** Who can be asked: undefined until the server has said. And the request waiting, if there is one. */
+  let heirs;
+  let request = null;
   const here = () => dialog.open && Boolean(dialog.querySelector('#list-delete-everyone'));
+  const fail = error => {
+    const alert = dialog.querySelector('[role="alert"]');
+    alert.hidden = false;
+    alert.textContent = sharingError(error);
+  };
   function draw(error = '') {
-    openDialog(listDeleteOwnedHTML(list, heir, error), returnTo);
+    openDialog(listDeleteOwnedHTML(list, { heirs, request, error }), returnTo);
     dialog.querySelector('#list-delete-everyone').onclick = () => confirmDeleteForEveryone(list, sharedId, returnTo);
     const confirm = dialog.querySelector('#confirm-list-hand-over');
     if (confirm) confirm.onclick = async () => {
       if (confirm.disabled) return;
+      const picked = dialog.querySelector('input[name="list-heir"]:checked')?.value;
+      const to = heirs.find(each => each.id === picked);
+      if (!to) return;
       confirm.disabled = true;
-      const to = heir;
       try {
-        await shared.handOver(sharedId, to.id);
-        const message = p.sharedHandedOver(to.name || to.email);
+        await shared.askToTakeOver(sharedId, to.id);
+        const message = p.listHandOverAsked(p.person(to.name, to.email));
         closeDialog(true);
         toasts.show({ message, wrap: true, timed: true });
         announce(message);
       } catch (error) {
         if (!here()) return;
-        // Someone else may be the one to take the list by now, or nobody: the screen says who before it is tried again.
+        // Someone may have left or stopped being able to edit: the screen says who can be asked before it is tried again.
         if (['heir-changed', 'no-heir'].includes(error?.code)) return void load(sharingError(error));
         confirm.disabled = false;
-        const alert = dialog.querySelector('[role="alert"]');
-        alert.hidden = false;
-        alert.textContent = sharingError(error);
+        fail(error);
+      }
+    };
+    const cancel = dialog.querySelector('#list-hand-over-cancel');
+    if (cancel) cancel.onclick = async () => {
+      if (cancel.disabled) return;
+      cancel.disabled = true;
+      try {
+        await shared.withdrawHandover(sharedId);
+        if (!here()) return;
+        request = null;
+        announce(t.listHandOverWithdrawn);
+        void load();
+      } catch (error) {
+        if (!here()) return;
+        cancel.disabled = false;
+        fail(error);
       }
     };
   }
   async function load(error = '') {
     let failure = error;
-    try { heir = await shared.heir(sharedId); } catch (problem) {
-      heir = undefined;
-      failure = sharingError(problem);
-    }
+    const [found, asked] = await Promise.allSettled([shared.heirs(sharedId), shared.handoverRequest(sharedId)]);
+    heirs = found.status === 'fulfilled' ? found.value : undefined;
+    if (found.status === 'rejected') failure ||= sharingError(found.reason);
+    request = asked.status === 'fulfilled' ? asked.value : null;
     if (here()) draw(failure);
   }
   draw();
@@ -5602,7 +5615,7 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
   const category = () => board().categories.find(each => each.id === categoryId);
   const entries = () => sharedListChoices(board(), categoryId, account.id);
   const act = action => dispatch(action, { render: false });
-  /** Who each list this account owns would pass to, by shared list ID, as listDeleteOwnedHTML takes it. */
+  /** Who each list this account owns would be asked to take it over, by shared list ID, as categoryHandOverScope takes it. */
   const heirs = new Map();
   const loadHeir = (sharedId, then) => {
     if (heirs.has(sharedId)) return;
@@ -5646,15 +5659,14 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
       if (entry.choices.includes('hand-over')) loadHeir(entry.list.sharedId, () => showHeir(entry));
     }
   }
-  // Who a list would pass to arrives after the screen: it is written into the screen where it stands.
-  function showHeir({ list, initial }) {
+  // Who a list would be asked of arrives after the screen: it is written into the screen where it stands.
+  function showHeir({ list, initial, targets }) {
     const heir = heirs.get(list.sharedId);
     const input = here() && dialog.querySelector(`.category-shared[data-list="${CSS.escape(list.id)}"] input[value="hand-over"]`);
     if (!input) return;
     const able = Boolean(heir) && !heir.failed;
     input.disabled = !able;
-    input.closest('label').querySelector('small').textContent = categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed);
-    // A list that can't be moved starts with Delete for me picked once it is known someone can take it.
+    input.closest('label').querySelector('small').textContent = categoryHandOverScope(heir?.failed ? undefined : heir, heir?.failed, targets[0]);
     if (able && !initial && !picks[list.id]) {
       input.checked = true;
       picks[list.id] = { choice: 'hand-over' };
@@ -5679,10 +5691,13 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
       error = t.categoryDeleteChoose;
       return draw();
     }
-    for (const { list } of now) if (picks[list.id].choice === 'hand-over') picks[list.id].heir = heirs.get(list.sharedId).id;
+    // A list to be handed over waits in the category shown once this one is gone, and its owner can move it from there.
+    for (const { list, targets } of now) {
+      if (picks[list.id].choice === 'hand-over') Object.assign(picks[list.id], { heir: heirs.get(list.sharedId).id, to: targets[0].id });
+    }
     const full = moveWithoutRoom(board(), categoryId, picks);
     if (full) {
-      const list = now.find(each => picks[each.list.id].choice === 'move' && picks[each.list.id].to === full.to).list;
+      const list = now.find(each => ['move', 'hand-over'].includes(picks[each.list.id].choice) && picks[each.list.id].to === full.to).list;
       failure = { listId: list.id, message: p.categoryDeleteNoRoom(full.category?.name ?? '') };
       error = `${p.categoryDeleteFailed(list.name, 'move')} ${t.categoryDeleteStillHere}`;
       return draw();
@@ -5696,7 +5711,7 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
     if (result.ready) return remove(p.deletedCategoryShared(name));
     if (result.failed) {
       const { list, choice, error: problem } = result.failed;
-      // Someone else may take the list by now, or nobody: the screen asks the server again before it is tried again.
+      // Someone else may be the one to ask by now, or nobody: the screen asks the server again before it is tried again.
       if (['heir-changed', 'no-heir'].includes(problem?.code)) heirs.delete(list.sharedId);
       failure = { listId: list.id, message: failureMessage(result.failed, picks) };
       error = `${p.categoryDeleteFailed(list.name, choice)} ${t.categoryDeleteStillHere}`;
@@ -5720,7 +5735,7 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
       for (const choice of dialog.querySelectorAll('[data-category-choice]')) {
         choice.onclick = () => choice.dataset.categoryChoice === 'everyone' ? confirmForEveryone()
           : run(choice, choice.dataset.categoryChoice === 'move' ? { choice: 'move', to: entry.targets[0].id }
-            : choice.dataset.categoryChoice === 'leave' ? { choice: 'leave' } : { choice: 'hand-over', heir: heirs.get(list.sharedId).id });
+            : choice.dataset.categoryChoice === 'leave' ? { choice: 'leave' } : { choice: 'hand-over', to: entry.targets[0].id, heir: heirs.get(list.sharedId).id });
       }
     }
     async function run(control, pick, onFailure = drawOnly) {

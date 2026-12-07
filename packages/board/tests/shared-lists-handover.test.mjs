@@ -1,6 +1,6 @@
-// A shared list's owner deletes it for themself alone: the list passes to the person who has been on it longest
-// and can take it, by a handover the owner's device signs and everyone's devices check against the owner they
-// have pinned. The new owner's device then changes the key, so the old owner no longer holds it.
+// A shared list's owner deletes it for themself alone: they ask someone on it to take it over, and the list passes
+// to that person once they say yes, by a handover the owner's device signs and everyone's devices check against
+// the owner they have pinned. The new owner's device then changes the key, so the old owner no longer holds it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ListGrantError, makeListHandover, openListHandover, SharedListError, validateState } from '../src/core.js';
@@ -40,19 +40,46 @@ async function shared(t, names = ['sam', 'kim'], options = {}) {
   return { server, pat, others, hers, theirs, id, row, onList, add, until, time, now };
 }
 
-test('the owner deletes a list for themself: it passes to the person longest on it, who gives it a new key', async t => {
+// The offer to take over a list, as the banner shows it to the person asked.
+const offerOf = async (target, id) => (await target.shared.invites()).find(offer => offer.handover && offer.sharedId === id);
+// The owner asks someone to take a list over, who says yes from the banner; then the owner's device looks.
+async function handOver(owner, taker, id, toId) {
+  await owner.shared.askToTakeOver(id, toId);
+  const offer = await offerOf(taker, id);
+  assert.ok(offer, 'the person asked is offered the list');
+  await taker.shared.accept(offer);
+  await owner.round();
+}
+
+test('the owner asks the person longest on the list to take it over; once they say yes it is theirs, and they give it a new key', async t => {
   const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row, onList, add, until } = await shared(t);
+  assert.deepEqual((await hers.shared.heirs(id)).map(each => each.email), ['sam@example.com', 'kim@example.com']);
   const heir = await hers.shared.heir(id);
   assert.deepEqual([heir.id, heir.email], [sam.id, 'sam@example.com']);
-  // What her device had not sent goes to the list before it changes hands.
+  // What her device had not sent goes to the list before it is asked about.
   add(hers, 'Bread');
-  await hers.shared.handOver(id, heir.id);
-  assert.equal(hers.list('Groceries'), undefined);
-  assert.equal(pointer(hers.sync.workspace, id), undefined);
+  await hers.shared.askToTakeOver(id, heir.id);
+  // Until he says yes the list is hers, on her board, and nobody else is asked.
   await hers.round();
-  assert.deepEqual([hers.notices, hers.sync.recoveries(), hers.shared.recoveries(), await hers.store.ids()], [[], [], [], []]);
+  assert.deepEqual([hers.titles('Groceries'), row().owner_id], [['Bread', 'milk'], pat.id]);
+  const asked = await hers.shared.handoverRequest(id);
+  assert.deepEqual([asked.to, asked.email, asked.accepted, asked.declined, asked.expired], [sam.id, 'sam@example.com', false, false, false]);
+  assert.equal(asked.expires, Date.now() + 7 * 24 * 60 * 60 * 1000 > asked.expires - 60_000 ? asked.expires : NaN);
+  assert.equal(await offerOf(kims, id), undefined, 'only the person asked is offered it');
+  const offer = await offerOf(his, id);
+  assert.deepEqual([offer.name, offer.from], ['Groceries', 'pat@example.com']);
+  await his.shared.accept(offer);
   assert.deepEqual([row().owner_id, row().epoch, row().rotation_due], [sam.id, 1, true]);
   assert.deepEqual(onList().sort(), [sam.id, kim.id].sort());
+  assert.deepEqual(server.tables.noticas_list_handover_requests, []);
+
+  // Her device finds the list gone, takes it off the board and says who took it.
+  await hers.round();
+  assert.equal(hers.list('Groceries'), undefined);
+  assert.equal(pointer(hers.sync.workspace, id), undefined);
+  assert.deepEqual(hers.notices.map(({ kind, name, to, kept }) => [kind, name, to, kept]), [['taken', 'Groceries', 'sam@example.com', false]]);
+  assert.deepEqual([hers.sync.recoveries(), hers.shared.recoveries(), await hers.store.ids()], [[], [], []]);
+  await hers.round();
   assert.deepEqual(server.tables.noticas_list_notices, []);
 
   // Kim's device follows the handover before the new owner has done anything, and goes on editing.
@@ -64,10 +91,11 @@ test('the owner deletes a list for themself: it passes to the person longest on 
   await kims.round();
   assert.deepEqual(kims.notices, []);
 
-  // Sam's device finds the list its own, is told, and changes the key for the two of them.
+  // Sam's device finds the list its own and changes the key for the two of them. He said yes on it, so it
+  // doesn't tell him again; another device of his would.
   await until(his, () => row().epoch === 2);
   await his.round();
-  assert.deepEqual(his.notices.map(({ kind, name, from }) => [kind, name, from]), [['owned', 'Groceries', 'pat@example.com']]);
+  assert.deepEqual(his.notices, []);
   assert.deepEqual([row().epoch, row().rotation_due], [2, false]);
   const samsPin = pointer(his.sync.workspace, id).shared;
   assert.deepEqual([samsPin.owner, samsPin.epoch, samsPin.members.map(member => member.email)], [sam.id, 2, ['kim@example.com']]);
@@ -88,41 +116,57 @@ test('the owner deletes a list for themself: it passes to the person longest on 
 
 test('a list shared with one person becomes that person’s own list when its owner deletes it for themself', async t => {
   const { server, others: [sam], hers, theirs: [his], id, row, until } = await shared(t, ['sam']);
-  await hers.shared.handOver(id, sam.id);
+  await handOver(hers, his, id, sam.id);
   assert.equal(hers.list('Groceries'), undefined);
   await until(his, () => !row());
   await his.round();
   // Nobody else is on it, so it needs no new key: his device takes it as a list of his own, where it was.
   assert.equal(pointer(his.sync.workspace, id), undefined);
   assert.deepEqual([his.titles('Groceries'), his.list('Groceries').sharedId], [['milk'], undefined]);
-  assert.deepEqual(his.notices.map(notice => notice.kind), ['owned']);
+  assert.deepEqual(his.notices, []);
   assert.deepEqual([server.tables.noticas_shared_lists, server.tables.noticas_list_members, server.tables.noticas_list_handovers], [[], [], []]);
   assert.equal(validateState(his.sync.workspace), true);
 });
 
-test('the list passes to the next person when the one longest on it has no room, and to nobody when no one can take it', async t => {
-  const { server, pat, others: [sam, kim], hers, id, row } = await shared(t);
+test('a yes that doesn’t fit the person’s limits is refused with the reason, and the list stays its owner’s', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row } = await shared(t);
   const file = bytes => ({ bytes: new Uint8Array(bytes), created_at: new Date().toISOString() });
-  // Sam's own pictures and the list's together are more than an account may keep; Kim has room for the list's.
+  // Sam's own pictures and the list's together are more than an account may keep. The owner isn't told that.
   server.files.set(`${sam.id}/own`, file(10));
   server.files.set(`${id}/picture`, file(5));
   server.limits.imageBytes = 12;
-  assert.equal((await hers.shared.heir(id)).id, kim.id);
-  // Asked for the person the screen named a moment ago: nothing changes hands.
-  await rejectsWith(hers.shared.handOver(id, sam.id), 'heir-changed');
-  assert.deepEqual([row().owner_id, server.tables.noticas_list_handovers.length, Boolean(pointer(hers.sync.workspace, id))], [pat.id, 0, true]);
-  // Someone at the limit on shared lists can't take another.
+  assert.deepEqual((await hers.shared.heirs(id)).map(each => each.id), [sam.id, kim.id]);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  await rejectsWith(his.shared.accept(offer), 'no-room');
+  // Nor when the list's files would take him past the number an account may keep, however small.
   server.limits.imageBytes = 104857600;
-  // Nor has Sam room when the list's files would take him past the number an account may keep, however small.
   server.limits.imageFiles = 1;
-  assert.equal((await hers.shared.heir(id)).id, kim.id);
+  await rejectsWith(his.shared.accept(offer), 'no-room');
+  // Someone at the limit on shared lists can't take another.
   server.limits.imageFiles = 2000;
   server.limits.owned = 0;
-  assert.equal(await hers.shared.heir(id), null);
-  await rejectsWith(hers.shared.handOver(id, sam.id), 'no-heir');
-  assert.deepEqual(hers.titles('Groceries'), ['milk']);
+  await rejectsWith(his.shared.accept(offer), 'list-limit');
+  assert.deepEqual([row().owner_id, server.tables.noticas_list_handovers.length, hers.titles('Groceries')], [pat.id, 0, ['milk']]);
+  // He makes room, and the request is still open.
   server.limits.owned = 20;
-  assert.equal((await hers.shared.heir(id)).id, sam.id);
+  await his.shared.accept(await offerOf(his, id));
+  assert.equal(row().owner_id, sam.id);
+  // Asking someone who can't be asked changes nothing.
+  await rejectsWith(kims.shared.askToTakeOver(id, sam.id), 'not-owner');
+});
+
+test('the owner can ask only someone who has accepted the list and can edit it', async t => {
+  const { server, others: [sam, kim], hers, id } = await shared(t);
+  const lee = await server.account('lee@example.com');
+  await hers.shared.invite(id, 'lee@example.com');
+  server.tables.noticas_list_members.find(entry => entry.list_id === id && entry.user_id === kim.id).role = 'viewer';
+  assert.deepEqual((await hers.shared.heirs(id)).map(each => each.id), [sam.id]);
+  await rejectsWith(hers.shared.askToTakeOver(id, kim.id), 'heir-changed');
+  await rejectsWith(hers.shared.askToTakeOver(id, lee.id), 'heir-changed');
+  assert.deepEqual(server.tables.noticas_list_handover_requests, []);
+  server.tables.noticas_list_members.find(entry => entry.list_id === id && entry.user_id === sam.id).role = 'viewer';
+  await rejectsWith(hers.shared.askToTakeOver(id, sam.id), 'no-heir');
 });
 
 test('someone who has not accepted the list yet can’t take it, and is offered it by its new owner once the key has changed', async t => {
@@ -133,9 +177,7 @@ test('someone who has not accepted the list yet can’t take it, and is offered 
   assert.deepEqual((await lees.shared.invites()).map(offer => [offer.name, offer.from]), [['Groceries', 'pat@example.com']]);
   // Lee was invited first in this test's eyes only: Sam is the one who has accepted.
   assert.equal((await hers.shared.heir(id)).id, sam.id);
-  await hers.shared.handOver(id, sam.id);
-  // The grant Lee holds is the old owner's, and nothing vouches for the new one yet: the offer waits.
-  assert.deepEqual(await lees.shared.invites(), []);
+  await handOver(hers, his, id, sam.id);
   await until(his, () => row().epoch === 2);
   assert.deepEqual(server.tables.noticas_list_members.filter(entry => entry.list_id === id).map(entry => entry.user_id).sort(), [sam.id, lee.id].sort());
   const [offer] = await lees.shared.invites();
@@ -148,13 +190,14 @@ test('someone who has not accepted the list yet can’t take it, and is offered 
 
 test('a list with a change of key due gets it before it changes hands, and with it the people who left are let go of', async t => {
   const { server, others: [sam, kim], hers, theirs: [his, kims, lees], id, row, until } = await shared(t, ['sam', 'kim', 'lee']);
+  void sam;
   await his.shared.leave(id);
   assert.deepEqual([row().epoch, row().rotation_due], [1, true]);
   // Sam was longest on the list and has left: Kim is next.
-  await rejectsWith(hers.shared.handOver(id, sam.id), 'heir-changed');
+  await rejectsWith(hers.shared.askToTakeOver(id, sam.id), 'heir-changed');
   const heir = await hers.shared.heir(id);
   assert.equal(heir.id, kim.id);
-  await hers.shared.handOver(id, heir.id);
+  await handOver(hers, kims, id, heir.id);
   const [handover] = server.tables.noticas_list_handovers;
   assert.deepEqual([handover.epoch, handover.to_owner, row().epoch, row().owner_id, row().rotation_due], [2, kim.id, 2, kim.id, true]);
   assert.deepEqual(JSON.parse(handover.payload).members.map(member => member.email), ['kim@example.com', 'lee@example.com']);
@@ -167,13 +210,15 @@ test('a list with a change of key due gets it before it changes hands, and with 
 
 test('a device that was away while a list changed hands twice follows both handovers', async t => {
   const { server, pat, others: [sam, kim], hers, theirs: [his, kims, lees], id, row, add, until } = await shared(t, ['sam', 'kim', 'lee']);
-  await hers.shared.handOver(id, sam.id);
+  await handOver(hers, his, id, sam.id);
   await until(his, () => row().epoch === 2);
   await his.round();
   // The list is Sam's now, and he deletes it for himself in turn: Kim has been on it longest of those left.
   add(his, 'Bread');
   assert.equal((await his.shared.heir(id)).id, kim.id);
-  await his.shared.handOver(id, kim.id);
+  // Kim's device checks the request against the owner it has pinned, so it follows Pat's handover first.
+  await kims.round();
+  await handOver(his, kims, id, kim.id);
   assert.equal(his.list('Groceries'), undefined);
   await until(kims, () => row().epoch === 3);
   await kims.round();
@@ -267,46 +312,55 @@ test('a handover says only what its signer signed', async () => {
   await assert.rejects(make({ epoch: 0 }));
 });
 
-test('invites that were waiting come with the list, and wait for the new owner’s device to change the key', async t => {
-  const { server, others: [sam], hers, theirs: [his], id, row, until, time, now } = await shared(t, ['sam'], { sam: { lists: { rotates: false } } });
+test('invites nobody has answered go with the old owner, and one someone said yes to is finished by the new owner', async t => {
+  const { server, others: [sam], hers, theirs: [his], id, row, until, time, now } = await shared(t, ['sam', 'kim']);
   assert.equal(await hers.shared.invite(id, 'lee@example.com'), 'pending');
-  await hers.shared.handOver(id, sam.id);
-  await his.round();
-  // This device of Sam's leaves changes of key to another, as the command line does. The list is his already.
-  const pinned = () => pointer(his.sync.workspace, id).shared;
-  assert.deepEqual([pinned().owner, row().epoch, pinned().members.map(member => [member.email, Boolean(member.pending)])], [sam.id, 1, [['lee@example.com', true]]]);
-  assert.deepEqual((await his.shared.people(id)).map(person => [person.email, person.state]), [['lee@example.com', 'pending']]);
-  // Nobody is added under the key he was given as someone on the list, and the invite that waits is not lost.
-  await rejectsWith(his.shared.invite(id, 'kim@example.com'), 'not-ready');
-  await rejectsWith(his.shared.invite(id, 'lee@example.com'), 'not-ready');
-  assert.deepEqual(server.tables.noticas_list_invites.map(invite => [invite.email, invite.invited_by]), [['lee@example.com', sam.id]]);
+  assert.equal(await hers.shared.invite(id, 'max@example.com'), 'pending');
+  await hers.shared.askToTakeOver(id, sam.id);
+  // Max signs up from the invite email and says yes before the list changes hands; Lee doesn't answer.
+  const max = await server.account('max@example.com');
+  const maxs = await device(t, server, max, { now });
+  const [invite] = await maxs.shared.invites();
+  await maxs.shared.accept(invite, maxs.board.categories[0].id);
+  await his.shared.accept(await offerOf(his, id));
+  assert.equal(row().owner_id, sam.id);
+  // Nobody is named as having sent an invite they never sent: Lee's goes, and Max's stays for Sam's device.
+  assert.deepEqual(server.tables.noticas_list_invites.map(entry => [entry.email, entry.accepted_by]), [['max@example.com', max.id]]);
+  await until(his, () => row().epoch === 2);
+  for (let count = 0; count < 3; count++) {
+    time.now += 61_000;
+    await his.round();
+  }
+  assert.deepEqual((await his.shared.people(id)).map(person => person.email).sort(), ['kim@example.com', 'max@example.com']);
+  assert.deepEqual(pointer(his.sync.workspace, id).shared.members.map(member => member.email).sort(), ['kim@example.com', 'max@example.com']);
+  // Max gets the list he said yes to, from Sam, as the app's next look for invites finds it.
+  for (let count = 0; count < 3 && !maxs.list('Groceries'); count++) {
+    time.now += 61_000;
+    await maxs.shared.invites(maxs.board.categories[0].id);
+    await maxs.round();
+  }
+  assert.deepEqual([maxs.titles('Groceries'), pointer(maxs.sync.workspace, id).shared.owner], [['milk'], sam.id]);
+});
 
-  // His other device changes the key, and once Lee has an account it gives them the list.
-  const other = await device(t, server, sam, { now });
-  await until(other, () => row().epoch === 2);
-  await other.round();
-  const lee = await server.account('lee@example.com');
-  const lees = await device(t, server, lee, { now });
-  time.now += 61_000;
-  await other.round();
-  const [offer] = await lees.shared.invites();
-  assert.deepEqual([offer.name, offer.from], ['Groceries', 'sam@example.com']);
-  await lees.shared.accept(offer, lees.board.categories[0].id);
-  await lees.round();
-  assert.deepEqual(lees.titles('Groceries'), ['milk']);
-  // The first device reads the list under the new key, and can invite now.
-  await his.round();
-  assert.equal(pinned().epoch, 2);
-  await his.shared.invite(id, 'kim@example.com');
+test('a device of the old owner opened only after the yes still says who took the list over', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row, now } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await his.shared.accept(await offerOf(his, id));
+  assert.equal(row().owner_id, sam.id);
+  const later = await device(t, server, pat, { now });
+  await later.round();
+  await later.round();
+  assert.equal(later.list('Groceries'), undefined);
+  assert.deepEqual(later.notices.map(({ kind, to }) => [kind, to]), [['taken', 'sam@example.com']]);
 });
 
 test('the list goes from the old owner’s other devices too, with a copy of what one of them had not sent', async t => {
-  const { server, pat, others: [sam], hers, id, add, now } = await shared(t, ['sam', 'kim']);
+  const { server, pat, others: [sam], hers, theirs, id, add, now } = await shared(t, ['sam', 'kim']);
   const second = await device(t, server, pat, { now });
   const third = await device(t, server, pat, { now });
   assert.deepEqual([second.titles('Groceries'), third.titles('Groceries')], [['milk'], ['milk']]);
   add(third, 'Unsent');
-  await hers.shared.handOver(id, sam.id);
+  await handOver(hers, theirs[0], id, sam.id);
   await second.round();
   assert.deepEqual([second.list('Groceries'), second.notices, second.shared.recoveries()], [undefined, [], []]);
   await third.round();
@@ -320,7 +374,7 @@ test('a workspace that has followed a handover stands against one that has not, 
   const before = structuredClone(kims.sync.workspace);
   // Another of Kim's devices only raised the floor meanwhile, and one of Sam's changed nothing.
   const samBefore = structuredClone(his.sync.workspace);
-  await hers.shared.handOver(id, sam.id);
+  await handOver(hers, his, id, sam.id);
   await kims.round();
   await his.round(1);
   for (const [device, cloud] of [[before, kims.sync.workspace], [kims.sync.workspace, before]]) {
@@ -339,63 +393,99 @@ test('a workspace that has followed a handover stands against one that has not, 
   }
 });
 
-test('the screen for deleting a list you shared says who it passes to, or that nobody can take it', async () => {
-  const { listDeleteOwnedHTML } = await import('../src/sharing.js');
+test('the screen for deleting a list you shared asks whom to ask, says whom it waits for, or that nobody can take it', async () => {
+  const { listDeleteOwnedHTML, accountDeleteSharedHTML } = await import('../src/sharing.js');
   const list = { name: 'Groceries' };
-  const named = listDeleteOwnedHTML(list, { id: 'a', name: 'Sam <b>', email: 'sam@example.com' });
-  const unnamed = listDeleteOwnedHTML(list, { id: 'a', name: '', email: 'sam@example.com' });
-  const nobody = listDeleteOwnedHTML(list, null);
-  const asking = listDeleteOwnedHTML(list, undefined);
-  const failed = listDeleteOwnedHTML(list, undefined, 'Couldn’t reach Noticas.');
-  for (const page of [named, unnamed, nobody, asking, failed]) assert.ok(!page.includes('undefined'));
-  assert.match(named, /Delete “Groceries”\?/);
-  assert.match(named, /the list passes to Sam &lt;b&gt; \(sam@example\.com\), who has been on it longest/);
-  assert.match(unnamed, /the list passes to sam@example\.com, who/);
-  for (const page of [named, unnamed]) assert.match(page, /id="confirm-list-hand-over">Delete for me</);
-  for (const page of [nobody, asking, failed]) assert.doesNotMatch(page, /confirm-list-hand-over/);
-  for (const page of [named, nobody, asking, failed]) assert.match(page, /id="list-delete-everyone">Delete for everyone…</);
+  const sam = { id: 'a', name: 'Sam <b>', email: 'sam@example.com' };
+  const kim = { id: 'b', name: '', email: 'kim@example.com' };
+  const picking = listDeleteOwnedHTML(list, { heirs: [sam, kim] });
+  const nobody = listDeleteOwnedHTML(list, { heirs: [] });
+  const asking = listDeleteOwnedHTML(list);
+  const failed = listDeleteOwnedHTML(list, { error: 'Couldn’t reach Noticas.' });
+  const expires = new Date(2026, 11, 13, 12).getTime();
+  const waiting = listDeleteOwnedHTML(list, { heirs: [sam, kim], request: { to: 'b', email: 'kim@example.com', name: '', expires, accepted: false, declined: false, expired: false } });
+  const accepted = listDeleteOwnedHTML(list, { request: { to: 'b', email: 'kim@example.com', name: '', expires, accepted: true, declined: false, expired: false } });
+  for (const page of [picking, nobody, asking, failed, waiting, accepted]) {
+    assert.ok(!page.includes('undefined'));
+    assert.match(page, /Delete “Groceries”\?/);
+    assert.match(page, /id="list-delete-everyone">Delete for everyone…</);
+  }
+  // The one longest on the list is picked to start with; anyone else who can edit can be picked instead.
+  assert.match(picking, /value="a" checked>\s*<span class="category-shared-label">Sam &lt;b&gt; \(sam@example\.com\) · on it longest</);
+  assert.match(picking, /value="b">\s*<span class="category-shared-label">kim@example\.com</);
+  assert.match(picking, /Until then it stays yours/);
+  assert.match(picking, /id="confirm-list-hand-over">Ask to take over</);
+  for (const page of [nobody, asking, failed, waiting, accepted]) assert.doesNotMatch(page, /confirm-list-hand-over/);
   assert.match(nobody, /Nobody else can take over this list right now/);
-  assert.match(asking, /Checking who the list would pass to…/);
+  assert.match(asking, /Checking who can take over the list…/);
   assert.match(failed, /<p role="alert" class="danger-text share-error">Couldn’t reach Noticas\.<\/p>/);
+  // While a request waits, the screen says whom for and until when, and can cancel it.
+  const day = new Date(expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  assert.ok(waiting.includes(`Waiting for kim@example.com to answer. If they say yes by ${day}`));
+  assert.match(waiting, /id="list-hand-over-cancel">Cancel request</);
+  assert.match(accepted, /kim@example\.com said yes/);
+
+  // The account screen asks the one longest on each list, or says whom it waits for.
+  const owned = [{ list: { id: 'l1', name: 'One', sharedId: 's1' }, readable: true }, { list: { id: 'l2', name: 'Two', sharedId: 's2' }, readable: true },
+    { list: { id: 'l3', name: 'Three', sharedId: 's3' }, readable: true }, { list: { id: 'l4', name: 'Four', sharedId: 's4' }, readable: false }];
+  const page = accountDeleteSharedHTML({
+    stake: { owned, joined: [] }, heirs: new Map([['s1', sam], ['s2', sam], ['s3', null]]),
+    requests: new Map([['s2', { to: 'a', email: 'sam@example.com', name: '', expires, accepted: false }]]), failure: { listId: 'l1', message: 'Nope.' },
+  });
+  assert.match(page, /data-ask-list="s1" data-heir="a">Ask Sam &lt;b&gt; \(sam@example\.com\) to take it over</);
+  assert.ok(page.includes(`Waiting for sam@example.com to say yes, until ${day}`));
+  assert.match(page, /Nobody else can take it over, so it is deleted with your account/);
+  assert.match(page, /This device can’t open it right now/);
+  assert.match(page, /category-shared-error">Nope\.</);
 });
 
-// The new owner is told the list is theirs: the old owner's device asks the invite-email function right after the
-// handover, and the server sends one notice, which names the old owner and not the list.
+// The person asked is told: the owner's device asks the invite-email function right after asking, and the server
+// sends one notice, which names the owner and not the list.
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-const ask = (account, listId, userId) => account.client.functions.invoke('invite-email', { body: { listId, notice: 'owned', userId } }).then(({ data }) => data);
+const ask = (account, listId, userId) => account.client.functions.invoke('invite-email', { body: { listId, notice: 'asked', userId } }).then(({ data }) => data);
 
-test('the new owner is told the list is theirs, once, by name, and nobody else is', async t => {
+test('the person asked is told, once, by name, and nobody else is', async t => {
   const { server, pat, others: [sam, kim], hers, id } = await shared(t);
   server.users.get(pat.id).name = 'Pat Smith';
-  await hers.shared.handOver(id, sam.id);
+  await hers.shared.askToTakeOver(id, sam.id);
   await tick();
-  assert.deepEqual(server.calls.filter(call => call.invoke).map(call => [call.caller, call.body]), [[pat.id, { listId: id, notice: 'owned', userId: sam.id }]]);
-  assert.deepEqual(server.mail.notices, [{ kind: 'owned', to: 'sam@example.com', from: 'pat@example.com', name: 'Pat Smith' }]);
+  assert.deepEqual(server.calls.filter(call => call.invoke).map(call => [call.caller, call.body]), [[pat.id, { listId: id, notice: 'asked', userId: sam.id }]]);
+  assert.deepEqual(server.mail.notices, [{ kind: 'asked', to: 'sam@example.com', from: 'pat@example.com', name: 'Pat Smith' }]);
   // Asked again, it doesn't go again.
   assert.deepEqual(await ask(pat, id, sam.id), { sent: false });
-  // Nobody who made no handover gets one sent, for themself or anyone else, and the old owner can't send one to someone else.
+  // Nobody who asked nobody gets one sent, for themself or anyone else, and the owner can't send one to someone they didn't ask.
   assert.deepEqual(await Promise.all([ask(kim, id, sam.id), ask(kim, id, kim.id), ask(sam, id, sam.id), ask(pat, id, kim.id)]), Array(4).fill({ sent: false }));
   assert.equal(server.mail.notices.length, 1);
 });
 
-test('the one other person on a list is told too, by address when the old owner has no name', async t => {
-  const { server, others: [sam], hers, id } = await shared(t, ['sam']);
-  await hers.shared.handOver(id, sam.id);
+test('withdrawing a request and asking again doesn’t tell the person again within the hour', async t => {
+  const { server, pat, others: [sam], hers, id, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
   await tick();
-  assert.deepEqual(server.mail.notices, [{ kind: 'owned', to: 'sam@example.com', from: 'pat@example.com' }]);
+  for (let count = 0; count < 3; count++) {
+    await hers.shared.withdrawHandover(id);
+    await hers.shared.askToTakeOver(id, sam.id);
+    assert.deepEqual(await ask(pat, id, sam.id), { sent: false });
+  }
+  assert.equal(server.mail.notices.length, 1);
+  // An hour on, asking again tells them again.
+  time.now += 60 * 60 * 1000 + 1;
+  await hers.shared.withdrawHandover(id);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await tick();
+  assert.equal(server.mail.notices.length, 2);
 });
 
-test('a notice that can’t be sent leaves the handover in place', async t => {
-  const { server, others: [sam], hers, id, row } = await shared(t);
+test('a notice that can’t be sent leaves the request in place', async t => {
+  const { server, pat, others: [sam], hers, id, row } = await shared(t);
   server.mail.down = true;
-  await hers.shared.handOver(id, sam.id);
+  await hers.shared.askToTakeOver(id, sam.id);
   await tick();
-  assert.deepEqual([row().owner_id, hers.list('Groceries'), pointer(hers.sync.workspace, id), server.mail.notices], [sam.id, undefined, undefined, []]);
-  assert.equal(server.tables.noticas_list_handovers.length, 1);
-  assert.ok(server.calls.some(call => call.invoke && call.body.notice === 'owned'));
+  assert.deepEqual([row().owner_id, server.mail.notices, server.tables.noticas_list_handover_requests.length], [pat.id, [], 1]);
+  assert.ok(server.calls.some(call => call.invoke && call.body.notice === 'asked'));
 });
 
-test('several lists passed to the same person within an hour are one notice', async t => {
+test('several lists asked of the same person within an hour are one notice', async t => {
   const { server, others: [sam], hers, theirs: [his], id } = await shared(t, ['sam']);
   const category = hers.board.categories[0].id;
   hers.act({ type: 'list.add', categoryId: category, name: 'Books', id: 'books' });
@@ -405,9 +495,184 @@ test('several lists passed to the same person within an hour are one notice', as
   await his.shared.accept(offer, his.board.categories[0].id);
   await his.round();
   await hers.round();
-  await hers.shared.handOver(id, sam.id);
-  await hers.shared.handOver(books, sam.id);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await hers.shared.askToTakeOver(books, sam.id);
   await tick();
   assert.deepEqual(server.mail.notices.map(notice => notice.to), ['sam@example.com']);
-  assert.ok(server.tables.noticas_list_handovers.every(row => row.told_at), 'each handover counts as told');
+  assert.ok(server.tables.noticas_list_handover_requests.every(entry => entry.told_at), 'each request counts as told');
+});
+
+test('a no ends the request: the owner is told once, and the list stays theirs to give to someone else', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await his.shared.decline(await offerOf(his, id));
+  assert.equal(await offerOf(his, id), undefined);
+  assert.equal((await hers.shared.handoverRequest(id)).declined, true);
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(hers.notices.map(({ kind, name, to }) => [kind, name, to]), [['handover-declined', 'Groceries', 'sam@example.com']]);
+  assert.deepEqual([server.tables.noticas_list_handover_requests, row().owner_id, hers.titles('Groceries')], [[], pat.id, ['milk']]);
+  // Asked again, Kim says yes.
+  await handOver(hers, kims, id, kim.id);
+  assert.equal(row().owner_id, kim.id);
+});
+
+test('a request nobody answers runs out after 7 days, and the owner is told', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  time.now += 7 * 24 * 60 * 60 * 1000 + 1;
+  assert.equal(await offerOf(his, id), undefined);
+  assert.equal((await hers.shared.handoverRequest(id)).expired, true);
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(hers.notices.map(({ kind, to }) => [kind, to]), [['handover-expired', 'sam@example.com']]);
+  assert.deepEqual([server.tables.noticas_list_handover_requests, row().owner_id], [[], pat.id]);
+});
+
+test('an owner’s device whose clock is ahead doesn’t end a request that is still open, also one with a yes on it', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his, kims], id, row, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  // A yes waits for the owner's device to sign again, since Kim left meanwhile.
+  const offer = await offerOf(his, id);
+  await kims.shared.leave(id);
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  const ahead = await device(t, server, pat, { now: () => time.now + 8 * 24 * 60 * 60 * 1000 });
+  await ahead.round();
+  await ahead.round();
+  await ahead.round();
+  assert.deepEqual(ahead.notices.filter(notice => notice.kind.startsWith('handover')), []);
+  const [left] = server.tables.noticas_list_handover_requests;
+  assert.ok(left?.accepted_at, 'the request and its yes are still there');
+  // Nor can a device whose clock is behind start a request again by renewing it once it has ended.
+  void kim;
+  const deadline = left.expires_at;
+  time.now += 8 * 24 * 60 * 60 * 1000;
+  const behind = await device(t, server, pat, { now: () => time.now - 9 * 24 * 60 * 60 * 1000 });
+  for (let count = 0; count < 4; count++) {
+    await behind.round();
+    time.now += 61_000;
+  }
+  assert.ok(server.calls.some(call => call.rpc === 'noticas_ask_to_take_list' && call.args.p_renew), 'it tried to renew');
+  assert.ok(server.tables.noticas_list_handover_requests.every(entry => entry.expires_at === deadline), 'no new request');
+  assert.equal(row().owner_id, pat.id);
+  void hers;
+});
+
+test('the request ends when the person asked leaves the list, and the list stays its owner’s', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  await his.shared.leave(id);
+  assert.deepEqual([server.tables.noticas_list_handover_requests, row().owner_id], [[], pat.id]);
+  assert.equal(await hers.shared.handoverRequest(id), null);
+});
+
+test('a yes given after the list moved on waits for the owner’s device to sign again, and then finishes by itself', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his, kims], id, row, until, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  const first = server.tables.noticas_list_handover_requests[0];
+  const deadline = first.expires_at;
+  // Kim leaves meanwhile: the handover names her, so it no longer matches the list.
+  await kims.shared.leave(id);
+  await his.shared.accept(offer);
+  assert.deepEqual([row().owner_id, Boolean(server.tables.noticas_list_handover_requests[0].accepted_at)], [pat.id, true]);
+  // Her device changes the key and signs the handover again for Sam alone, keeping the deadline.
+  await until(hers, () => row().epoch === 2);
+  time.now += 61_000;
+  await hers.round();
+  const renewed = server.tables.noticas_list_handover_requests[0];
+  assert.deepEqual([renewed.epoch, renewed.expires_at, JSON.parse(renewed.payload).members.map(member => member.email)], [2, deadline, ['sam@example.com']]);
+  // His device checks it and finishes, without asking him again. He is the only one left on it, so it becomes
+  // a list of his own.
+  const answers = () => server.calls.filter(call => call.rpc === 'noticas_answer_list_handover').length;
+  assert.equal(answers(), 1);
+  await until(his, () => !row());
+  assert.equal(answers(), 2);
+  assert.ok(server.tables.noticas_list_members.every(entry => entry.user_id !== pat.id));
+  assert.deepEqual([his.titles('Groceries'), his.notices], [['milk'], []]);
+  await hers.round();
+  assert.equal(hers.list('Groceries'), undefined);
+});
+
+test('a waiting yes that doesn’t go through is sent again, and the person is told once when their limits stop it', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his, kims], id, row, until, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  await kims.shared.leave(id);
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  // The owner's device signs again for Sam alone; meanwhile his pictures fill his storage, and the first try is lost.
+  await until(hers, () => row().epoch === 2);
+  time.now += 61_000;
+  await hers.round();
+  server.files.set(`${sam.id}/own`, { bytes: new Uint8Array(10), created_at: new Date().toISOString() });
+  server.limits.imageBytes = 5;
+  let lost = 1;
+  server.failure = call => call.rpc === 'noticas_answer_list_handover' && lost-- > 0 ? { message: 'Failed to fetch' } : null;
+  await his.round();
+  await his.round();
+  assert.deepEqual(his.notices, []);
+  // A minute on it is sent again, and his limits stop it: he is told once.
+  for (let count = 0; count < 3; count++) {
+    time.now += 61_000;
+    await his.round();
+    await his.round();
+  }
+  assert.deepEqual(his.notices.map(({ kind, name, reason }) => [kind, name, reason]), [['take-over-blocked', 'Groceries', 'no-room']]);
+  assert.equal(row().owner_id, pat.id);
+  // He makes room, and it goes through by itself.
+  server.limits.imageBytes = 104857600;
+  time.now += 61_000;
+  await his.round();
+  await his.round();
+  await until(his, () => !row());
+  assert.ok(server.tables.noticas_list_members.every(entry => entry.user_id !== pat.id));
+});
+
+test('a request whose handover the owner didn’t sign is never offered or answered', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his], id, row, time } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const request = server.tables.noticas_list_handover_requests[0];
+  const forged = await makeListHandover({
+    signingKey: kim.keys.signingKey, listId: id, epoch: 1, fromOwner: pat.id, toOwner: sam.id, toSigningKey: sam.keys.signingPublicKey,
+    members: JSON.parse(request.payload).members,
+  });
+  Object.assign(request, forged);
+  assert.equal(await offerOf(his, id), undefined);
+  // A yes given before is not sent again for it.
+  request.accepted_at = time.now;
+  await his.round();
+  await his.round();
+  assert.equal(row().owner_id, pat.id);
+  assert.equal(server.calls.some(call => call.rpc === 'noticas_answer_list_handover'), false);
+});
+
+test('a yes counts only for the handover the person’s device checked, not for another one under the same signature', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his], id, row } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const offer = await offerOf(his, id);
+  // The owner asks again with the same signature over a handover that says something else, which no device can check.
+  const { epoch, payload, signature } = server.tables.noticas_list_handover_requests[0];
+  const other = JSON.stringify({ ...JSON.parse(payload), extra: 'unchecked' });
+  const { error } = await pat.client.rpc('noticas_ask_to_take_list', { p_list_id: id, p_to: sam.id, p_epoch: epoch, p_payload: other, p_signature: signature });
+  assert.equal(error, null);
+  // His yes names what his device checked, which is not what is stored now: it is kept, and nothing changes hands.
+  assert.equal(await his.shared.accept(offer), 'waiting');
+  assert.deepEqual([row().owner_id, server.tables.noticas_list_handovers.length], [pat.id, 0]);
+  // His device doesn't send it again for a handover it can't check.
+  await his.round();
+  await his.round();
+  assert.equal(row().owner_id, pat.id);
+});
+
+test('the list changes hands only by the yes of the person asked', async t => {
+  const { server, pat, others: [sam, kim], hers, theirs: [his], id, row } = await shared(t);
+  await hers.shared.askToTakeOver(id, sam.id);
+  const { signature, payload } = server.tables.noticas_list_handover_requests[0];
+  const answer = account => account.client.rpc('noticas_answer_list_handover', { p_list_id: id, p_accept: true, p_signature: signature, p_payload: payload }).then(({ error }) => error?.code);
+  assert.deepEqual(await Promise.all([answer(kim), answer(pat)]), ['NS005', 'NS005']);
+  assert.equal(row().owner_id, pat.id);
+  await his.shared.withdrawHandover?.(id).catch(() => {});
+  await hers.shared.withdrawHandover(id);
+  assert.equal(await answer(sam), 'NS005');
+  assert.equal(row().owner_id, pat.id);
 });

@@ -3,7 +3,7 @@
 // the owner they have pinned. The new owner's device then changes the key, so the old owner no longer holds it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ListGrantError, makeListHandover, openListHandover, SharedListError, validateState } from '../src/core.js';
+import { assertWorkspaceLimits, ListGrantError, makeListHandover, openListHandover, SharedListError, transition, validateState } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device } from './shared-lists-devices.mjs';
@@ -143,6 +143,63 @@ test('the new owner’s other device keeps what it had not sent when a list shar
   assert.deepEqual(laptop.notices.map(({ kind, name, kept, unsent }) => [kind, name, kept, unsent]), [['gone', 'Groceries', true, true]]);
   const copies = [...laptop.sync.recoveries(), ...laptop.shared.recoveries()];
   assert.equal(copies.length, 1);
+});
+
+// Fills a device's workspace to within a few bytes of its size limit with deleted notes in its trash, or with
+// `live` notes in a list of its own.
+function fill(target, live = false) {
+  const categoryId = target.board.categories[0].id;
+  const once = transition(transition(transition(target.board, { type: 'list.add', categoryId, name: 'Old', id: 'old' }),
+    { type: 'task.add', categoryId, listId: 'old', id: 'old-0', title: 'old' }), { type: 'task.delete', categoryId, listId: 'old', taskId: 'old-0' });
+  const [template] = once.trash;
+  // `count` deletions of 9,000 characters, and one more of `last`.
+  const notes = (count, last) => [...Array(count + 1).keys()].map(index => ({ ...template.entity, id: `old-${index}`, details: 'x'.repeat(index === count ? last : 9000) }));
+  const filled = (count, last) => live
+    ? { ...once, trash: once.trash.slice(1), categories: once.categories.map(category => ({ ...category, lists: category.lists.map(list => list.id === 'old' ? { ...list, tasks: notes(count, last) } : list) })) }
+    : { ...once, trash: [...once.trash.slice(1), ...notes(count, last).map((entity, index) => ({ ...template, deleted: template.deleted + index, entity }))] };
+  const fits = state => { try { assertWorkspaceLimits(state); return true; } catch { return false; } };
+  let count = 0;
+  while (fits(filled(count + 1, 0))) count++;
+  let [low, high] = [0, 9000];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(filled(count, middle))) low = middle; else high = middle - 1;
+  }
+  const board = filled(count, low);
+  target.board = board;
+  if (!target.shared.save(board)) throw new Error('not saved');
+  return board.trash.length;
+}
+
+test('a new owner whose workspace is full makes room in its trash for the record of the people, and changes the key', async t => {
+  const { others: [sam, kim], hers, theirs: [his, kims], id, row, until } = await shared(t, ['sam', 'kim']);
+  const deletions = fill(his);
+  await his.round();
+  await handOver(hers, his, id, sam.id);
+  await until(his, () => row().epoch === 2);
+  await his.round();
+  assert.equal(row().epoch, 2, 'his device changed the key');
+  assert.deepEqual(pointer(his.sync.workspace, id).shared.members.map(member => member.id), [kim.id]);
+  assert.ok(his.sync.workspace.trash.length < deletions, 'the oldest deletions gave way, as for any change');
+  await kims.round();
+  assert.deepEqual([kims.titles('Groceries'), pointer(kims.sync.workspace, id).shared.epoch], [['milk'], 2]);
+});
+
+test('a new owner whose workspace has no room at all is told once, and the key changes once there is room', async t => {
+  const { others: [sam, kim], hers, theirs: [his], id, row, until } = await shared(t, ['sam', 'kim']);
+  fill(his, true);
+  await his.round();
+  await handOver(hers, his, id, sam.id);
+  await until(his, () => row().epoch === 2);
+  await his.round();
+  assert.equal(row().epoch, 1, 'the key waits for the record of the people');
+  assert.deepEqual(his.notices.map(({ kind, name }) => [kind, name]), [['owned-no-room', 'Groceries']]);
+  // He makes room.
+  his.shared.edit(workspace => ({ ...workspace, categories: workspace.categories.map(category => ({ ...category, lists: category.lists.filter(list => list.id !== 'old') })) }));
+  await until(his, () => row().epoch === 2);
+  assert.equal(row().epoch, 2);
+  assert.deepEqual(pointer(his.sync.workspace, id).shared.members.map(member => member.id), [kim.id]);
+  assert.equal(his.notices.length, 1);
 });
 
 test('a yes that doesn’t fit the person’s limits is refused with the reason, and the list stays its owner’s', async t => {

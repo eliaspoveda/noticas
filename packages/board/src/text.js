@@ -207,6 +207,7 @@ export const copy = {
   deleteAccountDetail: 'Your account and tasks will be permanently deleted.', deleteAccountExport: 'Export a backup first',
   deleteAccountOffline: 'Connect to the internet to delete your account.',
   deleteAccountExpired: 'Sign in again before deleting your account.',
+  deleteAccountPasswordChanged: 'Your password changed in the last 24 hours. To protect your account, it can be deleted a day after its password changes.',
   passwordRejected: 'Incorrect password.',
   deleteAccountFailed: 'Couldn’t confirm account deletion. Check your connection and try again.',
   changePassword: 'Change password', currentPassword: 'Current password',

@@ -16,14 +16,15 @@ export const accountInitial = (name, email) => [...(name || email || '')][0] || 
 const deleteErrors = { expired: t.deleteAccountExpired, failed: t.deleteAccountFailed };
 
 // Signs in again in a separate client, so account changes in Settings need the password and the open
-// session stays untouched. The caller ends the returned client with endLogin.
+// session stays untouched. The caller ends the returned client with endLogin. `credential` is what Auth knows as
+// the account's password, which a password change has to send along as the current one.
 export async function reauthenticate({ createClient, deriveAccountKeys, id, email, password, errors = deleteErrors }) {
   if (!email) return { error: errors.expired };
   const login = createClient();
   try {
     const { credential, wrappingKey } = await deriveAccountKeys(email, password);
     const { data, error } = await login.auth.signInWithPassword({ email, password: credential });
-    if (!error && data?.session && data.user?.id === id) return { client: login, user: data.user, wrappingKey };
+    if (!error && data?.session && data.user?.id === id) return { client: login, user: data.user, wrappingKey, credential };
     await endLogin(login);
     if (error?.status === 429) return { error: t.codeRateLimit };
     if (error?.code === 'invalid_credentials' || (!error && data?.user)) return { error: t.passwordRejected };

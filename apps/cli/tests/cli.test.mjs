@@ -164,6 +164,35 @@ test('a change that cannot be combined with another device’s is dropped whole 
   assert.equal((await second.run(['show', task])).json.title, 'Agreed');
 });
 
+test('a change left waiting that can no longer be combined is dropped by the next command, which says so and keeps a copy', async t => {
+  const cloud = await server();
+  const first = device(t, cloud), second = device(t, cloud);
+  await first.login();
+  await second.login();
+  const list = (await first.run(['show'])).json.categories[0].lists[0].id;
+  const task = (await first.run(['task', 'add', list, 'Original'])).json.id;
+  // The connection drops as the first device uploads, so its change waits on that computer.
+  cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
+  const waiting = await first.run(['task', 'edit', task, '--title', 'The first device’s title']);
+  assert.equal(waiting.code, 0);
+  assert.match(waiting.out + waiting.err, /uploads with the next command/);
+  cloud.offline = false;
+  await second.run(['task', 'edit', task, '--title', 'The second device’s title']);
+  const before = readdirSync(join(first.folder, 'backups'));
+  const shown = await first.run(['show', task]);
+  assert.equal(shown.code, 0);
+  assert.equal(shown.json.title, 'The second device’s title');
+  assert.match(shown.err, /earlier command left waiting on this computer could not be combined .* was not kept\. Run that command again/);
+  const [copy] = readdirSync(join(first.folder, 'backups')).filter(name => !before.includes(name));
+  assert.match(copy, /-not-uploaded\.json$/);
+  assert.ok(shown.err.includes(join(first.folder, 'backups', copy)));
+  assert.match(readFileSync(join(first.folder, 'backups', copy), 'utf8'), /The first device’s title/);
+  // It is said once: nothing is left waiting, and the next command works.
+  assert.equal((await first.run(['show', task])).err, '');
+  assert.equal((await first.run(['task', 'edit', task, '--title', 'Agreed'])).code, 0);
+  assert.equal((await second.run(['show', task])).json.title, 'Agreed');
+});
+
 test('offline, the saved copy can be read but not changed', async t => {
   const cloud = await server();
   const computer = device(t, cloud);

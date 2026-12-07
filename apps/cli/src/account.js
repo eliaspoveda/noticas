@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
-  base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, fromBase64url, isSharedList, normalizeAccountEmail, pendingReminders,
-  reminderSchedule, restoredWorkspace, stampVersion, validateState,
+  base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, followSessionTime, fromBase64url, isSharedList,
+  normalizeAccountEmail, pendingReminders, reminderSchedule, restoredWorkspace, stampVersion, trustSavedSession, validateState,
 } from '../../../packages/core/src/core.js';
 import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
 import { chooseSecretStore, secretStore } from './secrets.js';
@@ -176,7 +176,10 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   const rawKey = await secrets.get('workspace-key');
   if (!rawKey) throw new CommandError(`The workspace key is missing from this computer. ${SIGN_IN}`);
   const key = await crypto.subtle.importKey('raw', fromBase64url(rawKey), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  // The trash counts its days by a time the server has vouched for: the saved session's, then a renewed one's.
+  trustSavedSession(await secrets.get('session'));
   const client = await connect(server, sessionStorage(secrets));
+  followSessionTime(client);
 
   let reachable = true;
   const { data, error } = await client.auth.getSession().catch(error => ({ data: { session: null }, error }));

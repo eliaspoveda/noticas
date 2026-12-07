@@ -1,0 +1,36 @@
+// A device's clock can be set wrong, and what is counted by it reaches every device of the account once it syncs:
+// a clock a month ahead would take every deletion in the trash for older than the trash keeps. So the days are
+// counted by the device's clock only as far as the server has vouched for the time.
+//
+// The server's word is the sign-in token: it is issued at the server's time and says when it ends, an hour later
+// unless the server is set otherwise, so the real time was before that when it was issued. A device that has been
+// away from the server counts up to its last token's end and no further until it is back: its trash keeps things
+// longer, never shorter. A device with no token, as one used without an account, has only its own clock.
+let latest = Infinity;
+
+/** `now`, or the latest time the server has vouched for when the device's clock is past it. */
+export const trustedTime = now => Math.min(now, latest);
+
+/** Learns from a sign-in token how late it can be. Anything that is not a token with an end is ignored. */
+export function trustSessionToken(token) {
+  try {
+    const payload = String(token).split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
+    const { exp } = JSON.parse(atob(payload));
+    if (!Number.isSafeInteger(exp) || exp <= 0) return;
+    latest = latest === Infinity ? exp * 1000 : Math.max(latest, exp * 1000);
+  } catch { /* Not a token. */ }
+}
+
+/** The same from a session as Supabase's client saves it on the device, which it may hold long before it reads it. */
+export function trustSavedSession(saved) {
+  try { trustSessionToken(JSON.parse(saved).access_token); } catch { /* Nothing saved. */ }
+}
+
+/** Keeps learning from the tokens a Supabase client is given, the one it starts with included. */
+export function followSessionTime(client) {
+  try { client?.auth?.onAuthStateChange?.((_event, session) => trustSessionToken(session?.access_token)); }
+  catch { /* The device's clock is used. */ }
+}
+
+/** Forgets what was learned. For tests. */
+export function forgetSessionTime() { latest = Infinity; }

@@ -4,6 +4,7 @@ import { isReminder, nextReminder, reminderValue } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
+import { trustedTime } from './trusted-time.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -334,8 +335,11 @@ export const TRASH_DAYS = 30;
 const TRASH_KEPT_MS = TRASH_DAYS * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
-/** Whether a deletion is older than the trash keeps. Entries saved before deletions had a time stay until pushed out. */
-export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= now - TRASH_KEPT_MS;
+/**
+ * Whether a deletion is older than the trash keeps. Entries saved before deletions had a time stay until pushed out.
+ * A device whose clock is ahead of the time the server last vouched for counts by that time: see trusted-time.js.
+ */
+export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;
 
 export function workspaceCountError(workspace) {
   if (!Array.isArray(workspace?.categories)) return '';

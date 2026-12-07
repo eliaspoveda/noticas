@@ -52,6 +52,8 @@ function mergePins(previous, current, latest) {
   }
   const pins = { ...latest, ...current, epoch: Math.max(current.epoch, latest.epoch) };
   if (current.members || latest.members) pins.members = Object.values(settleEach(byId(previous?.members), byId(current.members), byId(latest.members)));
+  // Whether the list is shared to view only is whichever side changed it, so a note one device took off stays off.
+  if (settle(previous?.viewer, current.viewer, latest.viewer)) pins.viewer = true; else delete pins.viewer;
   return pins;
 }
 // The person's own reminders for a shared list's tasks, by task.

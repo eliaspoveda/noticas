@@ -29,15 +29,16 @@ export const sharedListErrorIsPermanent = error => Boolean(error?.code || error?
  *   accountKeys: (context: any) => Promise<{ publicKey: string, privateKey: CryptoKey }>,
  *   heads: (context: any) => Promise<Map<string, any>>,
  *   raiseFloor: (epoch: number) => void,
+ *   noteRole?: (role: string) => void,
  *   now?: () => number,
  * } & Record<string, any>} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
  * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
  * `heads` gives each list's row without its contents, for one round of checks. `raiseFloor` saves a higher epoch
  * floor on the pointer, and `repin` a new owner with the people the handover names; `pins` answers with it from
- * then on. The rest is passed on to the container.
+ * then on. `noteRole` is told this account's role each time its grant is opened. The rest is passed on to the container.
  */
-export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, now = Date.now, ...options }) {
+export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, noteRole = () => {}, now = Date.now, ...options }) {
   /** The list key in use and the epoch it belongs to. @type {{ epoch: number, key: CryptoKey, role: string } | null} */
   let granted = null;
 
@@ -69,6 +70,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       if (refused) throw refused;
     }
     granted = { epoch, key: opened.key, role: opened.role };
+    noteRole(opened.role);
     return true;
   }
 

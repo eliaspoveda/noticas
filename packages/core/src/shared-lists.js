@@ -1275,18 +1275,21 @@ export function createSharedLists({
    * list its pointer notes as shared to view only. Null when nothing says.
    */
   const roleOf = sharedId => lists.get(sharedId)?.container.role ?? (pointerOf(sync.workspace, sharedId)?.shared.viewer ? 'viewer' : null);
-  // The first list shared with this account to view only whose name or items a board would change.
+  // The first list shared with this account to view only whose name, kind or items a board would change. Its
+  // trash is left out: every change to a board drops the deletions that are past their time from each list's
+  // trash, which is no change of the person's, and a deletion or a restore of theirs changes the items.
+  const changeable = content => ({ name: content.name, kind: content.kind, tasks: content.tasks });
   function changedViewOnly(contents) {
     for (const [sharedId, content] of contents) {
       const entry = lists.get(sharedId);
       if (!entry?.shown || roleOf(sharedId) !== 'viewer') continue;
-      if (!same(stampSharedList(entry.shown, content, now()), entry.shown)) return sharedId;
+      if (!same(changeable(stampSharedList(entry.shown, content, now())), changeable(entry.shown))) return sharedId;
     }
     return null;
   }
   /**
    * Whether a board the app is about to save changes a list that was shared with this account to view only: its
-   * name, its items or what is deleted from it. The server would refuse the save, so the app refuses the change
+   * name, its kind or its items. The server would refuse the save, so the app refuses the change
    * and says why. The person's own reminders on its tasks are theirs and no change to the list. Returns the
    * list as the board has it, or null.
    */
@@ -1354,6 +1357,9 @@ export function createSharedLists({
       if (!entry?.shown || !pointerOf(workspace, sharedId)) continue;
       const stamped = stampSharedList(entry.shown, content, now());
       if (same(stamped, entry.shown)) continue;
+      // All that can differ in a view-only list here is its trash, tidied by age on the board. That is for the
+      // devices of the people who can edit to save: this one's save would be refused.
+      if (roleOf(sharedId) === 'viewer') continue;
       rememberTexts(sharedId, entry.shown, stamped);
       const latest = entry.container.content;
       if (latest === entry.shown) {

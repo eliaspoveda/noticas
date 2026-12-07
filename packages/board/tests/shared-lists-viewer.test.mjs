@@ -106,3 +106,42 @@ test('a list the person can edit is never taken for view only', async t => {
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['Butter', 'milk']);
 });
+
+// Review of S26: every change to the board drops deletions past their 30 days from each shared list's trash too.
+test('a view-only list whose old deletions fall out of the trash doesn’t keep the person from changing their own lists', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const list = await makeSharedList(server, pat, [sam], { tasks: [task('milk'), task('eggs')], role: 'viewer' });
+  const hers = await device(t, server, pat);
+  pin(hers, list);
+  await hers.round();
+  hers.board = hers.shared.board();
+  hers.act({ type: 'task.delete', categoryId: hers.board.categories[0].id, listId: hers.list('Groceries').id, taskId: 'milk' });
+  await hers.round();
+  let clock = Date.now();
+  const his = await device(t, server, sam, { now: () => clock });
+  pin(his, list);
+  await his.round();
+  his.board = his.shared.board();
+  assert.equal(his.board.trash.some(entry => entry.shared === list.id), true, 'her deletion is in the list’s trash');
+  const { transition } = await import('../src/core.js');
+  const category = his.board.categories[0].id;
+  const own = his.board.categories[0].lists.find(each => !each.sharedId);
+  // 31 days on, any change to his board leaves her deletion out of it.
+  clock += 31 * 24 * 60 * 60 * 1000;
+  const change = { type: 'task.add', categoryId: category, listId: own.id, id: 'bank', title: 'Call the bank' };
+  const next = transition(his.board, { now: clock, ...change });
+  assert.equal(next.trash.some(entry => entry.shared === list.id), false);
+  assert.equal(his.shared.viewOnly(next), null, 'his own list is his to change');
+  his.act(change);
+  await his.round();
+  assert.deepEqual(his.titles(own.name), ['Call the bank']);
+  // The list's trash is not his to save either: nothing goes to the server, and the list stays readable.
+  assert.equal(server.calls.some(call => call.caller === sam.id && call.rpc === 'noticas_save_shared_list'), false);
+  assert.equal(his.shared.list(list.id).status.mode, 'synced');
+  assert.deepEqual([his.titles('Groceries'), his.list('Groceries').unavailable], [['eggs'], undefined]);
+  // A change to the list itself is still refused.
+  const edit = transition(his.board, { now: clock, type: 'task.toggle', categoryId: category, listId: his.list('Groceries').id, taskId: 'eggs' });
+  assert.equal(his.shared.viewOnly(edit)?.sharedId, list.id);
+  assert.equal(his.shared.save(edit), false);
+});

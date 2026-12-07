@@ -751,3 +751,30 @@ test('the list changes hands only by the yes of the person asked', async t => {
   assert.equal(await answer(sam), 'NS005');
   assert.equal(row().owner_id, pat.id);
 });
+
+// S18: a handover names everyone who was on the list then, and those waiting for an account.
+test('someone who joins a list after it changed hands can’t read that handover, and the people who were on it still can', async t => {
+  const { server, pat, others: [sam], hers, theirs: [his, kims], id, row, until, time } = await shared(t);
+  await hers.shared.invite(id, 'ana@example.com');
+  await handOver(hers, his, id, sam.id);
+  await until(his, () => row().epoch === 2);
+  await his.round();
+  const handovers = account => account.client.from('noticas_list_handovers').select('from_owner,payload').eq('list_id', id).then(({ data }) => data);
+  // Lee is invited by the new owner, a moment later.
+  time.now += 1000;
+  const lee = await server.account('lee@example.com');
+  const lees = await device(t, server, lee, { now: () => time.now });
+  await his.shared.invite(id, lee.email);
+  const [offer] = await lees.shared.invites();
+  await lees.shared.accept(offer, lees.board.categories[0].id);
+  await lees.round();
+  assert.deepEqual(lees.titles('Groceries'), ['milk'], 'the list is on their board, with the owner it has now pinned');
+  assert.equal(pointer(lees.sync.workspace, id).shared.owner, sam.id);
+  assert.deepEqual(await handovers(lee), [], 'what the old owner signed names people from before their time');
+  // Kim was on the list when it changed hands, and her device follows the handover.
+  const seen = await handovers(kims.account);
+  assert.deepEqual(seen.map(each => each.from_owner), [pat.id]);
+  assert.ok(seen[0].payload.includes('ana@example.com'));
+  await kims.round();
+  assert.equal(pointer(kims.sync.workspace, id).shared.owner, sam.id);
+});

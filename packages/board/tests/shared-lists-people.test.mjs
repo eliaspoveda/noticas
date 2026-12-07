@@ -336,6 +336,26 @@ test('a list taken back stays on the board of the owner’s other device while t
   assert.deepEqual([laptop.notices, laptop.sync.recoveries(), laptop.shared.recoveries()], [[], [], []]);
 });
 
+test('a list that is gone is shown as not available once its owner’s other device has waited a while for the workspace', async t => {
+  let clock = Date.now();
+  const { server, pat, sam, hers, id } = await sharedWithOne(t, { now: () => clock });
+  let open = true;
+  const laptop = await device(t, server, pat, { canApply: () => open, now: () => clock });
+  assert.equal(await hers.shared.remove(id, sam.id), true);
+  await hers.round();
+  open = false;
+  for (let count = 0; count < 3; count++) await laptop.round(1);
+  assert.deepEqual([laptop.list('Groceries')?.sharedId, laptop.list('Groceries')?.unavailable], [id, undefined]);
+  // The workspace still can't be taken in a few minutes later: the list stays, but can no longer be edited.
+  clock += 3 * 60_000;
+  for (let count = 0; count < 3; count++) await laptop.round(1);
+  assert.deepEqual([laptop.list('Groceries')?.sharedId, laptop.list('Groceries')?.unavailable], [id, 'gone']);
+  open = true;
+  clock += 60_000;
+  await laptop.round();
+  assert.deepEqual([laptop.list('Groceries').sharedId, laptop.titles('Groceries')], [undefined, ['milk', 'eggs']]);
+});
+
 test('a device that let go of its pointer when the shared list went still gets the list that was taken back', async t => {
   const { sam, hers, id } = await sharedWithOne(t);
   const before = structuredClone(hers.sync.workspace);

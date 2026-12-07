@@ -406,10 +406,11 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     } catch { return emailErrors.failed; }
   };
 
-  // Signing another device in by QR code, from Settings. Answers the device's code, scanned here or sent back through a
-  // code shown here, with a one-time sign-in token for this account and this device's copy of the workspace key,
-  // sealed so only that device can open them. Returns an error to show, or null.
-  account.approveQrSignIn = async code => {
+  // Signing another device in by QR code, from Settings. Once both devices showed the same digits and the person
+  // here confirmed, answers with a one-time sign-in token for this account and this device's copy of the workspace
+  // key, sealed so only the device those digits came from can open them. `email` is the address the person was shown;
+  // nothing is sent if the account now has another. Returns an error to show, or null.
+  account.approveQrSignIn = async (exchange, email) => {
     if (!navigator.onLine) return t.scanFailed;
     try {
       const key = await trustedDeviceKey(id).catch(() => null);
@@ -422,28 +423,42 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
       });
       if (response?.status === 401) return t.scanSignInAgain;
       if (error || data?.user !== id || typeof data.token !== 'string' || typeof data.email !== 'string') return t.scanFailed;
-      const envelope = await sealQrSignIn(code, { user: id, email: data.email, token: data.token, key });
-      const { data: answered, error: answerError } = await client.rpc('noticas_answer_qr_sign_in', { p_id: code.id, p_envelope: envelope });
+      if (normalizeAccountEmail(data.email) !== normalizeAccountEmail(email)) return t.scanFailed;
+      const envelope = await sealQrSignIn(exchange, { user: id, email: data.email, token: data.token, key });
+      const { data: answered, error: answerError } = await client.rpc('noticas_answer_qr_sign_in', { p_id: exchange.id, p_envelope: envelope });
       if (answerError) return t.scanFailed;
       return answered ? null : t.scanCodeUsed;
     } catch { return t.scanFailed; }
   };
   // Whether the other device has collected the answer yet: true once it has, false while it waits.
-  account.qrSignInCollected = async code => {
-    const { data, error } = await client.rpc('noticas_qr_sign_in_waiting', { p_id: code.id });
+  account.qrSignInCollected = async exchange => {
+    const { data, error } = await client.rpc('noticas_qr_sign_in_waiting', { p_id: exchange.id });
     if (error) throw error;
     return data === false;
   };
-  // A code shown here: the server keeps its ID, so the device that scans it can send its request back.
+  // A code shown here: the server keeps its ID, so the device that scans it can send its key back.
   account.offerQrSignIn = async offerId => {
     const { error } = await client.rpc('noticas_offer_qr_sign_in', { p_id: offerId });
     if (error) throw error;
   };
-  // The sealed request that came back through a code shown here, or null while none has.
-  account.qrSignInRequest = async offerId => {
-    const { data, error } = await client.rpc('noticas_qr_sign_in_request', { p_id: offerId });
+  // A code scanned here: leaves this device's key for it. False when another device scanned the code first.
+  account.startQrSignIn = async (codeId, hello) => {
+    const { data, error } = await client.rpc('noticas_start_qr_sign_in', { p_id: codeId, p_hello: hello });
     if (error) throw error;
-    return typeof data === 'string' && data ? data : null;
+    return data === true;
+  };
+  // Answers the key that came through a code shown here with the key behind the code. False when it no longer can.
+  account.revealQrSignIn = async (offerId, reveal) => {
+    const { data, error } = await client.rpc('noticas_reveal_qr_sign_in', { p_id: offerId, p_reveal: reveal });
+    if (error) throw error;
+    return data === true;
+  };
+  // The sealed keys the two devices left for a code so far.
+  account.qrSignInMessages = async codeId => {
+    const { data, error } = await client.rpc('noticas_qr_sign_in_messages', { p_id: codeId });
+    if (error) throw error;
+    const text = value => (typeof value === 'string' && value ? value : null);
+    return { request: text(data?.request), reveal: text(data?.reveal) };
   };
 
   try {

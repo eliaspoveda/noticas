@@ -3906,6 +3906,10 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .qr-preview { display:block; width:100%; max-height:min(42dvh,320px); margin:var(--space-3) 0; border-radius:12px; background:var(--surface); object-fit:cover }
 .qr-preview[hidden] { display:none }
 .qr-scan-warning { margin-top:var(--space-3); font-size:var(--text-sm) }
+.qr-check-code { margin:var(--space-4) 0; font-size:2rem; font-weight:700; letter-spacing:.08em; text-align:center; font-variant-numeric:tabular-nums }
+.qr-check-code[hidden], .qr-sign-in-code[hidden], .qr-sign-in .signin-auth-actions [data-qr-switch][hidden] { display:none }
+.qr-account-actions { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-3); margin-top:var(--space-4) }
+.qr-account-actions[hidden] { display:none }
 .qr-confirm-title { margin:0 0 var(--space-2); font-size:var(--text-lg); font-weight:700 }
 .compact-dialog-body>.dialog-actions { margin-top:var(--space-5) }
 .qr-switch { min-height:44px; margin-top:var(--space-2); color:var(--accent-text); font-weight:600 }

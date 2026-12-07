@@ -170,8 +170,10 @@ export function sharedListsServer({ now = Date.now } = {}) {
         tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.list_id === p_list_id && row.email === address));
         tables.noticas_list_invites.push({ list_id: p_list_id, email: address, role: p_role, invited_by: caller, accepted_by: null, expires_at: now() + 30 * DAY });
       }
-      const found = [...users.values()].find(user => user.email === address && user.publicKey);
-      return found ? [{ user_id: found.id, public_key: found.publicKey }] : [];
+      // The invite_accepted_account migration: someone who said yes to the invite is named, whatever their address is now.
+      const accepted = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.email === address && row.expires_at > now())?.accepted_by;
+      const found = accepted ? users.get(accepted) : [...users.values()].find(user => user.email === address && user.publicKey);
+      return found?.publicKey ? [{ user_id: found.id, public_key: found.publicKey }] : [];
     },
     noticas_add_list_member(caller, { p_list_id, p_user_id, p_epoch, p_role, p_wrapped_key, p_signature }) {
       const saved = list(p_list_id);

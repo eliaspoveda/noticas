@@ -81,6 +81,27 @@ test('someone who signs up with the invited address and says yes gets the list o
   assert.deepEqual(hers.titles('Groceries'), ['bread', 'milk']);
 });
 
+test('someone who says yes and then changes their address still gets the list', async t => {
+  let clock = Date.now();
+  const { server, hers } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  const [offer] = await his.shared.invites();
+  assert.equal(await his.shared.accept(offer, his.board.categories[0].id), null);
+  // Before her device looks, he changes the address on his account.
+  server.users.get(sam.id).email = 'sam@elsewhere.example';
+  clock += 61_000;
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.pending]), [[sam.id, undefined]]);
+  assert.deepEqual(server.tables.noticas_list_invites, []);
+  clock += 61_000;
+  await his.round();
+  await his.shared.invites(his.board.categories[0].id);
+  await his.round();
+  assert.deepEqual(his.titles('Groceries'), ['milk']);
+});
+
 test('when the owner’s device makes the grant before the new person answers, they are offered the list by name', async t => {
   let clock = Date.now();
   const { server, hers, id } = await invited(t, { now: () => clock });

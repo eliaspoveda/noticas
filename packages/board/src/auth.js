@@ -4,7 +4,8 @@ import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
-  accountName, deriveAccountKeys, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, sealQrSignIn, trustedDeviceKey, workspaceStorageKey,
+  accountName, deriveAccountKeys, followSessionTime, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, sealQrSignIn, trustedDeviceKey,
+  trustSavedSession, workspaceStorageKey,
 } from './core.js';
 import {
   accountNameOf, accountNameUpdate, changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
@@ -202,6 +203,9 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
   Object.assign(account, {
     id, email, name, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
   });
+  // The trash counts its days by a time the server has vouched for: the saved session's, then each renewed one's.
+  try { trustSavedSession(localStorage.getItem(sessionKey(id))); } catch { /* The client's own reading follows. */ }
+  followSessionTime(client);
   let verified = false;
   let verification;
   let deleting = false;

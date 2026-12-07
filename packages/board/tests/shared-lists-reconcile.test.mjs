@@ -89,7 +89,10 @@ test('a list whose pointer the owner’s workspace lost comes back to the board 
   assert.deepEqual(await hers.shared.invites(), []);
   await hers.round();
   assert.deepEqual(hers.titles('Groceries'), ['milk']);
-  assert.deepEqual(hers.notices.map(notice => [notice.kind, notice.name]), [['restored', 'Groceries']]);
+  // The notice names the invites that were cancelled, so she can send them again.
+  assert.deepEqual(hers.notices.map(notice => [notice.kind, notice.name, notice.cancelled]), [['restored', 'Groceries', ['lee@example.com']]]);
+  const { phrases } = await import('../src/text.js');
+  assert.match(phrases.sharedRestored('Groceries', ['lee@example.com']), /lee@example\.com/);
   const restored = pointer(hers.sync.workspace, id);
   assert.deepEqual([restored.shared.owner, restored.shared.signingKey, restored.shared.epoch], [pat.id, pat.keys.signingPublicKey, row().epoch]);
   assert.deepEqual(record(), ['kim@example.com', 'sam@example.com']);

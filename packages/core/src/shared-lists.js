@@ -2491,14 +2491,16 @@ export function createSharedLists({
     if (!edit(workspace => holderOf(workspace, sharedId) ? workspace
       : { ...workspace, categories: workspace.categories.map(each => each.id === category.id ? { ...each, lists: [...each.lists, pointer] } : each) })) return;
     if (!pointerOf(sync.workspace, sharedId)) return;
+    // The invites that were waiting are cancelled, and named in the notice, so the owner can send them again.
     const waiting = await ask(client.from('noticas_list_invites').select('email').eq('list_id', sharedId)).catch(() => []);
+    const cancelled = [];
     for (const invite of waiting ?? []) {
-      await client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: invite.email }).then(() => {}, () => {});
+      if (await ask(client.rpc('noticas_cancel_list_invite', { p_list_id: sharedId, p_email: invite.email })).then(() => true, () => false)) cancelled.push(invite.email);
     }
     track(sync.workspace);
     sync.wake();
     tell();
-    say({ kind: 'restored', sharedId, name: content.name });
+    say({ kind: 'restored', sharedId, name: content.name, cancelled });
   }
 
   // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.

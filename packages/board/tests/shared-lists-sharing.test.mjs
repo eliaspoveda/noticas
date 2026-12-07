@@ -252,6 +252,21 @@ test('the owner deletes a list for everyone: it leaves both boards, and the othe
   assert.deepEqual(his.notices.map(notice => [notice.kind, notice.kept, notice.reason]), [['gone', false, 'list_deleted']]);
 });
 
+test('a list deleted for everyone from a device that is behind keeps what the others wrote in the owner’s Recently deleted', async t => {
+  const { hers, his } = await people(t);
+  const id = await hers.shared.share('groceries');
+  await hers.shared.invite(id, 'sam@example.com');
+  await his.shared.accept((await his.shared.invites())[0], his.board.categories[0].id);
+  await his.round();
+  // Sam adds a task that her device has not fetched yet, and her device holds one it has not sent.
+  his.act({ type: 'task.add', categoryId: his.board.categories[0].id, listId: his.list('Groceries').id, id: 'bread', title: 'Bread' });
+  await his.round();
+  hers.act({ type: 'task.add', categoryId: hers.board.categories[0].id, listId: hers.list('Groceries').id, id: 'jam', title: 'Jam' });
+  assert.equal(await hers.shared.deleteForEveryone(id), true);
+  const [entry] = hers.sync.workspace.trash.filter(each => each.kind === 'list');
+  assert.deepEqual(entry.entity.tasks.map(item => item.title).sort(), ['Bread', 'Jam', 'eggs', 'milk']);
+});
+
 const noted = (target, id = 'groceries') => target.sync.workspace.categories.flatMap(category => category.lists).find(list => list.id === id);
 // What a device does with a shared list's folder, in the order it did it among the requests to the server.
 function folders(server) {
@@ -532,9 +547,9 @@ test('a shared list this device can’t read is deleted for everyone with nothin
   server.failure = call => call.table === 'noticas_shared_lists' && call.kind === 'select' ? { message: 'Failed to fetch' } : null;
   const laptop = await device(t, server, pat);
   assert.equal(laptop.list('Groceries').unavailable !== undefined, true);
-  server.failure = null;
-  laptop.shared.list(id);
+  // It still can't read it when the list is deleted.
   assert.equal(await laptop.shared.deleteForEveryone(id), false);
+  server.failure = null;
   assert.deepEqual([server.tables.noticas_shared_lists, laptop.sync.workspace.trash ?? []], [[], []]);
 });
 

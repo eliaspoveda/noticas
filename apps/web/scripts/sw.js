@@ -120,11 +120,47 @@ self.addEventListener('message', event => {
   if (event.data === 'release') event.ports[0]?.postMessage(VERSION);
 });
 
+// Done and Later on a reminder's notification. The press waits in the cache for Noticas, which applies it to the task
+// the next time a tab is open, and a tab that is open now is told at once. Each applies only to the reminder its
+// notification showed (applyReminderActions in the board). Later moves the reminder to a new time, which reaches the
+// server, and with it the next push, only from an open tab: without one, Noticas opens so the reminder comes back.
+const reminderActionsCacheName = 'noticas-reminder-actions';
+const reminderActions = new URL('reminder-actions/', scope).href;
+const DEFAULT_REMINDER_TIME = '09:00';
+// Later today is three hours on, on the hour, while that is no later than 9 pm; after that Later is tomorrow at the
+// default time, as on Android (Reminders.later).
+function laterReminderTime(now) {
+  const hour = now.getHours() + 3;
+  const pad = number => String(number).padStart(2, '0');
+  const day = hour <= 21 ? now : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return {
+    laterDate: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`,
+    laterTime: hour <= 21 ? `${pad(hour)}:00` : DEFAULT_REMINDER_TIME,
+  };
+}
+const laterLabel = now => (now.getHours() + 3 <= 21 ? 'Later today' : 'Tomorrow');
+
+async function queueReminderAction(type, task, date, time) {
+  const now = new Date();
+  const action = { key: crypto.randomUUID(), type, task, date, time, at: now.getTime(), ...(type === 'later' ? laterReminderTime(now) : {}) };
+  const cache = await caches.open(reminderActionsCacheName);
+  await cache.put(reminderActions + action.key, new Response(JSON.stringify(action)));
+  const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    .filter(client => client.url.startsWith(scope.href));
+  windows.forEach(client => client.postMessage({ type: 'noticas-reminder-actions' }));
+  if (!windows.length && type === 'later') await self.clients.openWindow(scope.href);
+}
+
 // Notifications open Noticas, reusing an open tab when there is one, and a reminder shows its task there.
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const taskId = event.notification.data?.taskId;
+  const data = event.notification.data;
+  const taskId = data?.taskId;
   const task = typeof taskId === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(taskId) ? taskId : null;
+  if (task && ['done', 'later'].includes(event.action) && typeof data.date === 'string' && typeof data.time === 'string') {
+    event.waitUntil(queueReminderAction(event.action, task, data.date, data.time));
+    return;
+  }
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
     const open = windows.find(client => client.url.startsWith(scope.href));
     if (!open) return self.clients.openWindow(task ? `${scope.href}#task=${task}` : scope.href);
@@ -204,7 +240,8 @@ async function showPushedReminder(data) {
   if (reminder && typeof reminder.title === 'string') {
     return self.registration.showNotification(reminder.title, {
       body: String(reminder.body ?? ''), tag: `${reminder.task}@${reminder.date}T${reminder.time}`,
-      icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task },
+      icon, badge: icon, timestamp: message.due, data: { taskId: reminder.task, date: reminder.date, time: reminder.time },
+      actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: laterLabel(new Date()) }],
     });
   }
   // This browser no longer has the account's key, for example after signing out, so it stops

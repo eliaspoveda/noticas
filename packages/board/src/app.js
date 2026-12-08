@@ -65,7 +65,7 @@ import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, setReminderPickerHaptics, showReminderPicker } from './reminder-picker.js';
 import { isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
-import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, updateReminderAlerts } from './reminder-alerts.js';
+import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, takeReminderActions, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary, recoveryImages } from './image-library.js';
 import {
@@ -6160,7 +6160,7 @@ function receiveNotifiedTask() {
   window.history.replaceState(window.history.state, '', url);
   showNotifiedTask(id);
 }
-// Done and Later pressed on reminders' notifications on Android, possibly while Noticas was closed. Each applies only to
+// Done and Later pressed on reminders' notifications, on Android or in a browser, possibly while Noticas was closed. Each applies only to
 // the reminder its notification showed: a task since completed, deleted or given another reminder, here or on another
 // device, is left as it is. Returns the keys of those dealt with; the rest wait while an edit can't be closed.
 function applyReminderActions(actions) {
@@ -6190,8 +6190,12 @@ if (android) {
 else {
   receiveNotifiedTask();
   window.addEventListener('hashchange', receiveNotifiedTask);
+  const takeNotifiedActions = () => takeReminderActions(applyReminderActions);
+  takeNotifiedActions();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) takeNotifiedActions(); });
   globalThis.navigator?.serviceWorker?.addEventListener('message', ({ data }) => {
     if (data?.type === 'noticas-open-task' && typeof data.taskId === 'string') showNotifiedTask(data.taskId);
+    if (data?.type === 'noticas-reminder-actions') takeNotifiedActions();
   });
 }
 updateReminderAlerts(state);

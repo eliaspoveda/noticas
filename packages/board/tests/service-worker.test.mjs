@@ -36,6 +36,7 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
   const added = [];
   const shown = [];
   const opened = [];
+  const queued = [];
   const subscription = { unsubscribed: false, async unsubscribe() { this.unsubscribed = true; } };
   const self = {
     registration: {
@@ -53,7 +54,10 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
       return stored[url] ? new Response(stored[url]) : undefined;
     },
     keys: async () => [], has: async () => false,
-    open: async () => ({ addAll: async requests => { added.push(...requests); } }),
+    open: async () => ({
+      addAll: async requests => { added.push(...requests); },
+      put: async (url, response) => { queued.push([url, await response.json()]); },
+    }),
   };
   const fetch = async (request) => { fetches.push(request.url ?? request); return network(request); };
   new Function('self', 'caches', 'fetch', 'VERSION', 'SHELL', 'SHARE_ERRORS', 'indexedDB', source)(
@@ -83,12 +87,12 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     return { shown: shown.splice(0), unsubscribed: subscription.unsubscribed };
   }
   // Clicks a notification carrying `data`, as the browser does.
-  async function click(data) {
+  async function click(data, action = '') {
     let done;
-    listeners.notificationclick({ notification: { data, close() {} }, waitUntil: promise => { done = promise; } });
+    listeners.notificationclick({ action, notification: { data, close() {} }, waitUntil: promise => { done = promise; } });
     await done;
   }
-  return { open, text, install, message, push, click, opened, fetches, shell: `https://noticas.test/releases/${version}/` };
+  return { open, text, install, message, push, click, opened, queued, fetches, shell: `https://noticas.test/releases/${version}/` };
 }
 
 test('opening Noticas shows the stored release without waiting for the network', async () => {
@@ -198,4 +202,27 @@ test('a clicked reminder shows its task in the open Noticas window, or opens Not
   await closed.click({ taskId: 'task-1' });
   await closed.click({});
   assert.deepEqual(closed.opened, ['https://noticas.test/#task=task-1', 'https://noticas.test/']);
+});
+
+test('Done and Later on a reminder wait for Noticas, which an open window is told about and Later opens otherwise', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 8, 17, 20).getTime() });
+  const told = [];
+  const open = { url: 'https://noticas.test/', focus: () => assert.fail('the window was focused'), postMessage: data => told.push(data) };
+  const withWindow = await loadWorker({ windows: [open] });
+  await withWindow.click({ taskId: 'task-1', date: '2026-12-08', time: '17:00' }, 'done');
+  await withWindow.click({ taskId: 'task-2', date: '2026-12-08', time: '' }, 'later');
+  assert.deepEqual(told, [{ type: 'noticas-reminder-actions' }, { type: 'noticas-reminder-actions' }]);
+  assert.deepEqual(withWindow.opened, []);
+  const [[doneUrl, done], [, later]] = withWindow.queued;
+  assert.equal(doneUrl, `https://noticas.test/reminder-actions/${done.key}`);
+  assert.deepEqual({ ...done, key: 'k' }, { key: 'k', type: 'done', task: 'task-1', date: '2026-12-08', time: '17:00', at: Date.now() });
+  assert.deepEqual([later.type, later.task, later.time, later.laterDate, later.laterTime], ['later', 'task-2', '', '2026-12-08', '20:00']);
+
+  t.mock.timers.setTime(new Date(2026, 11, 8, 19, 5).getTime());
+  const closed = await loadWorker({ windows: [] });
+  await closed.click({ taskId: 'task-1', date: '2026-12-08', time: '19:00' }, 'done');
+  assert.deepEqual(closed.opened, []);
+  await closed.click({ taskId: 'task-1', date: '2026-12-08', time: '19:00' }, 'later');
+  assert.deepEqual(closed.opened, ['https://noticas.test/']);
+  assert.deepEqual([closed.queued[1][1].laterDate, closed.queued[1][1].laterTime], ['2026-12-09', '09:00']);
 });

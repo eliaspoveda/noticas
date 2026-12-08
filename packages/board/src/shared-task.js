@@ -1,4 +1,5 @@
 import { TITLE_LIMIT } from './core.js';
+import { linkLabel } from './text.js';
 
 const LINK = /https?:\/\/[^\s<>"]+/gi;
 const DETAILS_LIMIT = 10000;
@@ -19,9 +20,12 @@ export function sharedTask(text) {
     .replace(/[ \t]*(?:[-–—|:•][ \t]*)?\0[ \t]*/g, ' ')
     .split(/\r?\n/).map(line => line.trim()).join('\n').trim();
   if (!words) {
-    // A lone link also fills the title, so the task can be saved in one tap.
-    const title = links[0]?.length <= TITLE_LIMIT ? links[0] : '';
-    return { title, details: links.filter(link => link !== title).join('\n').slice(0, DETAILS_LIMIT) };
+    // A lone link goes on the details line, as any link does, and names the task by its site and path, so the task
+    // can be saved in one tap. Noticas doesn't fetch the page for its name: that would tell the site, and opening some
+    // links, like a sign-in link, uses them up. Browsers share the page's name with its link, which is the case above.
+    let title = '';
+    try { title = links[0] ? linkLabel(new URL(links[0])) : ''; } catch { /* not an address after all */ }
+    return { title, details: links.join('\n').slice(0, DETAILS_LIMIT) };
   }
   const [first, ...rest] = words.split('\n');
   // A title too long for its field keeps the full text in the details.

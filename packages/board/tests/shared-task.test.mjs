@@ -20,5 +20,9 @@ test('shared links go on the details line and their text becomes the title', () 
   assert.deepEqual(sharedTask('Tea https://en.wikipedia.org/wiki/Tea_(drink)'), {
     title: 'Tea', details: 'https://en.wikipedia.org/wiki/Tea_(drink)',
   });
-  assert.deepEqual(sharedTask('https://example.org/article'), { title: 'https://example.org/article', details: '' });
+  assert.deepEqual(sharedTask('https://example.org/article'), { title: 'example.org/article', details: 'https://example.org/article' });
+  assert.deepEqual(sharedTask('https://www.example.org/'), { title: 'example.org', details: 'https://www.example.org/' });
+  assert.deepEqual(sharedTask('https://example.org/a https://example.org/b'), {
+    title: 'example.org/a', details: 'https://example.org/a\nhttps://example.org/b',
+  });
 });

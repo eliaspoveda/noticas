@@ -1,5 +1,5 @@
 import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
-import { copy as t, escapeHTML as e, phrases as p } from './text.js';
+import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
 import { growInSubtaskRow } from './board-motion.js';
@@ -9,7 +9,7 @@ import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
-  button, compactDialogHTML, iconButton, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
+  button, compactDialogHTML, iconButton, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 
@@ -23,6 +23,8 @@ export function showTaskScreen({
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
+  // The picker names the list's category too, as the list may be in another category than the board behind.
+  const placeOf = ({ id, name }) => placeHTML(groups?.find(group => group.lists.some(item => item.id === id))?.name, name);
   // Subtasks stay in their parent's list and can't have subtasks of their own.
   const parent = isDraft ? null : list.tasks.find(item => item.id === task.parentId);
   let subtaskParentId = parent ? undefined : parentForNewSubtasks(task, list.tasks)?.id;
@@ -49,7 +51,8 @@ export function showTaskScreen({
   // A saved task's page has its list beside Back, saving a row above the title; a new task's sheet has no header, so
   // its list sits above the title, across from the button that adds an image. A subtask's page links to its parent there instead, as its title may be long.
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
-    'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"');
+    'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
+    .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
   dialog.innerHTML = `
     <div class="task-screen-surface">
       <div class="task-screen-panel">
@@ -70,6 +73,7 @@ export function showTaskScreen({
           ${noteDraft ? '' : icon('notes')}
           <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${noteDraft ? ' autofocus' : ''}></textarea>
         </label>
+        ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
         ${reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
@@ -134,6 +138,16 @@ export function showTaskScreen({
   let closing = false;
   const events = new AbortController();
   const { signal } = events;
+  // A saved task's links, which its text can't open while it is being edited, show as buttons under it.
+  const links = dialog.querySelector('.item-links');
+  const showLinks = () => {
+    if (!links) return;
+    links.innerHTML = linkButtonsHTML(title.value, details.value);
+    links.hidden = !links.childElementCount;
+  };
+  showLinks();
+  title.addEventListener('input', showLinks, { signal });
+  details.addEventListener('input', showLinks, { signal });
   // A saved task's images are stored as they change; a new one's wait to be saved with it.
   const imageField = attachImageField({
     field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.task-screen-panel .image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
@@ -574,7 +588,7 @@ export function showTaskScreen({
         edited = true;
       }
       list = destination;
-      trigger.querySelector('span').textContent = list.name;
+      trigger.querySelector('span').innerHTML = placeOf(list);
     }
     picker.close();
   }, { signal });

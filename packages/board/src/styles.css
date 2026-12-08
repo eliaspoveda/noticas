@@ -2061,6 +2061,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   padding:0; font-weight:600; text-align:start; overflow-wrap:anywhere
 }
 .task-screen-list svg { width:16px; height:16px }
+/* An item's category, before its list, steps back so the list reads first. */
+.place-category { color:var(--muted); font-weight:400 }
+.place-separator { margin-inline:.4em; color:var(--muted); font-weight:400 }
 .task-screen-parent { flex-direction:row }
 #task-screen textarea {
   display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
@@ -2081,6 +2084,17 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 /* A new note has no circle or icons, so its title and description share one column. */
 .task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
 .task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
+/* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */
+.item-links:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 var(--space-4); margin:var(--space-1) 0 0; padding:0; list-style:none }
+.task-screen-panel>.item-links { margin-inline-start:var(--task-screen-indent) }
+.item-link {
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; max-width:100%;
+  color:var(--accent-text); font-weight:600; text-decoration:none; overflow-wrap:anywhere
+}
+.item-link>svg { flex:none; width:18px; height:18px; stroke-width:2 }
+.mouse-hover .item-link:hover { text-decoration:underline; text-underline-offset:3px }
+.item-link:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+@media(forced-colors:active) { .item-link { color:LinkText } }
 #task-screen textarea[name="details"] {
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
   min-height:44px; padding-block:var(--space-2) var(--space-3); color:var(--ink); font-size:var(--text-lg); line-height:24px
@@ -3476,6 +3490,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   position:relative; z-index:1; pointer-events:none
 }
 .note-text-lines a { pointer-events:auto }
+/* On phones a tap on a card's link opens the task or note, as a tap anywhere else on it does: links are easy to hit
+   by mistake there, and a card that is mostly an address would be hard to open. Its page has the link as a button. */
+@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
+  :is(.task-title-text,.note-text-lines) a { pointer-events:none }
+}
 /* A task's description is a note on the task, not the task itself, so its card shows only its first three lines. */
 .task:not(.note) p.task-field>.note-text-lines { --note-text-lines:3 }
 /* Blank lines show as this gap, not as lines of their own that would use up the lines a note shows. */

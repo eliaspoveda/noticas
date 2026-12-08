@@ -1,16 +1,16 @@
 // The note editor: a full page on phones and a dialog on wider screens. The text is the note and the title is
 // optional. There is no Save button: the note is saved when the editor closes, and an empty one is discarded.
-import { copy as t, escapeHTML as e } from './text.js';
+import { copy as t, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { iconButton, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { TITLE_LIMIT } from './core.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
 
 /**
  * @param {{
- *   dialog: HTMLDialogElement, listName: string, note: { title: string, details: string, images?: any[] }, isNew: boolean,
+ *   dialog: HTMLDialogElement, categoryName?: string, listName: string, note: { title: string, details: string, images?: any[] }, isNew: boolean,
  *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
  *   saveImages: (images: any[]) => boolean, library: any,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
@@ -22,12 +22,12 @@ import { moveCardPage, onScreen } from './card-page-motion.js';
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
  * out of and shrinks back into. `place` fits the page to the screen once it shows.
  */
-export function showNoteScreen({ dialog, listName, note, isNew, focusText, save, saveImages, library, onClose, card, place }) {
+export function showNoteScreen({ dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, onClose, card, place }) {
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
         <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
-        <span class="note-screen-list">${e(listName)}</span>
+        <span class="note-screen-list">${placeHTML(categoryName, listName)}</span>
         ${imageAddHTML}
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
@@ -35,6 +35,7 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
         ${imageTilesHTML}${imageErrorHTML}
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
+        <ul class="item-links" aria-label="${t.links}" hidden></ul>
       </div>
       ${workspaceLimitHTML}
     </div>`;
@@ -125,6 +126,14 @@ export function showNoteScreen({ dialog, listName, note, isNew, focusText, save,
   body.addEventListener('click', event => {
     if (event.target === body) details.focus({ preventScroll: true });
   }, { signal });
+  // The note's links, which its text can't open while it is being edited, show as buttons under it.
+  const links = /** @type {HTMLElement} */ (dialog.querySelector('.item-links'));
+  const showLinks = () => {
+    links.innerHTML = linkButtonsHTML(title.value, details.value);
+    links.hidden = !links.childElementCount;
+  };
+  showLinks();
+  for (const field of [title, details]) field.addEventListener('input', showLinks, { signal });
   if (!autoSize) {
     for (const field of [title, details]) {
       field.addEventListener('input', () => resizeTaskInput(field), { signal });

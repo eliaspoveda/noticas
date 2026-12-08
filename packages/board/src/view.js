@@ -17,6 +17,11 @@ export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
 
+// Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
+export const placeHTML = (category, list) => (category
+  ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
+  : e(list));
+
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);

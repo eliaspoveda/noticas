@@ -848,14 +848,21 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
   margin-inline-end:0; opacity:1; transition:none
 }
-#task-search-screen .task-search .search-field { clip-path:none; translate:none; transition:none }
-#task-search-screen .task-search .search-panel:not([hidden]) { animation:none }
+#task-search-screen .task-search .search-field { clip-path:inset(0); translate:none }
+/* On phones too the field opens out of the search button at the top of the screen, as the page fades in, and recent
+   searches follow once it has. Closing folds it back toward the button while the page fades away. */
 @media(prefers-reduced-motion:no-preference) {
-  #task-search-screen { transition:opacity var(--duration-medium) var(--ease) }
-  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) ease-in }
+  #task-search-screen { transition:opacity var(--duration-fast) var(--ease) }
   @starting-style {
     #task-search-screen[open] { opacity:0 }
+    #task-search-screen[open] .task-search:not([inert]) .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
   }
+  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) 50ms cubic-bezier(.4,0,1,1) }
+  #task-search-screen.search-closing .search-field {
+    clip-path:inset(0 0 0 100%); translate:8px 0;
+    transition:clip-path var(--duration-fast) cubic-bezier(.4,0,1,1),translate var(--duration-fast) cubic-bezier(.4,0,1,1)
+  }
+  #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) cubic-bezier(.4,0,1,1) }
 }
 :root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)

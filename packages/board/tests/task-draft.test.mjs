@@ -277,6 +277,34 @@ test('saving a draft with only details asks for a title and preserves the detail
   } finally { f.cleanup(); }
 });
 
+test('Control+Enter or Command+Enter saves from a task\'s description, where Enter starts a new line', async () => {
+  const f = await fixture();
+  try {
+    const draft = f.add();
+    const details = f.list.firstElementChild.querySelector('[name="details"]');
+    draft.value = 'New task';
+    f.blur(draft, details);
+    details.value = 'First line\nSecond line';
+    f.key(details, 'Enter', { ctrlKey: true });
+    assert.equal(f.writes(), 1);
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'First line\nSecond line');
+  } finally { f.cleanup(); }
+  const g = await fixture();
+  try {
+    const draft = g.add();
+    draft.value = 'Saved task';
+    g.blur(draft);
+    const card = g.list.firstElementChild;
+    const title = g.editTitle(card);
+    const editDetails = card.details.querySelector('textarea');
+    g.blur(title, editDetails);
+    editDetails.value = 'Changed';
+    g.key(editDetails, 'Enter', { metaKey: true });
+    assert.equal(g.writes(), 2);
+    assert.equal(g.saved().categories[0].lists[0].tasks[0].details, 'Changed');
+  } finally { g.cleanup(); }
+});
+
 test('Escape saves a new task like clicking away', async () => {
   const f = await fixture();
   try {

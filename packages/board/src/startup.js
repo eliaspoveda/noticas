@@ -7,7 +7,9 @@ try {
   const { initializeTheme } = await import('./theme.js');
   initializeTheme();
   (await import('./list-width.js')).applyListWidth();
-  (await import('./sidebar.js')).applySidebar();
+  const sidebar = await import('./sidebar.js');
+  sidebar.applySidebar();
+  sidebar.applySidebarWidth();
   if (authenticated) await import('./auth.js');
   else await import('./app.js');
 } catch (error) {

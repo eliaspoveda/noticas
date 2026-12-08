@@ -30,6 +30,7 @@ import { attachBoardNavigation, attachListNavigation } from './list-navigation.j
 import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
+import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
@@ -1879,8 +1880,7 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
   }, settle);
 }
 
-// The sidebar's toggle says what it will do, and collapsed category tabs, showing only their icons, name themselves
-// in a tooltip.
+// Collapsed category tabs, showing only their icons, name themselves in a tooltip.
 /** Puts the sidebar's categories back where they were scrolled, or on first load brings the selected one into view. */
 function revealCategoryTab(tabs, scrollTop) {
   if (tabs.scrollHeight <= tabs.clientHeight) return;
@@ -1898,15 +1898,7 @@ function revealCategoryTab(tabs, scrollTop) {
 
 function syncSidebar() {
   const collapsed = sidebarCollapsed();
-  const toggle = document.querySelector('[data-action="sidebar.toggle"]');
-  if (toggle) {
-    const label = collapsed ? t.expandSidebar : t.collapseSidebar;
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.setAttribute('aria-label', label);
-    // The name and tooltip say what a click will do. The short name beside the icon shows only while the sidebar is
-    // open, so it stays Collapse: changed, it would flash Expand as the sidebar narrows, where nobody can use it.
-    toggle.dataset.tooltip = label;
-  }
+  syncSidebarResize();
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
@@ -4874,23 +4866,26 @@ document.addEventListener('contextmenu', event => {
   if (menu?.trigger === found.trigger) closeMenu(false, { animate: false });
   showMenu(found.kind, found.id, found.trigger, { x: event.clientX, y: event.clientY });
 });
-// Double-clicking the desktop sidebar's empty space collapses or expands it, as its toggle does; its controls keep
-// their own double-clicks.
+// Double-clicking the desktop sidebar's empty space collapses or expands it, as dragging its edge does; its controls
+// keep their own double-clicks.
 document.addEventListener('dblclick', event => {
   const sidebar = event.target.closest('.topbar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
-  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search')) return;
+  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
   window.getSelection()?.removeAllRanges();
   toggleSidebar();
 });
 // The sidebar's width slides over --duration-medium; its sound slides with it, falling as it closes and rising as
-// it opens.
-function toggleSidebar() {
-  const collapsing = !sidebarCollapsed();
+// it opens. A double-click on its empty space and its edge, dragged or moved with the keys, collapse and open it.
+function collapseSidebar(collapsing) {
   setSidebarCollapsed(collapsing);
   syncSidebar();
   playSound(collapsing ? 'sidebarCollapse' : 'sidebarExpand');
 }
+function toggleSidebar() {
+  collapseSidebar(!sidebarCollapsed());
+}
+attachSidebarResize({ onCollapse: collapseSidebar });
 // A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds.
 document.addEventListener('change', event => {
   if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');
@@ -4934,7 +4929,6 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
-    case 'sidebar.toggle': toggleSidebar(); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':

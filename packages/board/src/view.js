@@ -5,6 +5,7 @@ import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from 
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
+import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
@@ -86,7 +87,8 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       </span></button>
     </div>
     <div class="category-actions">
-      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
+      <p class="sidebar-brand" aria-hidden="true"><img src="./favicon.svg#brand" alt="" width="20" height="20" draggable="false"><span>Noticas</span></p>
+      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -106,11 +108,10 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name">${t.newCategory}</span></span></button>
+          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newShort}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
-    ${button('sidebar.toggle', t.collapse, 'sidebar', 'icon-button', `aria-label="${t.collapseSidebar}" data-tooltip="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"`)}
     ${settingsButtonHTML(dialogAttrs)}
   </div>`;
 }
@@ -448,7 +449,9 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
 
 export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
-    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
+    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}
+      <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
+        aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div></header>
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;

@@ -1462,6 +1462,16 @@ body.category-manager-open #desktop-category-manage,
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
 .completed-task-list { padding-block:var(--space-2) }
+/* An open Completed section shows its first tasks; this row below them brings the next ones. */
+.completed-more {
+  --completed-more-height:40px;
+  /* Its text lines up with the task titles above it: past the checkbox column (20px) and its gap (19px). */
+  display:block; width:100%; height:var(--completed-more-height); padding:0 calc(var(--list-inset) + 1px);
+  padding-inline-start:calc(var(--list-inset) + 40px);
+  border-radius:0; color:var(--muted); font-size:var(--text-md); text-align:start
+}
+.completed-more[hidden] { display:none }
+.completed-more:focus-visible { outline-offset:-2px }
 @media(prefers-reduced-motion:no-preference) {
   /* Opening eases in gently and settles, with the rows fading in and drifting down just behind the
      height. Closing is a little quicker: the rows fade out first, then the height folds away. */
@@ -1483,6 +1493,9 @@ body.category-manager-open #desktop-category-manage,
   }
   .completed-task-list { translate:0 -8px; transition:translate var(--completed-close) }
   .completed-section[open] .completed-task-list { translate:none; transition:translate var(--completed-open) }
+  /* The row below the tasks is not part of the height that folds, so it folds itself, in step. */
+  .completed-more { height:0; overflow:clip; transition:height var(--completed-close) }
+  .completed-section[open] .completed-more { height:var(--completed-more-height); transition:height var(--completed-open) }
   /* The list edge animates the height of sections opened during a drag. */
   :where(body.has-task-drag-ghost) .board .completed-section::details-content { transition:opacity var(--duration-medium) ease }
 }
@@ -2803,6 +2816,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     padding-inline-start:var(--task-check-extension)
   }
   .completed-toggle { min-height:44px }
+  .completed-more { --completed-more-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {

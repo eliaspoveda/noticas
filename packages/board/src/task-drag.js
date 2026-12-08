@@ -55,6 +55,9 @@ export function attachTaskDrag({
   // A task dropped into its own list's Completed section can leave the list with nothing open:
   // isListCleared(listId) asks, and onListCleared(listId) celebrates it, as checking the task off does.
   isListCleared = () => false, onListCleared = () => {},
+  // A Completed section has cards only for the tasks it shows: `data-undrawn` counts the rest, and
+  // drawCompleted(list) draws a closed section's first ones.
+  drawCompleted = () => {},
 }) {
   let drag = null;
   let settlePrevious;
@@ -126,7 +129,7 @@ export function attachTaskDrag({
     for (const list of lists()) {
       const taskGroup = taskGroupFor(list, true);
       const previews = drag?.children.filter(child => child.preview.parentElement === taskGroup).length ?? 0;
-      taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews);
+      taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews + Number(taskGroup.parentElement.dataset.undrawn ?? 0));
     }
   }
   function layoutTop(element) {
@@ -360,7 +363,7 @@ export function attachTaskDrag({
     // out from under the pointer and the target would flicker.
     const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight)
       : box.bottom + (drag.closedTarget === section ? drag.closedShift : 0);
-    const hasCompleted = tasks(completedGroup).length > 0 || section === drag.completedSource;
+    const hasCompleted = tasks(completedGroup).length > 0 || Boolean(section.dataset.undrawn) || section === drag.completedSource;
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
     // A gap opened from below can push Completed under the pointer. Require a
@@ -924,6 +927,8 @@ export function attachTaskDrag({
       const all = lists();
       const next = all[all.indexOf(list) + (key === 'ArrowRight' ? 1 : -1)];
       if (next) {
+        // The move opens the next list's Completed section, so its cards are needed to count the place.
+        if (completed) drawCompleted(next);
         const taskGroup = taskGroupFor(next, completed);
         place(next, completed, completed && !taskGroup.parentElement.open ? tasks(taskGroup).length : index);
       }

@@ -12,6 +12,7 @@ export const copy = {
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', noteOptions: 'Note options',
   addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveTaskTo: 'Move task to', moveTo: 'Move to…', addTaskTo: 'Add task to', addNoteTo: 'Add note to',
+  showMore: 'Show more', moreCompletedShown: 'More completed tasks shown.',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed',

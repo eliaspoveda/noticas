@@ -93,12 +93,12 @@ function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acc
       getAnimations() { return []; },
       animate(frames) { this.animations.push(frames); },
     };
-    const section = { open: false, classList: classes(),
+    const section = { open: false, classList: classes(), dataset: {},
       querySelector(selector) {
         return selector === 'summary' ? summary : label;
       },
       getBoundingClientRect() {
-        if (!completed.children.length && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
+        if (!completed.children.length && !this.dataset.undrawn && !this.classList.contains('completed-drag-source')) return { top: 0, bottom: 0 };
         const top = list.getBoundingClientRect().top + 65 + active.children.length * 100 - scroller.scrollTop;
         return { top, bottom: top + 40 + (this.open ? completed.children.length * 100 : 0) };
       },
@@ -293,6 +293,44 @@ test('the original Completed section stays available while its last task is drag
     assert.deepEqual(f.commits, [['a1', 'a', 'a', 0, false, null]]);
     assert.equal(list.section.open, false);
     assert.equal(list.section.getBoundingClientRect().bottom, 0);
+  } finally { f.cleanup(); }
+});
+
+test('a closed Completed section counts the tasks it has not drawn, and a dropped task goes in at their top', () => {
+  const f = fixture();
+  try {
+    const [, list] = f.board.lists;
+    list.section.dataset.undrawn = '7';
+    f.pointer('a1');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
+    assert.deepEqual(list.completed.children, [f.elements.get('a1')]);
+    assert.equal(list.section.querySelector('.completed-label').textContent, 'Completed (8)');
+    assert.equal(list.section.open, false);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, true, null]]);
+  } finally { f.cleanup(); }
+});
+
+test('a keyboard move into a closed Completed section draws its tasks first and lands after them', () => {
+  const drew = [];
+  const f = fixture({ drawCompleted(list) {
+    drew.push(list.dataset.list);
+    delete list.section.dataset.undrawn;
+    list.completed.insertBefore(f.elements.get('b1'), null);
+  } });
+  try {
+    const [source, destination] = f.board.lists;
+    source.completed.insertBefore(f.elements.get('a1'), null);
+    source.section.open = true;
+    destination.section.dataset.undrawn = '1';
+    f.lift('a1');
+    f.key('ArrowRight');
+    assert.deepEqual(drew, ['b']);
+    assert.equal(destination.section.open, true);
+    assert.deepEqual(destination.completed.children.map(element => element.dataset.task), ['b1', 'a1']);
+    assert.equal(destination.section.querySelector('.completed-label').textContent, 'Completed (2)');
+    f.key('Enter');
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, true, null]]);
   } finally { f.cleanup(); }
 });
 

@@ -3639,7 +3639,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     padding-inline-end:var(--sidebar-control-size); overflow:hidden; container-type:inline-size;
     color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1; white-space:nowrap
   }
-  :root:not([data-platform="android"]) .sidebar-brand img { justify-self:center; width:20px; height:20px }
+  /* The mark is favicon.svg's, drawn in the theme's colours: its square in the primary buttons' fill and its tick in
+     their ink. */
+  :root:not([data-platform="android"]) .sidebar-brand svg { justify-self:center; width:20px; height:20px }
+  .sidebar-brand rect { fill:var(--primary-fill) }
+  .sidebar-brand path { fill:none; stroke:var(--primary-ink); stroke-width:3; stroke-linecap:square; stroke-linejoin:miter }
   :root:not([data-platform="android"]) .sidebar-brand span { transition:opacity var(--duration-fast) var(--ease) }
   /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
      alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,

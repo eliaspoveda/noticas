@@ -2451,6 +2451,10 @@ function revealTask(card, block = 'nearest') {
   card.scrollIntoView({ block: alignment, inline: 'nearest', behavior: 'instant' });
 }
 function openSearchResult({ categoryId, id }) {
+  goToTask(categoryId, id);
+}
+// Opens a task's category and shows the task there, picked out for a moment, closing search first if it is open.
+function goToTask(categoryId, id) {
   const revealResult = () => {
     settleTaskStatus?.();
     const card = taskCard(id);
@@ -2477,10 +2481,24 @@ function openSearchResult({ categoryId, id }) {
     const remove = () => cue.remove();
     fade.finished.then(remove, remove);
   };
-  taskSearch.close(false, { onClose: () => {
+  const go = () => {
     app.querySelector('.search-target-cue')?.remove();
     selectCategory(categoryId, revealResult);
-  } });
+  };
+  if (!taskSearch.close(false, { onClose: go })) go();
+}
+// Tapping a reminder's notification shows its task, once whatever is open over the board is closed. A task since
+// deleted leaves the board as it is.
+function showNotifiedTask(taskId) {
+  const found = locateTask(taskId);
+  if (!found) return;
+  const activeDialog = [dialog, categoryManager, taskScreen].find(surface => surface.open);
+  if (activeDialog) {
+    activeDialog.addEventListener('close', () => showNotifiedTask(taskId), { once: true });
+    return;
+  }
+  activeInlineEdit?.();
+  goToTask(found.category.id, taskId);
 }
 function dismissDialog() {
   if (accountActionPending) return;
@@ -6119,7 +6137,27 @@ if (android) window.noticasBack = () => {
   return true;
 };
 
-startReminderAlerts({ schedule: android?.scheduleReminders, due: () => { refreshReminderChips(app); markOverdueReminders(); }, pushDelivers: () => Boolean(reminderPush?.receiving) });
+startReminderAlerts({
+  schedule: android?.scheduleReminders, due: () => { refreshReminderChips(app); markOverdueReminders(); },
+  pushDelivers: () => Boolean(reminderPush?.receiving), open: showNotifiedTask,
+});
+// The service worker names a tapped reminder's task in the address of a window it opens, and tells an open one.
+function receiveNotifiedTask() {
+  const id = /^#task=([A-Za-z0-9-]{1,80})$/.exec(window.location?.hash ?? '')?.[1];
+  if (!id) return;
+  const url = new URL(window.location.href);
+  url.hash = '';
+  window.history.replaceState(window.history.state, '', url);
+  showNotifiedTask(id);
+}
+if (android) android.onOpenTask(showNotifiedTask);
+else {
+  receiveNotifiedTask();
+  window.addEventListener('hashchange', receiveNotifiedTask);
+  globalThis.navigator?.serviceWorker?.addEventListener('message', ({ data }) => {
+    if (data?.type === 'noticas-open-task' && typeof data.taskId === 'string') showNotifiedTask(data.taskId);
+  });
+}
 updateReminderAlerts(state);
 updateShareTargets(state);
 

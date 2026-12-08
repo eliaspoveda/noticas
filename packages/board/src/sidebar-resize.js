@@ -48,8 +48,8 @@ export function syncSidebarResize(root = document) {
 }
 
 /**
- * Listens for the handle on `document`. `onCollapse(collapsed)` collapses or opens the sidebar, as its toggle does;
- * `onChange` runs after each width it takes.
+ * Listens for the handle on `document`. `onCollapse(collapsed)` collapses or opens the sidebar, as a double-click on
+ * its empty space does; `onChange` runs after each width it takes.
  */
 export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   let drag = null;
@@ -62,7 +62,7 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
     syncSidebarResize();
     onChange();
   };
-  // Collapsing or opening mid-drag slides, as the toggle does, though the width follows the pointer the rest of the
+  // Collapsing or opening mid-drag slides, as a double-click does, though the width follows the pointer the rest of the
   // time.
   const snap = collapsed => {
     root.classList.add('sidebar-snapping');

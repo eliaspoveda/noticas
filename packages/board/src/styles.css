@@ -445,9 +445,13 @@ a { color:inherit; text-underline-offset:3px }
 /* Each label sits close to its field, and the fields sit apart, so each pair reads as one. */
 .signin-auth .field-label { display:block; margin:0 0 var(--space-2); font-weight:600 }
 .signin-auth .field-label-row { margin:0 0 var(--space-2) }
-.signin-auth .signin-fields :is(input,.password-field,.signin-hint,.preference)+:is(.field-label,.field-label-row,.preference) { margin-top:var(--space-5) }
-/* The password fields sit further from the email, so they read as a group of their own. */
-.signin-auth .signin-fields input[type="email"]+:is(.field-label,.field-label-row) { margin-top:var(--space-8) }
+.signin-auth .signin-fields :is(input,.password-field,.signin-hint,.preference)~:is(.field-label,.field-label-row,.preference) { margin-top:var(--space-5) }
+/* The password fields sit further from the email, so they read as a group of their own. The spacing looks past what
+   comes between: a password manager puts its button right after the field being filled, and moves it with the focus,
+   which would make the fields jump. */
+.signin-auth .signin-fields input[type="email"]~:is(.field-label,.field-label-row):not(input[type="email"]~:is(.field-label,.field-label-row)~*) {
+  margin-top:var(--space-8)
+}
 .signin-auth .signin-fields .password-field+.signin-hint { margin:var(--space-2) 0 0; font-size:var(--text-sm) }
 .signin-auth .signin-fields>.signin-hint[role="status"]:not(:empty) { margin-top:var(--space-3) }
 /* Like the landing page's Create account, the form's one action is filled, so it reads before the links around it. */
@@ -693,7 +697,7 @@ a { color:inherit; text-underline-offset:3px }
 .compact-dialog .signin-fields input { min-height:44px; font-size:var(--text-lg) }
 .compact-dialog .signin-fields>.signin-hint:first-child { margin:0 0 var(--space-1) }
 .compact-dialog .signin-fields .field-label { margin:0 0 var(--space-2) }
-.compact-dialog .signin-fields :is(input, .password-field, .signin-hint)+:is(.field-label, .field-label-row) { margin-top:var(--space-6) }
+.compact-dialog .signin-fields :is(input, .password-field, .signin-hint)~:is(.field-label, .field-label-row) { margin-top:var(--space-6) }
 .compact-dialog .signin-fields .password-field+.signin-hint { margin:var(--space-2) 0 0; font-size:var(--text-sm) }
 .field-label-row { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); margin:0 0 var(--space-2) }
 .field-label-row>.field-label { margin:0 }

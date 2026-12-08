@@ -2931,6 +2931,7 @@ function addTask(listId) {
   draftCard.classList.add('task-editing', 'task-edit-panel');
   const inputs = [titleInput, detailsInput];
   const events = watchInlineEdit(inputs, finish);
+  attachBullets(detailsInput, events.signal);
   titleInput.removeAttribute('aria-invalid');
   titleInput.addEventListener('input', () => {
     if (titleInput.value.trim()) titleInput.removeAttribute('aria-invalid');

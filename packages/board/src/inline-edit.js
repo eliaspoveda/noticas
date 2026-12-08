@@ -15,6 +15,7 @@ import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
+import { attachBullets } from './bullets.js';
 import { imageAddHTML } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
@@ -119,7 +120,9 @@ function taskEditInput(task, field) {
   input.placeholder = field === 'details' ? t.addDescription : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
-  input.setAttribute('aria-keyshortcuts', 'Enter Escape');
+  // A description, like a note's text, keeps Enter for new lines.
+  if (field === 'details') input.dataset.multiline = '';
+  input.setAttribute('aria-keyshortcuts', field === 'details' ? 'Escape' : 'Enter Escape');
   return input;
 }
 
@@ -408,6 +411,7 @@ export function createInlineEditing({
       return true;
     });
     titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+    attachBullets(detailsInput, events.signal);
     watchInlineReminder(card, events, finish, {
       title: () => titleInput.value.trim() || findTask()?.title || '',
       reminder: () => findTask()?.reminder ?? null,

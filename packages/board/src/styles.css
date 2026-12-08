@@ -82,6 +82,8 @@
   --list-inset:var(--space-2);
   --list-scrollbar-width:10px;
   --list-action-width:36px;
+  /* A list's Add task row: a finger's 44px, and the sidebar's 40px rows beside it with a mouse (below). */
+  --list-add-row-height:44px;
   --list-menu-overhang:0px;
   font-family:var(--font);
   font-size:var(--text-md);
@@ -1274,7 +1276,7 @@ input.list-title-input[type="text"] {
 .list-head>.task-add-button {
   --task-add-menu-space:calc(var(--list-action-width) + var(--list-head-gap) + var(--list-inset) - var(--task-highlight-inset));
   grid-area:1 / 1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
-  position:relative; isolation:isolate; width:auto; min-height:44px; outline-offset:-2px;
+  position:relative; isolation:isolate; width:auto; min-height:var(--list-add-row-height); outline-offset:-2px;
   margin-inline-start:calc(var(--task-highlight-inset) - var(--list-inset));
   padding:0 calc(var(--list-inset) - var(--task-highlight-inset) + 1px);
   border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap
@@ -3576,6 +3578,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
     --sidebar-control-size:40px;
   }
+  /* With a mouse, a list's Add task row is as tall as the sidebar's rows, so the first category matches it beside it;
+     a touch screen keeps the finger's 44px. */
+  @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
+    :root:not([data-platform="android"]) { --list-add-row-height:var(--sidebar-control-size) }
+  }
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
   :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
   /* Above the board, so the search field and its results can open over the lists. */
@@ -3619,14 +3626,14 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
      categories are its first entries. The account sits at the bottom. Collapsed, the same column shows only icons.
      Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
   :root:not([data-platform="android"]) .category-navigation {
-    --sidebar-header-after:calc((44px - var(--sidebar-control-size)) / 2 - var(--space-1));
+    --sidebar-header-after:calc((var(--list-add-row-height) - var(--sidebar-control-size)) / 2 - var(--space-1));
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
     grid-template:"search" auto "tabs" minmax(0,1fr) "settings" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"]) .category-actions { display:contents }
   /* The header sits level with the lists' titles: a 40px row centred in their 60px header. The first category is
-     centred on a list's Add task row, which follows its title at once and is 44px tall (.list-head>.task-add-button),
-     so the margin below the header takes back the grid's gap. Search is an icon at the header's end, so as the
+     centred on a list's Add task row, which follows its title at once (.list-head>.task-add-button), so the margin
+     below the header takes back the grid's gap. Search is an icon at the header's end, so as the
      sidebar collapses it slides along with the edge into the icons' column, and the name, starting in that column
      with the brand's mark, fades away beneath it. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
@@ -3639,7 +3646,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
     padding-inline-end:var(--sidebar-control-size); overflow:hidden; container-type:inline-size;
     color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1; white-space:nowrap
   }
-  :root:not([data-platform="android"]) .sidebar-brand img { justify-self:center; width:20px; height:20px }
+  /* The mark is favicon.svg's, drawn in the theme's colours: its square in the primary buttons' fill and its tick in
+     their ink. */
+  :root:not([data-platform="android"]) .sidebar-brand svg { justify-self:center; width:20px; height:20px }
+  .sidebar-brand rect { fill:var(--primary-fill) }
+  .sidebar-brand path { fill:none; stroke:var(--primary-ink); stroke-width:3; stroke-linecap:square; stroke-linejoin:miter }
   :root:not([data-platform="android"]) .sidebar-brand span { transition:opacity var(--duration-fast) var(--ease) }
   /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
      alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,

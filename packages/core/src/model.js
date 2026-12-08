@@ -1,6 +1,6 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
-import { isReminder, nextReminder, reminderValue } from './reminders.js';
+import { DEFAULT_REMINDER_TIME, isReminder, nextReminder, reminderValue } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
@@ -111,11 +111,29 @@ export function groupTasks(tasks) {
   return { active, completed, parents };
 }
 
-// Sort each visible group without separating subtasks from their parent.
+// How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Notes
+// have no reminders, so a notes list sorted by reminder, as a task list turned into one by someone it is shared
+// with could be, shows in its own order.
+export const SORT_ORDERS = ['manual', 'name', 'reminder'];
+export const sortOrderOf = list => list?.sortOrder === 'name' || (list?.sortOrder === 'reminder' && !isNotesList(list)) ? list.sortOrder : 'manual';
+/** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
+export const isSortedList = list => sortOrderOf(list) !== 'manual';
+
+const byName = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+// Tasks with a reminder come first, soonest first; those without keep their own order after them.
+const reminderKey = task => task.reminder ? `${task.reminder.date}T${task.reminder.time ?? DEFAULT_REMINDER_TIME}` : null;
+const byReminder = (a, b) => {
+  const [first, second] = [reminderKey(a), reminderKey(b)];
+  return first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1;
+};
+
+// Sort each visible group without separating subtasks from their parent. A task is placed by its own name or
+// reminder, and its subtasks are sorted below it. Completed tasks keep the order they were completed in when sorted
+// by reminder, since a completed task's reminder no longer comes.
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
-  if (sortOrder !== 'name') return groups;
-  const compare = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+  if (sortOrder !== 'name' && sortOrder !== 'reminder') return groups;
+  const compare = sortOrder === 'name' ? byName : byReminder;
   const sort = items => {
     const blocks = [];
     for (const task of items) {
@@ -125,7 +143,7 @@ export function sortedTaskGroups(tasks, sortOrder) {
     blocks.sort((a, b) => compare(a[0], b[0]));
     return blocks.flatMap(([root, ...children]) => [root, ...children.sort(compare)]);
   };
-  return { ...groups, active: sort(groups.active), completed: sort(groups.completed) };
+  return { ...groups, active: sort(groups.active), completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
 const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
@@ -233,6 +251,8 @@ export function fitToList(list, items, now) {
 function setListKind(list, kind, now) {
   if (kind === 'notes') list.kind = 'notes';
   else delete list.kind;
+  // Notes have no reminders to sort by.
+  if (kind === 'notes' && list.sortOrder === 'reminder') delete list.sortOrder;
   fitToList(list, list.tasks, now);
 }
 
@@ -473,7 +493,11 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // more than 500 items, or a workspace of more than 2,000, as over a limit, with no word about updating. So a
 // workspace says it is version 4 while it holds more than those versions allowed, in its lists or in a deleted list:
 // only an account with that much history asks an older Noticas to update.
-export const WORKSPACE_VERSION = 4;
+//
+// Version 5 added sorting by reminder. A version that came before would refuse a list sorted that way as damaged, so
+// a workspace says it is version 5 while one of its lists, or a deleted one, is sorted by reminder: only an account
+// that sorts that way asks an older Noticas to update.
+export const WORKSPACE_VERSION = 5;
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
 function pastOldCounts(workspace) {
   let total = 0;
@@ -487,7 +511,12 @@ function pastOldCounts(workspace) {
   return (workspace.trash ?? []).some(entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
     .some(list => list.tasks.length > MAX_TASKS_PER_LIST));
 }
-const versionOf = workspace => pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+function sortsByReminder(workspace) {
+  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
+    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
+  return lists.some(list => list.sortOrder === 'reminder');
+}
+const versionOf = workspace => sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -720,7 +749,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
-    case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
+    case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder) && !(action.sortOrder === 'reminder' && isNotesList(list))) list.sortOrder = action.sortOrder; break;
     case 'list.delete': {
       if (!list) break;
       // A shared list leaves the board through `list.unpin`, once whoever asked has dealt with the shared list itself.
@@ -1009,7 +1038,7 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
     && (c.sharedId === undefined || pointerOk(c));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;

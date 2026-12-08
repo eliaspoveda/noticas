@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
@@ -29,8 +29,8 @@ export function showTaskScreen({
   // A new task keeps an empty subtask line below the last one, like the inline draft on desktop.
   const spareSubtask = isDraft && !noteDraft && Boolean(subtaskParentId);
   const blankSubtask = () => ({ id: uid(), title: '', details: '', done: false });
-  // Subtasks are put in order by their handles, except in a list sorted by name, where the order isn't kept.
-  const reorderable = isDraft || list.sortOrder !== 'name';
+  // Subtasks are put in order by their handles, except in a sorted list, where the order isn't kept.
+  const reorderable = isDraft || !isSortedList(list);
   dialog.inert = false;
   // Tasks open as a bottom sheet over the board: a short one above the keyboard for a new task,
   // and a full-height one for a saved task.

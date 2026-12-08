@@ -162,6 +162,10 @@ test('categories and lists are added, renamed, moved and deleted', () => {
   assert.deepEqual(state.categories[1].lists.map(list => list.name), ['Later', 'Now']);
   assert.deepEqual(state.categories[0].lists.map(list => list.name), ['Ideas']);
   assert.equal(state.categories[1].lists[1].sortOrder, 'name');
+  ({ state } = run(state, ['list', 'edit', 'today', '--sort', 'reminder']));
+  assert.equal(state.categories[1].lists[1].sortOrder, 'reminder');
+  assert.throws(() => execute(state, ['list', 'edit', 'today', '--kind', 'notes', '--sort', 'reminder']), /Notes have no reminders/);
+  assert.throws(() => execute(state, ['list', 'edit', 'today', '--sort', 'date']), /manual, name or reminder/);
   ({ state } = run(state, ['list', 'clear-completed', 'today'], ['category', 'delete', groceries]));
   assert.deepEqual(titles(state, 'today'), ['Draft the brief']);
   assert.deepEqual(state.categories.map(category => category.name), ['Work', 'Personal']);

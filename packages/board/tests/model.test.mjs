@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -713,6 +713,39 @@ test('list sorting preserves manual order and keeps subtasks with their parents'
   assert.equal(changed.categories[0].lists[0].sortOrder, 'name');
   assert.ok(validateState(changed));
   assert.equal(parseBackup(serializeBackup(changed)).categories[0].lists[0].sortOrder, 'name');
+});
+
+test('a list sorted by reminder shows the soonest first, then tasks without one in their own order', () => {
+  const task = (id, reminder, extra = {}) => ({ id, title: id, details: '', done: false, ...(reminder && { reminder }), ...extra });
+  const tasks = [task('none1'), task('later', { date: '2026-12-20' }), task('kid', { date: '2026-12-01' }, { parentId: 'later' }),
+    task('kid2', null, { parentId: 'later' }), task('none2'), task('morning', { date: '2026-12-10', time: '08:00' }),
+    task('noon', { date: '2026-12-10', time: '12:00' }), task('allday', { date: '2026-12-10' }),
+    task('old', { date: '2026-11-01' }, { done: true, completedOrder: 1 }), task('new', null, { done: true, completedOrder: 2 })];
+  const groups = sortedTaskGroups(tasks, 'reminder');
+  // A reminder without a time comes at 09:00; a subtask stays below its task however soon its own reminder is.
+  assert.deepEqual(groups.active.map(t => t.id), ['morning', 'allday', 'noon', 'later', 'kid', 'kid2', 'none1', 'none2']);
+  // Completed tasks keep the order they were completed in.
+  assert.deepEqual(groups.completed.map(t => t.id), sortedTaskGroups(tasks, 'manual').completed.map(t => t.id));
+
+  const state = initialState();
+  const [list, other] = state.categories[0].lists;
+  const sorted = act(state, { type: 'list.sort', listId: list.id, sortOrder: 'reminder' });
+  assert.equal(sorted.categories[0].lists[0].sortOrder, 'reminder');
+  assert.ok(isSortedList(sorted.categories[0].lists[0]));
+  assert.ok(!isSortedList(other));
+  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update.
+  assert.equal(state.version, 1);
+  assert.equal(sorted.version, 5);
+  assert.ok(validateState(sorted));
+  assert.equal(parseBackup(serializeBackup(sorted)).categories[0].lists[0].sortOrder, 'reminder');
+  assert.equal(act(sorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 1);
+
+  // Notes have no reminders: a notes list isn't sorted by them, and a list that becomes one goes back to its own order.
+  const notes = state.categories[2].lists[0];
+  assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[2].lists[0].sortOrder, undefined);
+  const turned = act(sorted, { type: 'list.kind', listId: list.id, kind: 'notes' });
+  assert.equal(turned.categories[0].lists[0].sortOrder, undefined);
+  assert.equal(sortOrderOf({ kind: 'notes', sortOrder: 'reminder' }), 'manual');
 });
 
 test('deleting a parent task deletes its child tasks, and Undo brings them all back in place', () => {

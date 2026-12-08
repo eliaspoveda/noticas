@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account, accountLabel } from './account.js';
-import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNotesList, itemName, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -331,7 +331,7 @@ export const COMPLETED_BATCH = 100;
 // The cards of a list's first `count` completed tasks, as its Completed section shows them, with how many were drawn
 // and how many left out. Subtasks stay with their parent, so a few more than `count` can be drawn. `from` leaves out
 // the cards of the first ones, for adding to a section that already shows those.
-export function completedCards(list, count, { completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder), from = 0) {
+export function completedCards(list, count, { completed, parents } = sortedTaskGroups(list.tasks, sortOrderOf(list)), from = 0) {
   let drawn = Math.max(0, Math.min(count, completed.length));
   while (drawn > 0 && drawn < completed.length && parents.has(completed[drawn].id)) drawn++;
   return {
@@ -346,14 +346,14 @@ export function completedCards(list, count, { completed, parents } = sortedTaskG
 // (drawCompleted in app.js).
 export function listHTML(list, expanded, emptyHint = '') {
   const notes = isNotesList(list);
-  const groups = notes ? { active: [], completed: [], parents: new Map() } : sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = notes ? { active: [], completed: [], parents: new Map() } : sortedTaskGroups(list.tasks, sortOrderOf(list));
   const { active, completed, parents } = groups;
   const cards = completedCards(list, expanded === true ? COMPLETED_BATCH : Number(expanded) || 0, groups);
   const attrs = `data-id="${list.id}"`;
   // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
   const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
   const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${list.sortOrder || 'manual'}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedMark}</h2>

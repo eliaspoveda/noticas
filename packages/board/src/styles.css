@@ -1441,7 +1441,8 @@ body.category-manager-open #desktop-category-manage,
 :where(body.has-category-tab-drag-ghost) .board .list-head>:is(.icon-button,.task-add-button):hover {
   background:none; color:var(--subtle); transition:none
 }
-.completed-section-container:not(:has(.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
+/* The Completed section shows while it has completed tasks: cards, or ones a closed section has not drawn. */
+.completed-section-container:not(:has(.completed-section[data-undrawn],.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
 .task[hidden] { display:none }
 .completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); background:var(--surface) }
 .completed-section-container.is-moving { overflow:clip }

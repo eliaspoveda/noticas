@@ -2831,7 +2831,8 @@ function addTask(listId) {
   const id = uid(), categoryId = state.selectedId;
   const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
   // Reopen a collapsing draft in place when Add task is clicked again.
-  if (!activeTasks.firstElementChild?.inert) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
+  // A row still ticking off is inert too, but it isn't a draft.
+  if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
   const draft = activeTasks.firstElementChild;
   // The new task stays highlighted while it's open, like a task being edited.
   const draftCard = draft.firstElementChild;

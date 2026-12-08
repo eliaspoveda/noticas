@@ -56,6 +56,8 @@ async function fixture() {
           const list = this, card = node();
           card.firstElementChild = node();
           card.dataset = { listId: id };
+          // Every card here is a draft, and a collapsing one is inert.
+          card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
           const fields = Object.fromEntries(['title', 'details'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
@@ -375,6 +377,19 @@ test('repeated add clicks replace an untouched draft and save a named one', asyn
     assert.equal(f.list.cards.length, 2);
     f.blur(next);
     assert.equal(f.list.cards.length, 1); assert.equal(f.writes(), 1);
+  } finally { f.cleanup(); }
+});
+
+test('Add task opens a new task while the top task is still ticking off', async () => {
+  const f = await fixture();
+  try {
+    // A row being ticked off is inert until it moves to Completed, but it is no draft to reopen.
+    const ticking = { inert: true, dataset: { heldTask: 'ticking' }, matches: () => false };
+    f.list.cards.unshift(ticking);
+    const input = f.add();
+    assert.equal(f.list.cards.length, 2);
+    assert.notEqual(f.list.firstElementChild, ticking);
+    assert.equal(f.doc.activeElement, input);
   } finally { f.cleanup(); }
 });
 

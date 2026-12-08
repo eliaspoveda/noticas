@@ -2189,6 +2189,10 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     inset:auto auto var(--account-panel-bottom,12px) var(--account-panel-left,12px);
     width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,12px) - 12px))
   }
+  /* A notice about something done in the popover, as a saved name, sits at its foot rather than the screen's. */
+  :where(:root:not([data-platform="android"])) .account-panel-dialog>.toast-stack {
+    position:absolute; bottom:var(--space-4); max-width:calc(100% - 2 * var(--space-4))
+  }
   /* The popover closes on Escape or a click outside, so Settings shows its title without a close button, its height
      matching a page's heading with the back button so the title stays put moving between them. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {

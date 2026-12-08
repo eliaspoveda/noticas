@@ -307,6 +307,13 @@ function announce(text) {
   announceTimer = setTimeout(() => { live.textContent = text; }, 35);
 }
 
+// A change made in Settings, as to the account's name, email or password, is confirmed where it can be seen as well
+// as heard: in the dialog while it is open, at the bottom of the screen once it closes.
+function confirmChange(message) {
+  toasts.show({ message, wrap: true, timed: true, host: topDialog() });
+  announce(message);
+}
+
 async function refreshAndroidWorkspace() {
   // Felt as the pull lets go and the refresh starts, like crossing a threshold.
   pulse('threshold');
@@ -3445,7 +3452,7 @@ function restoreWorkspace(workspace, pictures) {
   closeDialog(true);
   renderApp();
   focusCategory();
-  announce(t.backupRestored);
+  confirmChange(t.backupRestored);
   // The pictures that came with the backup are kept here and uploaded where the server lacks them.
   if (pictures?.size) void images.restore(pictures).then(() => imageViews.refresh());
 }
@@ -5144,7 +5151,7 @@ document.addEventListener('click', event => {
       ({ 'account.name': showAccountName, 'account.changePassword': showChangePassword, 'account.changeEmail': showChangeEmail })[action]({
         open: content => { openAccountDetails(action, content); return dialog; },
         setPending: pending => { accountActionPending = pending; },
-        done: message => { refreshAccountButton(); showAccountMenu(action); announce(message); },
+        done: message => { refreshAccountButton(); showAccountMenu(action); confirmChange(message); },
       });
       break;
     case 'account.signInOtherDevice':
@@ -5635,7 +5642,7 @@ function offerAccountName() {
     }
     closeDialog(true);
     refreshAccountButton();
-    announce(t.accountNameSaved);
+    confirmChange(t.accountNameSaved);
   };
 }
 // Gives the account its key pairs, so others can share with it, and looks for invites.

@@ -1880,8 +1880,7 @@ function animateBoardExit(outgoing, target, { duration, hold = 0, onFinish, tabS
   }, settle);
 }
 
-// The sidebar's toggle says what it will do, and collapsed category tabs, showing only their icons, name themselves
-// in a tooltip.
+// Collapsed category tabs, showing only their icons, name themselves in a tooltip.
 /** Puts the sidebar's categories back where they were scrolled, or on first load brings the selected one into view. */
 function revealCategoryTab(tabs, scrollTop) {
   if (tabs.scrollHeight <= tabs.clientHeight) return;
@@ -1900,15 +1899,6 @@ function revealCategoryTab(tabs, scrollTop) {
 function syncSidebar() {
   const collapsed = sidebarCollapsed();
   syncSidebarResize();
-  const toggle = document.querySelector('[data-action="sidebar.toggle"]');
-  if (toggle) {
-    const label = collapsed ? t.expandSidebar : t.collapseSidebar;
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.setAttribute('aria-label', label);
-    // The name and tooltip say what a click will do. The short name beside the icon shows only while the sidebar is
-    // open, so it stays Collapse: changed, it would flash Expand as the sidebar narrows, where nobody can use it.
-    toggle.dataset.tooltip = label;
-  }
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
@@ -4876,8 +4866,8 @@ document.addEventListener('contextmenu', event => {
   if (menu?.trigger === found.trigger) closeMenu(false, { animate: false });
   showMenu(found.kind, found.id, found.trigger, { x: event.clientX, y: event.clientY });
 });
-// Double-clicking the desktop sidebar's empty space collapses or expands it, as its toggle does; its controls keep
-// their own double-clicks.
+// Double-clicking the desktop sidebar's empty space collapses or expands it, as dragging its edge does; its controls
+// keep their own double-clicks.
 document.addEventListener('dblclick', event => {
   const sidebar = event.target.closest('.topbar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
@@ -4886,7 +4876,7 @@ document.addEventListener('dblclick', event => {
   toggleSidebar();
 });
 // The sidebar's width slides over --duration-medium; its sound slides with it, falling as it closes and rising as
-// it opens. Its toggle and its edge, dragged or moved with the keys, both collapse and open it.
+// it opens. A double-click on its empty space and its edge, dragged or moved with the keys, collapse and open it.
 function collapseSidebar(collapsing) {
   setSidebarCollapsed(collapsing);
   syncSidebar();
@@ -4939,7 +4929,6 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
-    case 'sidebar.toggle': toggleSidebar(); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':

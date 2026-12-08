@@ -5093,6 +5093,8 @@ document.addEventListener('click', event => {
     case 'trash.restore': restoreFromTrash(id); break;
     case 'trash.purge': confirmPurge(id); break;
     case 'trash.purgeAll': confirmPurge(); break;
+    // Signed-in web only: the download page, a page of its own, leads back with Open Noticas. Leaving saves open edits.
+    case 'settings.download': location.assign('./download'); break;
     case 'settings.about':
       seeChanges();
       openSettingsPanel(action, aboutHTML({ headerBack: true }));

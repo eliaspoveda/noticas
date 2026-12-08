@@ -95,6 +95,8 @@ public final class MainActivity extends Activity {
     private static final float SOUND_CEILING = 0.6f;
 
     private final ArrayList<Bundle> shares = new ArrayList<>();
+    // The task of a tapped reminder notification, shown once the board is ready.
+    private String openTask;
     private float sentSoundLevel = -1;
     // Android has no public callback for volume changes; they are written to the system settings, which can be watched.
     private final ContentObserver volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
@@ -133,7 +135,9 @@ public final class MainActivity extends Activity {
             clear(sharedImages);
             clear(photos);
             acceptShare(getIntent());
+            acceptOpenTask(getIntent());
         } else {
+            openTask = state.getString("openTask");
             ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
             if (saved != null) shares.addAll(saved);
             exportPending = state.getBoolean("exportPending") && pendingBackup.isFile();
@@ -578,6 +582,7 @@ public final class MainActivity extends Activity {
             switch (message.optString("type")) {
                 case "ready":
                     boardReady = true;
+                    deliverOpenTask();
                     deliverShare();
                     break;
                 case "refreshReady":
@@ -1042,12 +1047,32 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         acceptShare(intent);
+        acceptOpenTask(intent);
+        deliverOpenTask();
         deliverShare();
+    }
+
+    private void acceptOpenTask(Intent intent) {
+        if (!Reminders.ACTION_OPEN_TASK.equals(intent.getAction())) return;
+        String id = intent.getStringExtra(Reminders.EXTRA_TASK);
+        intent.removeExtra(Reminders.EXTRA_TASK);
+        if (id != null && id.matches("[a-zA-Z0-9-]{1,80}")) openTask = id;
+    }
+
+    private void deliverOpenTask() {
+        if (!boardReady || port == null || openTask == null) return;
+        try {
+            port.postMessage(new WebMessage(new JSONObject().put("type", "openTask").put("id", openTask).toString()));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+        openTask = null;
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putParcelableArrayList("shares", shares);
+        state.putString("openTask", openTask);
         state.putBoolean("exportPending", exportPending);
         super.onSaveInstanceState(state);
     }

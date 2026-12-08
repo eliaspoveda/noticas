@@ -32,6 +32,8 @@ import java.util.Set;
 // values, so a reminder keeps its time when the device changes time zone.
 final class Reminders {
     static final String ACTION_REMIND = "com.grupico.noticas.REMIND";
+    static final String ACTION_OPEN_TASK = "com.grupico.noticas.OPEN_TASK";
+    static final String EXTRA_TASK = "com.grupico.noticas.TASK";
     private static final String CHANNEL = "reminders";
     private static final String PREFS = "noticas-reminders";
     private static final String ITEMS = "items";
@@ -112,9 +114,12 @@ final class Reminders {
         notifications.createNotificationChannel(new NotificationChannel(
                 CHANNEL, "Task reminders", NotificationManager.IMPORTANCE_HIGH));
 
+        // Tapping the notification opens Noticas at its task. The data keeps each reminder's tap apart, so one
+        // notification's task doesn't replace another's.
         Intent open = new Intent(context, MainActivity.class)
-                .setAction(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setAction(ACTION_OPEN_TASK)
+                .setData(Uri.fromParts("noticas-task", id, null))
+                .putExtra(EXTRA_TASK, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent tap = PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

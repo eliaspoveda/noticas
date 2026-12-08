@@ -28,7 +28,7 @@ test('creation and backup restore enforce each count limit', () => {
     [workspace(category('home', [list('today', 499)])), { type: 'task.add', listId: 'today', title: 'New' }, /500 open tasks/,
       state => state.categories[0].lists[0].tasks.push(...list('extra', 1).tasks)],
     [workspace(category('home', [500, 500, 500, 499, 0].map((count, i) => list(`list-${i}`, count)))),
-      { type: 'task.add', listId: 'list-4', title: 'New' }, /2,000 open tasks/,
+      { type: 'task.add', listId: 'list-4', title: 'New' }, /2,000 open tasks and notes/,
       state => state.categories[0].lists[4].tasks.push(...list('extra', 1).tasks)],
   ];
   for (const [base, action, message, exceed] of cases) {
@@ -96,8 +96,8 @@ test('UTF-8 backup bytes, encrypted bytes and the database constraint share a bo
   assert.equal(Buffer.byteLength(backup), MAX_WORKSPACE_BYTES);
   assert.deepEqual(parseBackup(backup), board);
   assert.throws(() => parseBackup(`${backup} `), WorkspaceLimitError);
-  assert.throws(() => transition(board, { type: 'task.add', listId: 'notes', title: 'New' }), /1 MiB/);
-  assert.throws(() => transition(board, { type: 'task.edit', listId: 'notes', taskId: tasks[0].id, title: 'Task', details: `${tasks[0].details}界` }), /1 MiB/);
+  assert.throws(() => transition(board, { type: 'task.add', listId: 'notes', title: 'New' }), /Noticas is full/);
+  assert.throws(() => transition(board, { type: 'task.edit', listId: 'notes', taskId: tasks[0].id, title: 'Task', details: `${tasks[0].details}界` }), /Noticas is full/);
 
   const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
@@ -122,7 +122,7 @@ test('two valid device snapshots can exceed count or byte limits when combined',
   for (const task of right.categories[0].lists[0].tasks.slice(20)) task.details = '界'.repeat(10_000);
   assert.deepEqual(parseBackup(serializeBackup(left)), left);
   assert.deepEqual(parseBackup(serializeBackup(right)), right);
-  assert.match(mergeWorkspace(common, left, right).limit, /1 MiB/);
+  assert.match(mergeWorkspace(common, left, right).limit, /Noticas is full/);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -158,15 +158,23 @@ test('the trash gives way, oldest first, rather than stop a change that would pa
   for (let i = 0; i < 40; i++) board = remove(board, 'old', `old-${i}`, Date.UTC(2027, 0, 1) + i);
   assert.equal(board.trash.length, 40);
   // Live data and trash together pass 1 MiB well before 60 new tasks; each one still goes in.
-  for (let i = 0; i < 60; i++) board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big });
+  // Each change reports what gave way, so the person can be told.
+  let dropped = 0;
+  for (let i = 0; i < 60; i++) {
+    const report = {};
+    board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big }, report);
+    dropped += report.trashDropped.length;
+  }
   assert.equal(board.categories[0].lists[1].tasks.length, 60);
+  assert.equal(dropped, 40 - board.trash.length);
   assert.ok(board.trash.length > 0 && board.trash.length < 40);
   // What is left is the most recent deletions, in order.
   assert.deepEqual(trashIds(board), items(40, i => `old-${i}`).slice(-board.trash.length));
   assert.ok(Buffer.byteLength(serializeBackup(board)) <= MAX_WORKSPACE_BYTES);
   // With nothing left in the trash to give way, the limit stops the change as before.
   board = { ...board, trash: [] };
-  assert.throws(() => { for (let i = 60; i < 120; i++) board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big }); }, /1 MiB/);
+  assert.throws(() => { for (let i = 60; i < 120; i++) board = transition(board, { type: 'task.add', listId: 'new', id: `new-${i}`, title: 'Task', details: big }); },
+    error => error instanceof WorkspaceLimitError && error.code === 'size' && /Noticas is full/.test(error.message));
 });
 
 test('a deletion one device let go of after 30 days is not a change for the other to be asked about', () => {

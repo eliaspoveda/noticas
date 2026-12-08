@@ -1,5 +1,5 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
-import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
 import { isReminder, nextReminder, reminderValue } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
@@ -346,45 +346,74 @@ const openCount = tasks => tasks.reduce((n, task) => n + (task?.done === true ? 
 
 // A shared list is one record of its own with room for MAX_TASKS_PER_LIST items, completed ones included
 // (shared-list.js). A list of the person's own can have that many open.
-function listCountError(list) {
-  if (!Array.isArray(list?.tasks)) return '';
-  if (isSharedList(list)) return list.tasks.length > MAX_TASKS_PER_LIST ? `A shared list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.` : '';
-  return openCount(list.tasks) > MAX_TASKS_PER_LIST ? `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'open tasks'}.` : '';
+function listCountProblem(list) {
+  if (!Array.isArray(list?.tasks)) return null;
+  const sharedList = isSharedList(list);
+  const notes = isNotesList(list);
+  if ((sharedList ? list.tasks.length : openCount(list.tasks)) <= MAX_TASKS_PER_LIST) return null;
+  const name = `“${list.name}”`;
+  const message = sharedList
+    ? notes ? `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} notes. Delete some to make room.`
+      : `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} tasks, completed ones included. Delete some of its completed tasks to make room.`
+    : notes ? `${name} can have up to ${MAX_TASKS_PER_LIST} notes. Move or delete some to make room.`
+      : `${name} can have up to ${MAX_TASKS_PER_LIST} open tasks. Complete, move or delete some to make room.`;
+  return { code: 'list', message, listId: list.id, listName: list.name, notes, sharedList };
 }
 
-export function workspaceCountError(workspace) {
-  if (!Array.isArray(workspace?.categories)) return '';
-  if (workspace.categories.length > MAX_CATEGORIES) return `A workspace can have up to ${MAX_CATEGORIES} categories.`;
+/**
+ * The first of the workspace's count limits it passes, as the details of a WorkspaceLimitError (see its `code`),
+ * or null.
+ */
+export function workspaceCountProblem(workspace) {
+  if (!Array.isArray(workspace?.categories)) return null;
+  if (workspace.categories.length > MAX_CATEGORIES) return { code: 'categories', message: `You can have up to ${MAX_CATEGORIES} categories.` };
 
   let tasks = 0;
   for (const category of workspace.categories) {
     const lists = category && Object.hasOwn(category, 'lists') ? category.lists : category?.columns;
     if (!Array.isArray(lists)) continue;
-    if (lists.length > MAX_LISTS_PER_CATEGORY) return `A category can have up to ${MAX_LISTS_PER_CATEGORY} lists.`;
+    if (lists.length > MAX_LISTS_PER_CATEGORY) {
+      const name = typeof category.name === 'string' ? `“${category.name}”` : 'A category';
+      return { code: 'lists', message: `${name} can have up to ${MAX_LISTS_PER_CATEGORY} lists.`, categoryName: category.name };
+    }
     for (const list of lists) {
       if (!Array.isArray(list?.tasks)) continue;
-      const message = listCountError(list);
-      if (message) return message;
+      const problem = listCountProblem(list);
+      if (problem) return problem;
       // A shared list's items are not in the workspace, so they don't count toward its total.
       if (isSharedList(list)) continue;
       tasks += openCount(list.tasks);
-      if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} open tasks.`;
+      if (tasks > MAX_TASKS_PER_WORKSPACE) {
+        return { code: 'total', message: `Noticas can hold up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} open tasks and notes. Complete or delete some to make room.` };
+      }
     }
   }
-  return '';
+  return null;
 }
+/**
+ * How much of its size limit the workspace on a board takes, from 0 to past 1. Deletions kept in Recently deleted
+ * count: they are saved with it.
+ */
+export function workspaceFill(board) {
+  return encoder.encode(serializeBackup(splitBoard(board).workspace)).byteLength / MAX_WORKSPACE_BYTES;
+}
+// From here Settings marks the space used, and the person is told once that Noticas is nearly full.
+export const WORKSPACE_NEARLY_FULL = 0.9;
+export const workspaceCountError = workspace => workspaceCountProblem(workspace)?.message ?? '';
+export const LIST_ITEM_LIMIT = MAX_TASKS_PER_LIST;
+export const OPEN_ITEM_LIMIT = MAX_TASKS_PER_WORKSPACE;
 
 // On a board, the workspace and each shared list are saved apart, so each has its own size limit. An error for a
 // shared list names it in `shared`.
 export function assertWorkspaceLimits(workspace) {
-  const message = workspaceCountError(workspace);
-  if (message) throw new WorkspaceLimitError(message);
+  const problem = workspaceCountProblem(workspace);
+  if (problem) throw new WorkspaceLimitError(problem.message, problem);
   const { workspace: personal, lists } = splitBoard(workspace);
   encodeWorkspaceData(serializeBackup(personal));
   for (const [id, content] of lists) {
     const text = JSON.stringify(content);
     if (text.length > MAX_SHARED_LIST_BYTES || encoder.encode(text).byteLength > MAX_SHARED_LIST_BYTES) {
-      throw Object.assign(new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR), { shared: id });
+      throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR, { code: 'shared-size', shared: id });
     }
   }
 }
@@ -392,9 +421,11 @@ export function assertWorkspaceLimits(workspace) {
 /**
  * Drops from the trash what it no longer keeps, oldest first: deletions older than TRASH_DAYS, any before the last
  * TRASH_LIMIT, and as many more as it takes for the workspace to fit its size limit. Then checks the workspace's
- * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped.
+ * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped. Returns the entries
+ * dropped to fit the size, which the person is told about: the others go as the trash says they will.
  */
 export function fitWorkspaceLimits(workspace, now = Date.now()) {
+  const forSize = [];
   // The workspace and each shared list keep their own trash, each with its own limits.
   const counts = new Map();
   for (const entry of workspace.trash) counts.set(entry.shared, (counts.get(entry.shared) ?? 0) + 1);
@@ -406,9 +437,9 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
   if (kept.length !== workspace.trash.length) workspace.trash = kept;
   for (;;) {
     let shared;
-    try { return assertWorkspaceLimits(workspace); }
+    try { assertWorkspaceLimits(workspace); return forSize; }
     catch (error) {
-      const size = error instanceof WorkspaceLimitError && [WORKSPACE_SIZE_ERROR, SHARED_LIST_SIZE_ERROR].includes(error.message);
+      const size = error instanceof WorkspaceLimitError && (error.code === 'size' || error.code === 'shared-size');
       shared = /** @type {any} */ (error).shared;
       if (!size || !workspace.trash.some(entry => entry.shared === shared)) throw error;
     }
@@ -422,6 +453,7 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
       if (dropped.size && excess <= 0) break;
       excess -= encoder.encode(JSON.stringify(entry)).byteLength + 1;
       dropped.add(entry);
+      forSize.push(entry);
     }
     workspace.trash = workspace.trash.filter(entry => !dropped.has(entry));
   }
@@ -595,7 +627,12 @@ export function previewTaskGroupMove(source, destination, action) {
   return to;
 }
 
-export function transition(current, action) {
+/**
+ * Applies an action to a copy of the state and returns the copy. `report`, when given, gets `trashDropped`: the
+ * deletions dropped from the trash, oldest first, so the change would fit the size limit (see fitWorkspaceLimits).
+ * @param {any} current @param {any} action @param {{ trashDropped?: any[] }} [report]
+ */
+export function transition(current, action, report) {
   const state = structuredClone(current);
   const { categories, trash } = state;
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
@@ -941,7 +978,8 @@ export function transition(current, action) {
       for (const task of peer.tasks) if (task.reminder?.repeat || task.reminder?.next) task.reminder = ownReminder(task.reminder);
     }
   }
-  fitWorkspaceLimits(state, now);
+  const dropped = fitWorkspaceLimits(state, now);
+  if (report) report.trashDropped = dropped;
   return stampVersion(state);
 }
 // Validate stored content before it can reach the interface.
@@ -971,7 +1009,7 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountError(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
     && (c.sharedId === undefined || pointerOk(c));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;

@@ -3223,7 +3223,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* The dial is round, unlike the square calendar above it, and keeps a clock's direction in right-to-left languages. */
 .reminder-dial {
-  position:relative; width:min(232px,100%); aspect-ratio:1; margin-inline:auto; border-radius:50%; background:var(--hover);
+  position:relative; width:min(300px,100%); aspect-ratio:1; margin-inline:auto; border-radius:50%; background:var(--hover);
   direction:ltr; touch-action:none; user-select:none; -webkit-user-select:none
 }
 .reminder-dial::after {
@@ -3235,10 +3235,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .reminder-dial-hand[data-ring="inner"] { height:26% }
 .reminder-clock .reminder-dial button {
-  position:absolute; left:var(--x); top:var(--y); z-index:1; width:36px; min-height:0; height:36px; translate:-50% -50%; border-radius:50%
+  position:absolute; left:var(--x); top:var(--y); z-index:1; width:44px; min-height:0; height:44px; translate:-50% -50%; border-radius:50%; font-size:var(--text-lg)
 }
 .reminder-clock .reminder-dial button::after { border-radius:50% }
-.reminder-clock .reminder-dial button[data-ring="inner"] { width:30px; height:30px; color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock .reminder-dial button[data-ring="inner"] { width:36px; height:36px; color:var(--muted); font-size:var(--text-md) }
 .reminder-clock .reminder-dial button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
 .reminder-row-button {
   flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start

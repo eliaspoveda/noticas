@@ -30,6 +30,7 @@ import { attachBoardNavigation, attachListNavigation } from './list-navigation.j
 import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
+import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
@@ -1898,6 +1899,7 @@ function revealCategoryTab(tabs, scrollTop) {
 
 function syncSidebar() {
   const collapsed = sidebarCollapsed();
+  syncSidebarResize();
   const toggle = document.querySelector('[data-action="sidebar.toggle"]');
   if (toggle) {
     const label = collapsed ? t.expandSidebar : t.collapseSidebar;
@@ -4879,18 +4881,21 @@ document.addEventListener('contextmenu', event => {
 document.addEventListener('dblclick', event => {
   const sidebar = event.target.closest('.topbar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
-  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search')) return;
+  if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
   window.getSelection()?.removeAllRanges();
   toggleSidebar();
 });
 // The sidebar's width slides over --duration-medium; its sound slides with it, falling as it closes and rising as
-// it opens.
-function toggleSidebar() {
-  const collapsing = !sidebarCollapsed();
+// it opens. Its toggle and its edge, dragged or moved with the keys, both collapse and open it.
+function collapseSidebar(collapsing) {
   setSidebarCollapsed(collapsing);
   syncSidebar();
   playSound(collapsing ? 'sidebarCollapse' : 'sidebarExpand');
 }
+function toggleSidebar() {
+  collapseSidebar(!sidebarCollapsed());
+}
+attachSidebarResize({ onCollapse: collapseSidebar });
 // A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds.
 document.addEventListener('change', event => {
   if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');

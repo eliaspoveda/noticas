@@ -5,6 +5,7 @@ import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from 
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
+import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
@@ -448,7 +449,9 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
 
 export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
-    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
+    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}
+      <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
+        aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div></header>
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;

@@ -324,10 +324,20 @@ export function notesInOrder(list) {
   return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
 }
 
+// The cards of a list's completed tasks, as its Completed section shows them.
+export function completedTasksHTML(list) {
+  const { completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder);
+  return completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('');
+}
+
+// A closed Completed section holds no cards: a list can have thousands of completed tasks, and building them all made
+// every change on the board slow. `data-undrawn` says how many were left out; the app draws them when the section
+// opens (drawCompleted in app.js).
 export function listHTML(list, expanded, emptyHint = '') {
   const notes = isNotesList(list);
   const { active, completed, parents } = notes ? { active: [], completed: [], parents: new Map() }
     : sortedTaskGroups(list.tasks, list.sortOrder);
+  const open = completed.length > 0 && expanded;
   const attrs = `data-id="${list.id}"`;
   // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
   const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
@@ -349,9 +359,9 @@ export function listHTML(list, expanded, emptyHint = '') {
         ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
     : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
-          <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
+          <details class="completed-section" ${open ? 'open' : completed.length ? `data-undrawn="${completed.length}"` : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-            <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+            <div class="completed-task-list">${open ? completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('') : ''}</div>
           </details>
         </div>
       </div>

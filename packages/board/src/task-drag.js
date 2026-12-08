@@ -55,7 +55,8 @@ export function attachTaskDrag({
   // A task dropped into its own list's Completed section can leave the list with nothing open:
   // isListCleared(listId) asks, and onListCleared(listId) celebrates it, as checking the task off does.
   isListCleared = () => false, onListCleared = () => {},
-  // A closed Completed section has no cards until drawCompleted(list) draws them; `data-undrawn` counts them.
+  // A Completed section has cards only for the tasks it shows: `data-undrawn` counts the rest, and
+  // drawCompleted(list) draws a closed section's first ones.
   drawCompleted = () => {},
 }) {
   let drag = null;

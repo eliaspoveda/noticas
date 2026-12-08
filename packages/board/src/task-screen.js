@@ -2,6 +2,7 @@ import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } fr
 import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
+import { attachBullets } from './bullets.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
@@ -148,6 +149,7 @@ export function showTaskScreen({
   showLinks();
   title.addEventListener('input', showLinks, { signal });
   details.addEventListener('input', showLinks, { signal });
+  attachBullets(details, signal);
   // A saved task's images are stored as they change; a new one's wait to be saved with it.
   const imageField = attachImageField({
     field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.task-screen-panel .image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,

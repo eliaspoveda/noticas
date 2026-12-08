@@ -448,8 +448,12 @@ test('editing a title reveals an empty details and saves both fields together', 
     f.blur(edit, editDetails);
     editDetails.value = 'Added details';
     assert.equal(f.writes(), 2);
+    // Enter in the description starts a new line, as in a note's; Enter in the title saves.
     let prevented = false;
     f.key(editDetails, 'Enter', { preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false);
+    assert.equal(f.writes(), 2);
+    f.key(edit, 'Enter', { preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(f.doc.activeElement, f.doc.body);
     const [saved] = f.saved().categories[0].lists[0].tasks;
@@ -477,6 +481,8 @@ test('editing a task with saved details opens both fields in one edit', async ()
     details.value = 'Updated details';
     assert.equal(f.writes(), 1);
     f.key(details, 'Enter');
+    assert.equal(f.writes(), 1);
+    f.key(title, 'Enter');
     const [saved] = f.saved().categories[0].lists[0].tasks;
     assert.equal(saved.title, 'Updated title');
     assert.equal(saved.details, 'Updated details');

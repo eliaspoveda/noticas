@@ -28,13 +28,14 @@ function keyStore(keys) {
   };
 }
 
-async function loadWorker({ stored = {}, network = () => new Response('network page'), shell, keys = null } = {}) {
+async function loadWorker({ stored = {}, network = () => new Response('network page'), shell, keys = null, windows = [{}] } = {}) {
   const source = await readFile(new URL('../../../apps/web/scripts/sw.js', import.meta.url), 'utf8');
   const version = 'a'.repeat(24);
   const listeners = {};
   const fetches = [];
   const added = [];
   const shown = [];
+  const opened = [];
   const subscription = { unsubscribed: false, async unsubscribe() { this.unsubscribed = true; } };
   const self = {
     registration: {
@@ -42,7 +43,7 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
       showNotification: async (title, options) => { shown.push([title, options.body]); },
       pushManager: { getSubscription: async () => subscription },
     },
-    clients: { claim: async () => {}, matchAll: async () => [{}] },
+    clients: { claim: async () => {}, matchAll: async () => windows, openWindow: async url => { opened.push(url); } },
     addEventListener: (type, listener) => { listeners[type] = listener; },
     skipWaiting: () => {},
   };
@@ -81,7 +82,13 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     await done;
     return { shown: shown.splice(0), unsubscribed: subscription.unsubscribed };
   }
-  return { open, text, install, message, push, fetches, shell: `https://noticas.test/releases/${version}/` };
+  // Clicks a notification carrying `data`, as the browser does.
+  async function click(data) {
+    let done;
+    listeners.notificationclick({ notification: { data, close() {} }, waitUntil: promise => { done = promise; } });
+    await done;
+  }
+  return { open, text, install, message, push, click, opened, fetches, shell: `https://noticas.test/releases/${version}/` };
 }
 
 test('opening Noticas shows the stored release without waiting for the network', async () => {
@@ -173,4 +180,22 @@ test('a push about a shared list names nobody on a browser that is signed out, w
   assert.deepEqual(await (await loadWorker()).push(notice), { shown: general, unsubscribed: true });
   // A message that is no notice is shown as the reminder it may be.
   assert.deepEqual((await (await loadWorker()).push({ v: 1, kind: 'share', notice: 'other', owner: 'pat-id' })).shown, [['Reminder', 'Open Noticas to see it.']]);
+});
+
+test('a clicked reminder shows its task in the open Noticas window, or opens Noticas at it', async () => {
+  const focused = [], told = [];
+  const open = { url: 'https://noticas.test/', focus: async () => { focused.push(true); }, postMessage: data => told.push(data) };
+  const elsewhere = { url: 'https://example.test/', focus: () => assert.fail('another site was focused'), postMessage: () => assert.fail('another site was told') };
+  const withWindow = await loadWorker({ windows: [elsewhere, open] });
+  await withWindow.click({ taskId: 'task-1' });
+  await withWindow.click(undefined);
+  await withWindow.click({ taskId: 'not a task id' });
+  assert.equal(focused.length, 3);
+  assert.deepEqual(told, [{ type: 'noticas-open-task', taskId: 'task-1' }]);
+  assert.deepEqual(withWindow.opened, []);
+
+  const closed = await loadWorker({ windows: [] });
+  await closed.click({ taskId: 'task-1' });
+  await closed.click({});
+  assert.deepEqual(closed.opened, ['https://noticas.test/#task=task-1', 'https://noticas.test/']);
 });

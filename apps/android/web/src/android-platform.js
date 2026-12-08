@@ -2,6 +2,7 @@ import { themeAppearance } from './theme.js';
 
 let port;
 let shareHandler;
+let openTaskHandler;
 let lastShareId;
 let refreshHandler;
 let reminders;
@@ -35,6 +36,11 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     if (type === 'backupSaved') {
       backupSaved?.();
       backupSaved = undefined;
+      return;
+    }
+    // A reminder's notification was tapped.
+    if (type === 'openTask') {
+      openTaskHandler?.(id);
       return;
     }
     if (type === 'refresh') {
@@ -80,6 +86,11 @@ function send(message) {
   if (!port) return false;
   port.postMessage(JSON.stringify(message));
   return true;
+}
+
+// Android sends a tapped reminder's task once the board says it is ready, through readyForShares.
+export function onOpenTask(handler) {
+  openTaskHandler = handler;
 }
 
 export function readyForShares(handler) {

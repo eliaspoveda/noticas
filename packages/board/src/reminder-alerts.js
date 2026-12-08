@@ -15,6 +15,8 @@ let latest = [];
 /** @type {((reminders: { id: string, title: string, details: string, date: string, time: string }[]) => void) | null} */
 let nativeSchedule = null;
 let onDue = () => {};
+/** @type {(taskId: string) => void} */
+let onOpen = () => {};
 
 const keyOf = reminder => `${reminder.id}@${reminder.date}T${reminder.time}`;
 
@@ -39,7 +41,7 @@ async function notify(reminder) {
   } catch { /* Fall back to a page notification. */ }
   try {
     const notification = new Notification(reminder.title, options);
-    notification.onclick = () => { window.focus(); notification.close(); };
+    notification.onclick = () => { window.focus(); notification.close(); onOpen(reminder.id); };
   } catch { /* Some browsers only allow notifications from a service worker. */ }
 }
 
@@ -62,9 +64,11 @@ function check() {
 /**
  * `schedule` hands the list to the native app instead of using browser notifications.
  * `pushDelivers` says whether web push shows reminders on this browser.
- * @param {{ schedule?: typeof nativeSchedule, due?: () => void, pushDelivers?: () => boolean }} [options]
+ * `open` shows a task whose notification this page showed and the person clicked.
+ * @param {{ schedule?: typeof nativeSchedule, due?: () => void, pushDelivers?: () => boolean, open?: (taskId: string) => void }} [options]
  */
-export function startReminderAlerts({ schedule, due, pushDelivers: delivers } = {}) {
+export function startReminderAlerts({ schedule, due, pushDelivers: delivers, open } = {}) {
+  if (open) onOpen = open;
   if (delivers) pushDelivers = delivers;
   nativeSchedule = schedule ?? null;
   if (due) onDue = due;

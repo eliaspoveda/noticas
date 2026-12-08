@@ -120,12 +120,16 @@ self.addEventListener('message', event => {
   if (event.data === 'release') event.ports[0]?.postMessage(VERSION);
 });
 
-// Reminder notifications open Noticas, reusing an open tab when there is one.
+// Notifications open Noticas, reusing an open tab when there is one, and a reminder shows its task there.
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+  const taskId = event.notification.data?.taskId;
+  const task = typeof taskId === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(taskId) ? taskId : null;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
     const open = windows.find(client => client.url.startsWith(scope.href));
-    return open ? open.focus() : self.clients.openWindow(scope.href);
+    if (!open) return self.clients.openWindow(task ? `${scope.href}#task=${task}` : scope.href);
+    await open.focus();
+    if (task) open.postMessage({ type: 'noticas-open-task', taskId: task });
   }));
 });
 

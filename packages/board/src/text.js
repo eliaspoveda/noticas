@@ -464,7 +464,7 @@ export const copy = {
   imageLimit: 'A note or task can have up to 10 images.',
   imagesFullShared: 'The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space.',
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
-  imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online',
+  imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online', spaceUsed: 'Space used',
 };
 // Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
 const megabytes = bytes => {
@@ -509,8 +509,11 @@ export const phrases = {
   deleteForeverBody: images => `It can’t be restored afterwards, on any of your devices.${images ? ' Its images stop counting toward your image storage.' : ''}`,
   deleteAllForeverBody: images => `They can’t be restored afterwards, on any of your devices.${images ? ' Their images stop counting toward your image storage.' : ''}`,
   deletedForever: name => `“${name}” deleted forever.`,
-  trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good.`,
+  trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good. When Noticas is full, the oldest are deleted for good to make room, and you’re told when that happens.`,
   trashCount: n => n ? String(n) : '',
+  pasteCut: limit => `Only the first ${limit.toLocaleString('en')} characters fit here. The rest of what you pasted was left out.`,
+  spaceUsage: share => share < 0.01 ? 'Less than 1%' : `${Math.min(100, Math.round(share * 100))}%`,
+  nearlyFull: share => `Noticas is almost full: ${phrases.spaceUsage(share)} of its space is used. When it’s full, the oldest items in Recently deleted are deleted for good to make room. Delete completed tasks or notes you no longer need.`,
   imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
   imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
@@ -557,7 +560,7 @@ export const phrases = {
   sharedTaken: (list, who, kept) => `${who || 'Someone'} took over “${list}”, so it is no longer on your board.${kept ? ' A copy with the changes this device had not sent is in Recovery copies.' : ''}`,
   handoverDeclined: (list, who) => `${who || 'The person you asked'} said no to taking over “${list}”. It is still yours.`,
   handoverExpired: (list, who) => `${who || 'The person you asked'} didn’t answer in time about taking over “${list}”. It is still yours.`,
-  sharedOwnedNoRoom: list => `“${list}” is yours now, but your workspace is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
+  sharedOwnedNoRoom: list => `“${list}” is yours now, but Noticas is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
   sharedOwned: (list, from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
   invitedTakeOver: (from, list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
   takenOver: list => `“${list}” is yours now.`,

@@ -5,7 +5,9 @@ import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { createSync } from '../../core/src/sync.js';
-import { encryptWorkspace, decryptWorkspace, newWorkspaceKey } from '../../core/src/workspace-crypto.js';
+import { encryptWorkspace, decryptWorkspaceSnapshot, newWorkspaceKey } from '../../core/src/workspace-crypto.js';
+
+const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 
 const act = (workspace, type, fields) => transition(workspace, { type, ...fields });
 const task = workspace => workspace.categories[0].lists[0].tasks.find(({ id }) => id === 'draft');

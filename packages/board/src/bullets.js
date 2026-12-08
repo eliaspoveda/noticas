@@ -3,7 +3,7 @@
 // becomes a bullet, Enter on a bulleted line starts the next one, Enter on an empty one ends the list, and Backspace
 // right after a bullet takes it away. Control+Shift+8 turns the selected lines into a list, or back.
 
-export const BULLET = '• ';
+const BULLET = '• ';
 
 // The card shows lines written as Markdown lists ("- " or "* ") with the same bullet, so notes from elsewhere match.
 export const showBullets = text => text.replace(/^(\s*)[-*] /gm, `$1${BULLET}`);

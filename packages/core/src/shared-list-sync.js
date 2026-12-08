@@ -18,7 +18,7 @@ import {
 import { NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
 
 /** Whether an error from a shared list is one that checking again won't cure by itself. */
-export const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status) || error?.name === 'OperationError'
+const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status) || error?.name === 'OperationError'
   || [ListGrantError, StaleListEpochError, InvalidSharedListError, NewerWorkspaceError, WorkspaceLimitError].some(kind => error instanceof kind);
 
 /**

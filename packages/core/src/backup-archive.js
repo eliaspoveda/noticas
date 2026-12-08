@@ -6,11 +6,11 @@ import { parseBackup } from './storage.js';
 import { serializeBackup } from './workspace-backup.js';
 import { MAX_IMAGE_BYTES, workspaceImages } from './images.js';
 
-export const BACKUP_JSON_NAME = 'noticas-backup.json';
+const BACKUP_JSON_NAME = 'noticas-backup.json';
 // The backup itself, an account's whole image quota, and room for the zip's own records.
 export const MAX_BACKUP_FILE_BYTES = 128 * 1024 * 1024;
 
-export class ZipError extends Error {}
+class ZipError extends Error {}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

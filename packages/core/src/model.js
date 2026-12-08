@@ -259,7 +259,7 @@ const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
 const withoutReminder = ({ reminder, ...task }) => task;
 
 /** What a shared list on the board holds for everyone on it, as it is saved in the shared list itself. */
-export function sharedListContent(list, trash) {
+function sharedListContent(list, trash) {
   /** @type {Record<string, any>} */
   const content = {
     version: SHARED_LIST_VERSION, name: list.name,
@@ -364,7 +364,7 @@ function listCountProblem(list) {
  * The first of the workspace's count limits it passes, as the details of a WorkspaceLimitError (see its `code`),
  * or null.
  */
-export function workspaceCountProblem(workspace) {
+function workspaceCountProblem(workspace) {
   if (!Array.isArray(workspace?.categories)) return null;
   if (workspace.categories.length > MAX_CATEGORIES) return { code: 'categories', message: `You can have up to ${MAX_CATEGORIES} categories.` };
 
@@ -554,7 +554,7 @@ export function initialState(owner) {
 }
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.
-export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
 const iconValue = value => {
   if (!isCategoryIcon(value)) throw new Error('Choose an icon from the list.');
   return value;

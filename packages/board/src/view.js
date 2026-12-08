@@ -319,7 +319,7 @@ export function taskDraftHTML() {
 }
 
 // Every item in a notes list shows, whatever an older version of the app saved on it.
-export function notesInOrder(list) {
+function notesInOrder(list) {
   if (list.sortOrder !== 'name') return list.tasks;
   return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
 }

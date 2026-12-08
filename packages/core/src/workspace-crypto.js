@@ -30,8 +30,7 @@ function parameters(iv, context) {
   return { name: 'AES-GCM', iv, additionalData: encoder.encode(context) };
 }
 
-const workspaceContext = (owner, revision, generation) => generation
-  ? `noticas.v2:${owner}:${revision}:${generation}` : `noticas.v1:${owner}:${revision}`;
+const workspaceContext = (owner, revision, generation) => `noticas.v2:${owner}:${revision}:${generation}`;
 
 export async function encryptWorkspace(key, owner, revision, workspace, generation = 1) {
   if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_WORKSPACE_GENERATION) {
@@ -43,21 +42,19 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
   return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
 
-// Returns the workspace and its generation. Snapshots from before generations existed report 0.
+// Returns the workspace and its generation.
 export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertext }) {
   if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw workspaceSizeError();
   const parts = ciphertext.split('.');
-  // A later envelope than the ones below comes from a newer Noticas. It is told apart before decrypting, which
+  // A later envelope than this one comes from a newer Noticas. It is told apart before decrypting, which
   // would fail on it the way a wrong key does.
   const envelope = /^v([1-9]\d{0,8})$/.exec(parts[0]);
   if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
-  let generation = 0;
-  if (parts[0] === 'v2') {
-    if (!/^[1-9]\d{0,14}$/.test(parts[1] ?? '')) throw new Error('Unrecognized encrypted workspace.');
-    generation = Number(parts.splice(1, 1)[0]);
-  } else if (parts[0] !== 'v1') throw new Error('Unrecognized encrypted workspace.');
-  const [, iv, payload, extra] = parts;
-  if (iv?.length !== 16 || !payload || extra !== undefined) throw new Error('Unrecognized encrypted workspace.');
+  const [version, generationText, iv, payload, extra] = parts;
+  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
+    throw new Error('Unrecognized encrypted workspace.');
+  }
+  const generation = Number(generationText);
   const plaintext = await crypto.subtle.decrypt(parameters(fromBase64url(iv), workspaceContext(owner, revision, generation)), key, fromBase64url(payload));
   // Once the key has opened the snapshot, a Noticas holding that key saved it. A workspace that fails this version's
   // checks then comes from a later one, as when a limit was raised without a new format version: it is reported as
@@ -68,10 +65,6 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
     if (error instanceof WorkspaceLimitError) throw error;
     throw new NewerWorkspaceError();
   }
-}
-
-export async function decryptWorkspace(key, owner, row) {
-  return (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 }
 
 /** @type {KeyUsage[]} */

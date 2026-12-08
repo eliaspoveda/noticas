@@ -7,7 +7,6 @@ import { isNoticeKind, type NoticeStore, type Push, sendShareNotice } from './sh
 // The apps also call it, signed in, for the notices of share-notice.ts: { listId, notice: 'accepted' } from
 // the person who said yes, and { listId, notice: 'ready', userId } from the owner whose device made the grant,
 // and { listId, notice: 'asked', userId } from an owner whose device just asked that person to take the list over.
-// ('owned' is still taken from apps that handed lists over before they asked first; they no longer can.)
 // A stop link calls POST with ?stop=<token> and no sign-in: from the page that asks first, or from a mail
 // program's own unsubscribe button.
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {

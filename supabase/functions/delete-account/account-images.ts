@@ -17,9 +17,7 @@ export type Admin = {
 // editor adds to a list's folder after it was emptied is left for the daily clear-orphan-images run.
 export async function removeAccountImages(admin: Admin, owner: string) {
   const { data: lists, error } = await admin.from('noticas_shared_lists').select('id').eq('owner_id', owner);
-  // A database from before shared lists has no such table, and so no list folders.
-  const missingTable = error?.code === '42P01' || error?.code === 'PGRST205';
-  if (error && !missingTable) {
+  if (error) {
     console.error('Listing the account’s shared lists failed', error.message);
     return false;
   }

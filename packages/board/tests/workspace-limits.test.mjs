@@ -4,9 +4,11 @@ import test from 'node:test';
 import {
   emptyState, parseBackup, serializeBackup, transition, validateState,
   MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, TRASH_DAYS, TRASH_LIMIT, WorkspaceLimitError,
-  decryptWorkspace, encryptWorkspace, newWorkspaceKey,
+  decryptWorkspaceSnapshot, encryptWorkspace, newWorkspaceKey,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
+
+const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 
 const items = (count, create) => Array.from({ length: count }, (_, i) => create(i));
 const category = (id, lists = []) => ({ id, name: id, lists });

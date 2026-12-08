@@ -179,7 +179,7 @@ function inlineEditPanelRows(card, parentId, anchor) {
   return [card];
 }
 
-export function insertSubtaskCards(list, subtasks, listElement, editor) {
+function insertSubtaskCards(list, subtasks, listElement, editor) {
   const { active, parents } = groupTasks(list.tasks);
   const subtaskId = subtasks[0].id;
   const index = active.findIndex(task => task.id === subtaskId);

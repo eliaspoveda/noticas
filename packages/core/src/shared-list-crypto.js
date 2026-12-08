@@ -12,7 +12,7 @@ import {
 } from './workspace-crypto.js';
 
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
-export const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
+const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
 // The database keeps the epoch as an integer.
 export const MAX_LIST_EPOCH = 2_147_483_647;
 

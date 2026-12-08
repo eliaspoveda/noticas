@@ -3,7 +3,6 @@ export * from './storage.js';
 export * from './trusted-time.js';
 export * from './sync.js';
 export * from './container.js';
-export * from './record-store.js';
 export * from './workspace-crypto.js';
 export * from './shared-list-crypto.js';
 export * from './shared-list.js';

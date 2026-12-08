@@ -42,14 +42,14 @@ test('a notice goes as a push to the account’s browsers, and no email is sent 
 
 test('an account no browser of which takes the push gets an email, which says who and not which list', async () => {
   for (const [subscriptions, push] of [[[], async () => 201], [[browser('gone')], async () => 404], [[browser('phone')], null]]) {
-    for (const kind of ['accepted', 'ready', 'owned']) {
+    for (const kind of ['accepted', 'ready', 'asked']) {
       const store = fakeStore(notice, subscriptions);
       const mails = [];
       const deliver = async mail => { mails.push(mail); return true; };
       assert.deepEqual(await sendShareNotice(store, { push, deliver }, { ...request, kind }, site), { sent: 'email' });
       const [mail] = mails;
       assert.equal(mail.to, 'pat@example.com');
-      assert.equal(mail.subject, { accepted: 'Your invite on Noticas was accepted', ready: 'Your shared list on Noticas is ready', owned: 'A shared list on Noticas is yours now' }[kind]);
+      assert.equal(mail.subject, { accepted: 'Your invite on Noticas was accepted', ready: 'Your shared list on Noticas is ready', asked: 'Will you take over a list on Noticas?' }[kind]);
       assert.equal(mail.key, `noticas-notice/${kind}/${listId}/pat-id`);
       assert.equal(mail.replyTo, undefined);
       for (const body of [mail.text, mail.html]) {
@@ -80,7 +80,7 @@ test('the notice email can’t carry markup, and only the three notices are know
   const { html, text } = noticeMessage('ready', '"<b>pat</b>"@example.com', site);
   assert.ok(!html.includes('<b>pat</b>') && html.includes('&lt;b&gt;pat&lt;/b&gt;'));
   assert.ok(text.includes('"<b>pat</b>"@example.com'));
-  assert.deepEqual(['accepted', 'ready', 'owned', 'asked', 'removed', undefined, 1].map(isNoticeKind), [true, true, true, true, false, false, false]);
+  assert.deepEqual(['accepted', 'ready', 'asked', 'owned', 'removed', undefined, 1].map(isNoticeKind), [true, true, true, false, false, false, false]);
   assert.ok(!noticePush('ready', notice).includes('pat@example.com'), 'the push says who the other person is, not whose browser it is');
 });
 
@@ -96,19 +96,4 @@ test('the notice of a request to take over a list says who asks, that it is open
   assert.ok(mail.text.includes('Open Noticas to answer. The request is open for 7 days.'));
   assert.ok(!mail.text.includes(listId) && !mail.html.includes(listId));
   assert.deepEqual(JSON.parse(noticePush('asked', notice, 'Sam Lee')), { v: 1, kind: 'share', notice: 'asked', owner: 'pat-id', from: 'sam@example.com', name: 'Sam Lee' });
-});
-
-// Apps that handed lists over before they asked first sent this one; it is kept for them.
-test('the notice of a handover says the list is theirs now, who passed it, and to open Noticas', async () => {
-  const handedOver = { ...request, kind: 'owned', userId: 'pat-id', callerName: 'Sam Lee' };
-  const mails = [];
-  const store = fakeStore(notice);
-  assert.deepEqual(await sendShareNotice(store, { push: null, deliver: async mail => { mails.push(mail); return true; } }, handedOver, site), { sent: 'email' });
-  assert.deepEqual(store.calls.claims, [handedOver]);
-  const [mail] = mails;
-  assert.equal(mail.key, `noticas-notice/owned/${listId}/pat-id`);
-  assert.ok(mail.text.startsWith('Sam Lee (sam@example.com) deleted a shared list for themself, and it passed to you'));
-  assert.ok(mail.text.includes('Open Noticas to take it over.') && mail.text.includes('You get this email because you were on a list they shared.'));
-  assert.ok(!mail.text.includes(listId) && !mail.html.includes(listId));
-  assert.deepEqual(JSON.parse(noticePush('owned', notice, 'Sam Lee')), { v: 1, kind: 'share', notice: 'owned', owner: 'pat-id', from: 'sam@example.com', name: 'Sam Lee' });
 });

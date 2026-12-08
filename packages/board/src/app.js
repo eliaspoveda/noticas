@@ -1,7 +1,7 @@
 import {
   transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
-  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM,
+  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, WORKSPACE_NEARLY_FULL,
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
@@ -15,6 +15,8 @@ import {
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML, accountButton,
 } from './view.js';
 import { icon } from './icons.js';
+import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
+import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './limit-messages.js';
 import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
@@ -252,6 +254,10 @@ for (const element of [dialog, categoryManager]) {
 const toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,
 });
+// A notice shown in a dialog comes back to the bottom of the screen when the dialog closes.
+document.addEventListener('close', event => {
+  if (event.target instanceof HTMLDialogElement && event.target !== categoryManager) toasts.render();
+}, true);
 const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories);
 const taskScreen = document.querySelector('#task-screen');
 const noteScreen = document.querySelector('#note-screen');
@@ -271,8 +277,29 @@ document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
 let announceTimer;
+// The open modal dialog on top, if any, other than the category manager, which places its notices itself. What is
+// behind a modal dialog can be neither seen nor reached, by eye or by a screen reader, so a notice about something
+// done inside one is shown and announced in it.
+function topDialog() {
+  const open = [...document.querySelectorAll('dialog[open]')].filter(each => each.matches(':modal'));
+  const top = open.find(each => !each.querySelector('dialog[open]')) ?? null;
+  return top === categoryManager ? null : top;
+}
+function dialogAnnouncer(host) {
+  let live = host.querySelector(':scope [data-dialog-announcer]');
+  if (!live) {
+    live = Object.assign(document.createElement('div'), { className: 'sr-only' });
+    live.dataset.dialogAnnouncer = '';
+    live.setAttribute('role', 'status');
+    live.setAttribute('aria-atomic', 'true');
+    host.append(live);
+  }
+  return live;
+}
 function announce(text) {
+  const host = topDialog();
   const live = document.querySelector('#category-manager[open] [role="status"], #editor[open] .list-reorder [role="status"]')
+    || (host && dialogAnnouncer(host))
     || document.querySelector('#announcer');
   live.textContent = '';
   clearTimeout(announceTimer);
@@ -330,20 +357,61 @@ function workspaceLimitAlert() {
   return document.querySelector('dialog[open] dialog[open] [data-workspace-limit]')
     || document.querySelector('dialog[open] [data-workspace-limit]');
 }
-function showWorkspaceLimit(message) {
+// A refused change is said in the open dialog's own line when it has one, else in a notice: inside the open dialog,
+// or at the bottom of the screen. `action` is a button the notice offers.
+function showActionError(message, action = undefined) {
   const alert = workspaceLimitAlert();
   if (alert) {
     alert.hidden = false;
     alert.textContent = message;
     return;
   }
-  showActionError(message);
-}
-function showActionError(message) {
-  toasts.show({ message, error: true, inCategoryManager: categoryManager.open });
+  toasts.show({ message, error: true, inCategoryManager: categoryManager.open, host: topDialog(), action });
   announce(message);
 }
-function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender } = {}) {
+// When Noticas is full, the notice offers to delete the completed tasks of the list the change was in, or of the
+// list in the open category with the most.
+function deleteCompletedOffer(action) {
+  const lists = current()?.lists ?? [];
+  const list = [action.toListId, action.listId].map(id => lists.find(each => each.id === id)).find(hasCompleted)
+    ?? lists.filter(hasCompleted).sort((a, b) => b.tasks.filter(task => task.done).length - a.tasks.filter(task => task.done).length)[0];
+  return list && !topDialog() ? { name: 'list.delete-completed', label: t.deleteCompleted, id: list.id } : undefined;
+}
+// Says once that Noticas is nearly full, when a change takes it past the mark, and again only after it has dropped
+// below, as image storage does.
+const nearlyFullKey = `noticas.account.${account.id || 'local'}.nearly-full`;
+let nearlyFullWarned = false;
+function warnNearlyFull() {
+  const share = workspaceFill(state);
+  const below = share < WORKSPACE_NEARLY_FULL;
+  try { nearlyFullWarned = storage.getItem(nearlyFullKey) === '1'; } catch { /* This tab remembers it, then. */ }
+  if (below === !nearlyFullWarned) return;
+  nearlyFullWarned = !below;
+  try {
+    if (below) storage.removeItem(nearlyFullKey);
+    else storage.setItem(nearlyFullKey, '1');
+  } catch { /* As above. */ }
+  if (below) return;
+  const message = p.nearlyFull(share);
+  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open, host: topDialog() });
+  announce(message);
+}
+// A field stops at its most characters, which cuts a long paste short; that is said, so the end isn't lost unseen.
+document.addEventListener('paste', event => {
+  const field = event.target;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.maxLength <= 0) return;
+  const pasted = event.clipboardData?.getData('text/plain') ?? '';
+  const kept = field.value.length - Math.abs((field.selectionEnd ?? 0) - (field.selectionStart ?? 0));
+  if (kept + pasted.length <= field.maxLength) return;
+  const message = p.pasteCut(field.maxLength);
+  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open, host: topDialog() });
+  announce(message);
+});
+function showLimitError(error, action) {
+  showActionError(limitMessage(error, action, state), error.code === 'size' ? deleteCompletedOffer(action) : undefined);
+}
+// `refused`, when given, is handed what stopped the change instead of the change saying it.
+function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender, refused = undefined } = {}) {
   if (render && activeInlineEdit?.() === false) return false;
   // An edit finished while another tab's save was waiting builds on that save, so neither is lost.
   let caughtUp = behindOtherTab() && takeOtherTabWorkspace();
@@ -389,9 +457,11 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const listScroll = showExit && captureListScroll(outgoing);
   const boardPadding = showExit && getComputedStyle(outgoing).paddingBlockEnd;
   let crossing = '';
+  const report = { trashDropped: [] };
+  const previousState = state;
   try {
     const previous = state;
-    state = transition(state, action);
+    state = transition(state, action, report);
     // A list shared with this person to view only is not theirs to change: the server would refuse it. Their
     // own reminders on its tasks are no change to the list.
     const locked = shared && previous !== state ? shared.viewOnly(state) : null;
@@ -409,19 +479,29 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     // Another tab can save between its storage event and this one.
     if (behindOtherTab() && takeOtherTabWorkspace()) {
       caughtUp = true;
-      state = transition(state, action);
+      state = transition(state, action, report);
       persist(action.type === 'category.select');
     }
     if (behindOtherTab()) { state = previous; return false; }
   }
   catch (error) {
-    if (error instanceof WorkspaceLimitError) showWorkspaceLimit(error.message);
-    else if (action.type === 'undo') showActionError(error.message);
-    else announce(error.message);
+    if (refused) refused(error, previousState);
+    else if (error instanceof WorkspaceLimitError) showLimitError(error, action);
+    else showActionError(error.message);
     return false;
   }
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
+  // A change that went through takes away a notice about one that didn't.
+  toasts.clearError();
+  // When Noticas is full, the oldest deletions give way rather than stop a change, and that is said: Undo for a
+  // deletion that couldn't be kept is replaced by saying so.
+  const gaveWay = trashGaveWay(report.trashDropped, banner?.undoAction === 'undo' ? (banner.deletedIds ?? [banner.deletedId]) : []);
+  if (gaveWay.deleted && banner) {
+    delete banner.undoAction;
+    banner.message = message = gaveWay.deleted;
+    banner.wrap = true;
+  }
   if (!render) markOverdueReminders();
   // The rest of the board still shows this tab's older copy until nothing is open.
   if (caughtUp && !render) { boardBehind = true; scheduleCatchUp(); }
@@ -429,6 +509,11 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   if (crossing) {
     toasts.show({ message: crossing, wrap: true, inCategoryManager: categoryManager.open });
     announce(crossing);
+  }
+  if (!gaveWay.older && !gaveWay.deleted && !['category.select', 'haptics'].includes(action.type)) warnNearlyFull();
+  if (gaveWay.older) {
+    toasts.show({ message: gaveWay.older, wrap: true, inCategoryManager: categoryManager.open, host: topDialog() });
+    announce(gaveWay.older);
   }
   if (render) {
     renderApp(banner ? null : focus, {
@@ -1499,20 +1584,29 @@ function moveTasksToList(taskIds, toCategoryId, toListId) {
   const destination = target?.lists.find(list => list.id === toListId);
   if (!destination) return;
   const moves = [];
+  let tried = 0, refusal = null;
   // The last goes first, so each lands above the ones after it.
   for (const taskId of [...taskIds].reverse()) {
     const from = locateTask(taskId);
     if (!from) continue;
     const origin = taskOrigin(from.category, from.list, from.task);
-    if (dispatch({
+    const action = {
       type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
       ...(from.category !== target && { toCategoryId }),
-    }, { render: false })) moves.push(origin);
+    };
+    tried++;
+    if (dispatch(action, { render: false, refused: (error, before) => { refusal ??= { error, action, before }; } })) moves.push(origin);
   }
   clearSelection();
   renderApp();
-  if (!moves.length) return;
-  const message = target.id === state.selectedId ? p.tasksMoved(moves.length, destination.name)
+  // When only some fit, the notice says so, and Undo puts back the ones that moved.
+  if (!moves.length) {
+    if (refusal?.error instanceof WorkspaceLimitError) showActionError(limitMessage(refusal.error, refusal.action, refusal.before));
+    else if (refusal) showActionError(refusal.error.message);
+    return;
+  }
+  const message = refusal ? partialMoveMessage(moves.length, tried, refusal.error instanceof WorkspaceLimitError ? refusal.error : null, destination.name)
+    : target.id === state.selectedId ? p.tasksMoved(moves.length, destination.name)
     : p.tasksMovedToCategory(moves.length, destination.name, target.name);
   const banner = { message, undoAction: 'task.undo-move', taskMoves: moves, wrap: true };
   toasts.stage(banner);
@@ -2743,11 +2837,14 @@ function addTask(listId) {
   // Images picked for the new task are kept on this device and saved with it.
   let pictures = [];
   let pickingImages = false;
+  // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
+  let refused = false;
   renderReminderButton(reminderButton, reminder, reminderClear);
   function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder or images moves focus away; the draft stays open until that's done.
     if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
+    if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
@@ -2758,8 +2855,17 @@ function addTask(listId) {
       return false;
     }
     const saveDraft = !cancel && Boolean(title);
+    if (saveDraft && refused && !submit) {
+      askToDiscardDraft(events, {
+        title: t.discardTaskTitle, discard: () => finish({ cancel: true, focus: true }), keep: () => titleInput.focus({ preventScroll: true }),
+      });
+      return false;
+    }
     if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) return;
+      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) {
+      refused = true;
+      return false;
+    }
     if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
     taskDraftImages = null;
@@ -3018,7 +3124,7 @@ function focusSettingsRow(returnAction) {
 }
 function settings(returnAction) {
   openSettingsSurface(settingsHTML({
-    haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined,
+    haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
     accountLast: Boolean(sidebarOf(settingsTrigger())),
   }), returnAction ? 'back' : undefined);
   fitAccountPanel(dialog);
@@ -3874,20 +3980,38 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   };
   showImageButton();
   let pickingImages = false;
+  // Once Noticas refuses the note, leaving it asks whether to discard it.
+  let refused = false, discarded = false;
 
   function finish({ escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // The file picker takes focus from the fields; the edit stays open until it closes.
     if (pickingImages) return;
+    if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A picture pasted into a new note has already saved it. A note with images is kept without words.
     const latest = findList()?.tasks.find(item => item.id === id);
     const empty = !title && !details && !latest?.images?.length;
-    if (!empty && !latest) {
-      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) return false;
-    } else if (!empty && latest && (title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)))) {
+    const changed = !discarded && !empty && (!latest || title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)));
+    if (changed && refused) {
+      askToDiscardDraft(events, {
+        title: latest ? t.discardTitle : t.discardNoteTitle,
+        // Put back what the note held, or nothing for a new one, and close it as if nothing was typed.
+        discard: () => {
+          discarded = true;
+          titleInput.value = latest?.title ?? '';
+          detailsInput.value = latest ? showBullets(latest.details) : '';
+          finish({ escape });
+        },
+        keep: () => detailsInput.focus({ preventScroll: true }),
+      });
+      return false;
+    }
+    if (changed && !latest) {
+      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) { refused = true; return false; }
+    } else if (changed) {
       if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
-        { render: false, message: t.noteSaved })) return false;
+        { render: false, message: t.noteSaved })) { refused = true; return false; }
     }
     activeInlineEdit = null;
     events.abort();

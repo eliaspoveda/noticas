@@ -134,7 +134,7 @@ test('Open tasks are never left out: the import stops with a reason instead', ()
   assert.throws(() => importOf([['Huge', Array.from({ length: 501 }, (_, n) => open(`Task ${n}`))]]),
     error => error instanceof WorkspaceLimitError && error.message === '“Huge” has 501 open tasks. A Noticas list can have up to 500 open tasks.');
   const lists = Array.from({ length: 5 }, (_, n) => [`List ${n}`, Array.from({ length: 400 }, (_, m) => open(`T${n}-${m}`))]);
-  assert.throws(() => importOf(lists, exampleWorkspace()), /Google Tasks has 2,000 open tasks, and your workspace has room for 1,99\d more open tasks/);
+  assert.throws(() => importOf(lists, exampleWorkspace()), /Google Tasks has 2,000 open tasks, and Noticas has room for 1,99\d more open tasks/);
 });
 
 test('Files that are not Google Tasks exports are refused', () => {

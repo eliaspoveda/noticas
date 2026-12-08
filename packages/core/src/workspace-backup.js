@@ -3,9 +3,25 @@ const encoder = new TextEncoder();
 export const BACKUP_FORMAT = 'noticas-backup';
 export const BACKUP_VERSION = 1;
 export const MAX_WORKSPACE_BYTES = 1024 * 1024;
-export const WORKSPACE_SIZE_ERROR = 'Workspace data exceeds the 1 MiB limit.';
+export const WORKSPACE_SIZE_ERROR = 'Noticas is full. Delete completed tasks or notes you no longer need to make room.';
 
-export class WorkspaceLimitError extends Error {}
+/**
+ * A change, backup or synced copy that would pass one of Noticas's limits. `code` says which, so code can tell them
+ * apart without reading the sentence: 'size' (the workspace's size), 'shared-size' (a shared list's size, its ID in
+ * `shared`), 'list' (a list's items, with `listId`, `listName`, `notes` and `sharedList`), 'total' (open tasks and
+ * notes in all), 'categories', or 'lists' (a category's lists, with `categoryName`). Errors without one, as the
+ * Google Tasks import's, are told only by their message.
+ */
+export class WorkspaceLimitError extends Error {
+  /** @param {string} message @param {Record<string, any>} [details] */
+  constructor(message, details = {}) {
+    super(message);
+    /** @type {string | undefined} */ this.code = undefined;
+    /** @type {string | undefined} */ this.shared = undefined;
+    Object.assign(this, details);
+  }
+}
+export const workspaceSizeError = () => new WorkspaceLimitError(WORKSPACE_SIZE_ERROR, { code: 'size' });
 
 // A workspace, backup or encrypted snapshot saved by a newer version of Noticas than this one. This version leaves
 // it alone: it could misread what the newer one added, and saving over it would lose that. The fix is to update
@@ -21,9 +37,9 @@ export class NewerWorkspaceError extends Error {
 export const isNewerVersion = (saved, current) => Number.isInteger(saved) && saved > current;
 
 export function encodeWorkspaceData(text) {
-  if (text.length > MAX_WORKSPACE_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
+  if (text.length > MAX_WORKSPACE_BYTES) throw workspaceSizeError();
   const bytes = encoder.encode(text);
-  if (bytes.byteLength > MAX_WORKSPACE_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
+  if (bytes.byteLength > MAX_WORKSPACE_BYTES) throw workspaceSizeError();
   return bytes;
 }
 

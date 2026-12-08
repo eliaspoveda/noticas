@@ -1,6 +1,6 @@
 import { assertWorkspaceLimits, emptyState, initialState, validateState } from './model.js';
 import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
-import { MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
+import { MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WORKSPACE_SIZE_ERROR, WorkspaceLimitError, workspaceSizeError } from './workspace-backup.js';
 import { mergeWorkspace } from './workspace-merge.js';
 import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GENERATION } from './workspace-crypto.js';
 
@@ -9,7 +9,7 @@ const unavailable = 'Waiting to sync';
 const attention = 'Sync needs attention';
 const update = 'Update Noticas';
 const MAX_SYNC_RECORD_LENGTH = MAX_WORKSPACE_BYTES * 2 + 1024;
-const mergeLimitDetail = message => message ? `The combined workspace exceeds a limit. ${message}` : '';
+const mergeLimitDetail = message => message ? `Your devices’ changes together are more than Noticas can hold, so they weren’t combined. ${message}` : '';
 // Browser storage sometimes fails to open for a moment, as when a phone brings back a tab it had put to sleep.
 // Reading the key is retried at each sync check; only failures over this many reads and this long are shown.
 const KEY_READ_ATTEMPTS = 3;
@@ -23,7 +23,7 @@ const ordered = (_, value) => value && typeof value === 'object' && !Array.isArr
 const sameContents = (a, b) => JSON.stringify({ ...a, selectedId: null }, ordered) === JSON.stringify({ ...b, selectedId: null }, ordered);
 
 function parseRecord(raw) {
-  if (raw.length > MAX_SYNC_RECORD_LENGTH) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
+  if (raw.length > MAX_SYNC_RECORD_LENGTH) throw workspaceSizeError();
   const record = JSON.parse(raw);
   for (const field of ['revision', 'pending', 'sent']) {
     if (record[field] !== null && (typeof record[field] !== 'string' || !uuid.test(record[field]))) throw new Error();
@@ -254,7 +254,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       return snapshot;
     } catch (error) {
       if (error instanceof WorkspaceLimitError) {
-        setStatus(attention, 'error', `The cloud workspace exceeds a limit. ${error.message}`);
+        setStatus(attention, 'error', `Your lists saved online are more than this Noticas can open. ${error.message}`);
         return null;
       }
       // The key is fine; signing in again would not help.

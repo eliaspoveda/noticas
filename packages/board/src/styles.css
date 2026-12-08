@@ -3552,6 +3552,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
    edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
    does, and names each in a tooltip. */
 .sidebar-resize { display:none }
+.sidebar-brand { display:none }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root:not([data-platform="android"]) {
     /* The width someone dragged the sidebar's edge to (sidebar.js), held to a third of the window so the lists keep
@@ -3601,44 +3602,55 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .topbar .task-search { user-select:text }
   /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
   :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
-  /* Search heads the sidebar, as it looks through every category. The categories follow it, and the account sits at
-     the bottom. Collapsed, the same column shows only icons. Its edge (sidebar-resize.js) and a double-click on its
-     empty space collapse and open it. */
+  /* The sidebar opens with a header, Noticas's name and Search, which looks through every category, so the
+     categories are its first entries. The account sits at the bottom. Collapsed, the same column shows only icons.
+     Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
   :root:not([data-platform="android"]) .category-navigation {
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
     grid-template:"search" auto "tabs" minmax(0,1fr) "settings" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"]) .category-actions { display:contents }
-  /* Search sits level with the lists' titles: a 40px row centred in their 60px header. */
+  /* The header sits level with the lists' titles: a 40px row centred in their 60px header. Search is an icon at its
+     end, so as the sidebar collapses it slides along with the edge into the icons' column, and the name, starting
+     in that column with the brand's mark, fades away beneath it. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
-    grid-area:search; justify-self:start; width:40px; min-width:40px; height:40px;
+    grid-area:search; justify-self:end; width:40px; min-width:40px; height:40px;
     margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--space-3)
   }
+  :root:not([data-platform="android"]) .sidebar-brand {
+    grid-area:search; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr); align-items:center;
+    min-width:0; height:var(--sidebar-control-size); margin:calc((60px - var(--sidebar-control-size)) / 2) 0 var(--space-3);
+    padding-inline-end:var(--sidebar-control-size); overflow:hidden; container-type:inline-size;
+    color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1; white-space:nowrap
+  }
+  :root:not([data-platform="android"]) .sidebar-brand img { justify-self:center; width:20px; height:20px }
+  :root:not([data-platform="android"]) .sidebar-brand span { transition:opacity var(--duration-fast) var(--ease) }
+  /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
+     alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,
+     about 4.2em in a monospace font. */
+  @container (width < calc(40px + 4.6em)) {
+    :root:not([data-platform="android"]) .sidebar-brand span { opacity:0 }
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand { opacity:0 }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
   }
-  /* Search and the account are rows like the categories: the icon keeps its place in the first 40px and
-     the name follows, narrowing away and fading as the sidebar collapses. Their hover fills the row. */
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"]) {
+  /* The account is a row like the categories: the avatar keeps its place in the first 40px and the name follows,
+     narrowing away and fading as the sidebar collapses. Its hover fills the row. */
+  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"] {
     justify-self:stretch; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr);
     align-items:center; justify-items:start; width:auto; min-width:0; gap:0; padding:0; text-align:start
   }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"])>:first-child {
+  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]>:first-child {
     justify-self:center
   }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"])>span:last-child:not(.account-avatar) {
+  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]>span:last-child:not(.account-avatar) {
     position:static; width:auto; height:auto; margin:0; clip:auto; max-width:100%; padding-inline-end:var(--space-2-5);
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); font-size:var(--text-md)
   }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"])::after { width:auto; height:auto; margin:0 }
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"]) { --tooltip:none }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar :is(.category-actions>[data-action="search"],
-    .category-navigation>[data-action="settings"])>span:last-child:not(.account-avatar) {
+  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]::after { width:auto; height:auto; margin:0 }
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar .category-navigation>[data-action="settings"] { --tooltip:none }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar .category-navigation>[data-action="settings"]>span:last-child:not(.account-avatar) {
     opacity:0
   }
 
@@ -3715,10 +3727,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.sidebar-brand,.topbar .category-navigation>[data-action="settings"]>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span:last-child:not(.account-avatar)) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.sidebar-brand,.topbar .category-navigation>[data-action="settings"]>span:last-child:not(.account-avatar)) {
     transition:opacity var(--duration-fast) var(--ease)
   }
   /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so

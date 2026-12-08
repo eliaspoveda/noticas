@@ -87,7 +87,8 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       </span></button>
     </div>
     <div class="category-actions">
-      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
+      <p class="sidebar-brand" aria-hidden="true"><img src="./favicon.svg#brand" alt="" width="20" height="20" draggable="false"><span>Noticas</span></p>
+      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}

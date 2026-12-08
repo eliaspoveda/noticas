@@ -324,10 +324,30 @@ export function notesInOrder(list) {
   return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
 }
 
+// How many completed tasks an open Completed section draws at first, and how many more each "Show more" adds.
+export const COMPLETED_BATCH = 100;
+
+// The cards of a list's first `count` completed tasks, as its Completed section shows them, with how many were drawn
+// and how many left out. Subtasks stay with their parent, so a few more than `count` can be drawn. `from` leaves out
+// the cards of the first ones, for adding to a section that already shows those.
+export function completedCards(list, count, { completed, parents } = sortedTaskGroups(list.tasks, list.sortOrder), from = 0) {
+  let drawn = Math.max(0, Math.min(count, completed.length));
+  while (drawn > 0 && drawn < completed.length && parents.has(completed[drawn].id)) drawn++;
+  return {
+    html: completed.slice(from, drawn).map(task => taskHTML(task, list.id, parents.get(task.id))).join(''),
+    drawn, undrawn: completed.length - drawn,
+  };
+}
+
+// A list can have thousands of completed tasks, and building a card for each made every change on the board slow. A
+// closed Completed section holds no cards, and an open one its first `expanded` (true for the first batch);
+// `data-undrawn` says how many were left out. The app draws them when the section opens or more are asked for
+// (drawCompleted in app.js).
 export function listHTML(list, expanded, emptyHint = '') {
   const notes = isNotesList(list);
-  const { active, completed, parents } = notes ? { active: [], completed: [], parents: new Map() }
-    : sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = notes ? { active: [], completed: [], parents: new Map() } : sortedTaskGroups(list.tasks, list.sortOrder);
+  const { active, completed, parents } = groups;
+  const cards = completedCards(list, expanded === true ? COMPLETED_BATCH : Number(expanded) || 0, groups);
   const attrs = `data-id="${list.id}"`;
   // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
   const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
@@ -349,9 +369,10 @@ export function listHTML(list, expanded, emptyHint = '') {
         ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
     : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
-          <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
+          <details class="completed-section"${cards.drawn ? ' open' : ''}${cards.undrawn ? ` data-undrawn="${cards.undrawn}"` : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-            <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+            <div class="completed-task-list">${cards.html}</div>
+            <button type="button" class="completed-more" data-action="completed.more"${cards.undrawn ? '' : ' hidden'}>${t.showMore}</button>
           </details>
         </div>
       </div>
@@ -359,14 +380,15 @@ export function listHTML(list, expanded, emptyHint = '') {
   </section>`;
 }
 
-// `loading` is the status shown instead of an empty board until the first sync brings the lists.
+// `loading` is the status shown instead of an empty board until the first sync brings the lists. `expandedCompleted`
+// maps each list whose Completed section is open to how many of its completed tasks to draw.
 export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '') {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
-    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id), emptyHint)).join('')
+    contents = cat.lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
       + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
     // Sits where the first list will appear, so the new list lands under the pointer.

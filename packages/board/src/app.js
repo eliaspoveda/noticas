@@ -10,7 +10,7 @@ import { ensureAccountKeyPairs } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML,
+  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
   categoryPanelHTML, firstTaskHint, noteHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML, accountButton,
 } from './view.js';
@@ -208,7 +208,8 @@ let activeInlineEdit = null;
 let activeTaskScreen = null;
 let historyBackPending = false;
 let overlayHistoryTimer;
-const expandedCompleted = new Set();
+// The lists whose Completed section is open, each with how many completed tasks it shows.
+const expandedCompleted = new Map();
 const narrow = matchMedia(phoneLayout);
 // Phones add tasks from one floating button for the list on screen instead of each list's header.
 const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
@@ -1071,6 +1072,78 @@ function undoListMove(banner) {
   }
 }
 
+// A Completed section has cards only for the completed tasks it shows: none while closed, the first batch once open
+// (see listHTML). This draws its first `count`, for whatever opens the section, asks for more or needs a task's card.
+function drawCompleted(listElement, count = COMPLETED_BATCH, redraw = false) {
+  const section = listElement?.querySelector('.completed-section');
+  const list = section && current()?.lists.find(item => item.id === listElement.dataset.list);
+  if (!list) return;
+  const group = section.querySelector('.completed-task-list');
+  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  const shown = [...group.querySelectorAll(':scope > [data-task]')];
+  const drawn = shown.length;
+  // More are added below the cards already there, when those are the list's first completed tasks in order; a
+  // drop can leave them otherwise, and then they are all drawn again.
+  const keep = !redraw && shown.every((card, index) => card.dataset.task === groups.completed[index]?.id);
+  const cards = completedCards(list, Math.max(count, drawn), groups, keep ? drawn : 0);
+  if (!redraw && cards.drawn <= drawn) return;
+  if (keep) group.insertAdjacentHTML('beforeend', cards.html);
+  else group.innerHTML = cards.html;
+  markUndrawn(section, cards.undrawn);
+  // Tasks just ticked are still shown among the open ones; their cards wait hidden and arrive with the rest.
+  const arriving = settleTaskStatus?.destinations;
+  for (const held of arriving ? listElement.querySelectorAll('.task-list > [data-held-task]') : []) {
+    const card = group.querySelector(`[data-task="${CSS.escape(held.dataset.heldTask)}"]`);
+    if (!card || arriving.includes(card)) continue;
+    card.hidden = true;
+    arriving.push(card);
+  }
+  paintSelection();
+}
+function markUndrawn(section, undrawn) {
+  if (undrawn > 0) section.dataset.undrawn = undrawn;
+  else section.removeAttribute('data-undrawn');
+  section.querySelector('.completed-more').hidden = !(undrawn > 0);
+}
+function showMoreCompleted(button) {
+  const listElement = button.closest('[data-list]');
+  const cards = () => listElement.querySelectorAll('.completed-task-list > [data-task]');
+  const drawn = cards().length;
+  drawCompleted(listElement, drawn + COMPLETED_BATCH);
+  // Once everything is shown the button goes, and focus moves on to the first task it brought.
+  if (button.hidden) cards()[drawn]?.focus({ preventScroll: true });
+  announce(t.moreCompletedShown);
+}
+// The Completed section that holds a task without a card, if it is in one.
+function undrawnSectionOf(taskId) {
+  const list = current()?.lists.find(item => item.tasks.some(task => task.id === taskId));
+  return list ? app.querySelector(`[data-list="${CSS.escape(list.id)}"] .completed-section[data-undrawn]`) : null;
+}
+// A task's card, drawn first, with the completed tasks before it, if it is a completed task not yet shown.
+function taskCard(taskId) {
+  const find = () => app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
+  const card = find();
+  if (card) return card;
+  const list = current()?.lists.find(item => item.tasks.some(task => task.id === taskId));
+  if (!list) return null;
+  const index = sortedTaskGroups(list.tasks, list.sortOrder).completed.findIndex(task => task.id === taskId);
+  if (index >= 0) drawCompleted(app.querySelector(`[data-list="${CSS.escape(list.id)}"]`), index + 1);
+  return find();
+}
+// A dropped parent takes its completed subtasks with it, and a section has no cards to move for the ones it does not
+// show: the count of those is put right, and an open section is drawn again.
+function settleCompleted(list) {
+  const listElement = app.querySelector(`[data-list="${CSS.escape(list.id)}"]`);
+  const section = listElement?.querySelector('.completed-section');
+  if (!section) return;
+  const drawn = section.querySelectorAll('.completed-task-list > [data-task]').length;
+  const undrawn = completedTasks(list.tasks).length - drawn;
+  if (undrawn === Number(section.dataset.undrawn ?? 0)) return;
+  markUndrawn(section, undrawn);
+  section.querySelector('.completed-label').textContent = p.completed(undrawn + drawn);
+  if (section.open) drawCompleted(listElement, COMPLETED_BATCH, true);
+}
+
 function placeChildCards(listId, { active, completed, parents }, children, preview = false) {
   const listElement = app.querySelector(`[data-list="${listId}"]`);
   const cards = new Map([...listElement.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
@@ -1187,6 +1260,7 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
       else delete card.dataset.parentTask;
       card.setAttribute('aria-describedby', parent ? 'task-move-help task-child-help' : 'task-move-help');
     }
+    if (childIds.size) settleCompleted(list);
   }
   if (!changesStatus) return true;
   const card = app.querySelector(`[data-task="${taskId}"]`);
@@ -1623,7 +1697,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     // Hover can stay on the same row through a drop, so its opacity may never transition.
     onSettle: finishConversion,
     onListPreview: (id, distance) => listNavigation?.previewTask(id, distance), onFinish,
-    isListCleared, onListCleared: celebrateClearedList, getChildIds(listId, taskId) {
+    isListCleared, onListCleared: celebrateClearedList, drawCompleted, getChildIds(listId, taskId) {
       const list = current()?.lists.find(list => list.id === listId);
       return list ? taskChildren(list.tasks, taskId).map(child => child.id) : [];
     } });
@@ -1826,7 +1900,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   dragController?.cancel();
   for (const section of app.querySelectorAll('.completed-section')) {
     const id = section.closest('[data-list]').dataset.list;
-    if (section.open && section.querySelector('[data-task]')) expandedCompleted.add(id);
+    const drawn = section.querySelectorAll('.completed-task-list > [data-task]').length;
+    if (section.open && drawn) expandedCompleted.set(id, Math.max(drawn, COMPLETED_BATCH));
     else expandedCompleted.delete(id);
   }
   const outgoing = document.querySelector('#board');
@@ -1844,7 +1919,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   settleTaskStatus?.();
   const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
   if (partialLists) {
-    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.has(list.id), firstTaskHint(state));
+    for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.get(list.id) ?? 0, firstTaskHint(state));
   } else if (keepNavigation) {
     document.querySelector('#category-panel').outerHTML = categoryPanelHTML(cat, expandedCompleted, '', firstTaskHint(state));
     updateSelectedCategory(previousCategoryTab, cat);
@@ -2292,7 +2367,7 @@ function revealTask(card, block = 'nearest') {
 function openSearchResult({ categoryId, id }) {
   const revealResult = () => {
     settleTaskStatus?.();
-    const card = app.querySelector(`[data-task="${id}"]`);
+    const card = taskCard(id);
     if (!card) return;
     // The section class lets the completed list skip its opening animation without
     // `.completed-section:has(.search-target)`, which restyles the page on every insertion.
@@ -3283,8 +3358,9 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
   const source = completed ? activeList : completedList;
   const target = completed ? completedList : activeList;
   const anchors = new Map([...source.children].map(card => [card.dataset.task, card]));
-  const destinations = rows.map(({ id }) => target.querySelector(`[data-task="${id}"]`));
-  const completedCount = completedList.childElementCount;
+  // A Completed section has cards only for the tasks it shows (see drawCompleted): other ticked rows have none to arrive as.
+  const destinations = rows.map(({ id }) => target.querySelector(`[data-task="${id}"]`)).filter(Boolean);
+  const completedCount = completedList.childElementCount + Number(section.dataset.undrawn ?? 0);
   const previousCount = completedCount + (completed ? -rows.length : rows.length);
   const firstCompletion = completed && previousCount === 0;
   const lastReopening = !completed && completedCount === 0;
@@ -3376,6 +3452,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
     settleTaskStatus = null;
     for (const animation of animations) animation.cancel();
   };
+  settle.destinations = destinations;
   settleTaskStatus = settle;
   Promise.allSettled(animations.map(animation => animation.finished)).then(async () => {
     if (settleTaskStatus !== settle) return;
@@ -3959,7 +4036,7 @@ function restoreTaskScreen() {
   if (!category) return;
   selectCategory(category.id, () => {
     settleTaskStatus?.();
-    const card = app.querySelector(`[data-task="${taskId}"]`);
+    const card = taskCard(taskId);
     if (!card) return;
     revealTask(card);
     openTaskScreen(card, { fromHistory: true });
@@ -4628,7 +4705,8 @@ function undo(banner) {
     return;
   }
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
-  const closed = restored && restored.closest('.completed-section:not([open])');
+  const closed = deleted.kind === 'task'
+    && (restored ? restored.closest('.completed-section:not([open])') : undrawnSectionOf(deleted.entity.id));
   const restoredListFocus = deleted.kind === 'list' && (compactCategories() ? listTab(deleted.entity.id)
     : document.querySelector(listMenuSelector(deleted.entity.id)));
   const focus = deleted.kind === 'task' ? (closed ? closed.querySelector('summary') : restored?.querySelector('[data-field="title"]')) : restoredListFocus;
@@ -4655,6 +4733,10 @@ function contextMenuTarget(target) {
   const taskButton = card.querySelector('.task-title>[data-action="task.menu"]');
   return taskButton && { kind: 'task', id: null, trigger: taskButton };
 }
+// A Completed section opened some other way, such as by the browser's find in page, gets its cards too.
+document.addEventListener('toggle', event => {
+  if (event.target.matches?.('.completed-section[open]')) drawCompleted(event.target.closest('[data-list]'));
+}, true);
 document.addEventListener('contextmenu', event => {
   if (event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
   const selection = window.getSelection();
@@ -4694,6 +4776,7 @@ document.addEventListener('click', event => {
   // Opening or closing a list's completed tasks is felt as a light tick, and heard as two quiet ticks, rising as it
   // opens and falling as it closes. The keyboard's Enter and Space click it too.
   const completedToggle = event.target.closest('.completed-toggle');
+  if (completedToggle && !completedToggle.parentElement.open) drawCompleted(completedToggle.closest('[data-list]'));
   if (completedToggle && !(event.ctrlKey || event.metaKey)) {
     pulse();
     playSound(completedToggle.closest('.completed-section')?.open ? 'completedClose' : 'completedOpen');
@@ -4779,6 +4862,7 @@ document.addEventListener('click', event => {
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
+    case 'completed.more': showMoreCompleted(target); break;
     case 'task.add': {
       toasts.dismissUndo();
       playSound('addOpen');

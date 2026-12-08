@@ -134,11 +134,4 @@ test('account deletion stops when image files could not be listed or removed', a
   assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { list: 'list-a' } }), 'owner'), false);
   assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { list: 'owner' } }), 'owner'), false);
   assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { remove: 'list-a' } }), 'owner'), false);
-
-  // A database that has no shared lists table yet has no list folders: the account's own folder still goes.
-  for (const code of ['42P01', 'PGRST205']) {
-    const before = fakeAdmin({ files, failing: { lists: { code, message: 'No such table' } } });
-    assert.equal(await removeAccountImages(before, 'owner'), true);
-    assert.deepEqual([...before.files], ['list-a/1']);
-  }
 });

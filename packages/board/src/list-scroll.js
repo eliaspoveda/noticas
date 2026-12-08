@@ -2,7 +2,7 @@
 // and the space that keeps the last tasks clear of the floating notice.
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
-export const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
+const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
 
 // Reading layout after a style change makes the browser lay out the whole board again, so
 // updates for many lists measure them all first and then apply the styles.

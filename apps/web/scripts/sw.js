@@ -170,8 +170,7 @@ async function openPushedReminder(key, { owner, id, due, payload }) {
 }
 
 // A notice about a shared list: someone accepted this account's invite and waits for the list, a list this
-// account had accepted is ready, or a list passed to this account when its owner deleted it for themself. It
-// names the other person only on a browser that holds the account's key.
+// account had accepted is ready, or a list's owner asks this account to take it over. It names the other person only on a browser that holds the account's key.
 async function showShareNotice(message) {
   const key = await readDeviceKey(message.owner).catch(() => undefined);
   if (key === null) await self.registration.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()).catch(() => {});
@@ -182,15 +181,14 @@ async function showShareNotice(message) {
   const [title, body] = !from ? ['Noticas', 'Open Noticas to see what is new in your shared lists.']
     : message.notice === 'accepted' ? ['Invite accepted', `${from} accepted your invite. Open Noticas to finish sharing the list.`]
       : message.notice === 'ready' ? ['Your shared list is ready', `The list from ${from} is ready. Open Noticas to see it.`]
-        : message.notice === 'asked' ? ['Will you take over a list?', `${from} asks you to take over a shared list. Open Noticas to answer.`]
-          : ['A shared list is yours now', `${from} passed a shared list to you. Open Noticas to take it over.`];
+        : ['Will you take over a list?', `${from} asks you to take over a shared list. Open Noticas to answer.`];
   return self.registration.showNotification(title, { body, tag: `share-${message.notice}-${from}`, icon, badge: icon });
 }
 
 async function showPushedReminder(data) {
   let message = null;
   try { message = data?.json(); } catch { /* Shown as a general reminder. */ }
-  if (message?.v === 1 && message.kind === 'share' && typeof message.owner === 'string' && ['accepted', 'ready', 'owned', 'asked'].includes(message.notice)) {
+  if (message?.v === 1 && message.kind === 'share' && typeof message.owner === 'string' && ['accepted', 'ready', 'asked'].includes(message.notice)) {
     return showShareNotice(message);
   }
   const valid = message?.v === 1 && typeof message.owner === 'string' && typeof message.id === 'string'

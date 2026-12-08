@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
-  initialState, newWorkspaceKey, encryptWorkspace, decryptWorkspace,
+  initialState, newWorkspaceKey, encryptWorkspace, decryptWorkspaceSnapshot,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
   prepareDeviceKey, unwrapDeviceKey,
 } from '../src/core.js';
 import { changeAccountCredentials, createAccountCredentials, newAccountCredentials, unlockPasswordKey } from '../src/account-keys.js';
+
+const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 
 test('one password signs in and unlocks a workspace without exposing its key in the sign-in credential', async () => {
   const email = 'test@noticas.invalid';
@@ -69,9 +71,9 @@ test('encrypted workspaces reject another key, account, revision, or modified pa
   await assert.rejects(decryptWorkspace(wrongKey, owner, row));
   await assert.rejects(decryptWorkspace(key, crypto.randomUUID(), row));
   await assert.rejects(decryptWorkspace(key, owner, { ...row, revision: crypto.randomUUID() }));
-  const [version, iv, payload] = ciphertext.split('.');
-  const modified = (payload.startsWith('A') ? 'B' : 'A') + payload.slice(1);
-  await assert.rejects(decryptWorkspace(key, owner, { revision, ciphertext: [version, iv, modified].join('.') }));
+  const parts = ciphertext.split('.');
+  parts[3] = (parts[3].startsWith('A') ? 'B' : 'A') + parts[3].slice(1);
+  await assert.rejects(decryptWorkspace(key, owner, { revision, ciphertext: parts.join('.') }));
 });
 
 test('a remembered device can sync and recover the workspace key', async () => {

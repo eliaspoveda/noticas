@@ -5,28 +5,18 @@ import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { createSync } from '../../core/src/sync.js';
 import { parseBackup } from '../../core/src/storage.js';
-import { encodeWorkspaceData, serializeBackup } from '../../core/src/workspace-backup.js';
 import {
-  decryptWorkspace, decryptWorkspaceSnapshot, encryptWorkspace, MAX_WORKSPACE_GENERATION, newWorkspaceKey,
+  decryptWorkspaceSnapshot, encryptWorkspace, MAX_WORKSPACE_GENERATION, newWorkspaceKey,
 } from '../../core/src/workspace-crypto.js';
+
+const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 
 const owner = 'rollback-test-owner';
 const add = (workspace, id) => transition(workspace, { type: 'task.add', listId: 'today', id, title: id });
 const taskIds = workspace => new Set(workspace.categories[0].lists[0].tasks.map(({ id }) => id));
-const generationOf = ({ ciphertext }) => ciphertext.startsWith('v2.') ? Number(ciphertext.split('.')[1]) : 0;
-const base64url = bytes => Buffer.from(bytes).toString('base64url');
+const generationOf = ({ ciphertext }) => Number(ciphertext.split('.')[1]);
 
-// The format written before generations existed.
-async function legacyRow(key, workspace) {
-  const revision = crypto.randomUUID();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({
-    name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`noticas.v1:${owner}:${revision}`),
-  }, key, encodeWorkspaceData(serializeBackup(workspace)));
-  return { revision, ciphertext: `v1.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}` };
-}
-
-test('the generation is authenticated, and legacy snapshots report generation 0', async () => {
+test('the generation is authenticated, and other envelopes are refused', async () => {
   const key = await newWorkspaceKey();
   const revision = crypto.randomUUID();
   const workspace = exampleWorkspace();
@@ -40,8 +30,6 @@ test('the generation is authenticated, and legacy snapshots report generation 0'
   for (const generation of [0, -1, 1.5, MAX_WORKSPACE_GENERATION + 1]) {
     await assert.rejects(encryptWorkspace(key, owner, revision, workspace, generation));
   }
-  const legacy = await legacyRow(key, workspace);
-  assert.deepEqual(await decryptWorkspaceSnapshot(key, owner, legacy), { workspace, generation: 0 });
 });
 
 async function setup(t) {
@@ -120,19 +108,17 @@ async function setup(t) {
 
 test('a device keeps its newer copy when the cloud is restored to an older snapshot', async t => {
   const { key, cloud, open, waitFor, waitForCloud, record } = await setup(t);
-  const legacy = cloud.row = await legacyRow(key, exampleWorkspace());
-  // A device from before generations existed upgrades on its first sync.
-  const device = await open({ workspace: exampleWorkspace(), revision: legacy.revision, pending: null, sent: null });
+  const start = await cloud.write(exampleWorkspace());
+  const device = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 1, pending: null, sent: null });
   await waitFor(device, 'synced');
-  assert.equal(record().generation ?? 0, 0);
 
   assert.ok(device.saveWorkspace(add(device.workspace, 'monday')));
   await waitForCloud(device);
   const backup = cloud.row;
-  assert.equal(generationOf(backup), 1);
+  assert.equal(generationOf(backup), 2);
   assert.ok(device.saveWorkspace(add(device.workspace, 'tuesday')));
   await waitForCloud(device);
-  assert.equal(record().generation, 2);
+  assert.equal(record().generation, 3);
   const newest = device.workspace;
 
   // The server is restored to Monday's backup.
@@ -151,16 +137,11 @@ test('a device keeps its newer copy when the cloud is restored to an older snaps
 
   assert.ok(device.resolve('device', device.conflict));
   await waitForCloud(device);
-  assert.equal(generationOf(cloud.row), 3);
+  assert.equal(generationOf(cloud.row), 4);
   assert.deepEqual(await decryptWorkspace(key, owner, cloud.row), device.workspace);
   assert.deepEqual(taskIds(device.workspace), new Set(['draft', 'review', 'monday', 'tuesday', 'wednesday']));
   const [copy] = device.recoveries();
   assert.equal(copy.side, 'cloud');
-
-  // A snapshot from before generations existed is older than anything this device has synced.
-  cloud.row = legacy;
-  await waitFor(device, 'conflict');
-  assert.equal(device.conflict.older, true);
 });
 
 test('choosing the older cloud copy replaces the device copy and lowers its generation', async t => {

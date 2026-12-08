@@ -12,7 +12,7 @@ const groups = [
 export const isDownloadPage = () => /^\/download\/?$/.test(location.pathname);
 
 /** The APK's size in bytes, or null when the site has none; the page only needs to know there is one. */
-export function apkSize() {
+function apkSize() {
   const size = Number(document.querySelector('meta[name="noticas-apk"]')?.getAttribute('content'));
   return Number.isSafeInteger(size) && size > 0 ? size : null;
 }

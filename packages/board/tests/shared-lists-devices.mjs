@@ -2,8 +2,9 @@
 // server, with the board an app would hold.
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  createSharedLists, createSync, encryptSharedList, makeListGrant, memoryRecordStore, newListKey, transition, uid,
+  createSharedLists, createSync, encryptSharedList, makeListGrant, newListKey, transition, uid,
 } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 
 export const ok = async request => { const { data, error } = await request; if (error) throw Object.assign(new Error(error.message), error); return data; };
 export const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });

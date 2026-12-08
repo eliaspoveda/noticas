@@ -63,7 +63,7 @@ export function listLeaveHTML(list) {
 }
 
 /** The day a request to take over a list runs out, as the screens say it. */
-export const handoverUntil = expires => new Date(expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const handoverUntil = expires => new Date(expires).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /**
  * Asks a shared list's owner how to delete it: for themself alone, by asking someone on it to take it over, or for

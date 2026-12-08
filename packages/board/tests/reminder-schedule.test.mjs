@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { newWorkspaceKey, openReminder, reminderEntryId, reminderSchedule, sealReminder } from '../src/core.js';
+import { fromBase64url, newWorkspaceKey, reminderEntryId, reminderSchedule, sealReminder } from '../src/core.js';
+
+// Opens an entry as the service worker does.
+async function openReminder(key, owner, { id, due, payload }) {
+  const match = /^v1\.([\w-]{16})\.([\w-]+)$/.exec(payload);
+  if (!match) throw new Error('Unrecognized reminder.');
+  const additionalData = new TextEncoder().encode(`noticas.reminder.v1:${owner}:${id}:${due}`);
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64url(match[1]), additionalData }, key, fromBase64url(match[2]));
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+}
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const now = Date.UTC(2026, 10, 20, 12);

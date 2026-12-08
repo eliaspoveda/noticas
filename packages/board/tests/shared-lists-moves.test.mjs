@@ -6,7 +6,7 @@ import { boardImages, createImageFiles, ImageQuotaError, newImage } from '../src
 import { pendingReminders } from '../src/reminder-alerts.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, pin, task } from './shared-lists-devices.mjs';
-import { memoryRecordStore } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
 const ownTitles = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks.map(item => item.title)));

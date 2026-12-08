@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  acceptQrSignInHello, encryptWorkspace, decryptWorkspace, finishQrSignInHello, initialState, MAX_QR_SIGN_IN_ENVELOPE,
+  acceptQrSignInHello, encryptWorkspace, decryptWorkspaceSnapshot, finishQrSignInHello, initialState, MAX_QR_SIGN_IN_ENVELOPE,
   MAX_QR_SIGN_IN_REQUEST, newQrSignIn, newQrSignInOffer, newWorkspaceKey, openQrSignIn, QrSignInAnsweredError, readQrSignInCode,
   sayQrSignInHello, sealQrSignIn,
 } from '../src/core.js';
 import { qrFailure, takeQrSignInAnswer } from '../src/qr-sign-in-answer.js';
 import { copy, phrases } from '../src/text.js';
+
+const decryptWorkspace = async (key, owner, row) => (await decryptWorkspaceSnapshot(key, owner, row)).workspace;
 
 const user = crypto.randomUUID();
 const email = 'test@noticas.invalid';

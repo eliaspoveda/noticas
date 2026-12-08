@@ -3166,6 +3166,19 @@ dialog.reminder-picker {
 dialog.reminder-picker.is-anchored { position:fixed; margin:0 }
 dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-picker h2 { margin:0; font-size:var(--text-lg); font-weight:500; letter-spacing:0; line-height:1.4 }
+.reminder-quick {
+  display:grid; grid-template-columns:repeat(2,1fr); gap:var(--space-1); margin-block-end:var(--space-3); padding-block-end:var(--space-3);
+  border-block-end:1px solid var(--panel-line)
+}
+.reminder-quick button {
+  display:grid; justify-content:start; justify-items:start; gap:var(--space-0-5); min-height:52px; padding:var(--space-2) var(--space-3); border-radius:0;
+  background:var(--hover); color:var(--ink); font-size:var(--text-md); text-align:start
+}
+.reminder-quick button::after { border-radius:0 }
+.reminder-quick button:last-child:nth-child(odd) { grid-column:1 / -1 }
+.reminder-quick-detail { color:var(--muted); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
+.mouse-hover .reminder-quick button:hover { background:color-mix(in srgb,var(--ink) 12%,transparent) }
+:where(:root:not(.pointer-focus)) .reminder-quick button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 .reminder-month { display:flex; align-items:center; gap:var(--space-1); padding-inline:var(--space-2) 0; margin-block-end:var(--space-2) }
 .reminder-month h2 { flex:1 }
 .reminder-month .icon-button { width:40px; height:40px; border-radius:0 }

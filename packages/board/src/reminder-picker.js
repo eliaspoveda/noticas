@@ -1,7 +1,7 @@
 import { DEFAULT_REMINDER_TIME, localDate, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
+import { asDate, describeQuickPick, describeRepeat, formatDay, formatTime, quickReminderPicks, weekdayName } from './reminder-format.js';
 import { weekStart as chosenWeekStart } from './week-start.js';
 import { timeFormatChoice } from './time-format.js';
 import { phoneLayout } from './platform.js';
@@ -60,12 +60,19 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   let focusDate = initialDate;
   const weekStart = chosenWeekStart();
   const ids = `reminder-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date();
+  const quickPicks = quickReminderPicks(now, weekStart);
 
   const dialog = document.createElement('dialog');
   dialog.className = 'reminder-picker';
   dialog.setAttribute('aria-label', `Reminder for ${title}`);
   dialog.innerHTML = `
     <div class="reminder-view" data-view="date">
+      <div class="reminder-quick" role="group" aria-label="Quick choices">${quickPicks.map(pick => {
+        const detail = describeQuickPick(pick, now);
+        return `<button type="button" data-reminder="quick" data-date="${pick.date}" data-time="${pick.time}"
+          aria-label="${e(`${pick.label}, ${detail}`)}"><span>${e(pick.label)}</span><span class="reminder-quick-detail">${e(detail)}</span></button>`;
+      }).join('')}</div>
       <div class="reminder-month">
         <h2 id="${ids}-month" aria-live="polite"></h2>
         <button type="button" class="icon-button" data-reminder="month" data-step="-1" aria-label="Previous month">${icon('chevron-left')}</button>
@@ -373,10 +380,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     if (!times.hidden || timeInput.value !== (draft.time ? formatTime(draft.time) : '')) {
       if (!commitTypedTime()) { timeInput.focus(); return; }
     }
+    finish(draftReminder());
+  }
+  function draftReminder() {
     const reminder = { date: draft.date };
     if (draft.time) reminder.time = draft.time;
     if (draft.repeat) reminder.repeat = { ...draft.repeat, start: draft.repeat.start ?? draft.date };
-    finish(reminder);
+    return reminder;
   }
 
   let closed = false;
@@ -414,6 +424,14 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         renderCalendar();
         renderRepeat();
         days.querySelector(`[data-date="${draft.date}"]`)?.focus();
+        break;
+      // A quick choice sets the day and time and saves at once. A repeat keeps going from the new day.
+      case 'quick':
+        tick();
+        draft.date = control.dataset.date;
+        draft.time = control.dataset.time;
+        if (draft.repeat) draft.repeat.start = draft.date;
+        finish(draftReminder());
         break;
       case 'clear-time': chooseTime(''); timeInput.focus(); break;
       case 'set-time': {

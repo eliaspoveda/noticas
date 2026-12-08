@@ -95,6 +95,7 @@ public final class MainActivity extends Activity {
     private static final float SOUND_CEILING = 0.6f;
 
     private final ArrayList<Bundle> shares = new ArrayList<>();
+    private final Runnable reminderActionsListener = this::deliverReminderActions;
     // The task of a tapped reminder notification, shown once the board is ready.
     private String openTask;
     private float sentSoundLevel = -1;
@@ -127,6 +128,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Reminders.actionsListener = reminderActionsListener;
         pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
         sharedImages = new File(getCacheDir(), "shared");
         photos = new File(getCacheDir(), "photos");
@@ -583,6 +585,7 @@ public final class MainActivity extends Activity {
                 case "ready":
                     boardReady = true;
                     deliverOpenTask();
+                    deliverReminderActions();
                     deliverShare();
                     break;
                 case "refreshReady":
@@ -647,6 +650,9 @@ public final class MainActivity extends Activity {
                 case "reminders":
                     JSONArray reminders = message.optJSONArray("reminders");
                     if (reminders != null) Reminders.replace(this, reminders);
+                    break;
+                case "reminderActionsApplied":
+                    Reminders.applied(this, message.optJSONArray("keys"));
                     break;
                 case "requestNotifications":
                     requestNotifications();
@@ -1069,6 +1075,18 @@ public final class MainActivity extends Activity {
         openTask = null;
     }
 
+    // Done and Later pressed on reminders' notifications, sent until the board says it has dealt with them.
+    private void deliverReminderActions() {
+        if (!boardReady || port == null) return;
+        JSONArray actions = Reminders.actions(this);
+        if (actions.length() == 0) return;
+        try {
+            port.postMessage(new WebMessage(new JSONObject().put("type", "reminderActions").put("actions", actions).toString()));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putParcelableArrayList("shares", shares);
@@ -1108,6 +1126,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         if (web != null) web.onResume();
+        deliverReminderActions();
         getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
         sendSoundLevel();
     }
@@ -1126,6 +1145,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Reminders.actionsListener == reminderActionsListener) Reminders.actionsListener = null;
         closePort();
         if (web != null) {
             refreshLayout.removeView(web);

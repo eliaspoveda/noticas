@@ -123,3 +123,64 @@ test('reminder edits on two devices merge like other task fields', () => {
   assert.equal(issues[0].field, 'Reminder');
   assert.equal(issues[0].cloud, '2026-12-01 18:00');
 });
+
+test('Later moves a one-off reminder to the new day and time', () => {
+  const { state, listId, tasks } = workspaceWithTask({ date: '2026-12-08', time: '18:00' });
+  const later = act(state, { type: 'task.later', listId, taskId: 'task-1', date: '2026-12-08', time: '21:00' });
+  assert.deepEqual(later.categories[0].lists[0].tasks[0].reminder, { date: '2026-12-08', time: '21:00' });
+  assert.equal(later.version, 1);
+  assert.deepEqual(tasks()[0].reminder, { date: '2026-12-08', time: '18:00' });
+  assert.throws(() => act(state, { type: 'task.later', listId, taskId: 'task-1', date: '2026-12-08', time: '25:00' }));
+});
+
+test('Later puts off one occurrence of a repeating reminder without moving the series', () => {
+  const repeat = { every: 1, unit: 'day' };
+  const { state, listId } = workspaceWithTask({ date: '2026-12-08', time: '18:00', repeat });
+  let later = act(state, { type: 'task.later', listId, taskId: 'task-1', date: '2026-12-09', time: '09:00' });
+  const reminder = later.categories[0].lists[0].tasks[0].reminder;
+  assert.deepEqual(reminder, { date: '2026-12-09', time: '09:00', repeat: { ...repeat, start: '2026-12-08' }, occurrence: { date: '2026-12-08', time: '18:00' } });
+  assert.ok(isReminder(reminder));
+  // Older Noticas would carry the later time on through the series, so the workspace asks them to update.
+  assert.equal(later.version, 6);
+  assert.ok(validateState(later));
+
+  // Putting it off again keeps where it belongs in the series.
+  later = act(later, { type: 'task.later', listId, taskId: 'task-1', date: '2026-12-09', time: '12:00' });
+  assert.deepEqual(later.categories[0].lists[0].tasks[0].reminder.occurrence, { date: '2026-12-08', time: '18:00' });
+
+  // Completing it the next morning carries on with that evening's occurrence, at the series' own time, and the
+  // completed task goes back to where it was in the series.
+  const done = act(later, { type: 'task.toggle', listId, taskId: 'task-1', nextId: 'task-2', now: at('2026-12-09', '12:30').getTime() });
+  const [next, completed] = ['task-2', 'task-1'].map(id => done.categories[0].lists[0].tasks.find(task => task.id === id));
+  assert.deepEqual(next.reminder, { date: '2026-12-09', time: '18:00', repeat: { ...repeat, start: '2026-12-08' } });
+  assert.deepEqual(completed.reminder, { date: '2026-12-08', time: '18:00', repeat: { ...repeat, start: '2026-12-08' }, next: 'task-2' });
+  assert.equal(done.version, 1);
+
+  // Reopening it straight away puts the series back on it, as it was before Later.
+  const reopened = act(done, { type: 'task.toggle', listId, taskId: 'task-1' });
+  assert.deepEqual(reopened.categories[0].lists[0].tasks.find(task => task.id === 'task-1').reminder,
+    { date: '2026-12-08', time: '18:00', repeat: { ...repeat, start: '2026-12-08' } });
+
+  // Setting the reminder by hand replaces the series' day and time.
+  const set = act(later, { type: 'task.reminder', listId, taskId: 'task-1', reminder: later.categories[0].lists[0].tasks[0].reminder });
+  assert.equal(set.categories[0].lists[0].tasks[0].reminder.occurrence, undefined);
+});
+
+test('a reminder put off without a time keeps the series without one', () => {
+  const repeat = { every: 1, unit: 'week' };
+  const { state, listId } = workspaceWithTask({ date: '2026-12-08', repeat });
+  const later = act(state, { type: 'task.later', listId, taskId: 'task-1', date: '2026-12-08', time: '15:00' });
+  assert.deepEqual(later.categories[0].lists[0].tasks[0].reminder.occurrence, { date: '2026-12-08' });
+  const next = nextReminder(later.categories[0].lists[0].tasks[0].reminder, at('2026-12-08', '15:30'));
+  assert.deepEqual(next, { date: '2026-12-15', repeat: { ...repeat, start: '2026-12-08' } });
+});
+
+test('an occurrence is only valid on a repeating reminder and holds a day and maybe a time', () => {
+  const repeat = { every: 1, unit: 'day' };
+  assert.ok(isReminder({ date: '2026-12-09', time: '09:00', repeat, occurrence: { date: '2026-12-08' } }));
+  assert.ok(!isReminder({ date: '2026-12-09', time: '09:00', occurrence: { date: '2026-12-08' } }));
+  assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: { date: '2026-12-32' } }));
+  assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: { date: '2026-12-08', time: '9:00' } }));
+  assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: { date: '2026-12-08', extra: 1 } }));
+  assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: '2026-12-08' }));
+});

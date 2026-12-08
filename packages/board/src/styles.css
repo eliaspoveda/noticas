@@ -2509,6 +2509,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 .whats-new-tag { color:var(--accent); font-size:var(--text-sm); font-weight:600 }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
 .settings-value[data-nearly-full] { color:var(--danger) }
+.settings-download { display:flex; margin-inline-end:calc(var(--settings-chevron-space) - 12px) }
+.settings-download svg { width:16px; height:16px }
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
 .settings-value>.theme-swatch:first-of-type { margin-inline-start:var(--space-1) }
 /* A tiny theme card: the theme's background with its accent and text colours as two lines. */

@@ -126,6 +126,9 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
     <footer class="settings-actions">
+      ${isAndroid || !account.id ? '' : `<button type="button" data-action="settings.download">
+        <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>
+      </button>`}
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
     ${accountLast ? profile : ''}

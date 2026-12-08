@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, WORKSPACE_NEARLY_FULL,
-  createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
+  createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
@@ -6150,7 +6150,33 @@ function receiveNotifiedTask() {
   window.history.replaceState(window.history.state, '', url);
   showNotifiedTask(id);
 }
-if (android) android.onOpenTask(showNotifiedTask);
+// Done and Later pressed on reminders' notifications on Android, possibly while Noticas was closed. Each applies only to
+// the reminder its notification showed: a task since completed, deleted or given another reminder, here or on another
+// device, is left as it is. Returns the keys of those dealt with; the rest wait while an edit can't be closed.
+function applyReminderActions(actions) {
+  const handled = [];
+  for (const action of actions) {
+    if (typeof action?.key !== 'string') continue;
+    const found = typeof action.task === 'string' ? locateTask(action.task) : null;
+    const reminder = found && !found.task.done ? found.task.reminder : null;
+    if (!reminder || reminder.date !== action.date || (reminder.time ?? '') !== (action.time ?? '')) {
+      handled.push(action.key);
+      continue;
+    }
+    if (activeInlineEdit?.() === false) continue;
+    const where = { categoryId: found.category.id, listId: found.list.id, taskId: found.task.id };
+    if (action.type === 'done') dispatch({ type: 'task.toggle', ...where, ...(Number.isSafeInteger(action.at) ? { now: action.at } : {}) });
+    else if (action.type === 'later' && isReminderDate(action.laterDate) && isReminderTime(action.laterTime)) {
+      dispatch({ type: 'task.later', ...where, date: action.laterDate, time: action.laterTime });
+    }
+    handled.push(action.key);
+  }
+  return handled;
+}
+if (android) {
+  android.onOpenTask(showNotifiedTask);
+  android.onReminderActions(applyReminderActions);
+}
 else {
   receiveNotifiedTask();
   window.addEventListener('hashchange', receiveNotifiedTask);

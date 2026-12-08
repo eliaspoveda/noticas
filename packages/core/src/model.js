@@ -1,6 +1,6 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
-import { DEFAULT_REMINDER_TIME, isReminder, nextReminder, reminderValue } from './reminders.js';
+import { DEFAULT_REMINDER_TIME, isReminder, isReminderDate, isReminderTime, laterReminder, nextReminder, reminderValue, seriesReminder } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
@@ -497,7 +497,12 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 5 added sorting by reminder. A version that came before would refuse a list sorted that way as damaged, so
 // a workspace says it is version 5 while one of its lists, or a deleted one, is sorted by reminder: only an account
 // that sorts that way asks an older Noticas to update.
-export const WORKSPACE_VERSION = 5;
+//
+// Version 6 added putting a repeating reminder off with Later, which keeps where it was in its series. A version
+// that came before would carry the later time on to every following occurrence, so a workspace says it is version 6
+// while an open task, or a deleted one, holds a reminder put off that way: only an account with one asks an older
+// Noticas to update, and only until that task is completed. Completing it puts its reminder back in its series.
+export const WORKSPACE_VERSION = 6;
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
 function pastOldCounts(workspace) {
   let total = 0;
@@ -516,7 +521,14 @@ function sortsByReminder(workspace) {
     .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
   return lists.some(list => list.sortOrder === 'reminder');
 }
-const versionOf = workspace => sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+function holdsLaterOccurrence(workspace) {
+  const tasks = entity => entity.tasks ?? [];
+  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
+    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
+  const deletedTasks = (workspace.trash ?? []).filter(entry => entry.kind === 'task').flatMap(entry => [entry.entity, ...(entry.children ?? [])]);
+  return [...lists.flatMap(tasks), ...deletedTasks].some(task => task.reminder?.occurrence);
+}
+const versionOf = workspace => holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -845,6 +857,7 @@ export function transition(current, action, report) {
       // Keep the saved task position so reopening also restores child placement.
       const group = [item, ...children];
       const next = item.reminder?.repeat ? nextReminder(item.reminder, action.now ? new Date(action.now) : undefined) : null;
+      if (item.reminder) item.reminder = seriesReminder(item.reminder);
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
       if (next) addNextOccurrence(list, item, children, next, action.nextId);
@@ -865,6 +878,13 @@ export function transition(current, action, report) {
       if (!item || isNotesList(list)) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
+      break;
+    }
+    // Puts an open task's reminder off until another day and time, keeping how it repeats: Later on its notification.
+    case 'task.later': {
+      if (!item?.reminder || item.done || isNotesList(list)) break;
+      if (!isReminderDate(action.date) || !isReminderTime(action.time)) throw new Error('Choose a valid reminder date and time.');
+      item.reminder = laterReminder(item.reminder, action.date, action.time);
       break;
     }
     case 'task.delete': {

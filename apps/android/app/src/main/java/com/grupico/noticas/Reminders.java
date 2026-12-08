@@ -18,6 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
@@ -26,6 +27,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 // Reminders for open tasks, scheduled with the system so they arrive while Noticas is closed.
 // The board sends the whole list whenever it changes. Dates and times are local wall-clock
@@ -34,6 +36,19 @@ final class Reminders {
     static final String ACTION_REMIND = "com.grupico.noticas.REMIND";
     static final String ACTION_OPEN_TASK = "com.grupico.noticas.OPEN_TASK";
     static final String EXTRA_TASK = "com.grupico.noticas.TASK";
+    static final String ACTION_DONE = "com.grupico.noticas.REMINDER_DONE";
+    static final String ACTION_LATER = "com.grupico.noticas.REMINDER_LATER";
+    private static final String EXTRA_DATE = "com.grupico.noticas.DATE";
+    private static final String EXTRA_TIME = "com.grupico.noticas.TIME";
+    private static final String ACTIONS = "actions";
+    // Presses kept for the board while Noticas stays closed; past this many the oldest give way.
+    private static final int MAX_ACTIONS = 200;
+    // Later today is three hours on, on the hour, while that is no later than 9 pm; after that Later is tomorrow at
+    // the default time. The same as the reminder panel's Later today and Tomorrow (quickReminderPicks).
+    private static final int LATER_HOURS = 3;
+    private static final int LATEST_LATER_HOUR = 21;
+    // Runs when Done or Later is pressed, so an open board applies it straight away.
+    static Runnable actionsListener;
     private static final String CHANNEL = "reminders";
     private static final String PREFS = "noticas-reminders";
     private static final String ITEMS = "items";
@@ -65,8 +80,104 @@ final class Reminders {
                 throw new IllegalStateException(invalid);
             }
         }
+        // A press the board hasn't applied yet still counts, so this list doesn't bring back what it did.
+        JSONArray actions = actions(context);
+        for (int i = 0; i < actions.length(); i++) applyAction(items, actions.optJSONObject(i));
         prefs(context).edit().putString(ITEMS, items.toString()).apply();
         schedule(context);
+    }
+
+    // Done or Later on a reminder's notification. Noticas may be closed, so the press waits for the board, which
+    // applies it to the task and syncs it. Until then the reminder here acts on it at once: Done drops it, and Later
+    // moves it to its new time, so it comes back then even if Noticas isn't opened in between.
+    static void act(Context context, String type, String id, String date, String time) {
+        context.getSystemService(NotificationManager.class).cancel(id, 1);
+        JSONArray actions = actions(context);
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject queued = actions.optJSONObject(i);
+            // A second press before the notification went away.
+            if (queued != null && id.equals(queued.optString("task")) && date.equals(queued.optString("date"))
+                    && time.equals(queued.optString("time"))) return;
+        }
+        JSONObject action;
+        try {
+            action = new JSONObject()
+                    .put("key", UUID.randomUUID().toString())
+                    .put("type", ACTION_DONE.equals(type) ? "done" : "later")
+                    .put("task", id)
+                    .put("date", date)
+                    .put("time", time)
+                    .put("at", System.currentTimeMillis());
+            if (ACTION_LATER.equals(type)) {
+                LocalDateTime later = later(LocalDateTime.now());
+                action.put("laterDate", later.toLocalDate().toString()).put("laterTime", later.toLocalTime().toString());
+            }
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+        JSONArray kept = new JSONArray();
+        for (int i = Math.max(0, actions.length() - MAX_ACTIONS + 1); i < actions.length(); i++) kept.put(actions.opt(i));
+        kept.put(action);
+        SharedPreferences prefs = prefs(context);
+        JSONArray items = items(prefs);
+        applyAction(items, action);
+        prefs.edit().putString(ACTIONS, kept.toString()).putString(ITEMS, items.toString()).apply();
+        schedule(context);
+        if (actionsListener != null) actionsListener.run();
+    }
+
+    static LocalDateTime later(LocalDateTime now) {
+        int hour = now.getHour() + LATER_HOURS;
+        if (hour <= LATEST_LATER_HOUR) return now.toLocalDate().atTime(hour, 0);
+        return now.toLocalDate().plusDays(1).atTime(LocalTime.parse(DEFAULT_TIME));
+    }
+
+    static boolean laterToday(LocalDateTime now) {
+        return later(now).toLocalDate().equals(now.toLocalDate());
+    }
+
+    // Presses the board hasn't confirmed yet, oldest first.
+    static JSONArray actions(Context context) {
+        try {
+            return new JSONArray(prefs(context).getString(ACTIONS, "[]"));
+        } catch (JSONException invalid) {
+            return new JSONArray();
+        }
+    }
+
+    // The board applied these presses, or found them no longer apply.
+    static void applied(Context context, JSONArray keys) {
+        if (keys == null) return;
+        Set<String> done = new HashSet<>();
+        for (int i = 0; i < keys.length(); i++) done.add(keys.optString(i));
+        JSONArray actions = actions(context);
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject action = actions.optJSONObject(i);
+            if (action != null && !done.contains(action.optString("key"))) kept.put(action);
+        }
+        prefs(context).edit().putString(ACTIONS, kept.toString()).apply();
+    }
+
+    // What a press does to the reminders here, while the reminder is still the one its notification showed.
+    private static void applyAction(JSONArray items, JSONObject action) {
+        if (action == null) return;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || !item.optString("id").equals(action.optString("task"))
+                    || !item.optString("date").equals(action.optString("date"))
+                    || !item.optString("time").equals(action.optString("time"))) continue;
+            if ("done".equals(action.optString("type"))) {
+                items.remove(i);
+            } else {
+                try {
+                    item.put("date", action.optString("laterDate")).put("time", action.optString("laterTime"));
+                } catch (JSONException invalid) {
+                    throw new IllegalStateException(invalid);
+                }
+            }
+            return;
+        }
     }
 
     static void schedule(Context context) {
@@ -135,7 +246,32 @@ final class Reminders {
         if (!details.isEmpty()) {
             notification.setContentText(details).setStyle(new Notification.BigTextStyle().bigText(details));
         }
+        String date = item.optString("date");
+        String time = item.optString("time");
+        notification.addAction(new Notification.Action.Builder(null, "Done", action(context, ACTION_DONE, id, date, time)).build());
+        notification.addAction(new Notification.Action.Builder(null, laterToday(LocalDateTime.now()) ? "Later today" : "Tomorrow",
+                action(context, ACTION_LATER, id, date, time)).build());
         notifications.notify(id, 1, notification.build());
+    }
+
+    // The data keeps each reminder's buttons apart; the extras name the reminder the notification showed.
+    private static PendingIntent action(Context context, String action, String id, String date, String time) {
+        Intent intent = new Intent(context, ReminderReceiver.class)
+                .setAction(action)
+                .setData(Uri.fromParts("noticas-reminder", id, null))
+                .putExtra(EXTRA_DATE, date)
+                .putExtra(EXTRA_TIME, time);
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    static String dateOf(Intent intent) {
+        String date = intent.getStringExtra(EXTRA_DATE);
+        return date == null ? "" : date;
+    }
+
+    static String timeOf(Intent intent) {
+        String time = intent.getStringExtra(EXTRA_TIME);
+        return time == null ? "" : time;
     }
 
     private static PendingIntent alarm(Context context, String id, int flags) {

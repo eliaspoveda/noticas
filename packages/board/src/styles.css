@@ -3606,20 +3606,23 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
      categories are its first entries. The account sits at the bottom. Collapsed, the same column shows only icons.
      Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
   :root:not([data-platform="android"]) .category-navigation {
+    --sidebar-header-after:calc((44px - var(--sidebar-control-size)) / 2 - var(--space-1));
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
     grid-template:"search" auto "tabs" minmax(0,1fr) "settings" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"]) .category-actions { display:contents }
-  /* The header sits level with the lists' titles: a 40px row centred in their 60px header. Search is an icon at its
-     end, so as the sidebar collapses it slides along with the edge into the icons' column, and the name, starting
-     in that column with the brand's mark, fades away beneath it. */
+  /* The header sits level with the lists' titles: a 40px row centred in their 60px header. The first category is
+     centred on a list's Add task row, which follows its title at once and is 44px tall (.list-head>.task-add-button),
+     so the margin below the header takes back the grid's gap. Search is an icon at the header's end, so as the
+     sidebar collapses it slides along with the edge into the icons' column, and the name, starting in that column
+     with the brand's mark, fades away beneath it. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
     grid-area:search; justify-self:end; width:40px; min-width:40px; height:40px;
-    margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--space-3)
+    margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--sidebar-header-after)
   }
   :root:not([data-platform="android"]) .sidebar-brand {
     grid-area:search; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr); align-items:center;
-    min-width:0; height:var(--sidebar-control-size); margin:calc((60px - var(--sidebar-control-size)) / 2) 0 var(--space-3);
+    min-width:0; height:var(--sidebar-control-size); margin:calc((60px - var(--sidebar-control-size)) / 2) 0 var(--sidebar-header-after);
     padding-inline-end:var(--sidebar-control-size); overflow:hidden; container-type:inline-size;
     color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1; white-space:nowrap
   }

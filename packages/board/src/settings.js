@@ -1,5 +1,5 @@
 import { account, accountLabel } from './account.js';
-import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES } from './core.js';
+import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, WORKSPACE_NEARLY_FULL } from './core.js';
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
@@ -45,7 +45,8 @@ export function imageUsageText(used) {
 /** `imageUsage` is undefined when images stay on this device, where no quota applies. */
 // `accountLast`: the panel rises from the account button at the bottom of the desktop sidebar, so the account comes
 // last, beside the button that opened it. Elsewhere the account button is at the top, and so is the account.
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false }) {
+// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1.
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false, spaceUsed = 0 }) {
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
         aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
@@ -111,6 +112,10 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </label>` : ''}
     </section>
     <section class="settings-actions">
+      <div class="settings-choice space-usage">
+        <span>${t.spaceUsed}</span>
+        <span class="settings-value"${spaceUsed >= WORKSPACE_NEARLY_FULL ? ' data-nearly-full' : ''}>${e(p.spaceUsage(spaceUsed))}</span>
+      </div>
       ${imageUsage === undefined ? '' : `<div class="settings-choice image-usage">
         <span>${t.imageStorage}</span>
         <span class="settings-value"${imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES ? ' data-nearly-full' : ''}>${e(imageUsageText(imageUsage))}</span>

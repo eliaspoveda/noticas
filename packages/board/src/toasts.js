@@ -7,7 +7,7 @@ function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
   return `<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
-    ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', description) : ''}
+    ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', `${description}${toast.action.id ? ` data-id="${e(toast.action.id)}"` : ''}`) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
 
@@ -30,6 +30,13 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function clear(keepUndo) {
     if (!keepUndo || !toast?.kept) toast = null;
     undoToasts = keepUndo ? undoToasts.filter(keepUndo) : [];
+  }
+
+  // A change that went through takes away a notice that one was refused.
+  function clearError() {
+    if (!toast?.error) return;
+    toast = null;
+    renderToast();
   }
 
   function stage(banner, dismissed) {
@@ -60,11 +67,15 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   }
 
   function renderToast() {
+    // A notice about something done in a dialog is shown in it, over the modal, and at the bottom of the screen
+    // once the dialog closes.
+    if (toast?.host && !toast.host.open) toast.host = null;
     const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
     const wasInManager = notification.parentElement !== notificationHome;
-    const categoryActions = categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
+    const host = entries.find(entry => entry.host)?.host ?? null;
+    const categoryActions = !host && categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
       ? categoryManager.querySelector('.dialog-actions') : null;
-    const sameSurface = notification.parentElement === (categoryActions?.parentElement ?? notificationHome);
+    const sameSurface = notification.parentElement === (host ?? categoryActions?.parentElement ?? notificationHome);
     const changed = entries.length !== toastElements.size
       || entries.some((entry, index) => toastElements.get(entry) !== notification.children[index]);
     const before = !reducedMotion() && changed
@@ -72,7 +83,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
         element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
       ])) : null;
     const exitAnchor = wasInManager ? notification.parentElement : app;
-    if (categoryActions) {
+    if (host) {
+      if (notification.parentElement !== host) host.append(notification);
+    } else if (categoryActions) {
       if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
     } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
     if (!changed && sameSurface) return;
@@ -199,6 +212,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   return {
     render: renderToast,
     show,
+    clearError,
     stage,
     reveal,
     clear,

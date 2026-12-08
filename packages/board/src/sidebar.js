@@ -3,6 +3,7 @@
 // monitor has room for the names, a laptop may not.
 const key = 'noticas.sidebar.v1';
 
+/** @type {string | null} */
 let session = null;
 
 export function sidebarCollapsed() {
@@ -30,6 +31,7 @@ export function setSidebarCollapsed(collapsed) {
 const widthKey = 'noticas.sidebar-width.v1';
 export const sidebarWidths = Object.freeze({ min: 140, max: 320, standard: 200, collapsed: 60 });
 
+/** @type {string | null} */
 let sessionWidth = null;
 
 export const clampSidebarWidth = width => Math.round(Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, width)));

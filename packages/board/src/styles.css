@@ -3552,9 +3552,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
    edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
    does, and names each in a tooltip. */
 .category-navigation>[data-action="sidebar.toggle"] { display:none }
+.sidebar-resize { display:none }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root:not([data-platform="android"]) {
-    --sidebar-width:200px;
+    /* The width someone dragged the sidebar's edge to (sidebar.js), held to a third of the window so the lists keep
+       most of a narrow one. */
+    --sidebar-width:min(var(--sidebar-chosen-width,200px),100vw / 3);
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
     /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
@@ -3573,6 +3576,26 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
      as one more of them, and the same line marks its edge, where lists scrolled sideways pass under it. The line is
      drawn inside the edge, so nothing in the sidebar moves. */
   :root:not([data-platform="android"]) .topbar { background:var(--paper); box-shadow:inset -1px 0 var(--panel-line) }
+  /* The sidebar's edge, open or collapsed, is a handle a few pixels either side of its line. Pointed at for a moment,
+     held, or focused, the line turns the focus colour, so it shows it can be moved without marking the edge the rest
+     of the time. */
+  :root:not([data-platform="android"]) .sidebar-resize {
+    display:block; position:absolute; inset-block:0; inset-inline-end:-5px; z-index:1; width:9px;
+    cursor:col-resize; touch-action:none
+  }
+  .sidebar-resize::after {
+    content:''; position:absolute; inset-block:0; inset-inline-start:3px; width:3px; background:var(--focus); opacity:0;
+    transition:opacity var(--duration-fast) ease
+  }
+  .mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:150ms }
+  :root.sidebar-resizing .sidebar-resize::after,:where(:root:not(.pointer-focus)) .sidebar-resize:focus-visible::after {
+    opacity:1; transition-delay:0s
+  }
+  .sidebar-resize:focus-visible { outline:none }
+  /* While the edge is dragged, the sidebar follows the pointer at once rather than sliding, except as it collapses or
+     opens, and the pointer keeps the resize cursor wherever it goes. */
+  :root.sidebar-resizing:not([data-platform="android"],.sidebar-snapping) .topbar { transition:none }
+  :root.sidebar-resizing,:root.sidebar-resizing * { cursor:col-resize !important; user-select:none }
   /* Double-clicking the sidebar collapses or expands it, and its names are controls, not text to copy, so a
      double-click never selects them. The search field keeps its own selection. */
   :root:not([data-platform="android"]) .topbar { user-select:none }
@@ -3648,7 +3671,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
   :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
   :root:not([data-platform="android"]) .category-add-row .category-name {
-    position:static; width:auto; height:auto; clip-path:none; padding-inline-end:var(--space-2-5)
+    position:static; width:auto; height:auto; clip-path:none
   }
   /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
   :root:not([data-platform="android"]) #desktop-category-manage { display:none }

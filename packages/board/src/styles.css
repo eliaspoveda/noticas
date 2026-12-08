@@ -1517,7 +1517,9 @@ body.category-manager-open #desktop-category-manage,
   --task-title-line-height:22px;
 }
 .task {
-  --task-child-indent:34px;
+  /* A subtask's box starts where its parent's title does: past the parent's circle column and gap, less the inset of
+     its box, which is drawn at .84 of its ring and centred in it. */
+  --task-child-indent:calc(var(--task-circle-gap) + var(--task-circle-size) * .92);
   --task-detail-size:var(--text-md);
   --task-detail-line-height:20px;
   --task-detail-spacing:var(--space-0-5)
@@ -2083,7 +2085,8 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
 /* A new note has no circle or icons, so its title and description share one column. */
 .task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
-.task-screen-subtask-group { margin-inline-start:var(--task-screen-indent) }
+/* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
+.task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
 /* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */
 .item-links:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 var(--space-4); margin:var(--space-1) 0 0; padding:0; list-style:none }
 .task-screen-panel>.item-links { margin-inline-start:var(--task-screen-indent) }
@@ -2859,6 +2862,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) .task {
     /* The 17px ring sits at the end of the circle column. */
     --task-ring-offset:calc(var(--task-circle-gap) + 8.5px);
+    --task-child-indent:calc(var(--task-circle-gap) + 17px * .92);
     --task-detail-size:var(--text-xs);
     --task-detail-line-height:16px;
     --task-detail-spacing:var(--space-1);

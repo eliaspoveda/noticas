@@ -426,14 +426,14 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const compact = compactCategories();
   const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
   const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
-    // The tasks below a deleted one, and the Completed section, slide up into its place.
-    : action.type === 'task.delete' ? `[data-list="${CSS.escape(action.listId)}"] :is([data-task],.completed-section)`
+    // The tasks below a deleted one, and the Completed card (not only its contents), slide up into its place.
+    : action.type === 'task.delete' ? `[data-list="${CSS.escape(action.listId)}"] :is([data-task],.completed-section-container)`
     : undoKind === 'task' ? '[data-task]'
     : deletingList && !compact ? '.list, .board-add-list'
     : transferringList || deletingList || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
   const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action
-    || (el.matches('.completed-section') ? `completed-${el.closest('[data-list]').dataset.list}` : undefined);
+    || (el.matches('.completed-section-container') ? `completed-${el.closest('[data-list]').dataset.list}` : undefined);
   const animateLayout = render && layoutSelector && !reduce.matches;
   const restoringList = undoKind === 'list' && compact;
   const animateListSlide = deletingList || (restoringList && undone.categoryId === state.selectedId);
@@ -4806,7 +4806,7 @@ function deleteTask(card) {
     const settled = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
     if (!settled) return;
     settled.classList.add('layout-settling');
-    const slides = [...settled.querySelectorAll('[data-task],.completed-section')].flatMap(element => element.getAnimations());
+    const slides = [...settled.querySelectorAll('[data-task],.completed-section-container')].flatMap(element => element.getAnimations());
     Promise.allSettled(slides.map(animation => animation.finished))
       .then(() => settled.classList.remove('layout-settling'));
   }, taskDeleteGap), restore);

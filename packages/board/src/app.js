@@ -4122,7 +4122,7 @@ function openNoteScreen({ card, listId: newListId }) {
   if (!list || (card && !existing)) return false;
   const id = existing?.id ?? uid();
   activeNote = showNoteScreen({
-    dialog: noteScreen, listName: list.name, note: existing ?? { title: '', details: '' }, isNew: !existing,
+    dialog: noteScreen, categoryName: current()?.name, listName: list.name, note: existing ?? { title: '', details: '' }, isNew: !existing,
     // On a phone a saved note opens for reading; the keyboard comes up when its text is tapped.
     focusText: !existing || !(isAndroid || narrow.matches),
     library: images,

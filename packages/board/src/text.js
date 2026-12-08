@@ -93,7 +93,7 @@ export const copy = {
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
-  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', description: 'Description', addDescription: 'Add description',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', description: 'Description', addDescription: 'Add description', links: 'Links',
   inlineHelp: 'Edit in place. Press Enter or Escape, or click away, to save.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel. Press F2 to rename it.',
@@ -652,21 +652,43 @@ export function linkLabel(parsed) {
   const label = cut ? full.slice(0, LINK_LABEL_LIMIT - 1).replace(/[/\-_.]+$/, '') : full;
   return cut || parsed.search || parsed.hash ? `${label}…` : label;
 }
-export function linkify(value) {
-  // Only explicit HTTP(S) and www website URLs. Never interpret HTML or executable protocols.
+/** @returns {URL | null} */
+function websiteAddress(url) {
+  try {
+    const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
+    return ['http:', 'https:'].includes(parsed.protocol) && parsed.hostname.includes('.') && !parsed.username && !parsed.password ? parsed : null;
+  } catch { return null; }
+}
+
+// The website addresses in a text: only explicit HTTP(S) and www ones, never HTML or executable protocols. Each is
+// where it starts, how long it is as written, and the address it opens, or null when it isn't one after all.
+function* findLinks(value) {
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
-  let output = '', cursor = 0;
   for (const match of value.matchAll(pattern)) {
     let url = match[0].replace(/[.,!?:;]+$/, '');
     while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[([{]/g)?.length || 0)) url = url.slice(0, -1);
-    output += escapeHTML(value.slice(cursor, match.index));
-    try {
-      const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
-      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
-      const label = linkLabel(parsed);
-      output += `<a href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
-    } catch { output += escapeHTML(url); }
-    cursor = match.index + url.length;
+    yield { index: match.index, url, parsed: websiteAddress(url) };
+  }
+}
+
+const linkHTML = (parsed, url, className = '') => {
+  const label = linkLabel(parsed);
+  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
+};
+
+export function linkify(value) {
+  let output = '', cursor = 0;
+  for (const { index, url, parsed } of findLinks(value)) {
+    output += escapeHTML(value.slice(cursor, index)) + (parsed ? linkHTML(parsed, url) : escapeHTML(url));
+    cursor = index + url.length;
   }
   return output + escapeHTML(value.slice(cursor));
+}
+
+// The links in an item's texts as buttons, once each, for its page, where its text is being edited and can't open
+// them.
+export function linkButtonsHTML(...values) {
+  const seen = new Set();
+  return values.flatMap(value => [...findLinks(value)]).filter(({ parsed }) => parsed && !seen.has(parsed.href) && seen.add(parsed.href))
+    .map(({ parsed, url }) => `<li>${linkHTML(parsed, url, 'item-link')}</li>`).join('');
 }

@@ -3168,19 +3168,6 @@ dialog.reminder-picker {
 dialog.reminder-picker.is-anchored { position:fixed; margin:0 }
 dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-picker h2 { margin:0; font-size:var(--text-lg); font-weight:500; letter-spacing:0; line-height:1.4 }
-.reminder-quick {
-  display:grid; grid-template-columns:repeat(2,1fr); gap:var(--space-1); margin-block-end:var(--space-3); padding-block-end:var(--space-3);
-  border-block-end:1px solid var(--panel-line)
-}
-.reminder-quick button {
-  display:grid; justify-content:start; justify-items:start; gap:var(--space-0-5); min-height:52px; padding:var(--space-2) var(--space-3); border-radius:0;
-  background:var(--hover); color:var(--ink); font-size:var(--text-md); text-align:start
-}
-.reminder-quick button::after { border-radius:0 }
-.reminder-quick button:last-child:nth-child(odd) { grid-column:1 / -1 }
-.reminder-quick-detail { color:var(--muted); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
-.mouse-hover .reminder-quick button:hover { background:color-mix(in srgb,var(--ink) 12%,transparent) }
-:where(:root:not(.pointer-focus)) .reminder-quick button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 .reminder-month { display:flex; align-items:center; gap:var(--space-1); padding-inline:var(--space-2) 0; margin-block-end:var(--space-2) }
 .reminder-month h2 { flex:1 }
 .reminder-month .icon-button { width:40px; height:40px; border-radius:0 }
@@ -3197,23 +3184,20 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:48px; margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }
 .reminder-row>svg { color:var(--muted) }
 .reminder-repeat-row[hidden] { display:none }
-.reminder-time-field { position:relative; flex:1; min-width:0 }
 .reminder-picker input:not([type="radio"]),.reminder-picker select {
   width:100%; min-height:48px; padding:var(--space-2-5) var(--space-3-5); border:0; border-block-end:2px solid transparent; border-radius:0;
   background:var(--hover); color:var(--ink); font:inherit; font-size:var(--text-lg); line-height:1.4
 }
 .reminder-picker input:not([type="radio"]):focus,.reminder-picker select:focus { border-block-end-color:var(--reminder-accent) }
 .reminder-picker input:disabled { opacity:.5 }
-.reminder-time-field input { padding-inline-end:44px }
 .reminder-field-clear[hidden],.task-screen-reminder>[hidden],.task-screen-reminder[hidden] { display:none }
 .reminder-field-clear { width:40px; height:40px; border-radius:0; color:var(--muted) }
-.reminder-time-field .reminder-field-clear { position:absolute; inset-block-start:4px; inset-inline-end:2px }
-.reminder-clock {
-  position:absolute; z-index:1; inset-inline:0; inset-block-start:calc(100% + 2px);
-  display:grid; gap:var(--space-2-5); padding:var(--space-3); background:var(--panel); box-shadow:var(--panel-shadow)
-}
-.reminder-clock[hidden] { display:none }
-.reminder-clock.opens-up { inset-block:auto calc(100% + 2px) }
+/* The time panel: Select time, the time read large, the dial or the typing fields, then the keyboard button and OK. */
+.reminder-time-view { display:flex; flex-direction:column; padding-inline:var(--space-1-5) }
+.reminder-time-view[hidden] { display:none }
+.reminder-time-view .reminder-section-label { margin:0 0 var(--space-4); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
+.reminder-clock { display:grid; gap:var(--space-5) }
+.reminder-picker .dialog-actions .reminder-time-mode { width:40px; padding:0; margin-inline-end:auto; color:var(--muted) }
 .reminder-clock button {
   min-height:40px; padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
 }
@@ -3221,12 +3205,19 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"]):hover { background:var(--hover) }
 :where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 /* The chosen time reads large above the dial: its hour and minutes switch the dial between them. */
-.reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-1); color:var(--muted); font-size:28px }
-.reminder-clock .reminder-clock-head [data-mode] { min-width:64px; min-height:52px; background:var(--hover); color:var(--muted); font-size:28px }
+.reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-2); color:var(--muted) }
+.reminder-clock .reminder-clock-head [data-mode] { background:var(--hover); color:var(--muted) }
 .reminder-clock .reminder-clock-head [data-mode][aria-pressed="true"] { background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink) }
-.reminder-clock-head.is-suggested [data-mode][aria-pressed="true"] { color:var(--muted) }
+.reminder-clock .reminder-clock-head [data-mode] { min-width:88px; min-height:72px; font-size:44px }
+.reminder-clock-colon { font-size:44px }
+.reminder-clock-head.is-typing { align-items:flex-start }
+.reminder-clock-head.is-typing .reminder-clock-colon { line-height:72px }
+.reminder-clock-field { display:grid; gap:var(--space-1); color:var(--muted); font-size:var(--text-sm) }
+.reminder-picker .reminder-clock-field input {
+  width:88px; min-height:72px; padding:0; text-align:center; font-size:44px; font-variant-numeric:tabular-nums
+}
 .reminder-clock-meridiem { display:grid; gap:var(--space-1); margin-inline-start:var(--space-2) }
-.reminder-clock .reminder-clock-meridiem button { min-width:44px; min-height:24px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock .reminder-clock-meridiem button { min-width:48px; min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
   border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
 }
@@ -3249,12 +3240,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-clock .reminder-dial button::after { border-radius:50% }
 .reminder-clock .reminder-dial button[data-ring="inner"] { width:30px; height:30px; color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock .reminder-dial button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
-/* After the more specific clock button rules, so Set time keeps the look of the dialog's Done; it spans the panel, under the dial. */
-.reminder-clock .reminder-clock-set { min-height:44px; padding:var(--space-2-5) var(--space-5); font-weight:700 }
-.reminder-repeat-button {
+.reminder-row-button {
   flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
 }
-.reminder-repeat-row:has(.reminder-field-clear:not([hidden])) .reminder-repeat-button { padding-inline-end:var(--space-1) }
+.reminder-row:has(.reminder-field-clear:not([hidden])) .reminder-row-button { padding-inline-end:var(--space-1) }
 .reminder-hint { margin:var(--space-3-5) var(--space-2) 0; color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
 .reminder-error:not([hidden]) { margin:var(--space-3) var(--space-2) 0; font-size:var(--text-sm) }
 .reminder-picker .dialog-actions { margin-block-start:var(--space-5) }

@@ -1002,7 +1002,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
 .category-picker-control:focus-visible { outline-offset:-2px }
 /* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
-   (Android tablets), and in the desktop sidebar a row like the categories' own, with the pencil over its end. */
+   (Android tablets). In the desktop sidebar New category is a row like the categories' own, and Manage categories is
+   in each category's menu. */
 .category-tab-actions { position:relative }
 .category-add-row {
   flex:none; min-width:44px; padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
@@ -1027,7 +1028,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   .category-tab-actions { transition:opacity var(--duration-medium) ease }
   body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
   /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
-     categories leaves the sidebar quiet; a category's own menu also has Manage categories. */
+     categories leaves the bar quiet; a category's own menu also has Manage categories. */
   #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
   .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
   body.category-manager-open #desktop-category-manage { opacity:1 }
@@ -3646,20 +3647,13 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
   :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
   :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
-  /* The name keeps clear of the pencil. The room is the name's, which narrows away as the sidebar collapses, so the
-     row never outgrows the collapsed column and the plus stays where the categories' icons are. */
   :root:not([data-platform="android"]) .category-add-row .category-name {
-    position:static; width:auto; height:auto; clip-path:none;
-    padding-inline-end:calc(var(--sidebar-control-size) - var(--space-2-5))
+    position:static; width:auto; height:auto; clip-path:none; padding-inline-end:var(--space-2-5)
   }
-  /* The pencil covers the row's height, not the gap above it, so it centres on the row's plus and name. */
-  :root:not([data-platform="android"]) #desktop-category-manage {
-    position:absolute; inset-block-end:0; inset-inline-end:0; height:var(--sidebar-control-size)
-  }
-  /* Collapsed, New category is its plus alone, lined up with the categories' icons, and names itself in a tooltip;
-     the pencil goes, and Manage categories stays in each category's menu. */
+  /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
+  :root:not([data-platform="android"]) #desktop-category-manage { display:none }
+  /* Collapsed, New category is its plus alone, lined up with the categories' icons, and names itself in a tooltip. */
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] #desktop-category-manage { display:none }
 
   /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it; the results open
      downward from there. */

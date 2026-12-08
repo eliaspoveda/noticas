@@ -720,7 +720,7 @@ function bindPageFooter() {
 // Sign in.
 function showDownload({ signedIn }) {
   document.title = `${t.download.title} · Noticas`;
-  app.innerHTML = `<main id="main" class="signin-page signin-landing download-main" tabindex="-1">
+  app.innerHTML = `<main id="main" class="signin-page signin-landing" tabindex="-1">
     ${downloadPageHTML({ signedIn })}
     ${pageFooterHTML({ download: false })}
   </main>`;

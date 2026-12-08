@@ -287,7 +287,9 @@ a { color:inherit; text-underline-offset:3px }
 .signin-footer .text-button { min-height:44px; color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
 /* A shade darker than the board, so the sample board stands out from the page. The glow behind it may reach past
    the page's edge without making the page scroll sideways. */
-.signin-landing { --landing-width:min(100%,480px); background:var(--surface); overflow-x:hidden }
+/* The scroll bar's room is kept either way, so the header and footer don't shift between a page that scrolls and one
+   that doesn't. */
+.signin-landing { --landing-width:min(100%,480px); background:var(--surface); overflow-x:hidden; scrollbar-gutter:stable }
 .landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-4); width:var(--landing-width); margin:0 auto var(--space-6) }
 /* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot.
    Get the app before it is a small outlined button with the download arrow, so the two never read as a pair. */
@@ -307,19 +309,20 @@ a { color:inherit; text-underline-offset:3px }
    download page keeps its link to Noticas, which is all its header holds. */
 @media (width <= 600px) {
   .landing-nav .landing-sign-in { display:none }
-  .landing-header .landing-sign-in { font-size:var(--text-md) }
+  /* The download page's link keeps its 48px to tap, but takes the 40px of Get the app, so its header is as tall. */
+  .landing-header .landing-sign-in { margin-block:calc(-1 * var(--space-1)); font-size:var(--text-md) }
 }
 @media(forced-colors:active) {
   .landing-header .landing-get-app { border-color:ButtonText }
 }
-.landing-header a.signin-brand { text-decoration:none }
+.landing-header a.signin-brand { color:var(--ink); text-decoration:none }
+.landing-header a.signin-brand:focus-visible { outline:2px solid var(--focus); outline-offset:4px }
 @media(forced-colors:active) {
   .landing-header .landing-sign-in { border-color:ButtonText }
 }
-/* The download page: the same header and footer as the landing page, over one column with a row per platform. */
-.download-page { width:var(--landing-width); margin:0 auto auto; padding-block:var(--space-6) var(--space-10) }
-/* As narrow on every screen: the landing page's wider steps below don't apply to it. */
-.signin-landing.download-main { --landing-width:min(100%,560px) }
+/* The download page: the same header and footer as the landing page, in the same places, over one column with a row
+   per platform. The column is as narrow on every screen: the landing page's wider steps below don't apply to it. */
+.download-page { width:min(100%,560px); margin:0 auto auto; padding-block:var(--space-6) var(--space-10) }
 .download-page h1 { margin:0 0 var(--space-10); font-size:clamp(30px,6vw,44px); line-height:1.1; letter-spacing:0; font-weight:700 }
 .download-page h1:focus { outline:none }
 .download-group+.download-group { margin-top:var(--space-10) }

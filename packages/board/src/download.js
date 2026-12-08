@@ -42,7 +42,7 @@ export function downloadPageHTML({ signedIn, apk = apkSize() }) {
       <ul class="download-platforms">${group.platforms.map(row).join('')}</ul>
     </section>`).join('');
   return `<header class="landing-header">
-    <a class="signin-brand signin-home" href="./" aria-label="${t.noticasHome}"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</a>
+    <a class="signin-brand" href="./" aria-label="${t.noticasHome}"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</a>
     <a class="text-button landing-sign-in" href="./">${signedIn ? t.download.openNoticas : t.signIn}</a>
   </header>
   <div class="download-page">

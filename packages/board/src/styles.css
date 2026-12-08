@@ -3214,24 +3214,42 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .reminder-clock[hidden] { display:none }
 .reminder-clock.opens-up { inset-block:auto calc(100% + 2px) }
-.reminder-clock-meridiem,.reminder-clock-minutes { display:grid; grid-template-columns:repeat(2,1fr); gap:var(--space-1) }
-.reminder-clock-minutes { grid-template-columns:repeat(4,1fr); padding-block-start:var(--space-2-5); border-block-start:1px solid var(--panel-line) }
-.reminder-clock-hours { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--space-1) }
-.reminder-clock-hours.is-24h { grid-template-columns:repeat(6,1fr) }
 .reminder-clock button {
   min-height:40px; padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
 }
-.reminder-clock-meridiem button { min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock button::after { border-radius:0 }
-.mouse-hover .reminder-clock button:not([aria-checked="true"]):hover { background:var(--hover) }
-.reminder-clock-meridiem button[aria-checked="true"] {
+.mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"]):hover { background:var(--hover) }
+:where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+/* The chosen time reads large above the dial: its hour and minutes switch the dial between them. */
+.reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-1); color:var(--muted); font-size:28px }
+.reminder-clock .reminder-clock-head [data-mode] { min-width:64px; min-height:52px; background:var(--hover); color:var(--muted); font-size:28px }
+.reminder-clock .reminder-clock-head [data-mode][aria-pressed="true"] { background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink) }
+.reminder-clock-head.is-suggested [data-mode][aria-pressed="true"] { color:var(--muted) }
+.reminder-clock-meridiem { display:grid; gap:var(--space-1); margin-inline-start:var(--space-2) }
+.reminder-clock .reminder-clock-meridiem button { min-width:44px; min-height:24px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
   border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
 }
-.reminder-clock :is(.reminder-clock-hours,.reminder-clock-minutes) button[aria-checked="true"] {
-  background:var(--primary-fill); color:var(--primary-ink)
+/* The dial is round, unlike the square calendar above it, and keeps a clock's direction in right-to-left languages. */
+.reminder-dial {
+  position:relative; width:min(232px,100%); aspect-ratio:1; margin-inline:auto; border-radius:50%; background:var(--hover);
+  direction:ltr; touch-action:none; user-select:none; -webkit-user-select:none
 }
-:where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
-/* After the more specific grid button rules, so Set time keeps the look of the dialog's Done; it spans the panel, under the grids. */
+.reminder-dial::after {
+  content:''; position:absolute; left:50%; top:50%; width:8px; height:8px; translate:-50% -50%; border-radius:50%; background:var(--primary-fill)
+}
+.reminder-dial-hand {
+  position:absolute; left:calc(50% - 1px); bottom:50%; width:2px; height:40%; background:var(--primary-fill);
+  transform-origin:50% 100%; rotate:var(--angle); pointer-events:none
+}
+.reminder-dial-hand[data-ring="inner"] { height:26% }
+.reminder-clock .reminder-dial button {
+  position:absolute; left:var(--x); top:var(--y); z-index:1; width:36px; min-height:0; height:36px; translate:-50% -50%; border-radius:50%
+}
+.reminder-clock .reminder-dial button::after { border-radius:50% }
+.reminder-clock .reminder-dial button[data-ring="inner"] { width:30px; height:30px; color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock .reminder-dial button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
+/* After the more specific clock button rules, so Set time keeps the look of the dialog's Done; it spans the panel, under the dial. */
 .reminder-clock .reminder-clock-set { min-height:44px; padding:var(--space-2-5) var(--space-5); font-weight:700 }
 .reminder-repeat-button {
   flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
@@ -3298,7 +3316,8 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .list-tabs { mask-image:none }
   .list-tab-indicator { forced-color-adjust:none; background:Highlight }
   .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
-  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"] {
+  .reminder-dial-hand,.reminder-dial::after { forced-color-adjust:none; background:CanvasText }
+  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"],.reminder-clock .reminder-dial button[aria-checked="true"] {
     forced-color-adjust:none; background:Highlight; color:HighlightText; box-shadow:none
   }
 }

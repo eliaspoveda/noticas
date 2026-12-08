@@ -26,9 +26,12 @@ function parseTime(text) {
   return `${pad(hours)}:${pad(minutes)}`;
 }
 
-// The time is picked in two taps: an hour, then a quarter hour. Any other minute can be typed. Set time closes the grids
-// on the time they show, for when the minutes wanted are the ones already marked.
-const MINUTES = [0, 15, 30, 45];
+// The time is picked on a clock face in two taps: an hour, then the minutes in fives. A finger can also drag the hand
+// round the dial. Any other minute can be typed. Set time closes the clock on the time it shows, for when the minutes
+// wanted are the ones already marked.
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
+// Where the numbers sit, as a share of the dial's width from its centre: 24-hour clocks put 12 to 23 on an inner ring.
+const OUTER_RING = 40, INNER_RING = 26;
 let openPicker = null;
 
 // Each tap on an hour, minute or AM/PM is felt as a light tick (the app passes its haptics in).
@@ -195,7 +198,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     error.textContent = message;
   }
 
-  // The hour and minute grids. The hour shown is the chosen time's, or a suggestion until one is chosen: the next
+  // The clock face. The hour shown is the chosen time's, or a suggestion until one is chosen: the next
   // hour today, the usual reminder time on other days.
   const twelveHour = () => timeFormatChoice() === '12h';
   function suggestedTime() {
@@ -205,41 +208,84 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }
   let shownTime = '';
   let pickedHour = false;
-  function clockButton(kind, value, label, checked, text = label) {
+  let dialMode = 'hour';
+  function clockButton(kind, value, label, checked, text = label, style = '') {
     return `<button type="button" role="radio" data-clock="${kind}" data-value="${value}" aria-checked="${checked}"
-      aria-label="${e(label)}" tabindex="${checked ? 0 : -1}">${e(text)}</button>`;
+      aria-label="${e(label)}" tabindex="${checked ? 0 : -1}"${style}>${e(text)}</button>`;
   }
+  // A number's place on the dial: the 12 o'clock spot first, then clockwise.
+  const dialSpot = (index, ring, inner = false) => {
+    const angle = index * Math.PI / 6;
+    return ` style="--x:${(50 + ring * Math.sin(angle)).toFixed(2)}%;--y:${(50 - ring * Math.cos(angle)).toFixed(2)}%"${inner ? ' data-ring="inner"' : ''}`;
+  };
   function renderClock() {
     const [hours, minutes] = shownTime.split(':').map(Number);
     const chosen = Boolean(draft.time) || pickedHour;
     const twelve = twelveHour();
-    const hourValues = twelve ? Array.from({ length: 12 }, (_, i) => (hours >= 12 ? 12 : 0) + i) : Array.from({ length: 24 }, (_, i) => i);
-    const hourButtons = hourValues.map(hour => {
-      const text = twelve ? String(hour % 12 || 12) : pad(hour);
-      return clockButton('hour', hour, formatTime(`${pad(hour)}:00`).replace(':00', ''), chosen && hour === hours, text);
-    }).join('');
+    const hourText = twelve ? String(hours % 12 || 12) : pad(hours);
     const meridiem = twelve ? `<div class="reminder-clock-meridiem" role="radiogroup" aria-label="Morning or afternoon">
       ${clockButton('meridiem', 'am', 'AM', hours < 12)}${clockButton('meridiem', 'pm', 'PM', hours >= 12)}</div>` : '';
-    const minuteButtons = MINUTES.map(minute => clockButton('minute', minute, `${pad(minute)} minutes`,
-      Boolean(draft.time) && minute === minutes, `:${pad(minute)}`)).join('');
-    times.innerHTML = `${meridiem}
-      <div class="reminder-clock-hours${twelve ? '' : ' is-24h'}" role="radiogroup" aria-label="Hour">${hourButtons}</div>
-      <div class="reminder-clock-minutes" role="radiogroup" aria-label="Minutes">${minuteButtons}</div>
+    let numbers, hand;
+    if (dialMode === 'hour') {
+      const values = twelve ? Array.from({ length: 12 }, (_, i) => (hours >= 12 ? 12 : 0) + i) : Array.from({ length: 24 }, (_, i) => i);
+      numbers = values.map(hour => {
+        const inner = !twelve && hour >= 12;
+        return clockButton('hour', hour, formatTime(`${pad(hour)}:00`).replace(':00', ''), chosen && hour === hours,
+          twelve ? String(hour % 12 || 12) : pad(hour), dialSpot(hour % 12, inner ? INNER_RING : OUTER_RING, inner));
+      }).join('');
+      hand = { angle: (hours % 12) * 30, inner: !twelve && hours >= 12 };
+    } else {
+      numbers = MINUTES.map((minute, i) => clockButton('minute', minute, `${pad(minute)} minutes`,
+        Boolean(draft.time) && minute === minutes, pad(minute), dialSpot(i, OUTER_RING))).join('');
+      hand = { angle: minutes * 6, inner: false };
+    }
+    times.innerHTML = `<div class="reminder-clock-head${chosen ? '' : ' is-suggested'}">
+        <button type="button" data-reminder="dial-mode" data-mode="hour" aria-pressed="${dialMode === 'hour'}"
+          aria-label="Hour, ${e(hourText)}">${e(hourText)}</button><span aria-hidden="true">:</span><button type="button"
+          data-reminder="dial-mode" data-mode="minute" aria-pressed="${dialMode === 'minute'}" aria-label="Minutes, ${pad(minutes)}">${pad(minutes)}</button>
+        ${meridiem}
+      </div>
+      <div class="reminder-dial">
+        <div class="reminder-dial-hand"${hand.inner ? ' data-ring="inner"' : ''} style="--angle:${hand.angle}deg" aria-hidden="true"></div>
+        <div class="reminder-dial-numbers" role="radiogroup" aria-label="${dialMode === 'hour' ? 'Hour' : 'Minutes'}">${numbers}</div>
+      </div>
       <button type="button" class="primary-button reminder-clock-set" data-reminder="set-time"${chosen ? '' : ' disabled'}>Set time</button>`;
     // Each group keeps one stop for Tab: its chosen button, or its first.
     for (const group of times.querySelectorAll('[role="radiogroup"]')) {
       if (!group.querySelector('[tabindex="0"]')) group.querySelector('button').tabIndex = 0;
     }
   }
+  // The number a point on the dial is nearest: by its angle, and on a 24-hour clock by how far it is from the centre.
+  function dialValue(event) {
+    const dial = times.querySelector('.reminder-dial').getBoundingClientRect();
+    const dx = event.clientX - (dial.left + dial.width / 2), dy = event.clientY - (dial.top + dial.height / 2);
+    const index = Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360) / 30) % 12;
+    if (dialMode === 'minute') return index * 5;
+    const hours = Number(shownTime.slice(0, 2));
+    if (twelveHour()) return (hours >= 12 ? 12 : 0) + index;
+    return Math.hypot(dx, dy) < dial.width * (OUTER_RING + INNER_RING) / 200 ? 12 + index : index;
+  }
+  // While a finger drags round the dial, the hand and the number under it follow without choosing yet.
+  function pointDial(value) {
+    const inner = dialMode === 'hour' && !twelveHour() && value >= 12;
+    const hand = times.querySelector('.reminder-dial-hand');
+    hand.style.setProperty('--angle', `${(dialMode === 'hour' ? value % 12 * 30 : value * 6)}deg`);
+    hand.toggleAttribute('data-ring', inner);
+    if (inner) hand.dataset.ring = 'inner';
+    for (const button of times.querySelectorAll('.reminder-dial [data-clock]')) {
+      button.setAttribute('aria-checked', String(Number(button.dataset.value) === value));
+    }
+  }
   function openTimes() {
     shownTime = parseTime(timeInput.value) || draft.time || suggestedTime();
     pickedHour = false;
+    dialMode = 'hour';
     renderClock();
     times.hidden = false;
     placeTimes();
     timeInput.setAttribute('aria-expanded', 'true');
   }
-  // The grids open under the time field, or over the calendar above it when the screen has no room below, as when
+  // The clock opens under the time field, or over the calendar above it when the screen has no room below, as when
   // the panel sits low or the screen is short.
   function placeTimes() {
     times.classList.remove('opens-up');
@@ -252,7 +298,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     timeInput.setAttribute('aria-expanded', 'false');
     if (matchMedia('(pointer: coarse)').matches) timeInput.inputMode = 'none';
   }
-  // A tap on an hour sets it and waits for the minutes; a tap on the minutes finishes the time.
+  // A tap on an hour sets it and turns the dial to the minutes; a tap on the minutes finishes the time.
   function pickClock(button) {
     const [hours, minutes] = shownTime.split(':').map(Number);
     const value = button.dataset.value;
@@ -265,6 +311,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       // A typed minute that isn't a quarter hour stays; otherwise the hour starts on the hour until minutes are picked.
       shownTime = `${pad(Number(value))}:${pad(draft.time ? minutes : 0)}`;
       pickedHour = true;
+      dialMode = 'minute';
       setTime(shownTime);
     } else {
       setTime(`${pad(hours)}:${pad(Number(value))}`);
@@ -284,7 +331,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     showError(dateView, '');
     clearTime.hidden = false;
   }
-  // Back in the field after the grids, without opening them again.
+  // Back in the field after the clock, without opening them again.
   let quietFocus = false;
   function focusInputQuietly() {
     quietFocus = true;
@@ -406,7 +453,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     const control = event.target.closest('[data-reminder]');
     if (!control) {
       const clock = event.target.closest('[data-clock]');
-      if (clock) pickClock(clock);
+      // A pointer picks on the dial when it lifts (see below); a click from the keyboard picks here.
+      if (clock && (event.detail === 0 || !clock.closest('.reminder-dial'))) pickClock(clock);
       return;
     }
     switch (control.dataset.reminder) {
@@ -434,6 +482,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
         finish(draftReminder());
         break;
       case 'clear-time': chooseTime(''); timeInput.focus(); break;
+      case 'dial-mode': {
+        const keepFocus = times.contains(document.activeElement);
+        dialMode = control.dataset.mode;
+        renderClock();
+        if (keepFocus) times.querySelector(`[data-mode="${dialMode}"]`)?.focus();
+        break;
+      }
       case 'set-time': {
         const keepFocus = times.contains(document.activeElement);
         tick();
@@ -469,7 +524,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     days.querySelector(`[data-date="${next}"]`)?.focus();
   }, { signal });
 
-  // On touch screens the keyboard would cover the grids, so the first tap only opens them. Tapping the field again
+  // On touch screens the keyboard would cover the clock, so the first tap only opens them. Tapping the field again
   // while they are open brings up the keyboard to type a time.
   const touch = matchMedia('(pointer: coarse)').matches;
   if (touch) timeInput.inputMode = 'none';
@@ -489,7 +544,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   timeInput.addEventListener('input', () => {
     showError(dateView, '');
     if (times.hidden) openTimes();
-    // The grids follow a typed time, which counts once it is saved with Enter, Tab or Done.
+    // The clock follows a typed time, which counts once it is saved with Enter, Tab or Done.
     const typed = parseTime(timeInput.value);
     if (typed) {
       shownTime = typed;
@@ -500,7 +555,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (times.hidden) openTimes();
-      times.querySelector('[data-clock="hour"][tabindex="0"]')?.focus();
+      times.querySelector('.reminder-dial [tabindex="0"]')?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const typed = parseTime(timeInput.value);
@@ -512,12 +567,12 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       closeTimes();
       renderTime();
     } else if (event.key === 'Tab' && !times.hidden && !event.shiftKey) {
-      // Tab from the field goes into the grids while they are open.
+      // Tab from the field goes into the clock while they are open.
       const typed = parseTime(timeInput.value);
       if (typed === null) { event.preventDefault(); commitTypedTime(); return; }
       if (typed && typed !== draft.time) { setTime(typed); shownTime = typed; renderClock(); }
       event.preventDefault();
-      times.querySelector('[data-clock="hour"][tabindex="0"]')?.focus();
+      times.querySelector('.reminder-dial [tabindex="0"]')?.focus();
     } else if (event.key === 'Tab' && !times.hidden) {
       if (!commitTypedTime()) event.preventDefault();
     }
@@ -530,9 +585,33 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       else commitTypedTime();
     }, 150);
   }, { signal });
-  // A press on the grids keeps focus in the field, so a phone's keyboard stays away.
-  times.addEventListener('pointerdown', event => event.preventDefault(), { signal });
-  // In the grids, the arrow keys move within a group, Tab moves between groups and Escape returns to the field.
+  // A press on the clock keeps focus in the field, so a phone's keyboard stays away. On the dial, the hand follows the
+  // pointer and the number it points at when the pointer lifts is the one chosen.
+  let dialPointer = null;
+  times.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    const dial = event.target.closest('.reminder-dial');
+    if (!dial || event.button !== 0) return;
+    dialPointer = event.pointerId;
+    dial.setPointerCapture(event.pointerId);
+    pointDial(dialValue(event));
+  }, { signal });
+  times.addEventListener('pointermove', event => {
+    if (event.pointerId === dialPointer) pointDial(dialValue(event));
+  }, { signal });
+  times.addEventListener('pointerup', event => {
+    if (event.pointerId !== dialPointer) return;
+    dialPointer = null;
+    const value = dialValue(event);
+    const button = times.querySelector(`.reminder-dial [data-value="${value}"]`);
+    if (button) pickClock(button);
+  }, { signal });
+  times.addEventListener('pointercancel', event => {
+    if (event.pointerId !== dialPointer) return;
+    dialPointer = null;
+    renderClock();
+  }, { signal });
+  // On the clock, the arrow keys move round the dial or within a group, Tab moves between groups and Escape returns to the field.
   times.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -558,7 +637,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     buttons[index].tabIndex = 0;
     buttons[index].focus();
   }, { signal });
-  // Leaving the grids for anything but the field saves what they show.
+  // Leaving the clock for anything but the field saves what they show.
   times.addEventListener('focusout', event => {
     if (times.contains(event.relatedTarget) || event.relatedTarget === timeInput) return;
     setTimeout(() => { if (!closed && !times.contains(document.activeElement)) closeTimes(); }, 0);

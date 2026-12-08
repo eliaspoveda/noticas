@@ -1,4 +1,4 @@
-import { DEFAULT_REMINDER_TIME, localDate, reminderMoment, weekdayOf } from './core.js';
+import { localDate, reminderMoment } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { clockTime } from './time-format.js';
@@ -43,31 +43,6 @@ export function formatReminder(reminder, { now = new Date(), long = false } = {}
   const date = formatReminderDate(reminder.date, now, long);
   return reminder.time ? `${date}, ${formatTime(reminder.time)}` : date;
 }
-
-/**
- * The one-tap choices at the top of the reminder panel, each a day and a time. Later today is three hours on, on the
- * hour, while that is still before 10 pm; This weekend is Saturday, offered on weekdays; Next week is the first day of
- * next week. A choice that falls on the same moment as an earlier one is left out, as Next week on a Sunday when weeks
- * start on Monday.
- * @param {Date} now @param {number} weekStart Sunday is 0.
- * @returns {{ label: string, date: string, time: string }[]}
- */
-export function quickReminderPicks(now, weekStart) {
-  const today = localDate(now);
-  const day = offset => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
-  const weekday = now.getDay();
-  const picks = [];
-  const later = now.getHours() + 3;
-  if (later <= 21) picks.push({ label: 'Later today', date: today, time: `${String(later).padStart(2, '0')}:00` });
-  picks.push({ label: 'Tomorrow', date: day(1), time: DEFAULT_REMINDER_TIME });
-  if (weekday >= 1 && weekday <= 5) picks.push({ label: 'This weekend', date: day(6 - weekday), time: DEFAULT_REMINDER_TIME });
-  picks.push({ label: 'Next week', date: day(7 - (weekday - weekStart + 7) % 7), time: DEFAULT_REMINDER_TIME });
-  return picks.filter((pick, i) => picks.findIndex(other => other.date === pick.date && other.time === pick.time) === i);
-}
-
-/** What a quick choice shows under its name: the time today, the weekday and time on other days. @param {{ date: string, time: string }} pick @param {Date} [now] */
-export const describeQuickPick = ({ date, time }, now = new Date()) =>
-  date === localDate(now) ? formatTime(time) : `${weekdayName(weekdayOf(date), 'short')}, ${formatTime(time)}`;
 
 /** @param {ReminderRepeat} repeat */
 export function describeRepeat({ every, unit, weekdays }) {

@@ -318,7 +318,8 @@ a { color:inherit; text-underline-offset:3px }
 }
 /* The download page: the same header and footer as the landing page, over one column with a row per platform. */
 .download-page { width:var(--landing-width); margin:0 auto auto; padding-block:var(--space-6) var(--space-10) }
-.download-main { --landing-width:min(100%,560px) }
+/* As narrow on every screen: the landing page's wider steps below don't apply to it. */
+.signin-landing.download-main { --landing-width:min(100%,560px) }
 .download-page h1 { margin:0 0 var(--space-10); font-size:clamp(30px,6vw,44px); line-height:1.1; letter-spacing:0; font-weight:700 }
 .download-page h1:focus { outline:none }
 .download-group+.download-group { margin-top:var(--space-10) }

@@ -1,6 +1,6 @@
 import { parseBackup } from './storage.js';
 import {
-  encodeWorkspaceData, isNewerVersion, MAX_WORKSPACE_BYTES, NewerWorkspaceError, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError,
+  encodeWorkspaceData, isNewerVersion, MAX_WORKSPACE_BYTES, NewerWorkspaceError, serializeBackup, WorkspaceLimitError, workspaceSizeError,
 } from './workspace-backup.js';
 
 // The version of the encrypted snapshot's envelope, written as its `v2.` prefix. See NewerWorkspaceError for when
@@ -45,7 +45,7 @@ export async function encryptWorkspace(key, owner, revision, workspace, generati
 
 // Returns the workspace and its generation. Snapshots from before generations existed report 0.
 export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertext }) {
-  if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw new WorkspaceLimitError(WORKSPACE_SIZE_ERROR);
+  if (ciphertext.length > MAX_WORKSPACE_CIPHERTEXT_BYTES) throw workspaceSizeError();
   const parts = ciphertext.split('.');
   // A later envelope than the ones below comes from a newer Noticas. It is told apart before decrypting, which
   // would fail on it the way a wrong key does.

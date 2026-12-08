@@ -2953,6 +2953,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   #task-screen-warning:not([hidden]) { inline-size:auto; max-inline-size:none; margin:var(--space-3) var(--space-5) max(var(--space-4),env(safe-area-inset-bottom)) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }
+  /* A message that wraps, as one saying why something wasn't done, takes the width of the screen. */
+  .toast>.toast-wrap-message { max-width:none }
   .toast .icon-button { width:36px; min-width:36px; height:40px }
   .toast-undo { min-height:40px }
   dialog { padding:var(--space-5); max-height:calc(100dvh - 24px) }

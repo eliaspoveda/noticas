@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, groupTasks, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, WORKSPACE_NEARLY_FULL,
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace,
@@ -952,10 +952,10 @@ const { editTaskField } = createInlineEditing({
 });
 function refreshSortedTaskCards(listId) {
   const list = current()?.lists.find(item => item.id === listId);
-  if (list?.sortOrder !== 'name') return;
+  if (!isSortedList(list)) return;
   const element = app.querySelector(`[data-list="${listId}"]`);
   if (!element) return;
-  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   for (const [selector, tasks] of [['.task-list', groups.active], ['.completed-task-list', groups.completed]]) {
     const container = element.querySelector(selector);
     for (const task of tasks) {
@@ -1165,7 +1165,7 @@ function drawCompleted(listElement, count = COMPLETED_BATCH, redraw = false) {
   const list = section && current()?.lists.find(item => item.id === listElement.dataset.list);
   if (!list) return;
   const group = section.querySelector('.completed-task-list');
-  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   const shown = [...group.querySelectorAll(':scope > [data-task]')];
   const drawn = shown.length;
   // More are added below the cards already there, when those are the list's first completed tasks in order; a
@@ -1212,7 +1212,7 @@ function taskCard(taskId) {
   if (card) return card;
   const list = current()?.lists.find(item => item.tasks.some(task => task.id === taskId));
   if (!list) return null;
-  const index = sortedTaskGroups(list.tasks, list.sortOrder).completed.findIndex(task => task.id === taskId);
+  const index = sortedTaskGroups(list.tasks, sortOrderOf(list)).completed.findIndex(task => task.id === taskId);
   if (index >= 0) drawCompleted(app.querySelector(`[data-list="${CSS.escape(list.id)}"]`), index + 1);
   return find();
 }
@@ -1263,7 +1263,7 @@ function placeChildCards(listId, { active, completed, parents }, children, previ
 }
 
 function taskDrop(taskId, listId, toListId, index, done, parentId) {
-  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && isSortedList(list))) {
     return null;
   }
   const lists = current()?.lists ?? [];
@@ -1299,7 +1299,7 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
 }
 
 function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
-  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && list.sortOrder === 'name')) {
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && isSortedList(list))) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return false;
@@ -1412,7 +1412,7 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   const target = current();
   const destination = target?.lists.find(list => list.id === toListId);
   if (!task || !destination || source === target) return null;
-  if (destination.sortOrder === 'name') {
+  if (isSortedList(destination)) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return null;
@@ -2191,8 +2191,8 @@ function showMenu(kind, id, trigger, point) {
     if (list) el.classList.add('list-sort-menu');
     const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
       <div class="menu-section-label" role="presentation">Sort by</div>
-      <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name']].map(([order, label]) => {
-        const selected = (list.sortOrder || 'manual') === order;
+      <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ...isNotesList(list) ? [] : [['reminder', 'By reminder']]].map(([order, label]) => {
+        const selected = sortOrderOf(list) === order;
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';

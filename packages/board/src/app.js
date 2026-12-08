@@ -15,6 +15,7 @@ import {
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML, accountButton,
 } from './view.js';
 import { icon } from './icons.js';
+import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './limit-messages.js';
 import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
@@ -2761,11 +2762,14 @@ function addTask(listId) {
   // Images picked for the new task are kept on this device and saved with it.
   let pictures = [];
   let pickingImages = false;
+  // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
+  let refused = false;
   renderReminderButton(reminderButton, reminder, reminderClear);
   function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder or images moves focus away; the draft stays open until that's done.
     if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
+    if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
@@ -2776,8 +2780,17 @@ function addTask(listId) {
       return false;
     }
     const saveDraft = !cancel && Boolean(title);
+    if (saveDraft && refused && !submit) {
+      askToDiscardDraft(events, {
+        title: t.discardTaskTitle, discard: () => finish({ cancel: true, focus: true }), keep: () => titleInput.focus({ preventScroll: true }),
+      });
+      return false;
+    }
     if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) return;
+      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) {
+      refused = true;
+      return false;
+    }
     if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
     taskDraftImages = null;
@@ -3890,20 +3903,38 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   };
   showImageButton();
   let pickingImages = false;
+  // Once Noticas refuses the note, leaving it asks whether to discard it.
+  let refused = false, discarded = false;
 
   function finish({ escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // The file picker takes focus from the fields; the edit stays open until it closes.
     if (pickingImages) return;
+    if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A picture pasted into a new note has already saved it. A note with images is kept without words.
     const latest = findList()?.tasks.find(item => item.id === id);
     const empty = !title && !details && !latest?.images?.length;
-    if (!empty && !latest) {
-      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) return false;
-    } else if (!empty && latest && (title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)))) {
+    const changed = !discarded && !empty && (!latest || title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)));
+    if (changed && refused) {
+      askToDiscardDraft(events, {
+        title: latest ? t.discardTitle : t.discardNoteTitle,
+        // Put back what the note held, or nothing for a new one, and close it as if nothing was typed.
+        discard: () => {
+          discarded = true;
+          titleInput.value = latest?.title ?? '';
+          detailsInput.value = latest ? showBullets(latest.details) : '';
+          finish({ escape });
+        },
+        keep: () => detailsInput.focus({ preventScroll: true }),
+      });
+      return false;
+    }
+    if (changed && !latest) {
+      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) { refused = true; return false; }
+    } else if (changed) {
       if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
-        { render: false, message: t.noteSaved })) return false;
+        { render: false, message: t.noteSaved })) { refused = true; return false; }
     }
     activeInlineEdit = null;
     events.abort();

@@ -12,6 +12,7 @@ import {
   inlineEditCloseTiming, inlineEditTiming, growInSubtaskRow, reduce, reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
 import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
 import { imageAddHTML } from './image-views.js';
@@ -313,11 +314,12 @@ export function createInlineEditing({
       titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
       announce(message);
     };
-    let pickingImages = false;
+    let pickingImages = false, refused = false;
     function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder moves focus into its picker, and pictures into the file picker; the edit stays open meanwhile.
       if (reminderPickerOpen() || pickingImages) return;
+      if (draftDiscardOpen()) return false;
       const latest = findTask();
       if (!latest) return;
       const value = titleInput.value.trim();
@@ -333,9 +335,19 @@ export function createInlineEditing({
       const title = value || latest.title;
       const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
       if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
+        // Once Noticas refuses the change, leaving the edit asks whether to discard it; Enter tries again.
+        if (refused && !submit) {
+          askToDiscardDraft(events, {
+            title: t.discardTitle, discard: () => finish({ cancel: true, focus: true }), keep: () => titleInput.focus({ preventScroll: true }),
+          });
+          return false;
+        }
         const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
         if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks, subtaskParentId },
-          { render: false, message })) return;
+          { render: false, message })) {
+          refused = true;
+          return false;
+        }
       }
       setActiveEdit(null);
       events.abort();

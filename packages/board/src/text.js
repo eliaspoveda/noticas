@@ -454,6 +454,7 @@ export const copy = {
   recoveryRequired: 'Enter your recovery code or choose to reset sign-in only.',
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
+  discardRefusedBody: 'It couldn’t be saved, so discarding it loses what you typed.',
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
   addImage: 'Add image', takePhoto: 'Take photo', chooseImages: 'Choose images', removeImage: 'Remove image', imageRemoved: 'Image removed.', undoRemoveImage: 'Undo remove image', imageRestored: 'Image restored.', imageAdded: 'Image added.', imageViewer: 'Image',
   dropNewTask: 'New task', dropNewNote: 'New note', dropOnTask: 'Add to this task', dropOnNote: 'Add to this note',

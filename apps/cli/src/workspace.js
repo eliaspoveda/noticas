@@ -1,5 +1,5 @@
 // Reading a workspace for the command line: finding things by ID and describing them as plain data.
-import { isNotesList, isSharedList, itemName, sortedTaskGroups } from '../../../packages/core/src/core.js';
+import { isNotesList, isSharedList, itemName, sortOrderOf, sortedTaskGroups } from '../../../packages/core/src/core.js';
 import { CommandError } from './account.js';
 
 const SHORT_ID = 8;
@@ -170,16 +170,16 @@ function nest(tasks, parents, id, brief) {
 
 export function describeList(list, id, { completed = false, brief = false, about = undefined } = {}) {
   const base = {
-    id: id(list.id), name: list.name, kind: isNotesList(list) ? 'notes' : 'tasks', ...(list.sortOrder === 'name' && { sort: 'name' }),
+    id: id(list.id), name: list.name, kind: isNotesList(list) ? 'notes' : 'tasks', ...(sortOrderOf(list) !== 'manual' && { sort: sortOrderOf(list) }),
     ...describeShared(list, about),
   };
   // A shared list that hasn't loaded or can't be read is held without its items: it is never shown as empty.
   if (list.unavailable) return { ...base, unavailable: UNAVAILABLE };
   if (isNotesList(list)) {
-    const notes = list.sortOrder === 'name' ? sortedTaskGroups(list.tasks, 'name').active : list.tasks;
+    const notes = sortOrderOf(list) === 'name' ? sortedTaskGroups(list.tasks, 'name').active : list.tasks;
     return { ...base, notes: notes.map(note => describeNote(note, id, brief)) };
   }
-  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   return {
     ...base, tasks: nest(groups.active, groups.parents, id, brief),
     ...(completed ? { completed: nest(groups.completed, groups.parents, id, brief) }
@@ -198,7 +198,7 @@ export function describeCategory(category, id, options) {
 export function describeItem({ category, list, task }, id, about = undefined) {
   const where = { list: { id: id(list.id), name: list.name, ...describeShared(list, about) }, category: { id: id(category.id), name: category.name } };
   if (isNotesList(list)) return { ...describeNote(task, id, false), ...imageList(task), ...where };
-  const groups = sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   const [entry] = nest([task, ...list.tasks.filter(other => groups.parents.get(other.id) === task.id)],
     new Map([...groups.parents].filter(([, parent]) => parent === task.id)), id, false);
   const parent = groups.parents.get(task.id) ?? task.parentId;

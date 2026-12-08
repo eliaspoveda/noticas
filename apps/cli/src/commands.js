@@ -2,7 +2,7 @@
 // same transitions the app uses, so a change made here is one the app could have made.
 import { parseArgs } from 'node:util';
 import {
-  groupTasks, isNotesList, isReminderDate, isSharedList, searchTasks, SHARED_LIST_UNAVAILABLE, splitBoard, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
+  groupTasks, isNotesList, isReminderDate, isSharedList, searchTasks, SHARED_LIST_UNAVAILABLE, SORT_ORDERS, splitBoard, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
 } from '../../../packages/core/src/core.js';
 import { CATEGORY_ICONS, suggestCategoryIcon } from '../../../packages/board/src/category-icons.js';
 import { CommandError } from './account.js';
@@ -331,12 +331,15 @@ const commands = {
     },
   },
   'list edit': {
-    usage: 'list edit <id> [--name <name>] [--kind tasks|notes] [--sort manual|name]', least: 1, options: { name: text, kind: text, sort: text },
+    usage: 'list edit <id> [--name <name>] [--kind tasks|notes] [--sort manual|name|reminder]', least: 1, options: { name: text, kind: text, sort: text },
     run({ values, positionals, list, address, apply, refer }) {
       const record = list(positionals[0]);
       if (values.name === undefined && values.kind === undefined && values.sort === undefined) throw new CommandError('Give a new --name, --kind or --sort.');
       if (values.kind !== undefined && !['tasks', 'notes'].includes(values.kind)) throw new CommandError('--kind is tasks or notes.');
-      if (values.sort !== undefined && !['manual', 'name'].includes(values.sort)) throw new CommandError('--sort is manual or name.');
+      if (values.sort !== undefined && !SORT_ORDERS.includes(values.sort)) throw new CommandError('--sort is manual, name or reminder.');
+      if (values.sort === 'reminder' && (values.kind ?? (isNotesList(record.list) ? 'notes' : 'tasks')) === 'notes') {
+        throw new CommandError('Notes have no reminders: sort a notes list by manual or name.');
+      }
       if (values.kind !== undefined && isSharedList(record.list) && values.kind !== (isNotesList(record.list) ? 'notes' : 'tasks')) {
         throw new CommandError(sharedKind(record.list, refer));
       }

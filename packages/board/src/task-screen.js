@@ -556,6 +556,15 @@ export function showTaskScreen({
   }, { signal });
   renderReminder();
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
+  // Control+Enter, or Command+Enter, in any of the page's fields saves and closes it, as Save or Back would. It
+  // listens first, before the fields' own Enter.
+  surface.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
+        || !(event.target instanceof HTMLTextAreaElement)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close('save');
+  }, { signal, capture: true });
   completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });

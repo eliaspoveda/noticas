@@ -642,6 +642,11 @@ let currentView = 'landing';
 
 if (!isAndroid) window.addEventListener('popstate', () => {
   if (!app.querySelector('.signin-page')) return;
+  // Back from Sign in opened on the download page returns to it.
+  if (isDownloadPage()) {
+    showDownload({ signedIn: false });
+    return;
+  }
   const view = authView();
   landingBehind = view !== 'landing';
   if (view === 'landing') forgetPendingCode();
@@ -717,7 +722,8 @@ function bindPageFooter() {
 }
 
 // The download page is open to everyone: a signed-in visitor sees it too, and its header opens Noticas instead of
-// Sign in.
+// Sign in. Its Sign in opens the Sign in page in place, at the site's root, so browser Back returns to the download page.
+const pageTitle = document.title;
 function showDownload({ signedIn }) {
   document.title = `${t.download.title} · Noticas`;
   app.innerHTML = `<main id="main" class="signin-page signin-landing" tabindex="-1">
@@ -725,10 +731,17 @@ function showDownload({ signedIn }) {
     ${pageFooterHTML({ download: false })}
   </main>`;
   bindPageFooter();
+  const signIn = app.querySelector('[data-download-sign-in]');
+  if (signIn) signIn.onclick = () => {
+    history.pushState({ [authViewKey]: 'sign-in' }, '', new URL('./', location.href));
+    landingBehind = false;
+    showSignIn('', undefined, 'sign-in');
+  };
 }
 
 // A sign-in message or notice skips the landing page and shows Sign in.
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
+  document.title = pageTitle;
   if (!isAndroid && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';

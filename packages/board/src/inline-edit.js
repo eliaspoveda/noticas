@@ -15,6 +15,7 @@ import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
+import { attachBullets } from './bullets.js';
 import { imageAddHTML } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
@@ -67,13 +68,15 @@ export function watchInlineEdit(inputs, finish, onEnter) {
     }, { signal });
     input.addEventListener('keydown', event => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+      // Control+Enter, or Command+Enter, saves from any field, as it submits a dialog.
+      const done = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
       // A field for longer text, like a note's, keeps Enter for new lines.
-      if (event.key === 'Enter' && input.dataset?.multiline !== undefined) return;
+      if (event.key === 'Enter' && !done && input.dataset?.multiline !== undefined) return;
       event.preventDefault();
       event.stopPropagation();
       // Escape saves like clicking away, then keeps focus on what was edited.
       if (event.key === 'Escape') finish({ escape: true });
-      else if (!onEnter?.()) finish({ submit: true });
+      else if (done || !onEnter?.()) finish({ submit: true });
     }, { signal });
   }
   for (const input of inputs) addInput(input, onEnter);
@@ -119,7 +122,9 @@ function taskEditInput(task, field) {
   input.placeholder = field === 'details' ? t.addDescription : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
-  input.setAttribute('aria-keyshortcuts', 'Enter Escape');
+  // A description, like a note's text, keeps Enter for new lines.
+  if (field === 'details') input.dataset.multiline = '';
+  input.setAttribute('aria-keyshortcuts', field === 'details' ? 'Control+Enter Meta+Enter Escape' : 'Enter Control+Enter Meta+Enter Escape');
   return input;
 }
 
@@ -408,6 +413,7 @@ export function createInlineEditing({
       return true;
     });
     titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+    attachBullets(detailsInput, events.signal);
     watchInlineReminder(card, events, finish, {
       title: () => titleInput.value.trim() || findTask()?.title || '',
       reminder: () => findTask()?.reminder ?? null,

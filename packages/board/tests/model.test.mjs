@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from './fixtures.mjs';
+import { blankStarter, exampleWorkspace } from './fixtures.mjs';
 import {
   emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
@@ -8,20 +8,27 @@ import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 function checkStarterWorkspace(workspace) {
-  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => l.name)]);
+  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, l.kind ?? 'tasks'])]);
   assert.deepEqual(shape, [
-    ['Personal', 'home', ['To-Do', 'Shopping']],
-    ['Work', 'briefcase', ['Tasks', 'Waiting on']],
-    ['Ideas', 'idea', ['Inbox', 'Side project']],
+    ['Personal', 'home', [['To do', 'tasks'], ['Shopping', 'tasks'], ['Notes', 'notes']]],
+    ['Work', 'briefcase', [['To do', 'tasks']]],
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
-  for (const category of workspace.categories) for (const list of category.lists) assert.deepEqual(list.tasks, []);
-  // Ideas holds lists for notes; the others hold lists for tasks.
-  assert.deepEqual(workspace.categories.map(c => c.lists.map(l => l.kind)), [[undefined, undefined], [undefined, undefined], ['notes', 'notes']]);
+  // Personal's first list teaches the board by being done; one task shows a subtask under it. The rest start empty.
+  const [lessons, ...others] = workspace.categories.flatMap(c => c.lists);
+  const { parents } = groupTasks(lessons.tasks);
+  assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
+    ['Tick the box to complete a task', false, false],
+    ['Drag a task to reorder it, or onto another list or category', false, false],
+    ['Open a task to add details, a reminder or subtasks', false, false],
+    ['Like this one', true, false],
+    ['Delete these when you’re done, from a task’s ⋮ menu', false, false],
+  ]);
+  for (const list of others) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
 }
 
-test('a fresh offline workspace starts with Personal, Work and Ideas, each with two empty lists', () => {
+test('a fresh offline workspace starts with Personal and Work, and a few tasks that teach the board', () => {
   const result = load(memory());
   assert.equal(result.fresh, true);
   checkStarterWorkspace(result.state);
@@ -467,7 +474,7 @@ test('invalid blank names/titles cannot corrupt state', () => {
 });
 
 test('completing and reopening a parent also updates its subtasks, and Undo restores their prior status', () => {
-  let workspace = initialState();
+  let workspace = blankStarter();
   const list = workspace.categories[0].lists[0];
   const parentId = 'parent';
   workspace = act(workspace, { type: 'task.add', listId: list.id, id: parentId, title: 'Parent' });
@@ -501,7 +508,7 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
 });
 
 test('completing the last open subtask leaves its parent open, and reopening a subtask of a done parent reopens the parent', () => {
-  let workspace = initialState();
+  let workspace = blankStarter();
   const listId = workspace.categories[0].lists[0].id;
   workspace = act(workspace, { type: 'task.add', listId, id: 'parent', title: 'Parent' });
   for (const id of ['one', 'two', 'three']) {
@@ -741,8 +748,8 @@ test('a list sorted by reminder shows the soonest first, then tasks without one 
   assert.equal(act(sorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 1);
 
   // Notes have no reminders: a notes list isn't sorted by them, and a list that becomes one goes back to its own order.
-  const notes = state.categories[2].lists[0];
-  assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[2].lists[0].sortOrder, undefined);
+  const notes = state.categories[0].lists[2];
+  assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[0].lists[2].sortOrder, undefined);
   const turned = act(sorted, { type: 'list.kind', listId: list.id, kind: 'notes' });
   assert.equal(turned.categories[0].lists[0].sortOrder, undefined);
   assert.equal(sortOrderOf({ kind: 'notes', sortOrder: 'reminder' }), 'manual');

@@ -195,6 +195,7 @@ function withdrawNextOccurrence(list, item) {
   }
 }
 
+/** @param {string} name @param {any[]} tasks @param {string} [id] */
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 
 // A list is for tasks or for notes. A notes list is marked `kind: 'notes'`; a list with no kind is for tasks, as
@@ -578,18 +579,30 @@ function starterIds(owner) {
  * @param {string} [owner]
  */
 export function initialState(owner) {
-  // A new workspace starts with a few common categories so the category bar shows what it is for, each with two lists
-  // so it shows from the start that a category can hold more than one. Ideas holds notes lists, so a list for notes
-  // is there to be found without making one.
-  // The IDs are taken in the order written here, a category's before its lists'. Keep that order when the starter
-  // workspace changes, and take IDs for anything new after these, so devices on two versions still start alike.
+  // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
+  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds a few tasks that teach the
+  // board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both. Clearing
+  // them is the tour. With them on the board, the first-task hint waits until the person has emptied it.
+  //
+  // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
+  // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
+  // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
+  // it was. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
-  const list = name => ({ ...createList(name, []), id: id() });
-  const notes = name => ({ ...list(name), kind: 'notes' });
+  const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
+  const notes = { ...createList('Notes', [], id()), kind: 'notes' };
+  const task = (title, details = '') => ({ id: id(), title, details, done: false });
+  const subtasked = task('Open a task to add details, a reminder or subtasks', 'Subtasks sit under their task, and completing the task completes them too.');
+  const lessons = [
+    task('Tick the box to complete a task'),
+    task('Drag a task to reorder it, or onto another list or category'),
+    subtasked,
+    { ...task('Like this one'), parentId: subtasked.id },
+    task('Delete these when you’re done, from a task’s ⋮ menu'),
+  ];
   const categories = [
-    { id: id(), name: 'Personal', icon: 'home', lists: [list('To-Do'), list('Shopping')] },
-    { id: id(), name: 'Work', icon: 'briefcase', lists: [list('Tasks'), list('Waiting on')] },
-    { id: id(), name: 'Ideas', icon: 'idea', lists: [notes('Inbox'), notes('Side project')] },
+    { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
+    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('To do', [], workTodo)] },
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
 }

@@ -288,7 +288,7 @@ function taskPromptFieldHTML(field, hint, label = hint) {
   const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="${TITLE_LIMIT}"${field === 'title' ? ' required' : ''}`;
   return `<${tag} class="task-field"><textarea class="task-prompt-input"
     name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${label}"
-    aria-describedby="inline-edit-help" aria-keyshortcuts="Enter Escape"></textarea><span
+    aria-describedby="inline-edit-help" ${field === 'details' ? 'data-multiline aria-keyshortcuts="Control+Enter Meta+Enter Escape"' : 'aria-keyshortcuts="Enter Control+Enter Meta+Enter Escape"'}></textarea><span
     class="task-input-hint" aria-hidden="true">${hint}</span></${tag}>`;
 }
 

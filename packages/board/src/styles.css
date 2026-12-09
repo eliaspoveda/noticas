@@ -1633,7 +1633,9 @@ body.category-manager-open #desktop-category-manage,
   .task-check input {
     --task-check-target:23px;
     pointer-events:auto; inset:auto; width:var(--task-check-target); height:var(--task-check-target);
-    left:calc((var(--task-circle-size) - var(--task-check-target)) / 2); top:calc((100% - var(--task-check-target)) / 2)
+    /* A check widened toward the gutter by --task-check-inset keeps its target over the box it draws. */
+    left:calc(var(--task-check-inset,0px) + (var(--task-circle-size) - var(--task-check-target)) / 2);
+    top:calc((100% - var(--task-check-target)) / 2)
   }
   .task-check input:checked { --task-check-target:27px }
 }
@@ -1670,8 +1672,8 @@ body.category-manager-open #desktop-category-manage,
 /* The box presses in, then springs back at --check-release, when the tick, ripple and sparks all start
    and the completion sound rings. Keep in step with CHECK_RELEASE in sounds.js and the 9% press in check-pop.
    A completed parent's subtasks tick in turn, each --cascade after the parent (set by subtaskCascade in app.js);
-   until then a subtask's box holds its unticked look. */
-.task.task-completing {
+   until then a subtask's box holds its unticked look. A subtask on its task's page ticks the same way. */
+:is(.task,.task-screen-subtask).task-completing {
   --check-release:34ms; --cascade:0ms; animation:completion-glow 540ms var(--cascade) ease-out
 }
 .task-completing .task-check>span {
@@ -1893,7 +1895,7 @@ body.category-manager-open #desktop-category-manage,
   .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
 }
 .task.task-subtask-editor { min-height:0; padding-block:0; border-block:0 }
-.task-subtask-editor>.task-text { grid-column:2 }
+.task-subtask-editor>:is(.task-text,.task-done-subtasks) { grid-column:2 }
 .task-subtask-prompt {
   margin-inline-start:calc(var(--task-child-indent) - var(--task-circle-size) - var(--task-circle-gap));
   padding-inline:0; border-inline:0;
@@ -1947,7 +1949,7 @@ body.category-manager-open #desktop-category-manage,
   >.task-highlight {
   --edit-stroke-bottom:0 0 transparent
 }
-.task-subtask-prompt>.task-check { pointer-events:none }
+.task-subtask-prompt:not(.task-done-subtask)>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
   .task-screen-subtask-draft:not(.has-value),.task-screen-subtask-prompt:not(.has-value))>.task-check>span {
   color:var(--task-placeholder)
@@ -2201,14 +2203,16 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:48px; padding-block:var(--space-3); font-size:var(--text-lg); line-height:24px
 }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-check {
-  --task-circle-size:20px;
-  width:44px; height:48px; margin:0; margin-inline-start:calc(-1 * var(--space-1-5)); padding:0; padding-inline-start:var(--space-1-5)
+  --task-circle-size:20px; --task-check-inset:var(--space-1-5);
+  width:44px; height:48px; margin:0; margin-inline-start:calc(-1 * var(--task-check-inset)); padding:0; padding-inline-start:var(--task-check-inset)
 }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-check > span { align-self:center; margin-top:0 }
 .task-screen-title .task-check { height:44px }
 .task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
-:is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check { margin-inline-start:calc(-1 * var(--space-3)); padding-inline-start:var(--space-3) }
+:is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
+  --task-check-inset:var(--space-3); margin-inline-start:calc(-1 * var(--task-check-inset)); padding-inline-start:var(--task-check-inset)
+}
 /* Pinned below the task's content, lined up with it, and as wide as its message, so the action sits after the text. */
 #task-screen-warning:not([hidden]) {
   justify-content:flex-start; inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--space-5)), 760px);
@@ -2943,11 +2947,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   :is(.task,.task-subtask-prompt)>.task-check {
     --task-check-height:48px;
-    --task-check-extension:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
+    --task-check-inset:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
     width:44px;
     /* Grow toward the gutter so the title remains a separate tap target. */
-    margin-inline-start:calc(-1 * var(--task-check-extension));
-    padding-inline-start:var(--task-check-extension)
+    margin-inline-start:calc(-1 * var(--task-check-inset));
+    padding-inline-start:var(--task-check-inset)
   }
   .completed-toggle { min-height:44px }
   .completed-more { --completed-more-height:44px }

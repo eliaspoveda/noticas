@@ -206,6 +206,21 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('a title is one line: line breaks in task, subtask and note titles become spaces, and details keep theirs', () => {
+  let s = initialState();
+  const [tasks, , notes] = s.categories[0].lists;
+  s = act(s, { type: 'task.add', listId: tasks.id, id: 'trip', title: 'Pack\nfor trip', details: 'Bag\nShoes' });
+  const trip = () => s.categories[0].lists[0].tasks.find(task => task.id === 'trip');
+  assert.deepEqual([trip().title, trip().details], ['Pack for trip', 'Bag\nShoes']);
+  s = act(s, { type: 'task.edit', listId: tasks.id, taskId: 'trip', title: ' Pack \r\n\n  for the trip\n', details: '',
+    subtasks: [{ id: 'pass', title: 'Pass\nport' }] });
+  assert.equal(trip().title, 'Pack for the trip');
+  assert.equal(s.categories[0].lists[0].tasks.find(task => task.id === 'pass').title, 'Pass port');
+  s = act(s, { type: 'task.add', listId: notes.id, id: 'idea', title: 'Big\nidea', details: 'First\nSecond' });
+  const idea = s.categories[0].lists[2].tasks.find(note => note.id === 'idea');
+  assert.deepEqual([idea.title, idea.details], ['Big idea', 'First\nSecond']);
+});
+
 test('individual deletions can be undone out of order without changing the original task order', () => {
   const workspace = initialState();
   const [list] = workspace.categories[0].lists;

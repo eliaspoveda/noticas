@@ -53,8 +53,14 @@
   --space-0-5:2px; --space-1:4px; --space-1-5:6px; --space-2:8px; --space-2-5:10px; --space-3:12px; --space-3-5:14px;
   --space-4:16px; --space-5:20px; --space-6:24px; --space-7:28px; --space-8:32px; --space-10:40px; --space-12:48px;
   --space-14:56px; --space-16:64px;
-  /* Motion: quick fades, state changes, panels opening and larger moves. */
+  /* Control sizes: the least a compact button takes, a control used with a mouse, a finger's target, and a roomy row
+     on a touch screen. */
+  --control-sm:32px; --control-md:40px; --control-lg:44px; --control-xl:48px;
+  /* Motion: quick fades, state changes, panels opening, larger moves, something arriving that should be noticed, and a
+     nudge that asks for attention. Celebrations, such as ticking a task or clearing a list, keep their own timings
+     beside their keyframes: each is a sequence tuned as a whole. */
   --duration-quick:120ms; --duration-fast:150ms; --duration-medium:200ms; --duration-slow:260ms;
+  --duration-slower:320ms; --duration-emphasis:420ms;
   /* Layers for what floats above the board. Dialogs use the browser's top layer instead. Small z-indexes inside a
      component only order its own parts. */
   --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
@@ -66,6 +72,7 @@
   /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
+  --focus-ring:2px solid var(--focus);
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
@@ -73,7 +80,9 @@
   --toast:var(--panel);
   --toast-ink:var(--ink);
   --toast-control:var(--muted);
-  --ease:cubic-bezier(.2,.8,.2,1);
+  /* Easing: what arrives settles into place, what leaves speeds away, and what moves between two places eases at both
+     ends. motion.js holds the same curves for animations run from JavaScript, and a test keeps the two in step. */
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-exit:cubic-bezier(.4,0,1,1); --ease-move:cubic-bezier(.4,0,.2,1);
   --board-gutter:18px;
   --board-bottom-inset:var(--space-3);
   --safe-area-bottom:var(--android-bottom-inset,env(safe-area-inset-bottom));
@@ -219,7 +228,7 @@
 .theme-revealing::view-transition { pointer-events:none }
 .theme-revealing::view-transition-group(root),.theme-revealing::view-transition-old(root) { animation:none }
 .theme-revealing::view-transition-old(root),.theme-revealing::view-transition-new(root) { mix-blend-mode:normal }
-.theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms cubic-bezier(.4,0,.2,1) both }
+.theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms var(--ease-move) both }
 @keyframes theme-reveal {
   /* A square grows from the theme button, matching the app's square corners. */
   from { clip-path:inset(var(--theme-reveal-y) calc(100% - var(--theme-reveal-x)) calc(100% - var(--theme-reveal-y)) var(--theme-reveal-x)) }
@@ -229,6 +238,11 @@
   }
 }
 * { box-sizing:border-box }
+/* Entrances and cues shared across the app: something fades in, rises into place as it fades in, or blinks its
+   highlight twice to say it opened. */
+@keyframes fade-in { from { opacity:0 } }
+@keyframes rise-in { from { opacity:0; translate:0 6px } }
+@keyframes opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
 body { margin:0 }
 button,input,textarea { font:inherit }
 /* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,
@@ -253,7 +267,7 @@ button:disabled { cursor:default; opacity:.4 }
 svg { width:20px; height:20px; flex-shrink:0 }
 :where(button,a,input,select,textarea,summary,[tabindex]):focus { outline:none }
 :where(:root:not(.pointer-focus)) :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
-  outline:2px solid var(--focus);
+  outline:var(--focus-ring);
   outline-offset:3px
 }
 .subtask-enter-focus:focus-visible { outline:none }
@@ -278,11 +292,11 @@ a { color:inherit; text-underline-offset:3px }
 .app-status p { margin:var(--space-3) 0 0; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
 .app-status .startup-status { margin:0 }
 .app-status-action.primary-button {
-  display:inline-flex; align-items:center; justify-content:center; min-height:48px;
+  display:inline-flex; align-items:center; justify-content:center; min-height:var(--control-xl);
   max-width:100%; margin-top:var(--space-6); border:1px solid transparent;
   font-weight:600; white-space:normal; text-decoration:none; touch-action:manipulation
 }
-.app-status-action:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.app-status-action:focus-visible { outline:var(--focus-ring); outline-offset:3px }
 .startup-screen:not(:has(noscript>h1)) .app-status-content {
   visibility:hidden; animation:show-startup-status 1ms 500ms forwards
 }
@@ -299,7 +313,7 @@ a { color:inherit; text-underline-offset:3px }
   flex:none; margin-top:var(--space-4); color:var(--muted); font-size:var(--text-sm)
 }
 .signin-footer a { color:inherit; text-decoration:underline; text-underline-offset:3px }
-.signin-footer .text-button { min-height:44px; color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
+.signin-footer .text-button { min-height:var(--control-lg); color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
 /* A shade darker than the board, so the sample board stands out from the page. The glow behind it may reach past
    the page's edge without making the page scroll sideways. */
 /* The scroll bar's room is kept either way, so the header and footer don't shift between a page that scrolls and one
@@ -309,13 +323,13 @@ a { color:inherit; text-underline-offset:3px }
 /* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot.
    Get the app before it is a small outlined button with the download arrow, so the two never read as a pair. */
 .landing-header .landing-sign-in {
-  display:inline-flex; align-items:center; min-height:48px; padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
+  display:inline-flex; align-items:center; min-height:var(--control-xl); padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
   color:var(--ink); font-size:var(--text-lg); font-weight:600; text-decoration:none
 }
 .mouse-hover .landing-header .landing-sign-in:hover { color:var(--accent-text) }
 .landing-nav { display:flex; align-items:center; gap:var(--space-2) }
 .landing-header .landing-get-app {
-  display:inline-flex; align-items:center; gap:var(--space-2); min-height:40px; padding-inline:var(--space-3) var(--space-4);
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-md); padding-inline:var(--space-3) var(--space-4);
   border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
 }
 .landing-header .landing-get-app svg { width:18px; height:18px; stroke-width:2 }
@@ -331,7 +345,7 @@ a { color:inherit; text-underline-offset:3px }
   .landing-header .landing-get-app { border-color:ButtonText }
 }
 .landing-header a.signin-brand { color:var(--ink); text-decoration:none }
-.landing-header a.signin-brand:focus-visible { outline:2px solid var(--focus); outline-offset:4px }
+.landing-header a.signin-brand:focus-visible { outline:var(--focus-ring); outline-offset:4px }
 @media(forced-colors:active) {
   .landing-header .landing-sign-in { border-color:ButtonText }
 }
@@ -350,7 +364,7 @@ a { color:inherit; text-underline-offset:3px }
 .download-platform h3 { display:flex; align-items:center; gap:var(--space-3); margin:0; font-size:var(--text-lg); line-height:1.3; font-weight:600 }
 .download-platform h3 svg { width:24px; height:24px; color:var(--accent-text) }
 .download-actions { display:grid; justify-items:end; gap:var(--space-1-5) }
-.download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; text-decoration:none }
+.download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); text-decoration:none }
 .download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
 .mouse-hover .download-actions .primary-button:hover { background:var(--primary-fill-pressed) }
 .download-soon,.download-version { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
@@ -405,7 +419,7 @@ a { color:inherit; text-underline-offset:3px }
   min-height:52px; padding-inline:var(--space-7); border-color:var(--field-line); color:var(--ink); font-size:var(--text-lg); font-weight:600
 }
 .mouse-hover .landing-actions .secondary-button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
-.landing-actions :is(.primary-button,.secondary-button):focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.landing-actions :is(.primary-button,.secondary-button):focus-visible { outline:var(--focus-ring); outline-offset:3px }
 /* Phones stack the two buttons at full width, as the Android app does. */
 @media (width <= 600px) {
   .landing-actions:not([hidden]) { display:grid }
@@ -429,7 +443,7 @@ a { color:inherit; text-underline-offset:3px }
 .android-landing-actions button { min-height:52px; font-size:var(--text-lg); font-weight:600 }
 .android-landing-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
 .android-landing-actions .secondary-button { border-color:var(--field-line); color:var(--ink) }
-.android-landing-actions button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.android-landing-actions button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
 @media(forced-colors:active) {
   .android-landing-actions .primary-button { border-color:ButtonText }
 }
@@ -437,9 +451,9 @@ a { color:inherit; text-underline-offset:3px }
 @media (height <= 480px) {
   .android-landing { gap:var(--space-5) }
   .android-landing-brand { gap:var(--space-1-5) }
-  .android-landing-brand img { width:48px; height:48px; margin-block-end:0 }
+  .android-landing-brand img { width:var(--control-xl); height:var(--control-xl); margin-block-end:0 }
   .android-landing-brand h1 { font-size:var(--text-3xl) }
-  .android-landing-actions button { min-height:48px }
+  .android-landing-actions button { min-height:var(--control-xl) }
 }
 /* Sign in, Create account and their code screens: a page of their own with one narrow column, the same on every screen
    size. The column sits in the middle of tall screens, and near the top of phones so the keyboard leaves it in view. */
@@ -451,11 +465,11 @@ a { color:inherit; text-underline-offset:3px }
 }
 .signin-home {
   width:fit-content;
-  min-height:44px; margin-inline-start:calc(-1 * var(--space-2)); padding-inline:var(--space-2); color:var(--ink);
+  min-height:var(--control-lg); margin-inline-start:calc(-1 * var(--space-2)); padding-inline:var(--space-2); color:var(--ink);
   font-family:inherit; font-size:var(--text-xl); font-weight:600
 }
 .signin-home img { width:24px; height:24px }
-.signin-home:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.signin-home:focus-visible { outline:var(--focus-ring); outline-offset:2px }
 .signin-auth h1 { margin:0 0 var(--space-6); font-size:var(--text-3xl); line-height:1.15; letter-spacing:0; font-weight:700 }
 .signin-auth h1:focus { outline:none }
 .signin-auth h1:has(+.signin-hint) { margin-block-end:var(--space-2) }
@@ -474,17 +488,17 @@ a { color:inherit; text-underline-offset:3px }
 .signin-auth .signin-fields>.signin-hint[role="status"]:not(:empty) { margin-top:var(--space-3) }
 /* Like the landing page's Create account, the form's one action is filled, so it reads before the links around it. */
 .signin-auth .signin-form .primary-button {
-  min-height:48px; margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
+  min-height:var(--control-xl); margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
   font-size:var(--text-lg); font-weight:600
 }
 .mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
-.signin-auth .signin-form .primary-button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.signin-auth .signin-form .primary-button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
 @media(forced-colors:active) {
   .signin-auth .signin-form .primary-button { border-color:ButtonText }
 }
 .signin-switch { margin:var(--space-6) 0 0; color:var(--muted); text-align:center }
 .signin-switch .text-button {
-  min-height:44px; padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
+  min-height:var(--control-lg); padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
 }
 /* The sample board. Wide windows show it beside the text, and medium ones below it. Phones show its corner at a legible
    size, the first list with the next one peeking in, filling the space under the text (past the fold on short
@@ -504,15 +518,15 @@ a { color:inherit; text-underline-offset:3px }
   gap:var(--space-3); margin-block-start:var(--space-4); pointer-events:auto
 }
 .landing-demo-controls button {
-  min-height:40px; padding:0 var(--space-3); border-color:transparent; background:none; color:var(--muted); font-weight:600
+  min-height:var(--control-md); padding:0 var(--space-3); border-color:transparent; background:none; color:var(--muted); font-weight:600
 }
 .landing-demo-controls svg { width:18px; height:18px }
 .mouse-hover .landing-demo-controls button:enabled:hover { color:var(--ink); background:none }
-.landing-demo-controls button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.landing-demo-controls button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
 /* Phones have little height to spare: the controls sit close under the board. */
 @media (width <= 600px) {
   .landing-demo-controls { gap:var(--space-1); margin-block-start:var(--space-1) }
-  .landing-demo-controls button { min-height:32px; font-size:var(--text-sm) }
+  .landing-demo-controls button { min-height:var(--control-sm); font-size:var(--text-sm) }
   .landing-demo-controls svg { width:16px; height:16px }
 }
 .landing-shot {
@@ -529,7 +543,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5); padding-block-start:var(--space-2-5) }
 .landing-demo-tab,.landing-demo-tool {
   display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
-  min-height:40px; padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
+  min-height:var(--control-md); padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
 }
 .landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
 .landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
@@ -539,8 +553,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
 .landing-demo-tab[data-current] { background:var(--selected); font-weight:700 }
 .landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight) }
-.landing-demo-tab.landing-demo-opened { animation:landing-demo-opened 480ms steps(1,end) forwards; transition:none }
-@keyframes landing-demo-opened { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
+.landing-demo-tab.landing-demo-opened { animation:opened-blink 480ms steps(1,end) forwards; transition:none }
 .landing-demo-board { display:flex; flex:1; align-items:flex-start; gap:var(--space-3-5); min-width:0; padding-inline:var(--space-3-5) }
 /* A list is a header over its cards, which stand apart on the page: Add task, the open tasks, and Completed. */
 .landing-demo-list { position:relative; display:grid; gap:var(--space-2); flex:0 0 var(--demo-list-width) }
@@ -551,7 +564,7 @@ a { color:inherit; text-underline-offset:3px }
   background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
   animation:list-cleared-sweep 210ms 34ms linear both
 }
-.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:var(--space-2) var(--space-1) 0 var(--space-2) }
+.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:var(--control-lg); padding:var(--space-2) var(--space-1) 0 var(--space-2) }
 .landing-demo-list h3 { margin:0; font-size:16px; font-weight:700 }
 .landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
 .landing-demo-list ul { margin:0; padding:0; list-style:none }
@@ -561,7 +574,7 @@ a { color:inherit; text-underline-offset:3px }
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
 }
-.landing-demo-add { min-height:40px; margin:0; color:var(--highlight) }
+.landing-demo-add { min-height:var(--control-md); margin:0; color:var(--highlight) }
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
@@ -623,8 +636,8 @@ a { color:inherit; text-underline-offset:3px }
 /* A subtask sits under its parent with its box below the parent's title, as on the board. */
 .landing-demo-subtask { padding-inline-start:calc(var(--space-2) + 30px) }
 .landing-demo-draft { background:var(--hover-highlight) }
-.landing-demo-task.added { animation:landing-demo-added 420ms ease-out }
-.landing-demo-task.added .landing-demo-box { animation:task-added-pop 200ms var(--ease) }
+.landing-demo-task.added { animation:landing-demo-added var(--duration-emphasis) ease-out }
+.landing-demo-task.added .landing-demo-box { animation:task-added-pop var(--duration-medium) var(--ease) }
 @keyframes landing-demo-added {
   0% { background-color:var(--hover-highlight) }
   20% { background-color:color-mix(in srgb,var(--accent) 14%,var(--hover-highlight)) }
@@ -639,7 +652,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
 .landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
 .landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0; font-size:var(--text-sm) }
-.landing-demo-completed { min-height:40px; margin:0; color:var(--muted); transform-origin:left center }
+.landing-demo-completed { min-height:var(--control-md); margin:0; color:var(--muted); transform-origin:left center }
 .landing-demo-completed[hidden] { display:none }
 .landing-demo-completed svg { width:16px; height:16px }
 @media (width <= 600px) {
@@ -704,15 +717,15 @@ a { color:inherit; text-underline-offset:3px }
 .password-field>input::-ms-reveal { display:none }
 .password-field>.password-toggle {
   position:absolute; inset-inline-end:2px; inset-block-start:50%; translate:0 -50%;
-  width:44px; min-width:44px; height:44px; min-height:44px; padding:0; outline-offset:-3px
+  width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); min-height:var(--control-lg); padding:0; outline-offset:-3px
 }
-.signin-form .primary-button { width:100%; min-height:44px; margin-top:var(--space-5) }
+.signin-form .primary-button { width:100%; min-height:var(--control-lg); margin-top:var(--space-5) }
 .signin-error:not(:empty) { margin-top:var(--space-3); line-height:1.5 }
 .signin-hint { margin:var(--space-2) 0; color:var(--muted); line-height:1.5; overflow-wrap:anywhere }
 .signin-hint:empty { margin:0 }
 .signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-1) var(--space-3); margin-top:var(--space-2) }
-.signin-auth-actions button { min-height:44px }
-.compact-dialog .signin-fields input { min-height:44px; font-size:var(--text-lg) }
+.signin-auth-actions button { min-height:var(--control-lg) }
+.compact-dialog .signin-fields input { min-height:var(--control-lg); font-size:var(--text-lg) }
 .compact-dialog .signin-fields>.signin-hint:first-child { margin:0 0 var(--space-1) }
 .compact-dialog .signin-fields .field-label { margin:0 0 var(--space-2) }
 .compact-dialog .signin-fields :is(input, .password-field, .signin-hint)~:is(.field-label, .field-label-row) { margin-top:var(--space-6) }
@@ -721,12 +734,12 @@ a { color:inherit; text-underline-offset:3px }
 .field-label-row>.field-label { margin:0 }
 /* Keeps a 44px touch target without making the label row taller. */
 .credential-forgot {
-  min-height:44px; margin-block:calc(-1 * var(--space-3-5)); padding:0; font-size:var(--text-md); color:var(--muted);
+  min-height:var(--control-lg); margin-block:calc(-1 * var(--space-3-5)); padding:0; font-size:var(--text-md); color:var(--muted);
   text-decoration:underline; text-underline-offset:3px; white-space:nowrap
 }
 .mouse-hover .credential-forgot:hover { color:var(--ink) }
 .delete-account-export { display:inline; padding:0; color:var(--accent-text); text-decoration:underline; text-underline-offset:3px }
-.icon-button { width:40px; min-width:40px; height:40px; border-radius:0; color:var(--muted) }
+.icon-button { width:var(--control-md); min-width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
 .mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not(:has(>.account-avatar),[aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
@@ -755,7 +768,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-change-options label:has(:checked) { border-color:currentColor }
 .sync-change :is([type="radio"],textarea) { margin:0 }
 .sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
-.sync-combine { display:flex; gap:var(--space-1-5); align-items:center; min-height:44px; cursor:pointer }
+.sync-combine { display:flex; gap:var(--space-1-5); align-items:center; min-height:var(--control-lg); cursor:pointer }
 /* Deleting a category that holds shared lists: each list with what can happen to it, each answer saying what it
    means for the other people on the list. */
 .category-shared { min-width:0; margin:0; padding:var(--space-2) 0 var(--space-3); border:0; border-bottom:1px solid var(--line) }
@@ -766,10 +779,10 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-shared-option [type="radio"] { margin:0 }
 .category-shared-option:has(:disabled) { cursor:default }
 .category-shared-option:has(:disabled) .category-shared-label { color:var(--muted) }
-.category-shared-label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); min-height:40px }
+.category-shared-label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); min-height:var(--control-md) }
 .category-shared-option small { grid-column:2; margin-block-start:calc(var(--space-1) * -1); color:var(--muted); overflow-wrap:anywhere }
 .category-shared select {
-  min-width:0; max-width:100%; min-height:40px; padding:var(--space-1-5) var(--space-2-5); border:0; border-block-end:2px solid transparent;
+  min-width:0; max-width:100%; min-height:var(--control-md); padding:var(--space-1-5) var(--space-2-5); border:0; border-block-end:2px solid transparent;
   border-radius:0; background:var(--hover); color:var(--ink); font:inherit
 }
 .category-shared select:focus { border-block-end-color:currentColor }
@@ -786,7 +799,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 /* Search comes before the categories in the page, as the sidebar shows it, but where the tabs or the picker run across
    the top, it stays after them, beside the account. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
-:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:44px; min-width:44px; height:44px }
+:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg) }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
    rather than riding high on the font's ascender space. */
 .account-avatar {
@@ -809,14 +822,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
    rather than a whole box fading in place. */
 @media(prefers-reduced-motion:no-preference) {
   .task-search { transition:opacity var(--duration-fast) var(--ease) }
-  .task-search.search-closing { transition:opacity var(--duration-fast) cubic-bezier(.4,0,1,1) }
+  .task-search.search-closing { transition:opacity var(--duration-fast) var(--ease-exit) }
   .task-search .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
   .task-search:not([inert]) .search-field {
     clip-path:inset(0); translate:none;
     transition:clip-path var(--duration-quick) var(--ease),translate var(--duration-quick) var(--ease)
   }
   .task-search.search-closing .search-field {
-    transition:clip-path var(--duration-fast) cubic-bezier(.4,0,1,1),translate var(--duration-fast) cubic-bezier(.4,0,1,1)
+    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
   }
   /* Recent searches wait for the field to finish opening, so they never show beneath a half-drawn field. */
   .task-search:not([inert]) .search-panel:not([hidden]) {
@@ -872,19 +885,19 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
     #task-search-screen[open] { opacity:0 }
     #task-search-screen[open] .task-search:not([inert]) .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
   }
-  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) 50ms cubic-bezier(.4,0,1,1) }
+  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) 50ms var(--ease-exit) }
   #task-search-screen.search-closing .search-field {
     clip-path:inset(0 0 0 100%); translate:8px 0;
-    transition:clip-path var(--duration-fast) cubic-bezier(.4,0,1,1),translate var(--duration-fast) cubic-bezier(.4,0,1,1)
+    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
   }
-  #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) cubic-bezier(.4,0,1,1) }
+  #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) var(--ease-exit) }
 }
 :root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 #task-search-screen .search-field { display:flex; flex:none; gap:var(--space-2) }
-#task-search-screen input[type="search"] { min-height:48px; font-size:var(--text-lg) }
-#task-search-screen .search-field>[data-action="search.close"] { display:inline-flex; flex:0 0 48px; height:48px; outline-offset:-2px }
+#task-search-screen input[type="search"] { min-height:var(--control-xl); font-size:var(--text-lg) }
+#task-search-screen .search-field>[data-action="search.close"] { display:inline-flex; flex:0 0 48px; height:var(--control-xl); outline-offset:-2px }
 #task-search-screen [data-action="search.close"]>svg { width:28px; height:28px }
 #task-search-screen .search-panel:not([hidden]) {
   position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
@@ -900,7 +913,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .search-results>li+li { border-block-start:1px solid var(--panel-line) }
 .search-result {
-  display:grid; gap:3px; width:100%; min-height:44px; padding:var(--space-2-5) var(--space-1-5); border-radius:0;
+  display:grid; gap:3px; width:100%; min-height:var(--control-lg); padding:var(--space-2-5) var(--space-1-5); border-radius:0;
   text-align:start; justify-content:stretch; overflow-wrap:anywhere
 }
 [data-action="search.open"] { padding-inline:calc(var(--search-results-gutter) + var(--space-1-5)); border-radius:0 }
@@ -918,7 +931,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 [data-action="search.clear-recent"] {
   flex:none; align-self:flex-end;
-  min-height:44px; padding-inline:var(--space-2); border-radius:0; color:var(--muted)
+  min-height:var(--control-lg); padding-inline:var(--space-2); border-radius:0; color:var(--muted)
 }
 .search-history-row {
   position:relative; isolation:isolate;
@@ -929,7 +942,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-history-row>.search-result { flex:1; min-width:0; padding-inline-start:calc(var(--search-results-gutter) + var(--space-1-5)) }
 .search-history-row>.search-result::after { content:none }
 .search-history-row>.search-result>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.search-history-row .icon-button { flex:none; width:44px; height:44px }
+.search-history-row .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg) }
 .search-history-row .icon-button svg { width:16px; height:16px }
 [data-action="search.clear-recent"]:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
 [data-action="search.clear-recent"]:active { background:var(--control-hover) }
@@ -951,14 +964,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-tabs:empty { display:none }
 .category-tab {
-  position:relative; flex-shrink:0; min-width:44px; max-width:266px; min-height:48px;
+  position:relative; flex-shrink:0; min-width:var(--control-lg); max-width:266px; min-height:var(--control-xl);
   padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
 }
 .category-tab-content,.category-picker-label {
   align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:var(--space-1-5) var(--space-3-5)
 }
 .category-tab-content {
-  min-height:40px; padding:var(--space-2) var(--list-inset);
+  min-height:var(--control-md); padding:var(--space-2) var(--list-inset);
   /* A tab an item is dragged over takes the hover tint, so it never reads as the open category. */
   --category-drop-background:var(--hover-highlight);
   position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2);
@@ -975,14 +988,14 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 /* The active category stands as the screen's title wherever the picker replaces the tabs: on phones and on
    Android tablets alike. Alone, a selected fill would read as a lone button, so it only tints while pressed or open. */
 .category-picker-label {
-  min-height:40px; border-radius:0; color:var(--ink); font-size:var(--text-xl); font-weight:700;
+  min-height:var(--control-md); border-radius:0; color:var(--ink); font-size:var(--text-xl); font-weight:700;
   background:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent)
 }
 /* The label carries its own pressed tint; the button is taller and would leak it above and below. */
 #active-category::after { display:none }
 .category-tab:focus-visible,#active-category:focus-visible { outline:none }
 :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
-:where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:2px solid var(--focus) }
+:where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:var(--focus-ring) }
 .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content { color:var(--ink) }
 .category-tab-content::after {
   content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
@@ -991,7 +1004,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab:is(.list-drop-target,.list-drop-arrival) .category-tab-content::after { opacity:1 }
 .category-tab.list-drop-arrival .category-tab-content::after { transition:none }
 /* It carries on from the held drop highlight: off, on, off, on, crisply, and then the tab shows as the open one. */
-@keyframes category-bar-opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
 /* A category opened by holding a dragged item over its tab blinks the drop highlight twice. */
 @keyframes category-opened-blink { 0%,50% { opacity:0 } 25%,75%,100% { opacity:1 } }
 .category-tab.category-opened .category-tab-content { color:var(--ink) }
@@ -1022,7 +1034,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 .category-picker { display:none; flex:1; min-width:0 }
 .category-picker-control {
-  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:44px;
+  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
   padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap
 }
 .category-picker-label { display:flex; gap:var(--space-1) }
@@ -1038,7 +1050,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
    in each category's menu. */
 .category-tab-actions { position:relative }
 .category-add-row {
-  flex:none; min-width:44px; padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
+  flex:none; min-width:var(--control-lg); padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
   white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
 }
 .category-add-row::after { display:none }
@@ -1057,7 +1069,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 }
 .mouse-hover .topbar :is(.icon-button:not(:has(>.account-avatar)),.category-add-row)[data-pointer-over] { color:var(--ink) }
 dialog.pointer-over-sidebar { cursor:pointer }
-:where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:2px solid var(--focus) }
+:where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:var(--focus-ring) }
 #desktop-category-manage { flex:none; color:var(--subtle) }
 /* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
    it centres optically with the plus and the name. */
@@ -1095,10 +1107,10 @@ dialog.pointer-over-sidebar { cursor:pointer }
     #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
 :root[data-platform="android"] .list-navigation { display:flex }
-.list-navigation>.icon-button { flex:none; min-width:44px; height:44px }
+.list-navigation>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg) }
 .list-navigation>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
-  position:relative; flex:none; min-width:44px; max-width:min(210px,75vw); min-height:44px;
+  position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
   padding:0 var(--space-3); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
@@ -1117,13 +1129,13 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
 /* Buttons are outlined squares, as in Omarchy's own apps. */
 .primary-button {
-  min-height:40px; border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
+  min-height:var(--control-md); border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
   color:var(--ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
 }
 .mouse-hover .primary-button:enabled:hover { background:var(--accent-tint-strong) }
 .primary-button svg { width:18px; height:18px }
 .secondary-button {
-  min-height:40px; border:1px solid var(--line); border-radius:0;
+  min-height:var(--control-md); border:1px solid var(--line); border-radius:0;
   padding:var(--space-2) var(--space-5); background:transparent; color:var(--muted); font-size:var(--text-md)
 }
 .mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
@@ -1296,7 +1308,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
   }
 }
 .list-title-drag {
-  display:block; width:fit-content; max-width:100%; min-height:40px; padding:var(--space-1) 0;
+  display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;
   /* The title only moves the list (renaming is in the list's menu), so the pointer says it can be picked up. */
   text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
 }
@@ -1304,7 +1316,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .list-head h2:has(>.list-title-drag) { display:none }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
 input.list-title-input[type="text"] {
-  min-height:40px; border:1px solid transparent; border-radius:0; padding:var(--space-1) 0;
+  min-height:var(--control-md); border:1px solid transparent; border-radius:0; padding:var(--space-1) 0;
   font:inherit; background:transparent; caret-color:var(--ink)
 }
 .list-head>:is(.icon-button,.task-add-button) {
@@ -1340,9 +1352,8 @@ input.list-title-input[type="text"] {
   display:block; padding:var(--space-1-5) var(--space-3); border-radius:var(--board-surface-radius);
   background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow);
   font-size:var(--text-sm); line-height:1.4; overflow-wrap:anywhere;
-  animation:tooltip-in var(--duration-fast) var(--ease)
+  animation:fade-in var(--duration-fast) var(--ease)
 }
-@keyframes tooltip-in { from { opacity:0 } }
 @media (prefers-reduced-motion:reduce) { .control-tooltip>span { animation:none } }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
 /* A task list's open tasks and its completed ones are two cards, with the page showing between them as between a
@@ -1499,7 +1510,7 @@ body.category-manager-open #desktop-category-manage,
 .completed-toggle {
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
-  min-height:40px; padding:var(--space-1-5) calc(var(--list-inset) + 1px); list-style:none;
+  min-height:var(--control-md); padding:var(--space-1-5) calc(var(--list-inset) + 1px); list-style:none;
   color:var(--task-ink); font-size:var(--text-md); cursor:pointer
 }
 .completed-toggle:focus-visible { outline-offset:-2px }
@@ -1526,7 +1537,7 @@ body.category-manager-open #desktop-category-manage,
      height. Closing is a little quicker: the rows fade out first, then the height folds away. */
   .completed-section {
     --completed-open:300ms cubic-bezier(.2,0,0,1);
-    --completed-close:240ms cubic-bezier(.4,0,.2,1);
+    --completed-close:240ms var(--ease-move);
   }
   .completed-toggle::before { transition:transform var(--completed-close) }
   .completed-section[open]>.completed-toggle::before { transition:transform var(--completed-open) }
@@ -1677,7 +1688,7 @@ body.category-manager-open #desktop-category-manage,
 /* A done task's enlarged tick reaches past the SVG edges. */
 .task-check svg { width:var(--task-ring-size); height:var(--task-ring-size); stroke-width:2.2; overflow:visible }
 .task-check path { opacity:0 }
-:where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:2px solid var(--focus); outline-offset:4px }
+:where(:root:not(.pointer-focus)) .task-check input:focus-visible+span { outline:var(--focus-ring); outline-offset:4px }
 .task-check input:checked+span { --task-ring-color:transparent }
 /* A done task shows only the tick, enlarged to fill the space the box leaves. */
 .task-check input:checked+span svg,.task-reopening .task-check svg { scale:1.35 }
@@ -1746,12 +1757,12 @@ body.category-manager-open #desktop-category-manage,
 /* A new task lands with the add sound. The row's highlight carries on from the draft's editing highlight,
    warms toward the accent as the pop's pitch tops out, then settles to the resting state; the box springs
    from its own size to a slight overshoot at 70ms. Kept light, as tasks are often added several in a row. */
-.task-added>.task-highlight { animation:task-added-settle 420ms ease-out }
-.task-added .task-check>span { animation:task-added-pop 200ms var(--ease) }
+.task-added>.task-highlight { animation:task-added-settle var(--duration-emphasis) ease-out }
+.task-added .task-check>span { animation:task-added-pop var(--duration-medium) var(--ease) }
 /* A task saved from its sheet glows brighter and longer, so the eye finds it as the board comes back.
-   Its pop waits 120ms for the sheet to be gone; the add sound and haptic don't wait, as they answer the Save tap. */
+   Its pop waits var(--duration-quick) for the sheet to be gone; the add sound and haptic don't wait, as they answer the Save tap. */
 .task-added.task-saved>.task-highlight { animation:task-saved-settle 1400ms ease-out }
-.task-added.task-saved .task-check>span { animation:task-added-pop 260ms 120ms var(--ease) }
+.task-added.task-saved .task-check>span { animation:task-added-pop var(--duration-slow) var(--duration-quick) var(--ease) }
 @keyframes task-added-pop {
   0%,100% { transform:scale(1) }
   35% { transform:scale(1.12) }
@@ -2009,7 +2020,7 @@ body.category-manager-open #desktop-category-manage,
 }
 .popover-menu button {
   /* Extra room on the right keeps the longest row, which sets the menu's width, off the edge. */
-  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-4); min-height:44px; border-radius:0;
+  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-4); min-height:var(--control-lg); border-radius:0;
   font-size:var(--text-md); gap:var(--space-3); text-align:start; overflow-wrap:anywhere
 }
 /* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps. The tint alone is too faint
@@ -2080,12 +2091,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .list-reorder-row,.list-reorder-row.category-drag-ghost {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3);
-  min-height:48px; padding:0 0 0 var(--space-2); border:0; font-size:var(--text-lg)
+  min-height:var(--control-xl); padding:0 0 0 var(--space-2); border:0; font-size:var(--text-lg)
 }
 .list-reorder-row { position:relative; isolation:isolate; cursor:grab; user-select:none; -webkit-touch-callout:none }
 .list-reorder-row.drag-ghost { --hover-highlight-opacity:1 }
 .list-reorder-row>span { min-width:0; overflow-wrap:anywhere }
-.list-reorder-handle { flex:none; width:48px; height:48px; cursor:grab; touch-action:none; user-select:none }
+.list-reorder-handle { flex:none; width:var(--control-xl); height:var(--control-xl); cursor:grab; touch-action:none; user-select:none }
 .list-reorder-handle:focus-visible { outline-offset:-4px }
 #list-reorder-warning { margin:0 var(--space-4) var(--space-2) }
 /* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
@@ -2130,11 +2141,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
   margin-inline:calc(-1 * var(--space-5)); padding:var(--space-2) var(--space-2) 0; background:var(--surface)
 }
-.task-screen-panel .icon-button { width:48px; height:48px }
+.task-screen-panel .icon-button { width:var(--control-xl); height:var(--control-xl) }
 .task-screen-panel .icon-button svg { width:22px; height:22px }
 :is([data-action="task.screen-menu"],[data-action="note.screen-menu"]) svg { transform:rotate(90deg) }
 .task-screen-list {
-  flex-direction:row-reverse; min-height:44px; max-width:100%; margin:var(--space-1-5) 0 var(--space-3);
+  flex-direction:row-reverse; min-height:var(--control-lg); max-width:100%; margin:var(--space-1-5) 0 var(--space-3);
   padding:0; font-weight:600; text-align:start; overflow-wrap:anywhere
 }
 .task-screen-list svg { width:16px; height:16px }
@@ -2147,7 +2158,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   resize:none; padding:0; border:0; border-radius:0; overflow-wrap:anywhere
 }
 #task-screen textarea[name="title"] {
-  min-height:44px; font-size:var(--text-2xl); line-height:1.3;
+  min-height:var(--control-lg); font-size:var(--text-2xl); line-height:1.3;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
 /* Details and reminder icons share the check column, centered under the task circle, as on desktop; only the subtasks
@@ -2167,16 +2178,16 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .item-links:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 var(--space-4); margin:var(--space-1) 0 0; padding:0; list-style:none }
 .task-screen-panel>.item-links { margin-inline-start:var(--task-screen-indent) }
 .item-link {
-  display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; max-width:100%;
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); max-width:100%;
   color:var(--accent-text); font-weight:600; text-decoration:none; overflow-wrap:anywhere
 }
 .item-link>svg { flex:none; width:18px; height:18px; stroke-width:2 }
 .mouse-hover .item-link:hover { text-decoration:underline; text-underline-offset:3px }
-.item-link:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.item-link:focus-visible { outline:var(--focus-ring); outline-offset:2px }
 @media(forced-colors:active) { .item-link { color:LinkText } }
 #task-screen textarea[name="details"] {
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
-  min-height:44px; padding-block:var(--space-2) var(--space-3); color:var(--ink); font-size:var(--text-lg); line-height:24px
+  min-height:var(--control-lg); padding-block:var(--space-2) var(--space-3); color:var(--ink); font-size:var(--text-lg); line-height:24px
 }
 /* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
    category, so the title and the subtasks stand out among them. */
@@ -2191,7 +2202,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the titles keep their width. */
 .task-screen-subtask { grid-template-columns:var(--task-screen-check-column) minmax(0,1fr) auto }
 .task-screen-subtask-handle {
-  width:44px; height:48px; margin-inline-end:calc(-1 * var(--space-3));
+  width:var(--control-lg); height:var(--control-xl); margin-inline-end:calc(-1 * var(--space-3));
   /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
   color:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
   cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
@@ -2199,7 +2210,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }
 /* Kept in the layout, so a title doesn't rewrap when a second subtask brings the handles in. */
 .task-screen-subtasks.is-single .task-screen-subtask-handle { visibility:hidden }
-:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:44px; height:48px }
+:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:var(--control-lg); height:var(--control-xl) }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle svg { width:20px; height:20px }
 .task-screen-subtask-handle:focus-visible { outline-offset:-4px }
 .task-screen-subtask-handle[hidden],.task-screen-subtasks.is-sorted .task-screen-subtask-handle { display:none }
@@ -2217,19 +2228,19 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    48px: so when it grows in under a subtask being typed, its padding grows with it and the line opens downward from
    the top, as Add subtask does in the inline editor. */
 .task-screen-add-subtask:not([hidden]) {
-  align-items:start; width:100%; min-height:48px; padding:var(--space-3) 0; line-height:24px;
+  align-items:start; width:100%; min-height:var(--control-xl); padding:var(--space-3) 0; line-height:24px;
   border-radius:0; color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
 }
 .task-screen-add-subtask[hidden] { display:none }
 #task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
-  min-height:48px; padding-block:var(--space-3); font-size:var(--text-lg); line-height:24px
+  min-height:var(--control-xl); padding-block:var(--space-3); font-size:var(--text-lg); line-height:24px
 }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-check {
   --task-circle-size:20px; --task-check-inset:var(--space-1-5);
-  width:44px; height:48px; margin:0; margin-inline-start:calc(-1 * var(--task-check-inset)); padding:0; padding-inline-start:var(--task-check-inset)
+  width:var(--control-lg); height:var(--control-xl); margin:0; margin-inline-start:calc(-1 * var(--task-check-inset)); padding:0; padding-inline-start:var(--task-check-inset)
 }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-check > span { align-self:center; margin-top:0 }
-.task-screen-title .task-check { height:44px }
+.task-screen-title .task-check { height:var(--control-lg) }
 .task-screen-add-subtask>.task-check { height:24px }
 .task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
@@ -2338,7 +2349,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 /* Panels slide in from the screen's edge; on desktop the blade beside the sidebar slides out from under it. */
 dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
 dialog.account-panel-dialog[open].dialog-closing {
-  animation:none; translate:100% 0; transition:translate var(--duration-medium) cubic-bezier(.4,0,1,1)
+  animation:none; translate:100% 0; transition:translate var(--duration-medium) var(--ease-exit)
 }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) and (prefers-reduced-motion:no-preference) {
   /* Beside the sidebar the blade slides out from under the sidebar's edge and back under it: its contents move inside
@@ -2348,11 +2359,11 @@ dialog.account-panel-dialog[open].dialog-closing {
     animation:none
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)>.compact-dialog {
-    animation:account-panel-from-sidebar 320ms cubic-bezier(.16,1,.3,1)
+    animation:account-panel-from-sidebar var(--duration-slower) cubic-bezier(.16,1,.3,1)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing { translate:none; transition:none }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog {
-    translate:-100% 0; transition:translate 180ms cubic-bezier(.4,0,1,1)
+    translate:-100% 0; transition:translate 180ms var(--ease-exit)
   }
   /* What the blade shows fades over the same slide, so the text and controls dim as they move and only the blade's
      colour reaches the sidebar. */
@@ -2361,7 +2372,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   }
 }
 @media (prefers-reduced-motion:reduce) {
-  dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-in var(--duration-fast) var(--ease) }
+  dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:fade-in var(--duration-fast) var(--ease) }
 }
 .account-panel-dialog>.account-panel-outgoing { position:absolute; z-index:1; max-height:none; pointer-events:none }
 .compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
@@ -2375,7 +2386,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }
-.compact-dialog-heading>.icon-button { width:44px; min-width:44px; height:44px; border-radius:0 }
+.compact-dialog-heading>.icon-button { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); border-radius:0 }
 .compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
 .compact-dialog-body {
   display:grid; gap:var(--space-3); min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px var(--space-4) var(--space-4)
@@ -2408,15 +2419,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 .recovery-saved-title { margin:0; color:var(--success); font-size:var(--text-lg); font-weight:600; line-height:1.35 }
 .recovery-saved-text { margin:var(--space-1) 0 0; color:var(--ink); line-height:1.45 }
 @media(prefers-reduced-motion:no-preference) {
-  .recovery-saved.just-saved { animation:recovery-saved-in 320ms var(--ease) }
+  .recovery-saved.just-saved { animation:rise-in var(--duration-slower) var(--ease) }
   .recovery-saved.just-saved .recovery-saved-mark { animation:recovery-saved-pop 460ms var(--ease) }
   .recovery-saved.just-saved .recovery-saved-mark path { stroke-dasharray:1; animation:check-draw 360ms var(--duration-quick) ease-out both }
 }
-@keyframes recovery-saved-in { from { opacity:0; translate:0 6px } }
 @keyframes recovery-saved-pop { 0% { scale:.6 } 60% { scale:1.12 } 100% { scale:1 } }
 @media(forced-colors:active) { .recovery-saved { border-color:CanvasText } }
 .recovery-code-row>input { flex:1; min-width:0 }
-.recovery-code-row>button { flex:none; min-height:44px; padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
+.recovery-code-row>button { flex:none; min-height:var(--control-lg); padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
 .compact-dialog-body>.danger-text { margin:0 }
 #editor[open]:has(>.new-list-page) { animation:none }
 .new-list-page { display:flex; flex-direction:column; height:100% }
@@ -2424,10 +2434,10 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:flex; flex:none; align-items:center; gap:var(--space-3); padding:var(--space-2) var(--space-4) var(--space-2) var(--space-2);
   border-bottom:1px solid var(--panel-line)
 }
-.new-list-page>header .icon-button { width:48px; height:48px; flex:none }
+.new-list-page>header .icon-button { width:var(--control-xl); height:var(--control-xl); flex:none }
 .new-list-page h2 { flex:1; font-size:var(--text-xl); font-weight:500; letter-spacing:normal; margin:0 }
 .fullscreen-primary-action {
-  align-self:flex-end; flex:none; min-height:48px; margin:auto var(--space-4) var(--space-4)
+  align-self:flex-end; flex:none; min-height:var(--control-xl); margin:auto var(--space-4) var(--space-4)
 }
 /* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:rgb(0 0 0 / 44%) }
@@ -2502,7 +2512,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   @starting-style { #task-screen.task-sheet[open] { background:transparent } }
 }
 .new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:var(--space-6) var(--space-5) }
-#new-list-name { font-size:var(--text-lg); min-height:48px; border-radius:0; background:var(--panel) }
+#new-list-name { font-size:var(--text-lg); min-height:var(--control-xl); border-radius:0; background:var(--panel) }
 .new-list-page .danger-text { margin:0 }
 :is(#task-discard-confirmation,.discard-confirmation) {
   width:min(350px,calc(100vw - 48px)); border-radius:0
@@ -2510,7 +2520,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 :is(#task-discard-confirmation,.discard-confirmation) h2 { padding:var(--space-6) var(--space-6) var(--space-4); font-size:var(--text-xl) }
 :is(#task-discard-confirmation,.discard-confirmation) .compact-dialog-body { padding:0 var(--space-6) var(--space-4) }
 :is(#task-discard-confirmation,.discard-confirmation) .dialog-actions { border-top:0; padding:var(--space-2) var(--space-5) var(--space-3-5) }
-:is(#task-discard-confirmation,.discard-confirmation) button { min-height:44px; padding:0 var(--space-3-5); border-radius:0 }
+:is(#task-discard-confirmation,.discard-confirmation) button { min-height:var(--control-lg); padding:0 var(--space-3-5); border-radius:0 }
 .completed-section.holds-search-target::details-content { transition:none }
 .task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
@@ -2536,14 +2546,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 #sync-progress.active { opacity:1 }
 #sync-progress::before { content:''; position:absolute; inset-block:0; width:30%; background:var(--accent) }
-#sync-progress.active::before { animation:sync-progress 1.2s cubic-bezier(.4,0,.2,1) infinite }
+#sync-progress.active::before { animation:sync-progress 1.2s var(--ease-move) infinite }
 @keyframes sync-progress { from { inset-inline-start:-30% } to { inset-inline-start:100% } }
 @media (prefers-reduced-motion:reduce) {
   #sync-progress::before,#sync-progress.active::before { width:100%; animation:none; opacity:.5 }
 }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
-#category-manager[open] { animation-name:category-manager-in }
+#category-manager[open] { animation-name:fade-in }
 :is(#category-manager[data-category-positioned],#editor:has([data-category-name-editor])) {
   --category-dialog-bottom:max(0px,calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height)));
   --compact-dialog-height:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-bottom) - 24px);
@@ -2557,7 +2567,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
 #editor[open]:has([data-category-name-editor]) {
   --category-dialog-bottom:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height));
-  animation:category-manager-in var(--duration-medium) ease-out
+  animation:fade-in var(--duration-medium) ease-out
 }
 .managed-categories {
   position:relative; margin:0; padding:0; list-style:none; max-height:min(420px,55dvh);
@@ -2570,7 +2580,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .managed-categories li:first-child { border-top:0 }
 /* The category itself is the button that edits it. */
 .managed-category-edit {
-  display:flex; flex:1; align-items:center; gap:var(--space-2); min-width:0; min-height:44px;
+  display:flex; flex:1; align-items:center; gap:var(--space-2); min-width:0; min-height:var(--control-lg);
   padding:0 var(--space-2) 0 var(--space-1); border-radius:0; color:var(--ink); text-align:start
 }
 .mouse-hover .managed-category-edit:hover,.managed-category-edit:active { background:var(--hover) }
@@ -2594,14 +2604,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 .managed-categories [data-action="category.delete"]:active { color:var(--danger) }
 #category-manager .dialog-actions>.category-manager-add { display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto }
 #category-manager .category-manager-add svg { width:18px; height:18px }
-.danger-button { min-height:40px; padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
+.danger-button { min-height:var(--control-md); padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
 .preference { display:flex; align-items:flex-start; gap:var(--space-5); border-top:1px solid var(--line); padding-top:var(--space-3) }
 .preference>span { flex:1 }
 .preference input { width:20px; height:20px; accent-color:var(--ink); cursor:pointer; flex-shrink:0 }
 .preference.needs-attention { color:var(--danger) }
 .preference.needs-attention input { accent-color:var(--danger); outline:2px solid var(--danger); outline-offset:1px; border-radius:0 }
 @media(prefers-reduced-motion:no-preference) {
-  .preference.needs-attention { animation:attention-shake 420ms var(--ease) }
+  .preference.needs-attention { animation:attention-shake var(--duration-emphasis) var(--ease) }
 }
 @keyframes attention-shake {
   0%,100% { translate:0 }
@@ -2625,7 +2635,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .settings-page h3 { margin:0 0 var(--space-1-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
 .settings-actions { display:grid }
 .settings-actions>button {
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px;
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg);
   margin-inline:calc(-1 * var(--space-5)); padding:var(--space-2) var(--space-5); border-radius:0; text-align:start
 }
 .about-details { display:grid; gap:var(--space-3); margin:0; line-height:1.45 }
@@ -2666,24 +2676,24 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .theme-swatch>[data-palette]::before,.theme-swatch>[data-palette]::after { content:""; height:3px; background:var(--highlight) }
 .theme-swatch>[data-palette]::after { width:70%; background:var(--task-ink) }
-.settings-choice { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px }
+.settings-choice { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg) }
 .theme-picker { display:flex; gap:var(--space-2) }
 .theme-option {
   display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--line); border-radius:0;
   color:var(--muted); cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),box-shadow var(--duration-fast)
 }
 .theme-option svg { width:18px; height:18px }
-.week-start-option { width:auto; min-width:32px; padding-inline:var(--space-2); font-size:var(--text-sm) }
+.week-start-option { width:auto; min-width:var(--control-sm); padding-inline:var(--space-2); font-size:var(--text-sm) }
 .theme-option:has(input:checked) { --hover-highlight-opacity:0 }
 .theme-option:has(input:checked) { border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink) }
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
-:where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+:where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:var(--focus-ring); outline-offset:1px }
 /* Mode, light themes and dark themes read as three separate groups. */
 .settings-page.appearance-page { gap:var(--space-4) }
 .settings-page.appearance-page>*+* { padding-top:var(--space-4) }
 /* The three modes share the page's width, each with its icon and name. */
 .mode-picker { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-2) }
-.theme-option.mode-option { display:flex; justify-content:center; gap:var(--space-2); width:auto; height:auto; min-height:40px }
+.theme-option.mode-option { display:flex; justify-content:center; gap:var(--space-2); width:auto; height:auto; min-height:var(--control-md) }
 /* The themes the mode is not using stay choosable, with a quieter heading. */
 .theme-cards-section:not([data-in-use]) .theme-cards-heading { color:var(--muted); font-weight:500 }
 .settings-page h3.theme-cards-heading { display:flex; align-items:center; gap:var(--space-1-5); margin-bottom:var(--space-2-5) }
@@ -2698,7 +2708,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   --hover-highlight-opacity:0; border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink)
 }
 :where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
-:where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
+:where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:var(--focus-ring); outline-offset:1px }
 /* A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks. */
 .theme-preview { display:block; padding:var(--space-1-5); background:var(--paper) }
 .theme-preview-list {
@@ -2719,7 +2729,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
 .settings-toggle {
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px; padding-block:var(--space-1)
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg); padding-block:var(--space-1)
 }
 .settings-toggle:has(input:enabled) { cursor:pointer }
 .settings-toggle small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
@@ -2727,15 +2737,15 @@ dialog.account-panel-dialog[open].dialog-closing {
    with the knob in the button's text colour at the end. Position alone was too faint a cue: the two states differed
    only by a small square's place and shade. */
 .settings-switch {
-  display:flex; align-items:center; flex:none; width:40px; height:22px; padding:3px;
+  display:flex; align-items:center; flex:none; width:var(--control-md); height:22px; padding:3px;
   border:1px solid var(--muted); border-radius:0; background:transparent;
-  transition:background-color .15s ease,border-color .15s ease
+  transition:background-color var(--duration-fast) ease,border-color var(--duration-fast) ease
 }
 .settings-switch::before { content:""; width:14px; height:14px; border-radius:0; background:var(--muted) }
 .settings-toggle input:checked+.settings-switch { justify-content:flex-end; border-color:var(--primary-fill); background:var(--primary-fill) }
 .settings-toggle input:checked+.settings-switch::before { background:var(--primary-ink) }
 @media (prefers-reduced-motion:reduce) { .settings-switch { transition:none } }
-:where(:root:not(.pointer-focus)) .settings-toggle input:focus-visible+.settings-switch { outline:2px solid var(--focus); outline-offset:3px }
+:where(:root:not(.pointer-focus)) .settings-toggle input:focus-visible+.settings-switch { outline:var(--focus-ring); outline-offset:3px }
 /* On touch screens every row and choice is a full finger's size apart, with larger text to match. */
 @media (pointer:coarse) {
   .settings-page { gap:var(--space-2); font-size:var(--text-lg) }
@@ -2745,7 +2755,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   .settings-page .settings-actions>button { padding-block:var(--space-3) }
   .settings-value { font-size:var(--text-md) }
   .theme-picker { gap:var(--space-3) }
-  .theme-option { width:44px; height:44px }
+  .theme-option { width:var(--control-lg); height:var(--control-lg) }
   .theme-option.mode-option { width:auto; height:auto; min-height:52px }
   .mode-picker { gap:var(--space-3) }
   .theme-option svg { width:20px; height:20px }
@@ -2769,9 +2779,8 @@ dialog.account-panel-dialog[open].dialog-closing {
   --focus:var(--toast-ink);
   background:var(--toast); color:var(--toast-ink); border:1px solid transparent; border-radius:0;
   padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4); display:flex; align-items:center; gap:var(--space-4); box-shadow:var(--panel-shadow);
-  max-width:100%; min-width:0; pointer-events:auto; animation:toast-in var(--duration-slow) var(--ease)
+  max-width:100%; min-width:0; pointer-events:auto; animation:rise-in var(--duration-slow) var(--ease)
 }
-@keyframes toast-in { from { opacity:0; translate:0 6px } }
 .toast.toast-outgoing { position:fixed; z-index:calc(var(--layer-toast) - 1); max-width:none; animation:none; pointer-events:none }
 /* Inside the manager the stack lives in the dialog, so its Undo stays reachable over the modal, but it keeps floating
    where every notice appears instead of taking room in the dialog and pushing the categories around. */
@@ -2779,7 +2788,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .toast>span { font-size:var(--text-sm); line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .toast>.toast-wrap-message { white-space:normal; overflow-wrap:anywhere }
 .list-picker>[data-workspace-limit] { margin:0 var(--space-4) var(--space-2); font-size:var(--text-sm) }
-.toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
+.toast .icon-button { color:var(--toast-control); width:32px; min-width:var(--control-sm); height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
 .toast-undo { color:var(--accent-text); font-size:var(--text-md); font-weight:600; padding:var(--space-2) var(--space-2); border-radius:0; min-height:36px }
 /* Board notices float in the bottom corner over the lists, so they never shift them, and lists gain room at their end to
@@ -2827,7 +2836,7 @@ body.tab-stale :is(
 ) { opacity:.38; cursor:default }
 body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { cursor:default }
 @media(prefers-reduced-motion:no-preference) {
-  .storage-warning.nudge { animation:storage-warning-nudge 420ms cubic-bezier(.36,.07,.19,.97) }
+  .storage-warning.nudge { animation:storage-warning-nudge var(--duration-emphasis) cubic-bezier(.36,.07,.19,.97) }
 }
 @media(prefers-reduced-motion:reduce) {
   .storage-warning.nudge { animation:storage-warning-flash 600ms ease-out }
@@ -2839,10 +2848,10 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 @keyframes storage-warning-flash {
   from { outline:2px solid var(--warning-ink) }
 }
-.storage-warning .primary-button { min-height:44px; padding-inline:var(--space-4); font-size:inherit; font-weight:600 }
+.storage-warning .primary-button { min-height:var(--control-lg); padding-inline:var(--space-4); font-size:inherit; font-weight:600 }
 .storage-warning.can-reload .primary-button { padding-inline:var(--space-6) }
 .storage-warning .text-button {
-  min-height:32px; padding:var(--space-1) var(--space-3-5); border-radius:0; font-weight:600; white-space:nowrap;
+  min-height:var(--control-sm); padding:var(--space-1) var(--space-3-5); border-radius:0; font-weight:600; white-space:nowrap;
   border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent; color:inherit
 }
 .storage-warning .text-button:hover { background:color-mix(in srgb, currentColor 10%, transparent) }
@@ -2862,7 +2871,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 :is(#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite):not([hidden]) { padding-inline-end:0; background:var(--hover); color:var(--ink) }
 /* Banner actions are small outlined pills, like secondary buttons. */
 :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>button:not(.icon-button) {
-  min-height:32px; margin-block:var(--space-1-5); padding:var(--space-1) var(--space-3-5); flex-shrink:0; border-radius:0;
+  min-height:var(--control-sm); margin-block:var(--space-1-5); padding:var(--space-1) var(--space-3-5); flex-shrink:0; border-radius:0;
   border:1px solid color-mix(in srgb, currentColor 40%, transparent); background:transparent;
   color:inherit; font-weight:600; white-space:nowrap
 }
@@ -2955,15 +2964,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .drag-active { scroll-behavior:auto }
 .drag-active .list { flex-shrink:0 }
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
-@keyframes account-panel-in { from { opacity:0 } to { opacity:1 } }
 @keyframes account-panel-slide-in { from { translate:100% 0 } to { translate:none } }
 @keyframes account-panel-from-sidebar { from { translate:-100% 0 } to { translate:none } }
-@keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @media(hover:none) {
   :root { --list-action-width:48px }
   .board-navigation { --board-chevron-size:48px }
-  .icon-button,.category-actions>[data-action="search"] { width:48px; min-width:48px; min-height:48px }
-  .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:44px }
+  .icon-button,.category-actions>[data-action="search"] { width:var(--control-xl); min-width:var(--control-xl); min-height:var(--control-xl) }
+  .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:var(--control-lg) }
   .task,.task-subtask-prompt {
     /* Keep one title line and the 1px borders in a 48px row. */
     --task-row-padding:calc((46px - var(--task-title-line-height)) / 2)
@@ -2971,12 +2978,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :is(.task,.task-subtask-prompt)>.task-check {
     --task-check-height:48px;
     --task-check-inset:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
-    width:44px;
+    width:var(--control-lg);
     /* Grow toward the gutter so the title remains a separate tap target. */
     margin-inline-start:calc(-1 * var(--task-check-inset));
     padding-inline-start:var(--task-check-inset)
   }
-  .completed-toggle { min-height:44px }
+  .completed-toggle { min-height:var(--control-lg) }
   .completed-more { --completed-more-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
@@ -3098,9 +3105,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>span { grid-column:1; padding-block:var(--space-3) }
   #sync-notice>span { grid-column:1 / -1; padding-inline-end:var(--space-4) }
   :is(#sync-notice,#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>button:not(.icon-button) {
-    grid-column:1; justify-self:start; min-height:40px; margin-block:0 var(--space-4)
+    grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:0 var(--space-4)
   }
-  :is(#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:48px; height:48px }
+  :is(#recovery-reminder,#notification-prompt,#release-notice,#whats-new-notice,#share-invite)>.icon-button { grid-column:2; grid-row:1; align-self:start; width:var(--control-xl); height:var(--control-xl) }
   /* On phones the invite spans the board below the list tabs, its two answers side by side. */
   #share-invite:not([hidden]) {
     left:var(--board-gutter); right:var(--board-gutter); translate:none; inline-size:auto; max-inline-size:none;
@@ -3117,8 +3124,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .toast>span { max-width:160px }
   /* A message that wraps, as one saying why something wasn't done, takes the width of the screen. */
   .toast>.toast-wrap-message { max-width:none }
-  .toast .icon-button { width:36px; min-width:36px; height:40px }
-  .toast-undo { min-height:40px }
+  .toast .icon-button { width:36px; min-width:36px; height:var(--control-md) }
+  .toast-undo { min-height:var(--control-md) }
   dialog { padding:var(--space-5); max-height:calc(100dvh - 24px) }
   input:not([type="checkbox"],[type="radio"]),textarea { font-size:var(--text-lg) }
   .dialog-actions { margin-top:var(--space-5) }
@@ -3143,7 +3150,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Same widths and gap as Search and the account button above, so the plus sits under the
      magnifier and List options under the account button. */
   main:has(.add-task-fab) .list-navigation>:is([data-action="list.add"],[data-action="list.menu"]) {
-    display:inline-flex; width:44px; min-width:44px; margin-inline-start:var(--space-2)
+    display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
   }
   .add-task-fab {
     position:fixed; z-index:3; display:grid; place-items:center;
@@ -3156,7 +3163,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      takes those taps as its own. */
   .add-task-fab::before { content:""; position:absolute; inset:-12px }
   .add-task-fab svg { width:24px; height:24px; stroke-width:2.2 }
-  .add-task-fab:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+  .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }
   /* Out of the way while something is typed, so it never covers a field. While something is dragged it stays in sight
      but lets the drag pass through it. */
@@ -3183,7 +3190,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .category-icon-label { color:var(--muted); font-size:var(--text-sm) }
 .category-icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(40px,1fr)); gap:var(--space-1) }
 .category-icon-option {
-  position:relative; display:grid; place-items:center; height:40px; padding:0; border:1px solid transparent; color:var(--muted)
+  position:relative; display:grid; place-items:center; height:var(--control-md); padding:0; border:1px solid transparent; color:var(--muted)
 }
 .category-icon-option svg { width:20px; height:20px }
 .category-icon-option[aria-checked="true"] { border-color:var(--accent); background:var(--selected); color:var(--ink) }
@@ -3239,11 +3246,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* A task held over a category's icon lights it up before the category opens. */
   .category-bar-tab.list-drop-target { color:var(--ink) }
   .category-bar-tab.list-drop-target .category-bar-tab-content { background:var(--hover-highlight) }
-  .category-bar-tab.category-opened .category-bar-tab-content { animation:category-bar-opened-blink 480ms steps(1,end) forwards; transition:none }
+  .category-bar-tab.category-opened .category-bar-tab-content { animation:opened-blink 480ms steps(1,end) forwards; transition:none }
   /* The open category's highlight waits until the blink is over. */
   .category-bar:has(.category-opened) .category-bar-indicator { visibility:hidden }
   .category-bar-tab:focus-visible { outline:none }
-  :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:2px solid var(--focus) }
+  :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:var(--focus-ring) }
   /* More takes an equal slot too, so every button in the bar sits the same distance from the next. */
   .category-bar-end { position:relative; flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5) }
   .category-bar-end svg { width:22px; height:22px }
@@ -3311,7 +3318,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2-5) 0 var(--space-2)
 }
 .task-screen-reminder-button {
-  justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:44px; padding:0 var(--space-3) 0 0; border-radius:0;
+  justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:var(--control-lg); padding:0 var(--space-3) 0 0; border-radius:0;
   color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
@@ -3337,40 +3344,40 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-picker h2 { margin:0; font-size:var(--text-lg); font-weight:500; letter-spacing:0; line-height:1.4 }
 .reminder-month { display:flex; align-items:center; gap:var(--space-1); padding-inline:var(--space-2) 0; margin-block-end:var(--space-2) }
 .reminder-month h2 { flex:1 }
-.reminder-month .icon-button { width:40px; height:40px; border-radius:0 }
+.reminder-month .icon-button { width:var(--control-md); height:var(--control-md); border-radius:0 }
 .reminder-calendar { width:100%; border-collapse:collapse; table-layout:fixed }
 .reminder-calendar th { height:36px; color:var(--ink); font-size:var(--text-sm); font-weight:500 }
 .reminder-calendar td { padding:var(--space-0-5) 0; text-align:center }
 .reminder-calendar button {
-  width:40px; height:40px; margin:auto; border-radius:0; font-size:var(--text-md); color:var(--ink)
+  width:var(--control-md); height:var(--control-md); margin:auto; border-radius:0; font-size:var(--text-md); color:var(--ink)
 }
 .reminder-calendar button::after { border-radius:0 }
 .reminder-calendar button.is-outside { color:var(--subtle) }
 .reminder-calendar button.is-today { font-weight:700; text-decoration:underline; text-underline-offset:4px }
 .reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink) }
-.reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:48px; margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }
+.reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:var(--control-xl); margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }
 .reminder-row>svg { color:var(--muted) }
 .reminder-repeat-row[hidden] { display:none }
 .reminder-picker input:not([type="radio"]),.reminder-picker select {
-  width:100%; min-height:48px; padding:var(--space-2-5) var(--space-3-5); border:0; border-block-end:2px solid transparent; border-radius:0;
+  width:100%; min-height:var(--control-xl); padding:var(--space-2-5) var(--space-3-5); border:0; border-block-end:2px solid transparent; border-radius:0;
   background:var(--hover); color:var(--ink); font:inherit; font-size:var(--text-lg); line-height:1.4
 }
 .reminder-picker input:not([type="radio"]):focus,.reminder-picker select:focus { border-block-end-color:var(--reminder-accent) }
 .reminder-picker input:disabled { opacity:.5 }
 .reminder-field-clear[hidden],.task-screen-reminder>[hidden],.task-screen-reminder[hidden] { display:none }
-.reminder-field-clear { width:40px; height:40px; border-radius:0; color:var(--muted) }
+.reminder-field-clear { width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
 /* The time panel: Select time, the time read large, the dial or the typing fields, then the keyboard button and OK. */
 .reminder-time-view { display:flex; flex-direction:column; padding-inline:var(--space-1-5) }
 .reminder-time-view[hidden] { display:none }
 .reminder-time-view .reminder-section-label { margin:0 0 var(--space-4); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
 .reminder-clock { display:grid; gap:var(--space-5) }
-.reminder-picker .dialog-actions .reminder-time-mode { width:40px; padding:0; margin-inline-end:auto; color:var(--muted) }
+.reminder-picker .dialog-actions .reminder-time-mode { width:var(--control-md); padding:0; margin-inline-end:auto; color:var(--muted) }
 .reminder-clock button {
-  min-height:40px; padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
+  min-height:var(--control-md); padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
 }
 .reminder-clock button::after { border-radius:0 }
 .mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"]):hover { background:var(--hover) }
-:where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+:where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:var(--focus-ring); outline-offset:-2px }
 /* The chosen time reads large above the dial: its hour and minutes switch the dial between them. */
 .reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-2); color:var(--muted) }
 .reminder-clock .reminder-clock-head [data-mode] { background:var(--hover); color:var(--muted) }
@@ -3384,7 +3391,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   width:88px; min-height:72px; padding:0; text-align:center; font-size:44px; font-variant-numeric:tabular-nums
 }
 .reminder-clock-meridiem { display:grid; gap:var(--space-1); margin-inline-start:var(--space-2) }
-.reminder-clock .reminder-clock-meridiem button { min-width:48px; min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
+.reminder-clock .reminder-clock-meridiem button { min-width:var(--control-xl); min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
   border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink)
 }
@@ -3402,20 +3409,20 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .reminder-dial-hand[data-ring="inner"] { height:26% }
 .reminder-clock .reminder-dial button {
-  position:absolute; left:var(--x); top:var(--y); z-index:1; width:44px; min-height:0; height:44px; translate:-50% -50%; border-radius:50%; font-size:var(--text-lg)
+  position:absolute; left:var(--x); top:var(--y); z-index:1; width:var(--control-lg); min-height:0; height:var(--control-lg); translate:-50% -50%; border-radius:50%; font-size:var(--text-lg)
 }
 .reminder-clock .reminder-dial button::after { border-radius:50% }
 .reminder-clock .reminder-dial button[data-ring="inner"] { width:36px; height:36px; color:var(--muted); font-size:var(--text-md) }
 .reminder-clock .reminder-dial button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
 .reminder-row-button {
-  flex:1; justify-content:flex-start; min-height:48px; padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
+  flex:1; justify-content:flex-start; min-height:var(--control-xl); padding:0 var(--space-3-5); border-radius:0; font-size:var(--text-lg); text-align:start
 }
 .reminder-row:has(.reminder-field-clear:not([hidden])) .reminder-row-button { padding-inline-end:var(--space-1) }
 .reminder-hint { margin:var(--space-3-5) var(--space-2) 0; color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
 .reminder-error:not([hidden]) { margin:var(--space-3) var(--space-2) 0; font-size:var(--text-sm) }
 .reminder-picker .dialog-actions { margin-block-start:var(--space-5) }
 .reminder-picker .dialog-actions button:not(.primary-button) {
-  min-height:40px; padding:var(--space-2-5) var(--space-3-5); border-radius:0; color:var(--reminder-accent); font-weight:500
+  min-height:var(--control-md); padding:var(--space-2-5) var(--space-3-5); border-radius:0; color:var(--reminder-accent); font-weight:500
 }
 .reminder-picker .dialog-actions .reminder-remove { margin-inline-end:auto; color:var(--danger) }
 .reminder-picker .primary-button { min-width:88px }
@@ -3432,7 +3439,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-weekdays button[aria-pressed="true"] { background:var(--primary-fill); color:var(--primary-ink) }
 .reminder-ends { display:grid; gap:var(--space-2); margin:var(--space-1-5) 0 0; padding:0; border:0 }
 .reminder-ends legend { padding:0 }
-.reminder-ends label { display:grid; grid-template-columns:24px 52px 1fr; align-items:center; gap:var(--space-2-5); min-height:48px }
+.reminder-ends label { display:grid; grid-template-columns:24px 52px 1fr; align-items:center; gap:var(--space-2-5); min-height:var(--control-xl) }
 .reminder-ends label:first-of-type { grid-template-columns:24px 1fr }
 .reminder-ends input[type="radio"] { width:20px; height:20px; margin:0; accent-color:var(--reminder-accent) }
 .reminder-count { display:grid; grid-template-columns:84px auto; align-items:center; gap:var(--space-2-5); color:var(--muted) }
@@ -3507,7 +3514,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
 .task-reminder-prompt>div { min-height:0; overflow:hidden }
 .task-inline-reminder {
-  justify-content:flex-start; gap:calc(var(--task-ring-offset) - var(--space-2)); width:100%; min-height:32px; margin-top:var(--space-0-5);
+  justify-content:flex-start; gap:calc(var(--task-ring-offset) - var(--space-2)); width:100%; min-height:var(--control-sm); margin-top:var(--space-0-5);
   padding:0; border-radius:0; color:var(--task-placeholder); font-size:var(--text-md); line-height:20px; text-align:start
 }
 .task-inline-reminder>svg {
@@ -3563,7 +3570,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backup-picker-name { color:var(--ink); font-size:var(--text-md); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .backup-picker-hint { font-size:var(--text-sm) }
 .mouse-hover .backup-picker:hover { border-color:var(--muted); background:var(--hover) }
-.backup-picker:has(>input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px }
+.backup-picker:has(>input:focus-visible) { outline:var(--focus-ring); outline-offset:-2px }
 .backup-picker[data-state="ready"] { border-style:solid; border-color:var(--accent); color:var(--ink) }
 .backup-picker[data-state="ready"]>svg { color:var(--accent) }
 .backup-picker[data-state="invalid"] { border-style:solid; border-color:var(--danger) }
@@ -3659,7 +3666,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   color:var(--muted); font-size:var(--text-md)
 }
 button.note-screen-list {
-  display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-height:44px; margin-inline-end:auto;
+  display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-height:var(--control-lg); margin-inline-end:auto;
   padding:0 var(--space-2); text-align:start
 }
 button.note-screen-list>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -3682,7 +3689,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     max-width:none; max-height:none; margin:0; border:0; box-shadow:none
   }
   .note-screen-surface { max-height:none; padding-block-start:env(safe-area-inset-top) }
-  .note-screen-surface>header .icon-button { width:48px; height:48px; flex:none }
+  .note-screen-surface>header .icon-button { width:var(--control-xl); height:var(--control-xl); flex:none }
   .note-screen-body { padding-inline:var(--space-5) }
 }
 
@@ -3709,13 +3716,13 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   animation:card-page-out calc(var(--card-page-duration) * .25) linear both
 }
 .card-page-moving::view-transition-new(card-page) {
-  animation:card-page-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
+  animation:fade-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
 }
 .card-page-moving.card-page-closing::view-transition-old(card-page) {
   animation:card-page-out calc(var(--card-page-duration) * .3) ease-in both
 }
 .card-page-moving.card-page-closing::view-transition-new(card-page) {
-  animation:card-page-in calc(var(--card-page-duration) * .35) ease-out calc(var(--card-page-duration) * .2) both
+  animation:fade-in calc(var(--card-page-duration) * .35) ease-out calc(var(--card-page-duration) * .2) both
 }
 /* With no card to come from or go to, the page rises into place and sinks away. */
 .card-page-moving::view-transition-new(card-page):only-child {
@@ -3734,7 +3741,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     card-page-scale-out var(--card-page-duration) var(--card-page-ease) both
 }
 .card-page-moving::view-transition-new(*.card-page-part) {
-  animation:card-page-in calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
+  animation:fade-in calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
     card-page-scale-in var(--card-page-duration) var(--card-page-ease) both
 }
 /* A part with nothing to meet, such as the text of a note being deleted, goes or comes with the page. */
@@ -3746,7 +3753,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 @keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
 @keyframes card-page-out { to { opacity:0 } }
-@keyframes card-page-in { from { opacity:0 } }
 @keyframes card-page-scale-out { to { scale:var(--card-page-scale,1) } }
 @keyframes card-page-scale-in { from { scale:calc(1 / var(--card-page-scale,1)) } }
 @keyframes card-page-rise { from { opacity:0; translate:0 32px } }
@@ -3754,7 +3760,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* The New list page asks whether the list holds tasks or notes. */
 .list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }
 .list-kind-picker>.field-label { margin-block-start:0; padding:0 }
-.list-kind-picker .theme-option { height:44px; padding-inline:var(--space-4); font-size:var(--text-md) }
+.list-kind-picker .theme-option { height:var(--control-lg); padding-inline:var(--space-4); font-size:var(--text-md) }
 
 /* On screens wider than a phone, outside Android, the categories, search and settings sit in a sidebar along the left
    edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
@@ -3800,7 +3806,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     content:''; position:absolute; inset-block:0; inset-inline-start:3px; width:3px; background:var(--focus); opacity:0;
     transition:opacity var(--duration-fast) ease
   }
-  .mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:150ms }
+  .mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:var(--duration-fast) }
   :root.sidebar-resizing .sidebar-resize::after,:where(:root:not(.pointer-focus)) .sidebar-resize:focus-visible::after {
     opacity:1; transition-delay:0s
   }
@@ -3830,7 +3836,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
      sidebar collapses it slides along with the edge into the icons' column, and the name, starting in that column
      with the brand's mark, fades away beneath it. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
-    grid-area:search; justify-self:end; width:40px; min-width:40px; height:40px;
+    grid-area:search; justify-self:end; width:var(--control-md); min-width:var(--control-md); height:var(--control-md);
     margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--sidebar-header-after)
   }
   :root:not([data-platform="android"]) .sidebar-brand {
@@ -3853,7 +3859,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand { opacity:0 }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
-    grid-area:settings; justify-self:start; width:40px; min-width:40px; height:40px
+    grid-area:settings; justify-self:start; width:var(--control-md); min-width:var(--control-md); height:var(--control-md)
   }
   /* The account is a row like the categories: the avatar keeps its place in the first 40px and the name follows,
      narrowing away and fading as the sidebar collapses. Its hover fills the row. */
@@ -3970,11 +3976,11 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .trash-entry-text strong { overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap }
 .trash-entry-text small { color:var(--muted); font-size:var(--text-xs); overflow-wrap:anywhere }
 .trash-entry-text .trash-entry-blocked { color:var(--subtle); font-style:italic }
-.trash-restore { flex:none; min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
+.trash-restore { flex:none; min-height:var(--control-sm); padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 .trash-empty { margin:0; color:var(--muted) }
 .trash-purge { flex:none; margin-inline-start:calc(-1 * var(--space-1)); color:var(--muted) }
 .settings-page>.trash-header { display:flex; justify-content:flex-end; margin-block:var(--space-3) var(--space-2); border-top:0; padding-top:0 }
-.trash-header button { min-height:32px; padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
+.trash-header button { min-height:var(--control-sm); padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 
 /* Images on a note or task. On its card an image is cropped to three lines of a task's title or six lines of a note's
    text, as long text is cut; a click shows it whole. */
@@ -4001,10 +4007,9 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* A picture still on its way waits unseen over its placeholder, then fades in once it can be drawn whole. */
 :is(.task-image,.image-tile) img[data-arriving] { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
-  :is(.task-image,.image-tile) img[data-arrived] { animation:image-arrive 320ms ease-out }
+  :is(.task-image,.image-tile) img[data-arrived] { animation:fade-in var(--duration-slower) ease-out }
 }
-@keyframes image-arrive { from { opacity:0 } }
-.task-image:focus-visible, .image-tile:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.task-image:focus-visible, .image-tile:focus-visible { outline:var(--focus-ring); outline-offset:2px }
 .task.completed .task-image img { opacity:.6 }
 .task-image-more {
   position:absolute; inset:0; display:grid; place-items:center; background:rgb(0 0 0 / 50%); color:#fff;
@@ -4080,7 +4085,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 :is(.image-tile-remove,.task-image-remove)>svg { width:14px; height:14px }
 :is(.image-tile-remove,.task-image-remove)::after { content:''; position:absolute; inset:-8px }
 :is(.image-tile-remove,.task-image-remove):hover { background:rgb(0 0 0 / 82%) }
-:is(.image-tile-remove,.task-image-remove):focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+:is(.image-tile-remove,.task-image-remove):focus-visible { outline:var(--focus-ring); outline-offset:2px }
 /* A removed picture's place offers Undo for a few seconds. */
 .image-tile-undo {
   display:grid; place-items:center; border:1px dashed var(--line); background:transparent; color:var(--accent-text);
@@ -4112,7 +4117,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   display:flex; align-items:center; gap:var(--space-2); padding:calc(var(--space-2) + env(safe-area-inset-top)) var(--space-3) var(--space-2)
 }
 .image-viewer-count { flex:1; text-align:center; font-size:var(--text-md) }
-.image-viewer .icon-button { flex:none; width:44px; height:44px; color:#fff }
+.image-viewer .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
 .image-viewer .icon-button:disabled { opacity:.35 }
 .image-viewer [data-viewer="remove"] { margin-inline-start:auto }
 .image-viewer-stage {

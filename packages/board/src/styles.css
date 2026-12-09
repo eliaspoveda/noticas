@@ -106,9 +106,9 @@
   --panel-line:var(--theme-selection);
   --selected:var(--theme-selection);
   --line:var(--theme-muted);
-  /* Field borders keep 3:1 on the background in every theme, so a field shows where it is. The theme's dark foreground is
-     too faint for that on light themes and Tokyo Night. */
-  --field-line:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
+  /* Field borders keep 3:1 on the background and on lists in every theme, so a field shows where it is. The theme's dark
+     foreground is too faint for that on light themes and Tokyo Night. */
+  --field-line:color-mix(in srgb,var(--theme-foreground) 71%,var(--theme-background));
   /* Scrollbars share the field border colour, the app's one edge colour. */
   --scroll-thumb:var(--field-line);
   /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
@@ -116,21 +116,24 @@
   --ink:var(--theme-foreground);
   --task-ink:var(--theme-foreground);
   /* Details sit below the title in colour, not only size: at 12px the line is too close to the title for size alone.
-     They take 70% of the foreground, which keeps 4.5:1 in most themes; themes whose text is already low in contrast set a
-     stronger --theme-detail-strength. */
+     They take 70% of the foreground, which keeps 4.5:1 on lists and highlighted rows in most themes; themes whose text
+     is lower in contrast set a stronger --theme-detail-strength. */
   --task-detail-ink:color-mix(in srgb,var(--theme-foreground) var(--theme-detail-strength,70%),var(--theme-background));
-  /* Secondary text is the foreground faded toward the background, so it always sits below the main text. Subtle text,
-     such as section labels, fades a little further but keeps 4.5:1 on panels in every theme, Rosé Pine being the closest. */
-  --muted:color-mix(in srgb,var(--theme-foreground) 90%,var(--theme-background));
-  --subtle:color-mix(in srgb,var(--theme-foreground) 85%,var(--theme-background));
-  /* Quiet icons, such as List options, fade further still, to the least that keeps 3:1 against the page. A theme's text
-     contrast sets how far that is, so themes whose text is stronger or softer than most set --theme-quiet-strength. */
+  /* Secondary text is the foreground faded toward the background, so it always sits below the main text, and keeps
+     4.5:1 on panels, lists and highlighted rows. Subtle text, such as section labels and empty task fields, fades a
+     little further but keeps 4.5:1 on panels and lists. Themes whose text is low in contrast fade both less, with
+     --theme-muted-strength and --theme-subtle-strength. */
+  --muted:color-mix(in srgb,var(--theme-foreground) var(--theme-muted-strength,90%),var(--theme-background));
+  --subtle:color-mix(in srgb,var(--theme-foreground) var(--theme-subtle-strength,85%),var(--theme-background));
+  /* Quiet icons, such as List options, fade further still, to the least that keeps 3:1 against the page and lists. A
+     theme's text contrast sets how far that is, so themes whose text is stronger or softer than most set
+     --theme-quiet-strength. */
   --quiet-icon:color-mix(in srgb,var(--theme-foreground) var(--theme-quiet-strength,52%),var(--theme-background));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
-  --theme-quiet-strength:initial;
+  --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -161,7 +164,7 @@
   --theme-foreground:#4c4f69;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
   --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
-  --theme-detail-strength:90%; --theme-quiet-strength:66%
+  --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:87%; --theme-quiet-strength:69%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
@@ -169,27 +172,28 @@
   --theme-foreground:#575279;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
   --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
-  --theme-detail-strength:90%; --theme-quiet-strength:68%
+  --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:89%; --theme-quiet-strength:71%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
   --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
   --theme-foreground:#100f0f;
   --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
-  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:46%
+  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:49%
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
   --theme-background:#1a1b26; --theme-dark-background:#13141c; --theme-lighter-background:#24283b;
   --theme-foreground:#a9b1d6;
-  --theme-red:#f7768e; --theme-yellow:#e0af68; --theme-green:#9ece6a
+  --theme-red:#f7768e; --theme-yellow:#e0af68; --theme-green:#9ece6a;
+  --theme-detail-strength:74%
 }
 [data-palette="gruvbox"] {
   --theme-accent:#7daea3; --theme-selection:#504945; --theme-muted:#665c54;
   --theme-background:#282828; --theme-dark-background:#1e1e1e; --theme-lighter-background:#3c3836;
   --theme-foreground:#d4be98;
   --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
-  --theme-red-text:#ef6e66
+  --theme-red-text:#ef6e66; --theme-detail-strength:72%
 }
 /* Omarchy's Kanagawa uses the text colour as its accent. */
 [data-palette="kanagawa"] {

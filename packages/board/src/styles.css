@@ -1724,7 +1724,7 @@ body.category-manager-open #desktop-category-manage,
 .task-added>.task-highlight { animation:task-added-settle 420ms ease-out }
 .task-added .task-check>span { animation:task-added-pop 200ms var(--ease) }
 /* A task saved from its sheet glows brighter and longer, so the eye finds it as the board comes back.
-   Its pop's 120ms delay is SAVED_POP_DELAY in app.js, which times the add sound to it. */
+   Its pop waits 120ms for the sheet to be gone; the add sound and haptic don't wait, as they answer the Save tap. */
 .task-added.task-saved>.task-highlight { animation:task-saved-settle 1400ms ease-out }
 .task-added.task-saved .task-check>span { animation:task-added-pop 260ms 120ms var(--ease) }
 @keyframes task-added-pop {

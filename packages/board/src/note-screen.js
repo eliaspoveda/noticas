@@ -13,16 +13,18 @@ import { moveCardPage, onScreen } from './card-page-motion.js';
  *   dialog: HTMLDialogElement, categoryName?: string, listName: string, note: { title: string, details: string, images?: any[] }, isNew: boolean,
  *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
  *   saveImages: (images: any[]) => boolean, library: any,
+ *   closing?: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   card?: () => Element | null, place?: () => void,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
- * created with the images added so far. `saveImages` stores the images of a note that exists. `onClose` hears
+ * created with the images added so far. `saveImages` stores the images of a note that exists. `closing` hears the same
+ * as `onClose`, as the page starts closing rather than once it has gone. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
  * out of and shrinks back into. `place` fits the page to the screen once it shows.
  */
-export function showNoteScreen({ dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, onClose, card, place }) {
+export function showNoteScreen({ dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, closing, onClose, card, place }) {
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
@@ -101,6 +103,7 @@ export function showNoteScreen({ dialog, categoryName, listName, note, isNew, fo
     closed = true;
     events.abort();
     const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
+    closing?.(result);
     // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
     moveCardPage(() => {
       dialog.close();

@@ -133,7 +133,7 @@ export function showTaskScreen({
   const showKind = () => {
     dialog.classList.toggle('task-sheet-note', noteDraft);
     dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
-    dialog.querySelector('#task-list-picker-title').textContent = noteDraft ? t.addNoteTo : isDraft ? t.addTaskTo : t.moveTaskTo;
+    dialog.querySelector('#task-list-picker-title').textContent = isDraft ? t.addTo : t.moveTaskTo;
     const discardTitle = dialog.querySelector('#task-discard-title');
     if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
     if (!isDraft) return;
@@ -588,9 +588,9 @@ export function showTaskScreen({
   trigger?.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
     // A task can go to a notes list too, where it becomes a note, and a new note to a task list, where it becomes a
-    // task; the choice says so.
+    // task, which its choice says.
     choices.innerHTML = listChoicesHTML(groups ?? [{ id: '', name: '', lists: choosable }], list.id,
-      item => (isNotesList(item) === noteDraft ? '' : isNotesList(item) ? t.asNote : t.asTask));
+      item => (noteDraft && !isNotesList(item) ? t.asTask : ''));
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });

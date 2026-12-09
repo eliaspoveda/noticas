@@ -2182,8 +2182,10 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in var(--duration-medium) var(--ease) }
 .list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-md); letter-spacing:normal; color:var(--muted) }
 .task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
+/* Categories head their lists in the accent colour, so they don't read as lists to pick. */
 .task-list-group h3 {
-  margin:0; padding:var(--space-4) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:600; color:var(--muted); overflow-wrap:anywhere
+  margin:0; padding:var(--space-5) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:700; letter-spacing:.02em;
+  color:var(--accent-text); overflow-wrap:anywhere
 }
 .task-list-group:first-child h3 { padding-top:0 }
 .task-list-choices button {

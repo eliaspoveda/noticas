@@ -112,10 +112,10 @@ test('signing in downloads the workspace, and a change reaches another device', 
   assert.equal(signedIn.signedIn, email);
   // Signing in says what agents can now reach and how to narrow it.
   assert.match(signedIn.canSee, /whole workspace.*noticas scope set/);
-  // A new account starts with the same categories as in the app.
+  // A new account starts with the same categories as in the app. These tests use Shopping, which starts empty.
   const { categories } = (await first.run(['show'])).json;
-  assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work', 'Ideas']);
-  const list = categories[0].lists[0].id;
+  assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work']);
+  const list = categories[0].lists[1].id;
   assert.equal((await first.run(['task', 'add', list, 'Buy milk', '--details', 'Two litres'])).code, 0);
 
   await second.login();
@@ -140,7 +140,7 @@ test('changes from two devices are combined', async t => {
   const first = device(t, cloud), second = device(t, cloud);
   await first.login();
   await second.login();
-  const list = (await first.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await first.run(['show'])).json.categories[0].lists[1].id;
   // The second device uploads while the first is in the middle of its own upload.
   cloud.beforeUpdate = async () => { assert.equal((await second.run(['task', 'add', list, 'From the second'])).code, 0); };
   assert.equal((await first.run(['task', 'add', list, 'From the first'])).code, 0);
@@ -152,7 +152,7 @@ test('a change that cannot be combined with another device’s is dropped whole 
   const first = device(t, cloud), second = device(t, cloud);
   await first.login();
   await second.login();
-  const list = (await first.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await first.run(['show'])).json.categories[0].lists[1].id;
   const task = (await first.run(['task', 'add', list, 'Original'])).json.id;
   cloud.beforeUpdate = async () => { await second.run(['task', 'edit', task, '--title', 'The second device’s title']); };
   const result = await first.run(['task', 'edit', task, '--title', 'The first device’s title']);
@@ -169,7 +169,7 @@ test('a change left waiting that can no longer be combined is dropped by the nex
   const first = device(t, cloud), second = device(t, cloud);
   await first.login();
   await second.login();
-  const list = (await first.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await first.run(['show'])).json.categories[0].lists[1].id;
   const task = (await first.run(['task', 'add', list, 'Original'])).json.id;
   // The connection drops as the first device uploads, so its change waits on that computer.
   cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
@@ -197,7 +197,7 @@ test('offline, the saved copy can be read but not changed', async t => {
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'Saved earlier']);
   cloud.offline = true;
   const shown = await computer.run(['show', list]);
@@ -215,7 +215,7 @@ test('a batch is one change, and none of it lands when a command fails', async t
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   const failed = await computer.run(['batch'], JSON.stringify([['task', 'add', list, 'One'], ['task', 'done', 'missing']]));
   assert.equal(failed.code, 1);
   assert.match(failed.err, /Command 2 \(task done missing\).*Nothing was changed/);
@@ -234,7 +234,7 @@ test('a backup is kept before each change, and signing out removes everything', 
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'First']);
   await computer.run(['task', 'add', list, 'Second']);
   // Reading changes nothing, so it keeps no backup.
@@ -242,7 +242,7 @@ test('a backup is kept before each change, and signing out removes everything', 
   const backups = readdirSync(join(computer.folder, 'backups')).sort();
   assert.equal(backups.length, 2);
   const before = parseBackup(readFileSync(join(computer.folder, 'backups', backups[1]), 'utf8'));
-  assert.deepEqual(before.categories[0].lists[0].tasks.map(task => task.title), ['First']);
+  assert.deepEqual(before.categories[0].lists[1].tasks.map(task => task.title), ['First']);
 
   assert.deepEqual((await computer.run(['logout'])).json, { signedOut: true });
   assert.deepEqual(readdirSync(computer.folder), []);
@@ -253,7 +253,7 @@ test('a backup file restores the whole workspace', async t => {
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'Kept']);
   const file = join(computer.folder, 'export.json');
   assert.deepEqual((await computer.run(['backup', file])).json, { saved: file });
@@ -268,7 +268,7 @@ test('the server is told when reminders are due after a change to them', async t
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   const task = (await computer.run(['task', 'add', list, 'No reminder'])).json.id;
   assert.equal(cloud.schedules.length, 0);
   await computer.run(['task', 'remind', task, '2999-01-01', '09:00']);
@@ -293,7 +293,7 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   const limited = (await computer.run(['scope', 'set', work.id])).json;
   assert.deepEqual(limited.limitedTo, [{ id: work.id, name: 'Work' }]);
   assert.match(limited.how, /noticas scope all/);
-  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal', 'Ideas']);
+  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal']);
   assert.match((await computer.run(['status'])).json.canSee, /^Only these categories: Work\. .*noticas scope all/);
   assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work']);
   assert.equal((await computer.run(['show', personal.id])).code, 1);
@@ -302,7 +302,7 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   await computer.run(['category', 'add', 'Travel']);
   assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work', 'Travel']);
   assert.equal((await computer.run(['scope', 'all'])).json.limitedTo, null);
-  assert.equal((await computer.run(['show'])).json.categories.length, 4);
+  assert.equal((await computer.run(['show'])).json.categories.length, 3);
 });
 
 test('a second command waits for the first, and a lock left by a stopped command is taken over', async t => {
@@ -334,7 +334,7 @@ test('the images of a task are listed with it and saved as files', async t => {
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   const task = (await computer.run(['task', 'add', list, 'See the screenshots'])).json.id;
   const pictures = [new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]), new Uint8Array([0xff, 0xd8, 0xff, 4, 5, 6])];
   const images = await addPictures(t, computer, task, pictures);
@@ -388,7 +388,7 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.equal(hello.result.serverInfo.name, 'noticas');
   assert.deepEqual(listed.result.tools.map(tool => tool.name), ['show', 'search', 'trash', 'change']);
   assert.match(listed.result.tools[3].description, /task move <id>/);
-  const list = told(shown).categories[0].lists[0].id;
+  const list = told(shown).categories[0].lists[1].id;
 
   const [changed, found, failed, after] = await mcp(computer, [
     call(1, 'change', { commands: [['task', 'add', list, 'Parent', '--as', 'parent'], ['task', 'add', '--subtask-of', '@parent', 'Child']] }),
@@ -410,7 +410,7 @@ test('an AI app sees the images of a task or note it shows on its own', async t 
   const cloud = await server();
   const computer = device(t, cloud);
   await computer.login();
-  const list = (await computer.run(['show'])).json.categories[0].lists[0].id;
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   const task = (await computer.run(['task', 'add', list, 'This banner'])).json.id;
   const picture = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
   await addPictures(t, computer, task, [picture]);

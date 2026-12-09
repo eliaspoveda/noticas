@@ -3210,11 +3210,60 @@ function showImageUsage() {
     row.querySelector('.storage-meter>span')?.style.setProperty('--share', Math.min(1, used / IMAGE_QUOTA_BYTES).toFixed(4));
   });
 }
+// The completed tasks in the person's own lists: what Storage counts as theirs and offers to delete.
+const ownCompletedCount = () => state.categories.reduce((sum, category) => sum + category.lists
+  .reduce((count, list) => count + (isSharedList(list) ? 0 : list.tasks.filter(task => task.done).length), 0), 0);
+const storagePageHTML = () => storageHTML({
+  space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined, completed: ownCompletedCount(),
+});
 function showStorage() {
-  openSettingsSurface(storageHTML({ space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined }), 'forward');
+  openSettingsSurface(storagePageHTML(), 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.storage');
   if (images.synced) showImageUsage();
   focusSettingsRow();
+}
+// Asks before deleting every completed task in the person's own lists for good, over the Storage page.
+function confirmDeleteAllCompleted() {
+  const count = ownCompletedCount();
+  if (!count || dialog.querySelector(':scope > .discard-confirmation')) return;
+  const opener = dialog.querySelector('[data-action="storage.deleteCompleted"]');
+  const confirmation = document.createElement('dialog');
+  confirmation.className = 'discard-confirmation';
+  confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-labelledby', 'delete-completed-title');
+  confirmation.setAttribute('aria-describedby', 'delete-completed-description');
+  confirmation.innerHTML = compactDialogHTML(t.deleteCompletedTitle,
+    `<p id="delete-completed-description" class="dialog-description">${e(p.deleteAllCompletedScope(count))}</p>`,
+    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button('storage.confirmDeleteCompleted', t.delete, null, 'danger-text')}`,
+    { titleId: 'delete-completed-title' });
+  let deleted = false;
+  confirmation.querySelector('[data-action="storage.confirmDeleteCompleted"]').addEventListener('click', event => {
+    event.stopPropagation();
+    deleted = true;
+    confirmation.close();
+    deleteAllCompleted(count);
+  });
+  confirmation.addEventListener('close', () => {
+    confirmation.remove();
+    if (!deleted) opener?.focus({ preventScroll: true });
+  });
+  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  dialog.append(confirmation);
+  confirmation.showModal();
+}
+// Deletes them and redraws Storage in place. Their images, if any, are cleared from the server at the next sync.
+function deleteAllCompleted(count) {
+  const page = dialog.querySelector('.storage-page');
+  if (!page || !dispatch({ type: 'workspace.delete-completed' })) return;
+  images.collectSoon();
+  pulse('confirm');
+  playSound('delete');
+  const next = document.createElement('div');
+  next.innerHTML = storagePageHTML();
+  page.replaceWith(next.querySelector('.storage-page'));
+  if (images.synced) showImageUsage();
+  dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+  announce(p.deletedCompleted(count));
 }
 function showAccountMenu(returnAction) {
   openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
@@ -5216,6 +5265,7 @@ document.addEventListener('click', event => {
       backups.showMarkdown(() => state);
       break;
     case 'settings.storage': showStorage(); break;
+    case 'storage.deleteCompleted': confirmDeleteAllCompleted(); break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
     case 'trash.restore': restoreFromTrash(id); break;

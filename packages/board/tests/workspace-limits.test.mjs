@@ -76,6 +76,14 @@ test('Storage parts the space used into open items, completed tasks and Recently
   assert.equal(cleared.deleted, space.deleted);
 });
 
+test('Storage deletes the completed tasks of every list but shared ones', () => {
+  const board = workspace(category('home', [list('today', 2, 3), { ...list('team', 1, 2), sharedId: 'shared-team' }]), category('work', [list('later', 0, 4)]));
+  const cleared = transition(board, { type: 'workspace.delete-completed' });
+  assert.deepEqual(cleared.categories.flatMap(each => each.lists.map(own => own.tasks.length)), [2, 3, 0]);
+  assert.equal(workspaceSpace(cleared).completed, 0);
+  assert.equal(cleared.trash.length, 0);
+});
+
 test('a workspace states version 4 only while it holds more than older versions allowed', () => {
   const small = transition(workspace(category('home', [list('today', 10, 490)])), { type: 'list.rename', listId: 'today', name: 'Today' });
   assert.equal(small.version, 1);

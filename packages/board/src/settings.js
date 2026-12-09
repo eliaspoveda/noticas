@@ -58,9 +58,10 @@ const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
 
 /**
  * What takes the space, as a bar and a row for each part, then the image storage when images go to the account.
- * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it.
+ * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it. `completed`: how many completed tasks
+ * the person's own lists hold, which the page offers to delete.
  */
-export function storageHTML({ space, imageUsage = undefined }) {
+export function storageHTML({ space, imageUsage = undefined, completed = 0 }) {
   const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
   const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
   const content = `<div class="settings-page storage-page">
@@ -75,6 +76,7 @@ export function storageHTML({ space, imageUsage = undefined }) {
         <span>${t.storageParts[part]}</span>
         <span class="settings-value">${e(space[part] > 0 ? p.spaceUsage(space[part]) : '0%')}</span>
       </li>`).join('')}</ul>
+      ${completed ? button('storage.deleteCompleted', t.deleteCompleted, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
       <p class="dialog-description">${t.storageTasksDetail}</p>
     </section>
     ${imageUsage === undefined ? '' : `<section class="storage-section image-usage">

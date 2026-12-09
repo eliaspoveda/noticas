@@ -826,6 +826,10 @@ export function transition(current, action, report) {
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
     case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
+    // Every completed task in the person's own lists, which is what takes their space; shared lists are saved apart.
+    case 'workspace.delete-completed':
+      for (const each of categories) for (const own of each.lists) if (!isSharedList(own)) own.tasks = own.tasks.filter(task => !task.done);
+      break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       if (!list || !destination || !Number.isInteger(action.index)) break;

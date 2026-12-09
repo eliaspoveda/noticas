@@ -633,7 +633,13 @@ export function showTaskScreen({
   // up at once. Closed before then, the page never shows.
   if (isDraft) open();
   else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
-  return { back, close, isDraft, save: () => isDraft || commit() };
+  // Undo of a reminder removed here puts it back on the open page too.
+  const showReminder = next => {
+    reminder = next;
+    edited = true;
+    renderReminder();
+  };
+  return { back, close, isDraft, save: () => isDraft || commit(), showReminder };
 }
 
 // Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,

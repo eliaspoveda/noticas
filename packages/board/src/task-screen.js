@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isNotesList, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
@@ -10,7 +10,7 @@ import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
-  button, compactDialogHTML, iconButton, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
+  button, compactDialogHTML, iconButton, listChoicesHTML, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 
@@ -96,7 +96,7 @@ export function showTaskScreen({
         ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
       </div>` : ''}
     </div>
-    <dialog id="task-list-picker" aria-labelledby="task-list-picker-title">
+    <dialog id="task-list-picker" class="list-picker" aria-labelledby="task-list-picker-title">
       <h2 id="task-list-picker-title">${noteDraft ? t.addNoteTo : isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
       ${workspaceLimitHTML}
       <div class="task-list-choices"></div>
@@ -570,13 +570,9 @@ export function showTaskScreen({
   }, { signal });
   trigger?.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
-    const choice = ({ id, name }) => button('task.choose-list', name, 'check', '',
-      `data-id="${e(id)}"${id === list.id ? ' aria-current="true" autofocus' : ''}`);
-    choices.innerHTML = groups && groups.length > 1
-      ? groups.map(group => `<section class="task-list-group" aria-labelledby="task-list-group-${e(group.id)}">
-          <h3 id="task-list-group-${e(group.id)}">${e(group.name)}</h3>${group.lists.map(choice).join('')}
-        </section>`).join('')
-      : choosable.map(choice).join('');
+    // A saved task can go to a notes list too, where it becomes a note; the choice says so.
+    choices.innerHTML = listChoicesHTML(groups ?? [{ id: '', name: '', lists: choosable }], list.id,
+      item => (isNotesList(item) && !isNotesList(list) ? t.asNote : ''));
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });
@@ -588,6 +584,13 @@ export function showTaskScreen({
     if (destination.id !== list.id) {
       if (!isDraft) {
         if (!commit() || !move(destination)) return;
+        // There it is a note, which this page can't show, so the page goes back into the note's row.
+        if (isNotesList(destination)) {
+          edited = true;
+          picker.close();
+          close('note');
+          return;
+        }
         if (subtaskParentId !== task.id) {
           // The moved task is now a root, so its former siblings stay in the original list.
           subtaskParentId = task.id;

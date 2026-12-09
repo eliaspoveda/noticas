@@ -22,6 +22,21 @@ export const placeHTML = (category, list) => (category
   ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
   : e(list));
 
+// The lists an item can go to, under their categories when there are several, with the one it's in ticked. `hint`
+// says what the item would become in a list, as "as a note", or nothing when it would stay as it is.
+export function listChoicesHTML(groups, currentId, hint) {
+  const choice = item => {
+    const label = hint(item);
+    return button('task.choose-list', item.name, 'check', '', `data-id="${e(item.id)}"${item.id === currentId ? ' aria-current="true" autofocus' : ''}`)
+      .replace(/<\/button>$/, label ? `<span class="task-list-kind">${e(label)}</span></button>` : '</button>');
+  };
+  return groups.length > 1
+    ? groups.map(group => `<section class="task-list-group" aria-labelledby="task-list-group-${e(group.id)}">
+        <h3 id="task-list-group-${e(group.id)}">${e(group.name)}</h3>${group.lists.map(choice).join('')}
+      </section>`).join('')
+    : groups.flatMap(group => group.lists).map(choice).join('');
+}
+
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
   return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);

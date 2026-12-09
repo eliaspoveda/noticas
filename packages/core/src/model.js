@@ -598,7 +598,7 @@ export function initialState(owner) {
     task('Drag a task to reorder it, or onto another list or category'),
     subtasked,
     { ...task('Like this one'), parentId: subtasked.id },
-    task('Delete these when you’re done, from a task’s ⋮ menu'),
+    task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
   ];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },

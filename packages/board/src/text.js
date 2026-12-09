@@ -671,9 +671,11 @@ function* findLinks(value) {
   }
 }
 
+// In running text the icon is tied to the address's first character, so a line never breaks between them.
 const linkHTML = (parsed, url, className = '') => {
   const label = linkLabel(parsed);
-  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
+  const [first = ''] = label;
+  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${className ? icon('link') + escapeHTML(label) : `<span class="link-start">${icon('link')}${escapeHTML(first)}</span>${escapeHTML(label.slice(first.length))}`}</a>`;
 };
 
 export function linkify(value) {

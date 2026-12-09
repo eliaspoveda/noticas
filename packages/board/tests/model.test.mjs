@@ -22,7 +22,7 @@ function checkStarterWorkspace(workspace) {
     ['Drag a task to reorder it, or onto another list or category', false, false],
     ['Open a task to add details, a reminder or subtasks', false, false],
     ['Like this one', true, false],
-    ['Delete these when you’re done, from a task’s ⋮ menu', false, false],
+    ['Delete these when you’re done', false, false],
   ]);
   for (const list of others) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
@@ -458,7 +458,7 @@ test('link parsing preserves literal content and only links website protocols', 
 test('links show a short label and keep the full address', () => {
   const url='https://uk.webuy.com/product-detail?id=840353927858&categoryName=PHONE-ACCESSORIES&position=2';
   const html=linkify(`Pixel case ${url}`);
-  assert.match(html,/>uk\.webuy\.com\/product-detail…<\/a>/);
+  assert.match(html,/<\/svg>u<\/span>k\.webuy\.com\/product-detail…<\/a>/);
   assert.ok(html.includes(`href="${url.replaceAll('&','&amp;')}"`));
   assert.equal(linkLabel(new URL('https://www.example.com/')),'example.com');
   assert.equal(linkLabel(new URL('https://example.com/a/b')),'example.com/a/b');

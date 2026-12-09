@@ -13,7 +13,7 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `qr-sign-in`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
+- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
 - [`VERSION`](VERSION): app version.
 
 ## Checks
@@ -115,27 +115,12 @@ Database and edge function changes are deployed by hand from the repository root
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
-apps/web/node_modules/.bin/supabase functions deploy qr-sign-in --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
 Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
-
-### Signing in by QR code
-
-A device signs in without a password by QR code, from Sign in with a QR code on it and Settings, Account, Sign in on another device on a signed-in one. Either device can show the code and the other scan it; phones start with the camera, computers with a code.
-
-A code holds a random ID, a secret, and a commitment to a public key made for that sign-in (its hash, not the key). What follows is the same whichever device shows it:
-
-- The device that scans the code makes its own key pair and leaves its public key for the ID, sealed with the code's secret: a signed-in device with `noticas_start_qr_sign_in`, a device signing in with `noticas_request_qr_sign_in` after the signed-in one offered the ID with `noticas_offer_qr_sign_in`.
-- The device showing the code answers with the key it committed to (`noticas_reveal_qr_sign_in`), and the scanner refuses any other key. Each reads what the other left with `noticas_qr_sign_in_messages`.
-- Both devices now show the same six digits, worked out from the ID and the two public keys. The signed-in device names its account's address and asks whether both screens show the code; the question ends by itself after two and a half minutes. Each side had fixed its key before it saw the other's, so someone who photographed a code and answered it first, or who sits between two devices with a code of their own, can't choose what the digits will be: the screen in the person's hand shows other digits, or none.
-- On a yes, the signed-in device asks the `qr-sign-in` function for a one-time sign-in token for its own account (the token an email sign-in link carries, made without sending an email), seals the token and its copy of the workspace key with the two keys the digits came from, and leaves them with `noticas_answer_qr_sign_in`, which takes an answer only after the keys were swapped.
-- The device signing in collects the answer once with `noticas_take_qr_sign_in` and refuses one sealed by any device but the one it compared digits with. It shows "Sign in as" with the account's address and asks before it spends the token or keeps the workspace key, and refuses a token that turns out to be for another account or address. The workspace key also opens the account's key pairs.
-
-Codes only travel from screen to camera, so the server never holds what opens what it stores. The digits protect a person who compares them on a device in their own hand. They don't protect someone who scans a code on a web page that passes everything on to an attacker's device and shows that device's digits: the signed-in device's question, which names the account and says the other device will see everything in it, is what stands in the way there. The Android app asks for the camera only when someone scans.
 
 ### Images
 

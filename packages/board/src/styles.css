@@ -3292,6 +3292,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   padding:var(--space-1) var(--space-3); border:1px solid var(--line); border-radius:0; font-size:var(--text-md)
 }
 .task-screen-reminder-button.is-overdue .task-screen-reminder-label { border-color:color-mix(in srgb,var(--task-title-error) 45%,transparent) }
+/* The X after a set reminder takes its colour, red once it is overdue, also on hover. */
+.task-screen-reminder:has(>.has-value) { color:var(--ink) }
+.task-screen-reminder:has(>.is-overdue) { color:var(--task-title-error) }
+.task-screen-reminder>.icon-button,
+.mouse-hover .task-screen-reminder>.icon-button:hover { color:inherit }
 dialog.reminder-picker {
   --reminder-accent:var(--accent-text);
   width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:0; overflow:visible;

@@ -315,6 +315,17 @@ const sounds = {
     tone(ac, { at: 0.19, from: 820, to: 640, length: 0.03, gain: 0.24, attack: 0.001 });
     whoosh(ac, { at: 0.19, from: 1900, to: 1500, length: 0.016, gain: 0.2, q: 1.4, attack: 0.001 });
   },
+  // The Settings blade sliding out from under the desktop sidebar: a smooth brush of air, loudest as it starts, since
+  // its 320ms ease-out (account-panel-from-sidebar in styles.css) covers most of the way in the first 120ms. Rounder
+  // and lower than the sidebar's papery shuffle, so the two never sound alike, and no musical note, so it never clashes
+  // with the rings.
+  bladeOpen(ac) {
+    whoosh(ac, { from: 600, to: 1900, length: 0.2, gain: 0.26, q: 0.9, attack: 0.025 });
+  },
+  // Sliding back under the sidebar: the brush falling and swelling as the blade picks up speed over its 180ms ease-in.
+  bladeClose(ac) {
+    whoosh(ac, { from: 1900, to: 600, length: 0.18, gain: 0.24, q: 0.9, attack: 0.12 });
+  },
   // A list's Completed section opening: a click as it starts and a brighter one as it settles, which its 300ms
   // ease-out reaches by about 220ms (--completed-open in styles.css).
   completedOpen(ac) { clicks(ac, true, 0.22); },

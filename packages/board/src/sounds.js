@@ -42,8 +42,11 @@ const IDLE_MS = 4000;
 let idleTimer = 0;
 // Seconds every sound starts ahead of the audio clock. A note timed for the clock's own moment is already past
 // if the clock is a little behind, and a click that reaches full volume in a millisecond loses its crisp start;
-// this short a wait can't be heard.
+// this short a wait can't be heard. Where the audio is rendered in larger blocks than that, as on Android, the clock
+// jumps a whole block at a time, so a sound 10ms ahead can be past before it is played, losing its start, which is
+// most of a short pop: there every sound starts a block ahead (baseLatency), still too soon to hear as late.
 const LEAD = 0.01;
+const lead = ac => Math.max(LEAD, ac.baseLatency || 0);
 // Seconds every note of the sound being played waits, to start with an animation that begins later.
 let soundDelay = 0;
 let streakStep = -1;
@@ -128,9 +131,9 @@ export function primeSounds() {
 // later notes start that much earlier so they still land with the animation.
 function startTime(ac, at) {
   at += soundDelay;
-  if (!at) return ac.currentTime + LEAD;
+  if (!at) return ac.currentTime + lead(ac);
   const audioLag = ac.outputLatency || ac.baseLatency || 0;
-  return ac.currentTime + LEAD + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
+  return ac.currentTime + lead(ac) + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
 }
 
 function envelope(ac, start, peak, attack, length) {

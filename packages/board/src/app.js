@@ -3809,9 +3809,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
   const listId = list.id;
-  // A new task's sheet offers the task lists and a new note's the notes lists. A saved task can go to either: in a
-  // notes list it becomes a note, as when it is dragged there.
-  const taskLists = lists => (isNew ? lists.filter(item => isNotesList(item) === noteDraft) : lists);
+  // The sheet offers every list. A new task picked into a notes list is saved as a note, and a new note picked into a
+  // task list as a task; a saved task moved to a notes list becomes a note, as when it is dragged there.
   const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
     : list.tasks.find(item => item.id === card.dataset.task);
   if (!task) return false;
@@ -3834,10 +3833,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     return true;
   };
   const screen = showTaskScreen({
-    dialog: taskScreen, list, task, lists: taskLists(category?.lists ?? []).length ? taskLists(category.lists) : [list], dismissOnBackdrop,
+    dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
     // A task can be added or moved to a list in another category; its sheet lists the open category first.
     listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
-      .filter(cat => cat && taskLists(cat.lists).length).map(({ id, name, lists }) => ({ id, name, lists: taskLists(lists) })) : null,
+      .filter(cat => cat?.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
@@ -3845,9 +3844,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
-      const added = noteDraft ? { title: fields.title, details: fields.details, images: fields.images } : fields;
+      const asNote = isNotesList(destination);
+      const added = asNote ? { title: fields.title, details: fields.details, images: fields.images } : fields;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
-        { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
+        { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
       // What another app sent into a shared list is now everyone's on it.
       if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true });
       // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
@@ -3955,7 +3955,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const addedTo = addedId && state.categories.flatMap(category => category.lists).find(list => list.id === activeListId);
       const addedCategory = addedElsewhere && state.categories.find(cat => cat.id === categoryId);
       if (addedTo && addedCategory && categoryId !== state.selectedId) {
-        const message = p.taskAddedToCategory(addedElsewhere, addedTo.name, addedCategory.name);
+        const message = (isNotesList(addedTo) ? p.noteAddedToCategory : p.taskAddedToCategory)(addedElsewhere, addedTo.name, addedCategory.name);
         toasts.show({ message, timed: true, wrap: true });
         announce(message);
       } else if (moved && action !== 'delete' && !conversion) {

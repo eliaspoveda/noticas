@@ -19,8 +19,9 @@ export function showTaskScreen({
   reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
-  // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks.
-  const noteDraft = isDraft && note;
+  // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks. A new
+  // task's sheet becomes a new note's when a notes list is picked for it, and back.
+  let noteDraft = isDraft && note;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
@@ -39,8 +40,6 @@ export function showTaskScreen({
   // and a full-height one for a saved task.
   dialog.classList.add('task-sheet');
   dialog.classList.toggle('task-sheet-full', !isDraft);
-  dialog.classList.toggle('task-sheet-note', noteDraft);
-  dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
   // The reminder sits under the description, on a new task's sheet as on a saved task's page; a new note has none.
   const reminderHTML = `
         <div class="task-screen-reminder"${noteDraft ? ' hidden' : ''}>
@@ -67,11 +66,11 @@ export function showTaskScreen({
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
     : isDraft ? listPicker + imageAddHTML : ''}
         <div class="task-screen-title">
-          ${noteDraft ? '' : taskCheckHTML(isDraft ? null : task)}
+          ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
         </div>
         <label class="task-screen-details">
-          ${noteDraft ? '' : icon('notes')}
+          ${icon('notes')}
           <textarea name="details" aria-label="${t.description}" placeholder="${t.addDescription}" rows="1" maxlength="10000"${noteDraft ? ' autofocus' : ''}></textarea>
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
@@ -97,12 +96,12 @@ export function showTaskScreen({
       </div>` : ''}
     </div>
     <dialog id="task-list-picker" class="list-picker" aria-labelledby="task-list-picker-title">
-      <h2 id="task-list-picker-title">${noteDraft ? t.addNoteTo : isDraft ? t.addTaskTo : t.moveTaskTo}</h2>
+      <h2 id="task-list-picker-title"></h2>
       ${workspaceLimitHTML}
       <div class="task-list-choices"></div>
     </dialog>
     ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">
-      ${compactDialogHTML(noteDraft ? t.discardNoteTitle : t.discardTaskTitle,
+      ${compactDialogHTML('',
         `<p id="task-discard-description" class="dialog-description">${t.discardTaskBody}</p>`, `
           <button type="button" data-keep-task autofocus>${t.cancel}</button>
           <button type="button" class="danger-text" data-discard-task>${t.discardTask}</button>`,
@@ -128,6 +127,21 @@ export function showTaskScreen({
   const subtaskEdits = [];
   const draftSubtasks = [];
   const reminderButton = dialog.querySelector('.task-screen-reminder-button');
+  const subtaskGroup = dialog.querySelector('.task-screen-subtask-group');
+  // Shows the sheet as a new note's or a new task's; a saved task's page is always a task's.
+  const showKind = () => {
+    dialog.classList.toggle('task-sheet-note', noteDraft);
+    dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
+    dialog.querySelector('#task-list-picker-title').textContent = noteDraft ? t.addNoteTo : isDraft ? t.addTaskTo : t.moveTaskTo;
+    const discardTitle = dialog.querySelector('#task-discard-title');
+    if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
+    if (!isDraft) return;
+    dialog.querySelector('.task-screen-reminder').hidden = noteDraft;
+    if (!parent) subtaskGroup.hidden = noteDraft;
+    title.enterKeyHint = noteDraft ? 'next' : 'done';
+    title.required = !noteDraft;
+  };
+  showKind();
   const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
   let reminder = isDraft ? null : task.reminder ?? null;
   const autoSize = CSS.supports('field-sizing: content');
@@ -484,7 +498,7 @@ export function showTaskScreen({
     if (title.value.trim()) clearTitleError();
     updateSaveButton();
   }, { signal });
-  if (noteDraft) details.addEventListener('input', updateSaveButton, { signal });
+  if (isDraft) details.addEventListener('input', updateSaveButton, { signal });
   saveButton?.addEventListener('click', () => close('save'), { signal });
   dialog.querySelector('[data-action="task.screen-back"]')?.addEventListener('click', back, { signal });
   // Tapping the dimmed board above the sheet: drafts work like Back, saved tasks keep their edits.
@@ -570,9 +584,10 @@ export function showTaskScreen({
   }, { signal });
   trigger?.addEventListener('click', () => {
     picker.querySelector('[data-workspace-limit]').hidden = true;
-    // A saved task can go to a notes list too, where it becomes a note; the choice says so.
+    // A task can go to a notes list too, where it becomes a note, and a new note to a task list, where it becomes a
+    // task; the choice says so.
     choices.innerHTML = listChoicesHTML(groups ?? [{ id: '', name: '', lists: choosable }], list.id,
-      item => (isNotesList(item) && !isNotesList(list) ? t.asNote : ''));
+      item => (isNotesList(item) === noteDraft ? '' : isNotesList(item) ? t.asNote : t.asTask));
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
   }, { signal });
@@ -600,6 +615,11 @@ export function showTaskScreen({
         }
         addSubtask.hidden = false;
         edited = true;
+      } else if (isNotesList(destination) !== noteDraft) {
+        // What is typed stays; a note has no reminder or subtasks, and a task needs a title.
+        noteDraft = isNotesList(destination);
+        showKind();
+        updateSaveButton();
       }
       list = destination;
       trigger.querySelector('span').innerHTML = placeOf(list);

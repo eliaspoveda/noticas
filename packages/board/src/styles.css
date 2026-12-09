@@ -2196,7 +2196,6 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   background:var(--paper); outline-offset:-3px
 }
 .task-list-choices button:not([aria-current]) svg { visibility:hidden }
-.task-list-kind { margin-inline-start:auto; font-size:var(--text-sm); color:var(--muted); white-space:nowrap }
 @keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
   --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);

@@ -5,13 +5,14 @@ import { icon } from './icons.js';
 import { attachBullets } from './bullets.js';
 import { growInSubtaskRow } from './board-motion.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
+import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
-  button, compactDialogHTML, iconButton, listChoicesHTML, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
+  button, compactDialogHTML, iconButton, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 
@@ -96,11 +97,7 @@ export function showTaskScreen({
         ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
       </div>` : ''}
     </div>
-    <dialog id="task-list-picker" class="list-picker" aria-labelledby="task-list-picker-title">
-      <h2 id="task-list-picker-title"></h2>
-      ${workspaceLimitHTML}
-      <div class="task-list-choices"></div>
-    </dialog>
+    ${listPickerHTML('task-list-picker', isDraft ? t.addTo : t.moveToList)}
     ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">
       ${compactDialogHTML('',
         `<p id="task-discard-description" class="dialog-description">${t.discardTaskBody}</p>`, `
@@ -120,7 +117,6 @@ export function showTaskScreen({
   const titleError = dialog.querySelector('[data-title-error]');
   const trigger = dialog.querySelector('[data-action="task.pick-list"]');
   const parentLink = dialog.querySelector('[data-action="task.open-parent"]');
-  const choices = picker.querySelector('.task-list-choices');
   const subtasks = dialog.querySelector('.task-screen-subtasks');
   const addSubtask = dialog.querySelector('[data-action="task.subtask.add"]');
   const draftRow = dialog.querySelector('.task-screen-subtask-draft');
@@ -133,7 +129,6 @@ export function showTaskScreen({
   const showKind = () => {
     dialog.classList.toggle('task-sheet-note', noteDraft);
     dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
-    dialog.querySelector('#task-list-picker-title').textContent = isDraft ? t.addTo : t.moveTaskTo;
     const discardTitle = dialog.querySelector('#task-discard-title');
     if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
     if (!isDraft) return;
@@ -585,29 +580,18 @@ export function showTaskScreen({
   completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });
-  trigger?.addEventListener('click', () => {
-    picker.querySelector('[data-workspace-limit]').hidden = true;
-    // A task can go to a notes list too, where it becomes a note, and a new note to a task list, where it becomes a
-    // task, which its choice says.
-    choices.innerHTML = listChoicesHTML(groups ?? [{ id: '', name: '', lists: choosable }], list.id,
-      item => (noteDraft && !isNotesList(item) ? t.asTask : ''));
-    trigger.setAttribute('aria-expanded', 'true');
-    picker.showModal();
-  }, { signal });
-  picker.addEventListener('close', () => trigger?.setAttribute('aria-expanded', 'false'), { signal });
-  choices.addEventListener('click', event => {
-    const id = event.target.closest('[data-action="task.choose-list"]')?.dataset.id;
-    const destination = choosable.find(list => list.id === id);
-    if (!destination) return;
-    if (destination.id !== list.id) {
+  if (trigger) attachListPicker({
+    picker, trigger, dismissOnBackdrop, signal,
+    groups: () => groups ?? [{ id: '', name: '', lists: choosable }],
+    currentId: () => list.id,
+    choose(destination) {
       if (!isDraft) {
-        if (!commit() || !move(destination)) return;
+        if (!commit() || !move(destination)) return false;
         // There it is a note, which this page can't show, so the page goes back into the note's row.
         if (isNotesList(destination)) {
           edited = true;
-          picker.close();
           close('note');
-          return;
+          return true;
         }
         if (subtaskParentId !== task.id) {
           // The moved task is now a root, so its former siblings stay in the original list.
@@ -626,10 +610,9 @@ export function showTaskScreen({
       }
       list = destination;
       trigger.querySelector('span').innerHTML = placeOf(list);
-    }
-    picker.close();
-  }, { signal });
-  dismissOnBackdrop(picker, () => picker.close(), () => true);
+      return true;
+    },
+  });
   const open = () => {
     if (closing) return;
     dialog.showModal();

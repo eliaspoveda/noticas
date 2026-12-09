@@ -69,7 +69,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function renderToast() {
     // A notice about something done in a dialog is shown in it, over the modal, and at the bottom of the screen
     // once the dialog closes.
-    if (toast?.host && !toast.host.open) toast.host = null;
+    for (const entry of [toast, ...undoToasts]) if (entry?.host && !entry.host.open) entry.host = null;
     const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
     const wasInManager = notification.parentElement !== notificationHome;
     const host = entries.find(entry => entry.host)?.host ?? null;

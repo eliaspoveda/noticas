@@ -53,7 +53,7 @@ import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
 import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
 import { showSignInOtherDevice } from './qr-sign-in-settings.js';
-import { sharedTask } from './shared-task.js';
+import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
 import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, storageHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
@@ -6342,14 +6342,16 @@ if (!android && account.id && 'caches' in window && 'locks' in navigator) {
 
 // Android passes the list a share was sent to when it is picked from the share sheet's list shortcuts, and the
 // pictures shared, which the new task or note holds.
-function showSharedTask(text, finishShare, { listId, images: files = [] } = {}) {
+function showSharedTask(text, finishShare, { listId: pickedListId, images: files = [] } = {}) {
   const activeDialog = [dialog, categoryManager, taskScreen, searchScreen].find(surface => surface.open);
   if (activeDialog) {
-    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare, { listId, images: files }), { once: true });
+    activeDialog.addEventListener('close', () => showSharedTask(text, finishShare, { listId: pickedListId, images: files }), { once: true });
     return;
   }
   activeInlineEdit?.();
-  // Shared text goes to the list it was shared to, the list on screen, or the first category with a list.
+  // Shared text goes to the list it was shared to, the last list a share was saved to, the list on screen, or the
+  // first category with a list.
+  const listId = shareListId(state.categories, recentShareLists(), pickedListId);
   const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
     ?? (current()?.lists.length ? current() : state.categories.find(category => category.lists.length));
   if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
@@ -6363,12 +6365,15 @@ function showSharedTask(text, finishShare, { listId, images: files = [] } = {}) 
   })) finishShare(null);
 }
 
-// Android's share sheet offers the lists shared to most recently, then the first lists of each category.
+// Shares with no list picked go to the list shared to most recently. Android's share sheet offers those lists, then
+// the first lists of each category.
 function recentShareLists() {
-  try { return JSON.parse(storage.getItem('noticas.share-lists')) ?? []; } catch { return []; }
+  try {
+    const recent = JSON.parse(storage.getItem('noticas.share-lists'));
+    return Array.isArray(recent) ? recent.filter(id => typeof id === 'string') : [];
+  } catch { return []; }
 }
 function rememberShareList(listId) {
-  if (!android) return;
   const recent = [listId, ...recentShareLists().filter(id => id !== listId)].slice(0, 8);
   try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
   updateShareTargets(state);

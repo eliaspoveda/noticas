@@ -2217,7 +2217,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
      topbar's. Its height never depends on what it shows, so no page grows or shrinks it; a page longer than the window
      scrolls. A divider like the sidebar's own runs down the edge that faces the board. */
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
-    --compact-dialog-width:340px; --compact-dialog-height:100dvh;
+    --compact-dialog-width:380px; --compact-dialog-height:100dvh;
     inset:0 0 0 auto; width:min(var(--compact-dialog-width),calc(100vw - 24px));
     height:100dvh; max-height:none; padding:0; border-radius:0; box-shadow:-1px 0 var(--panel-line)
   }

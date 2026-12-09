@@ -46,3 +46,16 @@ export function sharedTask(text) {
     details: [body, ...links].filter(Boolean).join('\n').slice(0, DETAILS_LIMIT),
   };
 }
+
+// Something shared to Noticas goes to the list it was shared to, or else the last list something shared was saved to
+// that still exists. Undefined leaves the choice to the board: the list on screen.
+/**
+ * @param {readonly { lists: readonly { id: string }[] }[]} categories
+ * @param {readonly string[]} recentListIds the lists shared to, most recent first
+ * @param {string} [listId] the list picked in the share sheet
+ */
+export function shareListId(categories, recentListIds, listId) {
+  if (listId) return listId;
+  const ids = new Set(categories.flatMap(category => category.lists.map(list => list.id)));
+  return recentListIds.find(id => ids.has(id));
+}

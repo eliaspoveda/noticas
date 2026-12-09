@@ -1182,10 +1182,11 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .board-add-list {
   display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
   min-width:200px; height:60px; padding:0 var(--list-inset); border-radius:0;
-  color:var(--muted); font-size:var(--text-lg); font-weight:600; white-space:nowrap
+  color:var(--quiet-icon); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
 .board-add-list svg { width:20px; height:20px; flex:none }
-/* The shared button highlight shows on hover; only the label brightens here. */
+/* Quiet like each list's options button, so the lists lead; the shared button highlight shows on hover and the label
+   brightens. */
 .board-add-list:focus-visible,.mouse-hover .board-add-list:hover { color:var(--ink) }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);

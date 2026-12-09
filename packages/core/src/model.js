@@ -580,25 +580,31 @@ function starterIds(owner) {
  */
 export function initialState(owner) {
   // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
-  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds a few tasks that teach the
-  // board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both. Clearing
-  // them is the tour. With them on the board, the first-task hint waits until the person has emptied it.
+  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds one task whose subtasks
+  // teach the board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both.
+  // It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
+  // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
+  // emptied it.
   //
   // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
   // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
   // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
-  // it was. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
+  // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
+  // dropped the same way. Take IDs for anything new after all of these, and never reorder them, so devices on two
+  // versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
   const notes = { ...createList('Notes', [], id()), kind: 'notes' };
+  Array.from({ length: 5 }, id);
   const task = (title, details = '') => ({ id: id(), title, details, done: false });
-  const subtasked = task('Open a task to add details, a reminder or subtasks', 'Subtasks sit under their task, and completing the task completes them too.');
+  const tour = task('Tick this box once you’ve tried these', 'Completing a task completes its subtasks too.');
   const lessons = [
-    task('Tick the box to complete a task'),
-    task('Drag a task to reorder it, or onto another list or category'),
-    subtasked,
-    { ...task('Like this one'), parentId: subtasked.id },
-    task('Delete these when you’re done, from a task’s ⋮ menu'),
+    tour,
+    ...[
+      task('Drag a task to reorder it, or onto another list or category'),
+      task('Open a task to add details, a reminder or subtasks'),
+      task('Delete these when you’re done, from a task’s ⋮ menu'),
+    ].map(lesson => ({ ...lesson, parentId: tour.id })),
   ];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },

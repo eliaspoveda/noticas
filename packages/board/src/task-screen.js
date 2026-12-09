@@ -81,13 +81,13 @@ export function showTaskScreen({
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>
-          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
-            ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
-          </button>
           <label class="task-screen-subtask-draft" hidden>
             ${taskCheckHTML()}
             <textarea aria-label="${t.subtaskTitle}" placeholder="${t.addSubtask}" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="done"></textarea>
           </label>
+          <button type="button" data-action="task.subtask.add" class="task-screen-add-subtask"${subtaskParentId && !spareSubtask ? '' : ' hidden'}>
+            ${taskCheckHTML()}<span>${e(t.addSubtask)}</span>
+          </button>
         </div>
         <span class="sr-only" data-title-error role="status"></span>
         ${workspaceLimitHTML}
@@ -368,10 +368,20 @@ export function showTaskScreen({
   });
   signal.addEventListener('abort', () => subtaskDrag.cancel(), { once: true });
 
+  // Once the subtask being typed has a title, Add subtask grows in under it for the next, as in the inline editor,
+  // and stays there, as the inline editor's line does, if the title is erased again.
+  function showDraftAdd() {
+    if (draftRow.hidden || spareSubtask || !subtaskParentId || !addSubtask.hidden || !draft.value.trim()) return;
+    addSubtask.hidden = false;
+    growInSubtaskRow(addSubtask);
+  }
+
   function clearDraft() {
     draft.value = '';
     draft.enterKeyHint = 'done';
     syncPromptValue(draft);
+    // The next subtask is typed in this line again, so the Add subtask that waited under it goes.
+    if (!draftRow.hidden && !spareSubtask) addSubtask.hidden = true;
     if (!autoSize) resizeTaskInput(draft);
     updateUnloadGuard?.();
   }
@@ -535,7 +545,17 @@ export function showTaskScreen({
       else title.blur();
     }
   }, { signal });
+  // Pressed under a subtask being typed, Add subtask keeps the field focused, and a phone its keyboard, rather than
+  // letting it blur and close; the click then saves that subtask and opens the next.
+  addSubtask.addEventListener('pointerdown', event => {
+    if (!draftRow.hidden) event.preventDefault();
+  }, { signal });
   addSubtask.addEventListener('click', event => {
+    if (!draftRow.hidden) {
+      if (draft.value.trim() && !commitDraft({ keepOpen: true })) return;
+      focusSubtaskInput(draft);
+      return;
+    }
     restoreSubtaskFocus = event.detail === 0;
     addSubtask.hidden = true;
     draftRow.hidden = false;
@@ -545,7 +565,10 @@ export function showTaskScreen({
   }, { signal });
   draft.addEventListener('blur', () => commitDraft(), { signal });
   // The keyboard's Enter key reads Next while there's a subtask to add.
-  draft.addEventListener('input', () => { draft.enterKeyHint = draft.value.trim() ? 'next' : 'done'; }, { signal });
+  draft.addEventListener('input', () => {
+    draft.enterKeyHint = draft.value.trim() ? 'next' : 'done';
+    showDraftAdd();
+  }, { signal });
   draft.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Enter') {

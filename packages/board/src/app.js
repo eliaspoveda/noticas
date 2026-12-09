@@ -2442,8 +2442,6 @@ function positionFullScreenDialogs() {
 }
 // A new task lands with the add sound's pop: its box springs in and the row glows for a moment.
 // `saved` holds the glow longer, for a task whose sheet just closed: the eye is still coming back to the board.
-// The pause before a task saved from its sheet pops. Keep in step with .task-added.task-saved in styles.css.
-const SAVED_POP_DELAY = 120;
 function markAddedTasks(ids, { saved = false } = {}) {
   if (reduce.matches) return;
   const settle = saved ? 'task-saved-settle' : 'task-added-settle';
@@ -3822,7 +3820,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
       // What another app sent into a shared list is now everyone's on it.
       if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true });
-      // The task sounds once the board is back and it pops, in onClose.
+      // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
+      // put them a third of a second behind the finger.
+      pulse('confirm');
+      playSound('add');
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
@@ -3892,13 +3893,6 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       else if (isNew) {
         // Point out the task the sheet just saved, now that the board is back in view.
         if (action === 'save' && restored && addedId) markAddedTasks([addedId], { saved: true });
-        // The sound and haptic land with the saved task's pop, which waits SAVED_POP_DELAY after the sheet has slid away.
-        if (action === 'save') {
-          const delay = restored && !reduce.matches ? SAVED_POP_DELAY : 0;
-          playSound('add', delay);
-          if (delay) setTimeout(() => pulse('confirm'), delay);
-          else pulse('confirm');
-        }
         app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId))?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
@@ -4153,6 +4147,12 @@ function openNoteScreen({ card, listId: newListId }) {
     save: (fields, { create }) => dispatch(create ? { type: 'task.add', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
     saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
+    // A new note sounds as its page starts closing, not once the page has gone back into its card.
+    closing({ saved, remove }) {
+      if (!saved || remove || existing) return;
+      pulse('confirm');
+      playSound('add');
+    },
     onClose({ saved, edited, remove }) {
       activeNote = null;
       if (edited && categoryId === state.selectedId) renderApp(null, { listIds: [listId] });
@@ -4161,8 +4161,6 @@ function openNoteScreen({ card, listId: newListId }) {
       else if (restored && !existing) {
         revealTask(restored);
         markAddedTasks([id], { saved: true });
-        pulse('confirm');
-        playSound('add');
       } else if (!saved && !existing) announce(t.noteDiscarded);
       const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
       focus?.focus({ preventScroll: true });

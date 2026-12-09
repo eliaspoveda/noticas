@@ -49,8 +49,14 @@ function shortfalls(palette, mode) {
   check('Text on a warning', color('warning-ink'), [fill('warning')], text);
   check('Text on a success notice', color('ink'), [fill('success-fill')], text);
   check('Text on a toast', color('toast-ink'), [fill('toast')], text);
-  // The search match's text is the same dark brown in every theme.
-  check('A search match', literal('#211600'), [fill('search-match-fill')], text);
+  // Fills behind the main text: the accent tints, a selected task, and the tint of a warning about deleting.
+  const tinted = (role, place) => ({ name: `the ${role} fill on ${place}`, colour: over(color(role), surfaces[place]) });
+  check('Text', color('ink'), ['panels', 'lists'].flatMap(place => [tinted('accent-tint', place), tinted('accent-tint-strong', place)]), text);
+  check('Task titles', color('task-ink'), [fill('accent-selected')], text);
+  check('Text', color('ink'), [tinted('danger-tint', 'panels')], text);
+  check('Secondary text', color('muted'), [tinted('danger-tint', 'panels')], text);
+  check('Text on the main button when pressed', color('primary-ink'), [fill('primary-fill-pressed')], text);
+  check('A search match', color('search-match-ink'), [fill('search-match-fill')], text);
 
   // Secondary and subtle text step down from the main text, never past it.
   const onPanel = role => contrast(color(role), panel);

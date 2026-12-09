@@ -15,6 +15,7 @@ import {
   button, compactDialogHTML, iconButton, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
+import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
@@ -476,7 +477,7 @@ export function showTaskScreen({
       dialog.replaceChildren();
       onClose({ restored, action, fromHistory });
     };
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (prefersReducedMotion()) {
       finish();
       return true;
     }

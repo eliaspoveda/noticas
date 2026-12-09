@@ -1,4 +1,5 @@
 import { copy as t } from './text.js';
+import { prefersReducedMotion } from './motion.js';
 
 // As in Omarchy, each colour theme is either light or dark. The mode picks which of the two chosen themes shows:
 // Auto follows the system.
@@ -77,7 +78,7 @@ function select(field, value, origin, onSave) {
   pendingChoice = wanted;
   reveal?.skipTransition();
   const unchanged = shownTheme(wanted) === shownTheme(choice);
-  if (unchanged || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (unchanged || !document.startViewTransition || prefersReducedMotion()) {
     apply();
     return;
   }

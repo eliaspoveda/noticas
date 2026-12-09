@@ -6,13 +6,14 @@ import {
 import { captureConvertingCard, morphConvertedCard } from './conversion-motion.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
+import { ease, prefersReducedMotion } from './motion.js';
 
 // How long a card held at a phone's side waits before turning to the list after the next one.
 const PAGE_REPEAT_MS = 650;
 
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
-const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const TASK_LAYOUT_MOTION = { duration: 160, easing: ease };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 // Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
 const ROW_REACHES_START = '.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))';
@@ -417,7 +418,7 @@ export function attachTaskDrag({
         if (from && next) {
           drag.pagedAt = time;
           const left = board.scrollLeft + next.getBoundingClientRect().left - from.getBoundingClientRect().left;
-          board.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          board.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         }
       } else if (!sideways && time - (drag.pagedAt ?? -Infinity) > 250) drag.pagedAt = -Infinity;
       drag.lastScrollLeft = board.scrollLeft;

@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { UnreadableImageError } from './image-shrink.js';
 import { playSound } from './sounds.js';
 import { isAndroid } from './platform.js';
+import { ease, prefersReducedMotion } from './motion.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
@@ -201,10 +202,10 @@ function chooseImageSource(anchor) {
     const top = above ? rect.top - menu.offsetHeight - gap : rect.bottom + gap;
     menu.style.left = `${Math.max(margin, Math.min(innerWidth - menu.offsetWidth - margin, rect.right - menu.offsetWidth))}px`;
     menu.style.top = `${Math.max(margin, Math.min(viewportBottom - menu.offsetHeight - margin, top))}px`;
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!prefersReducedMotion()) {
       menu.style.transformOrigin = `${rect.right - menu.getBoundingClientRect().left - rect.width / 2}px ${above ? menu.offsetHeight : 0}px`;
       menu.animate([{ opacity: 0, transform: `translateY(${above ? 4 : -4}px) scale(.97)` }, { opacity: 1, transform: 'none' }], {
-        duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
+        duration: 165, easing: ease, fill: 'backwards',
       });
     }
     anchor.setAttribute('aria-expanded', 'true');
@@ -479,7 +480,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
       const now = el.getBoundingClientRect();
       const dx = was.left - now.left, dy = was.top - now.top;
       if (!dx && !dy) continue;
-      el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: ease });
     }
   }
 
@@ -511,7 +512,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     removed.timer = setTimeout(async () => {
       // The Undo fades and shrinks away, then the tiles after it slide into the space it leaves.
       const tile = /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-undo-image="${CSS.escape(image.id)}"]`));
-      const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const motion = !prefersReducedMotion();
       if (tile && motion) {
         await tile.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.85 }],
           { duration: 160, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {});

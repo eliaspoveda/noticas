@@ -1,6 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, playDemoSound, wakeDemoSounds } from './sounds.js';
+import { ease, easeMove, prefersReducedMotion } from './motion.js';
 
 // Returning visitors look for Sign in in the top corner, beside the way to the apps; the page itself invites newcomers
 // to create an account.
@@ -34,7 +35,7 @@ const wordHold = 2600;
 export function startLandingHeadline(headline) {
   const word = headline?.querySelector('em');
   // With reduced motion the headline stays on its first word.
-  if (!word || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  if (!word || prefersReducedMotion()) return () => {};
   let held = false;
   let release = () => {};
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -148,8 +149,8 @@ const listHTML = (list, index) => list.notes ? notesListHTML(list, index) : `<se
 </section>`;
 
 // The real board's timings, so the sample moves the same way: smooth easing that settles without overshoot or bounce.
-const switchTiming = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
-const rowTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: /** @type {const} */ ('both') };
+const switchTiming = { duration: 180, easing: ease };
+const rowTiming = { duration: 260, easing: easeMove, fill: /** @type {const} */ ('both') };
 // A row's space and its clip change at the same rate, so the rows around it glide instead of jumping. Heights come from
 // offsetHeight, in the row's own pixels: on large screens the board is zoomed, and a zoomed measurement would be zoomed
 // again as a margin, carrying the rows past their place.
@@ -160,7 +161,7 @@ const moveRow = (row, frames, timing = rowTiming) => row.animate(frames, timing)
 // tasks below slide up into it.
 const deleteFade = { duration: 220, easing: 'ease-out', fill: /** @type {const} */ ('forwards') };
 const deleteGap = 160;
-const deleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)', fill: /** @type {const} */ ('both') };
+const deleteSlide = { duration: 320, easing: ease, fill: /** @type {const} */ ('both') };
 // A tab opens when a dragged task is held over it for about half a second, and blinks as it opens.
 const tabHold = 550;
 const tabBlink = 480;
@@ -378,7 +379,7 @@ export function startLandingDemo(root, onPlay = () => {}) {
       const [left, top] = offset(element);
       return `translate(${left + x}px, ${top + y}px)`;
     };
-    const glide = async (from, to, duration, easing = 'cubic-bezier(.4,0,.2,1)') => {
+    const glide = async (from, to, duration, easing = easeMove) => {
       await carrier.animate({ transform: [from, to] }, { duration, easing, fill: 'forwards' }).finished.catch(() => {});
       carrier.style.transform = to;
     };

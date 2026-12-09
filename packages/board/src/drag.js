@@ -4,6 +4,7 @@ import {
   liftStack, removeStack, returnStack,
 } from './category-carry.js';
 import { isAndroid } from './platform.js';
+import { ease } from './motion.js';
 
 export function attachListDrag(options) {
   return attachReorderDrag(options, 'list');
@@ -155,7 +156,7 @@ function attachReorderDrag({
       const now = el.getBoundingClientRect();
       const distance = column ? old.top - now.top : old.left - now.left;
       if (Math.abs(distance) > 1) {
-        shifts.set(el, el.animate([{ transform: `translate${column ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        shifts.set(el, el.animate([{ transform: `translate${column ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: ease }));
       }
     }
   }

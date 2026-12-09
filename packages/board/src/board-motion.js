@@ -1,18 +1,19 @@
 // Animation helpers for the board. They only measure and animate the elements they are given,
 // so they hold no board state.
 import { inlineSubtasksHTML } from './view.js';
+import { ease, easeMove } from './motion.js';
 
 export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 export const listFadeDuration = 180;
 export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
-export const inlineEditTiming = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' };
+export const inlineEditTiming = { duration: 200, easing: ease };
 export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
 // A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
 // A deleted task's row slides away and fades; the delete sound in sounds.js lasts as long.
 export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
 export const taskDeleteGap = 160;
-export const taskDeleteSlide = { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' };
-export const taskMoveTiming = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
+export const taskDeleteSlide = { duration: 320, easing: ease };
+export const taskMoveTiming = { duration: 260, easing: easeMove, fill: 'both' };
 
 // A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping. Its min-height is
 // lifted while it grows, so a line with one, such as Add subtask on a task's page, grows too instead of popping in.

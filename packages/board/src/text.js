@@ -157,7 +157,7 @@ export const copy = {
   recoveryAddList: 'Add to my lists', recoveryShow: 'Show',
   recoveryNoCategory: 'Add a category first, then add this list to it.',
   recoveryAddFailed: 'Couldn’t add this list. Try again.',
-  recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever',
+  recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever', emptyRecentlyDeleted: 'Empty Recently deleted',
   trashEmptied: 'Recently deleted is empty.', trashEmpty: 'Nothing deleted recently.',
   trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
   trashContainerGone: 'Its list is no longer kept, so it can’t come back.', trashShared: 'Shared list',

@@ -2622,8 +2622,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 .storage-parts { display:grid; margin:0; padding:0; list-style:none }
 .storage-parts>li { display:flex; align-items:center; gap:var(--space-2-5); min-height:36px }
 .storage-key { flex:none; width:10px; height:10px }
-/* Outlined in red like Recently deleted's Delete all forever, each sized to its words. */
-.storage-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-2) }
+/* Outlined in red like Recently deleted's Delete all forever, one under the other, as wide as the wider one. */
+.storage-actions { display:grid; justify-content:start; gap:var(--space-2); margin-top:var(--space-2) }
 .storage-actions>button { border-color:currentColor; color:var(--danger) }
 :is(.storage-meter>span,.storage-key)[data-part="open"],.storage-meter>span[data-part="images"] { background:var(--accent) }
 :is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--theme-background)) }

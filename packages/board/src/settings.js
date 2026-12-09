@@ -26,9 +26,6 @@ export function accountMenuHTML() {
         null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}
       ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
     </section>
-    ${account.approveQrSignIn ? `<section class="settings-actions">
-      ${button('account.signInOtherDevice', t.signInOtherDevice, null, '', 'aria-haspopup="dialog"')}
-    </section>` : ''}
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}

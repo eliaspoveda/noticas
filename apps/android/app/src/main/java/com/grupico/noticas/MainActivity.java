@@ -29,7 +29,6 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -72,7 +71,6 @@ public final class MainActivity extends Activity {
     private static final int SAVE_BACKUP = 2;
     private static final int NOTIFICATIONS = 3;
     private static final int TAKE_PHOTO = 4;
-    private static final int CAMERA = 5;
     private static final int MAX_SHARES = 4;
     private static final int MAX_SHARE_CHARS = 10301;
     // As many pictures as a note or task can hold. The page shrinks each one, so only an absurd file is refused.
@@ -118,7 +116,6 @@ public final class MainActivity extends Activity {
     private String receivingBackup;
     private long receivedBackupBytes;
     private ValueCallback<Uri[]> fileChooser;
-    private PermissionRequest cameraRequest;
     private File pendingBackup;
     // Shared pictures are copied here, as the sharing app's permission to read them may end before the page does.
     private File sharedImages;
@@ -520,28 +517,6 @@ public final class MainActivity extends Activity {
             }
             return true;
         }
-
-        // Only the app's own page can use the camera, to scan a QR code that signs in another device.
-        @Override
-        public void onPermissionRequest(PermissionRequest request) {
-            String[] resources = request.getResources();
-            if (!localOrigin(request.getOrigin()) || resources.length != 1
-                    || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) {
-                request.deny();
-            } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                request.grant(resources);
-            } else if (cameraRequest == null) {
-                cameraRequest = request;
-                requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
-            } else {
-                request.deny();
-            }
-        }
-
-        @Override
-        public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (cameraRequest == request) cameraRequest = null;
-        }
     }
 
     // The camera app saves the photo into a file of Noticas's own, so it needs no camera permission and the photo
@@ -712,15 +687,6 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NOTIFICATIONS && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
             notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-        if (code == CAMERA && cameraRequest != null) {
-            PermissionRequest request = cameraRequest;
-            cameraRequest = null;
-            if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
-                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            } else {
-                request.deny();
-            }
         }
     }
 

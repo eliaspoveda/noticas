@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COMPLETED_BATCH, completedCards, listHTML } from '../src/view.js';
+import { COMPLETED_BATCH, completedCards, inlineDoneSubtaskHTML, inlineSubtasksHTML, listHTML } from '../src/view.js';
 
 const task = (id, done, extra = {}) => ({ id, title: `Task ${id}`, details: '', done, ...extra });
 const list = { id: 'l1', name: 'Home', tasks: [
@@ -77,4 +77,13 @@ test('completed subtasks are drawn under their completed parent', () => {
   ] };
   assert.match(completedCards(nested, COMPLETED_BATCH).html, /data-task="child" data-list-id="l1" data-parent-task="parent"/);
   assert.deepEqual(drawnCards(listHTML(nested, false)), []);
+});
+
+test('a task edited in place lists its completed subtasks ticked, above the field for new ones', () => {
+  assert.match(inlineSubtasksHTML, /<div class="task-done-subtasks" hidden><\/div><div class="task-text task-subtask-inputs">/);
+  const html = inlineDoneSubtaskHTML(task('sub', true, { title: 'Pens & <paper>' }));
+  assert.match(html, /data-done-subtask="sub"/);
+  assert.match(html, /<input type="checkbox" checked aria-label=/);
+  assert.doesNotMatch(html, /data-action=/);
+  assert.match(html, /<span class="task-field">Pens &amp; &lt;paper&gt;<\/span>/);
 });

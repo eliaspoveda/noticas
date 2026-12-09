@@ -298,9 +298,17 @@ export function taskSubtaskPromptHTML() {
   </div>`;
 }
 
+// A task edited in place lists its completed subtasks above the field for new ones, as its page does on phones;
+// on the board they show only in Completed.
 export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
-  <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
+  <div class="task task-subtask-editor"><div class="task-done-subtasks" hidden></div><div class="task-text task-subtask-inputs"></div></div>
 </div></div>`;
+
+export function inlineDoneSubtaskHTML(task) {
+  return `<div class="task-subtask-prompt task-done-subtask" data-done-subtask="${task.id}">
+    ${taskCheckHTML(task)}<span class="task-field">${e(task.title)}</span>
+  </div>`;
+}
 
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>

@@ -1,5 +1,4 @@
 import { cp, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 
 export const hostedAuthFields = {
   supabaseUrl: /^https:\/\/[a-z0-9]+\.supabase\.co$/,
@@ -33,11 +32,6 @@ export async function publishableKeyProblem({ supabaseUrl, publishableKey }, req
 export const authLibraries = {
   'src/supabase.js': 'node_modules/@supabase/supabase-js/dist/umd/supabase.js',
   'src/supabase.LICENSE.txt': 'node_modules/@supabase/supabase-js/LICENSE',
-  // Signing in by QR code: the device signing in draws the code, and the signed-in one reads it with its camera.
-  'src/qrcode.js': 'node_modules/qrcode-generator/dist/qrcode.mjs',
-  'src/qrcode.LICENSE.txt': fileURLToPath(new URL('./qrcode-generator.txt', import.meta.url)),
-  'src/jsQR.js': 'node_modules/jsqr/dist/jsQR.js',
-  'src/jsQR.LICENSE.txt': 'node_modules/jsqr/LICENSE',
 };
 
 export function authenticatedIndex(html, supabaseUrl) {

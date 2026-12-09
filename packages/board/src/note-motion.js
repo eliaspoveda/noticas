@@ -53,17 +53,34 @@ function contentEnd(card) {
   return (strip ? strip.getBoundingClientRect().top : text.getBoundingClientRect().bottom) - card.getBoundingClientRect().top;
 }
 
+// What is under the note's images, as the tools while it is edited.
+function spaceBelowImages(card) {
+  const text = card.querySelector('.task-text');
+  const strip = text.querySelector(':scope>.task-images');
+  return strip ? text.getBoundingClientRect().bottom - strip.getBoundingClientRect().bottom : 0;
+}
+
+// A moment's space that closes up, put before `next` in the note's text, or at its end.
+function shrinkSpace(text, gap, next = null) {
+  const spacer = document.createElement('div');
+  spacer.setAttribute('aria-hidden', 'true');
+  text.insertBefore(spacer, next);
+  const remove = () => spacer.remove();
+  spacer.animate({ blockSize: [`${gap}px`, '0px'] }, inlineEditTiming).finished.then(remove, remove);
+}
+
 // Space that went at once, such as a field left empty, stays for a moment above the images and closes up, so they
 // and the card's edge move instead of jumping. Measured after the other animations have started.
 function closeGap(card, before) {
   const gap = before - contentEnd(card);
-  if (gap < .5) return;
   const text = card.querySelector('.task-text');
-  const spacer = document.createElement('div');
-  spacer.setAttribute('aria-hidden', 'true');
-  text.insertBefore(spacer, text.querySelector(':scope>.task-images'));
-  const remove = () => spacer.remove();
-  spacer.animate({ blockSize: [`${gap}px`, '0px'] }, inlineEditTiming).finished.then(remove, remove);
+  if (gap >= .5) shrinkSpace(text, gap, text.querySelector(':scope>.task-images'));
+}
+
+// The same for space that went from under the images, as the tools do as an edit closes.
+function closeGapBelow(card, before) {
+  const gap = before - spaceBelowImages(card);
+  if (gap >= .5) shrinkSpace(card.querySelector('.task-text'), gap);
 }
 
 // Where a note's card shows its title and paragraphs, before it becomes fields.
@@ -84,7 +101,7 @@ export function captureNoteCard(card) {
 // Where the fields show the note, before it goes back to its card.
 export function captureNoteField(card, field, input) {
   if (reduce.matches) return null;
-  const before = { end: contentEnd(card), text: null };
+  const before = { end: contentEnd(card), below: spaceBelowImages(card), text: null };
   if (input.value.trim()) {
     const { copy, paragraphs } = layOutLikeField(field, input);
     before.text = {
@@ -127,6 +144,9 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
   if (!before || reduce.matches) return;
   const animations = [];
   if (!before.hadTitle) animations.push(openField(titleField));
+  // The tools under the fields, Add image, open out the same way, so the card grows to them instead of jumping.
+  const tools = card.querySelector('.task-text>.task-edit-tools');
+  if (tools) animations.push(openField(tools));
   if (!before.text) {
     animations.push(openField(field));
     closeGap(card, before.end);
@@ -181,4 +201,5 @@ export function glideNoteIntoCard(card, before) {
     }
   }
   closeGap(card, before.end);
+  closeGapBelow(card, before.below);
 }

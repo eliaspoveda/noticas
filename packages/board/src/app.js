@@ -2194,9 +2194,9 @@ function showMenu(kind, id, trigger, point) {
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
       : taskMoveGroups(card.dataset.listId, { anyKind: true });
-    // A list of the other kind says what the item becomes there.
+    // A task list offered to a note says it becomes a task there.
     const fromNotes = !batch && isNotesList(current()?.lists.find(list => list.id === card?.dataset.listId));
-    const hint = list => (isNotesList(list) === fromNotes ? '' : fromNotes ? t.asTask : t.asNote);
+    const hint = list => (fromNotes && !isNotesList(list) ? t.asTask : '');
     const choice = (category, list) => button('task.move-to', list.name, null, '',
       `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`)
       .replace(/<\/button>$/, hint(list) ? `<span class="task-list-kind">${e(hint(list))}</span></button>` : '</button>');

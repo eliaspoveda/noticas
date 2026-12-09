@@ -3,8 +3,9 @@
 import { copy as t, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
-import { TITLE_LIMIT } from './core.js';
+import { iconButton, listChoicesHTML, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { TITLE_LIMIT, isNotesList } from './core.js';
+import { dismissOnBackdrop } from './dialogs.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
 
@@ -16,20 +17,28 @@ import { moveCardPage, onScreen } from './card-page-motion.js';
  *   closing?: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   card?: () => Element | null, place?: () => void,
+ *   listId?: string, listGroups?: () => { id: string, name: string, lists: any[] }[], move?: (list: any) => boolean,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
  * created with the images added so far. `saveImages` stores the images of a note that exists. `closing` hears the same
  * as `onClose`, as the page starts closing rather than once it has gone. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
- * out of and shrinks back into. `place` fits the page to the screen once it shows.
+ * out of and shrinks back into. `place` fits the page to the screen once it shows. A saved note's page names its list
+ * in a button that opens the lists it can go to, from `listGroups`, and `move` takes it to the one chosen. In a task
+ * list it becomes a task, which this page can't show, so the page closes.
  */
-export function showNoteScreen({ dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, closing, onClose, card, place }) {
+export function showNoteScreen({
+  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, closing, onClose, card, place, listId, listGroups, move,
+}) {
+  const movable = !isNew && Boolean(listGroups && move);
+  const where = placeHTML(categoryName, listName);
   dialog.innerHTML = `
     <div class="note-screen-surface">
       <header>
         <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
-        <span class="note-screen-list">${placeHTML(categoryName, listName)}</span>
+        ${movable ? `<button type="button" class="note-screen-list" data-note-pick-list aria-haspopup="dialog" aria-controls="note-list-picker"
+          aria-expanded="false"><span>${where}</span>${icon('chevron-down')}</button>` : `<span class="note-screen-list">${where}</span>`}
         ${imageAddHTML}
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
@@ -40,7 +49,11 @@ export function showNoteScreen({ dialog, categoryName, listName, note, isNew, fo
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
       </div>
       ${workspaceLimitHTML}
-    </div>`;
+    </div>
+    ${movable ? `<dialog id="note-list-picker" class="list-picker" aria-labelledby="note-list-picker-title">
+      <h2 id="note-list-picker-title">${t.moveNoteTo}</h2>
+      <div class="task-list-choices"></div>
+    </dialog>` : ''}`;
   dialog.setAttribute('aria-label', isNew ? t.addNote : note.title || t.noteText);
   const title = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="title"]'));
   const details = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="details"]'));
@@ -114,6 +127,40 @@ export function showNoteScreen({ dialog, categoryName, listName, note, isNew, fo
   }
 
   dialog.querySelector('[data-note-close]')?.addEventListener('click', () => close(), { signal });
+  const picker = /** @type {HTMLDialogElement | null} */ (dialog.querySelector('#note-list-picker'));
+  const pickList = /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-pick-list]'));
+  if (picker && pickList && listGroups && move) {
+    const choices = /** @type {HTMLElement} */ (picker.querySelector('.task-list-choices'));
+    let currentId = listId;
+    pickList.addEventListener('click', () => {
+      // A task list says the note becomes a task there.
+      choices.innerHTML = listChoicesHTML(listGroups(), currentId, item => (isNotesList(item) ? '' : t.asTask));
+      pickList.setAttribute('aria-expanded', 'true');
+      picker.showModal();
+    }, { signal });
+    picker.addEventListener('close', () => pickList.setAttribute('aria-expanded', 'false'), { signal });
+    dismissOnBackdrop(picker, () => picker.close(), () => true);
+    choices.addEventListener('click', event => {
+      const id = /** @type {HTMLElement} */ (event.target).closest('[data-action="task.choose-list"]')?.getAttribute('data-id');
+      const destination = listGroups().flatMap(group => group.lists).find(item => item.id === id);
+      if (!destination) return;
+      // An emptied note has nothing to take along: closing the page decides whether it goes.
+      if (destination.id === currentId || empty(fields())) {
+        picker.close();
+        return;
+      }
+      if (!flush() || !move(destination)) return;
+      edited = true;
+      picker.close();
+      if (!isNotesList(destination)) {
+        close();
+        return;
+      }
+      currentId = destination.id;
+      const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
+      /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);
+    }, { signal });
+  }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();

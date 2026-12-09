@@ -3839,7 +3839,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
       // put them a third of a second behind the finger.
       pulse('confirm');
-      playSound(noteDraft ? 'addNote' : 'add');
+      playSound('add');
       addedId = id;
       addedElsewhere = categoryId === state.selectedId ? 0 : (destination.id === activeListId ? addedElsewhere : 0) + 1;
       activeListId = destination.id;
@@ -4096,7 +4096,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
       revealTask(restored);
       markAddedTasks([id], { saved: true });
       pulse('confirm');
-      playSound('addNote');
+      playSound('add');
     }
     if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId)));
     sync?.wake();
@@ -4210,7 +4210,7 @@ function openNoteScreen({ card, listId: newListId }) {
     closing({ saved, remove }) {
       if (!saved || remove || existing) return;
       pulse('confirm');
-      playSound('addNote');
+      playSound('add');
     },
     onClose({ saved, edited, remove }) {
       activeNote = null;

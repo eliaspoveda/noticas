@@ -36,9 +36,11 @@ let context = null;
 let output = null;
 /** @type {AudioBuffer | null} */
 let noiseBuffer = null;
-// After this long without a sound the audio device is released, which saves battery on phones.
-// The next press wakes it again before its sound plays.
-const IDLE_MS = 4000;
+// After this long without a press or a sound the audio device is released, which saves battery on phones, and it is
+// released at once when the page is hidden. The next press wakes it again before its sound plays. Waking takes a
+// moment on a phone, longer with Bluetooth headphones, and the first sound after it starts late or, if short, is lost,
+// so the audio stays awake through the pauses between taps of ordinary use instead of only a few seconds.
+const IDLE_MS = 60000;
 let idleTimer = 0;
 // Seconds every sound starts ahead of the audio clock. A note timed for the clock's own moment is already past
 // if the clock is a little behind, and a click that reaches full volume in a millisecond loses its crisp start;
@@ -91,6 +93,12 @@ function audio() {
     context = new Context();
     output = context.createGain();
     output.connect(context.destination);
+    const created = context;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return;
+      clearTimeout(idleTimer);
+      if (created.state === 'running') created.suspend().catch(() => {});
+    });
   }
   const ac = context;
   /** @type {GainNode} */ (output).gain.value = volume * soundLevel();
@@ -233,23 +241,16 @@ const sounds = {
     endStreak();
     tone(ac, { type: 'triangle', from: 784, to: 392, glide: 0.2, length: 0.26, gain: 0.3, attack: 0.008 });
   },
-  // Add task or Add note opening, softer and lower than the saved task's pop.
-  addOpen(ac) {
-    tone(ac, { type: 'triangle', from: 660, to: 880, length: 0.05, gain: 0.28 });
-  },
-  // A task added: a quick round bubble pop, flicking up in its first 25ms, with a soft edge of air.
+  // Add task or Add note tapped: a quick round bubble pop, flicking up in its first 25ms, with a soft edge of air.
   // Short and light, as tasks are often added several in a row.
-  add(ac) {
+  addOpen(ac) {
     tone(ac, { from: 520, to: 1100, glide: 0.025, length: 0.075, gain: 0.5, attack: 0.002 });
     tone(ac, { from: 1040, to: 2200, glide: 0.025, length: 0.035, gain: 0.08, attack: 0.002 });
     whoosh(ac, { from: 3000, to: 2400, length: 0.015, gain: 0.12, q: 1.4, attack: 0.001 });
   },
-  // A note added: the task's pop a fifth lower, slower to flick up and longer to fade, as a note is a bigger card
-  // than a task's row. Clearly the same sound, only rounder.
-  addNote(ac) {
-    tone(ac, { from: 350, to: 740, glide: 0.035, length: 0.11, gain: 0.52, attack: 0.002 });
-    tone(ac, { from: 700, to: 1480, glide: 0.035, length: 0.05, gain: 0.07, attack: 0.002 });
-    whoosh(ac, { from: 2000, to: 1600, length: 0.018, gain: 0.1, q: 1.4, attack: 0.001 });
+  // A task or note saved: a smooth rising pop.
+  add(ac) {
+    tone(ac, { from: 420, to: 960, length: 0.07, gain: 0.55 });
   },
   // A deleted task: a falling whoosh as the row is swiped away. Like the row's ease-out slide it is loudest
   // at the start, then fades with the row over the same 220ms (taskDeleteFade in board-motion.js).

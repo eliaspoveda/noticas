@@ -2100,6 +2100,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
 /* A new note has no circle or icons, so its title and description share one column. */
 .task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
+.task-sheet-note :is(.task-screen-title>.task-check,.task-screen-details>svg) { display:none }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
 .task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
 /* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */

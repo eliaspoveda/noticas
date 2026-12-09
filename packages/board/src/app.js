@@ -949,7 +949,7 @@ function moveCategory(categoryId, index, { render = true } = {}) {
 }
 const { editTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
-  dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, refreshSortedTaskCards,
+  dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
   imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
   pickImagesFor: async (card, button) => {
     const categoryId = state.selectedId;
@@ -3856,7 +3856,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       return true;
     }),
     update: (action, message = 'Task updated.') => dispatch({ ...action, categoryId, listId: activeListId },
-      { render: false, message }),
+      action.type === 'task.reminder' ? reminderOptions(action.taskId, action.reminder, { render: false, host: taskScreen })
+        : { render: false, message }),
     dragFeedback,
     // Puts a subtask before the sibling named by beforeId, or after the last one.
     reorderSubtask(subtaskId, beforeId) {
@@ -3901,6 +3902,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     },
     onClose({ restored, action, fromHistory }) {
       activeTaskScreen = null;
+      // The page empties itself as it closes, taking an Undo shown on it along; it comes back to the board at once.
+      toasts.render();
       if (keyboardRide) {
         keyboardRide.abort();
         android.overlayKeyboard(false);
@@ -4803,9 +4806,7 @@ function openReminderPicker(card, trigger) {
     trigger, title: task.title, reminder: task.reminder, hint: reminderHint(),
     save(reminder) {
       const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '[data-action="task.menu"]'}`;
-      if (!dispatch({ type: 'task.reminder', listId, taskId, reminder }, {
-        message: reminder ? 'Reminder set.' : 'Reminder removed.', focus,
-      })) return false;
+      if (!dispatch({ type: 'task.reminder', listId, taskId, reminder }, reminderOptions(taskId, reminder, { focus }))) return false;
       reminderSaved(reminder);
       return true;
     },
@@ -4820,9 +4821,37 @@ function clearReminder(card) {
   activeInlineEdit?.();
   const { task: taskId, listId } = card.dataset;
   if (!findTask(listId, taskId)?.reminder) return;
-  dispatch({ type: 'task.reminder', listId, taskId, reminder: null }, {
-    message: 'Reminder removed.', focus: `[data-task="${taskId}"] [data-action="task.menu"]`,
-  });
+  dispatch({ type: 'task.reminder', listId, taskId, reminder: null }, reminderOptions(taskId, null, { focus: '.toast-undo' }));
+}
+
+// A removed reminder is offered back with Undo, as one tap or click can take it off.
+function reminderOptions(taskId, reminder, options = {}) {
+  const previous = locateTask(taskId)?.task.reminder;
+  if (reminder || !previous) return { ...options, message: reminder ? 'Reminder set.' : 'Reminder removed.' };
+  const banner = { message: 'Reminder removed.', undoAction: 'task.undo-reminder', reminderRestore: { taskId, reminder: previous }, host: options.host };
+  return { ...options, message: banner.message, banner };
+}
+
+// Undo puts the same reminder back on the task, wherever it is now, unless it has since been given another.
+function restoreReminder(banner) {
+  const restore = banner?.reminderRestore;
+  if (!restore) return;
+  const found = locateTask(restore.taskId);
+  if (!found || found.task.reminder || isNotesList(found.list)) {
+    toasts.dismiss(banner);
+    return;
+  }
+  activeInlineEdit?.();
+  // With the task's page open, or still closing, the page shows it at once and the board once nothing is open.
+  const render = !activeTaskScreen;
+  if (!dispatch({ type: 'task.reminder', categoryId: found.category.id, listId: found.list.id, taskId: restore.taskId, reminder: restore.reminder },
+    { render, message: 'Reminder put back.', dismissBanner: banner })) return;
+  if (!render) {
+    if (activeTaskScreen.taskId === restore.taskId) activeTaskScreen.showReminder(restore.reminder);
+    boardBehind = true;
+    scheduleCatchUp();
+  }
+  playSound('undo');
 }
 
 // Deletes the selected tasks and notes, each with its subtasks, fading them out together, with one Undo.
@@ -5162,6 +5191,7 @@ document.addEventListener('click', event => {
     }
     case 'task.reminder': openReminderPicker(task, target); break;
     case 'task.reminder-clear': clearReminder(task); break;
+    case 'task.undo-reminder': restoreReminder(toasts.forTarget(target)); break;
     case 'task.inline': editTaskField(target); break;
     case 'task.toggle': toggleTask(task, target.checked); break;
     case 'undo': undo(toasts.forTarget(target)); break;

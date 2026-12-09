@@ -3270,10 +3270,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .reminder-chip-clear svg { width:15px; height:15px }
 .mouse-hover .reminder-chip-clear.icon-button:hover { color:inherit }
-/* On touch screens the X keeps its 48px tap area, but its margins pull it back to the chip's height so it
-   doesn't push the next task away. */
+/* On touch screens the board has no X, so a tap meant for the task or a scroll can't take a reminder off: the
+   chip opens the picker, whose Remove does it, as the task's page does. */
 @media(hover:none) {
-  .reminder-chip-clear.icon-button { height:48px; min-height:48px; margin-block:calc(var(--reminder-chip-offset) - 10px) calc(-1 * var(--space-1) - 10px) }
+  .reminder-chip-clear { display:none }
 }
 /* With a mouse the X shows only while the task is hovered or focused, keeping the board calm. */
 .mouse-hover .task:not(:hover,:focus-within) .reminder-chip-clear { opacity:0 }

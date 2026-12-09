@@ -7,6 +7,7 @@ const staleEditActions = new Set([
   'list.add', 'list.rename', 'list.menu', 'list.set-sort', 'list.move-picker',
   'list.move-to-category', 'list.delete', 'list.delete-completed', 'list.undo-move', 'task.undo-move',
   'task.add', 'task.menu', 'task.screen-menu', 'note.screen-menu', 'image.undo-remove', 'image.undo-move', 'task.delete', 'task.open', 'task.reminder',
+  'task.reminder-clear', 'task.undo-reminder',
   'task.inline', 'task.toggle', 'task.subtask.add',
   'undo', 'backup.restore', 'backup.googleTasks',
 ]);

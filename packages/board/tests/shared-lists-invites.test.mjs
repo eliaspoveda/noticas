@@ -54,10 +54,10 @@ test('someone who signs up with the invited address and says yes gets the list o
   // Only her device can hand the list over, so she is told that he said yes: once, however often his app looks.
   assert.deepEqual(server.mail.notices, [{ kind: 'accepted', to: 'pat@example.com', from: 'sam@example.com' }]);
 
-  // Her device finds the account behind the address at its next look, and makes the grant.
+  // Her device finds the account behind the address at its next look, and makes the grant. The grant, and the
+  // notice that follows it, finish in the background of a check.
   clock += 61_000;
-  await hers.round();
-  await hers.round();
+  for (let count = 0; count < 10 && server.mail.notices.length < 2; count++) await hers.round(1);
   assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.email, member.pending, typeof member.publicKey]), [[sam.id, 'sam@example.com', undefined, 'string']]);
   assert.deepEqual(server.tables.noticas_list_invites, []);
   assert.deepEqual(await states(hers, id), [['sam@example.com', 'accepted']]);
@@ -344,8 +344,8 @@ test('a yes to two lists of one person within the hour tells them once, and so d
   assert.deepEqual(server.tables.noticas_list_invites.map(row => Boolean(row.accepted_by && row.owner_told_at)), [true, true]);
   assert.deepEqual(server.mail.notices.map(notice => notice.kind), ['accepted']);
   clock += 61_000;
-  await hers.round();
-  await hers.round();
-  assert.equal(server.tables.noticas_list_members.filter(row => row.role !== 'owner' && row.ready_told_at).length, 2);
+  const told = () => server.tables.noticas_list_members.filter(row => row.role !== 'owner' && row.ready_told_at).length;
+  for (let count = 0; count < 10 && told() < 2; count++) await hers.round(1);
+  assert.equal(told(), 2);
   assert.deepEqual(server.mail.notices.map(notice => notice.kind), ['accepted', 'ready']);
 });

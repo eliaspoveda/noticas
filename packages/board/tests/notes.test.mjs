@@ -101,6 +101,23 @@ test('changing a list to notes and restoring it puts every task back as it was',
   assert.deepEqual(list(state, 'today'), list(before, 'today'));
 });
 
+test('restoring a list’s kind keeps what came into it since, as tasks, and leaves what went out where it went', () => {
+  const before = exampleWorkspace();
+  const saved = structuredClone(list(before, 'today').tasks);
+  let state = act(before, { type: 'list.kind', listId: 'today', kind: 'notes' });
+  // Within the Undo's few seconds a task comes in as a note and one of the list's own goes out.
+  state = act(state, { type: 'task.move', listId: 'ideas', taskId: 'sketch', toListId: 'today', index: 0 });
+  state = act(state, { type: 'task.move', listId: 'today', taskId: 'draft', toListId: 'later', index: 0 });
+  state = act(state, { type: 'list.restore', listId: 'today', kind: 'tasks', tasks: saved });
+  assert.ok(!isNotesList(list(state, 'today')));
+  assert.deepEqual(list(state, 'today').tasks, [
+    { id: 'sketch', title: 'Sketch a direction', details: '', done: false },
+    saved.find(item => item.id === 'review'),
+  ]);
+  assert.deepEqual(list(state, 'later').tasks.map(item => item.id), ['draft']);
+  assert.ok(validateState(state));
+});
+
 test('restoring a converted task puts the saved copy back in its old list and slot', () => {
   let state = withNotes();
   const items = structuredClone(list(state, 'today').tasks.filter(item => item.id === 'review'));

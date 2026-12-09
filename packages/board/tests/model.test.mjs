@@ -14,15 +14,15 @@ function checkStarterWorkspace(workspace) {
     ['Work', 'briefcase', [['To do', 'tasks']]],
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
-  // Personal's first list teaches the board by being done; one task shows a subtask under it. The rest start empty.
+  // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
+  // ticks them in a run and clears the list. The rest start empty.
   const [lessons, ...others] = workspace.categories.flatMap(c => c.lists);
   const { parents } = groupTasks(lessons.tasks);
   assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
-    ['Tick the box to complete a task', false, false],
-    ['Drag a task to reorder it, or onto another list or category', false, false],
-    ['Open a task to add details, a reminder or subtasks', false, false],
-    ['Like this one', true, false],
-    ['Delete these when you’re done', false, false],
+    ['Tick this box once you’ve tried these', false, false],
+    ['Drag a task to reorder it, or onto another list or category', true, false],
+    ['Open a task to add details, a reminder or subtasks', true, false],
+    ['Delete these when you’re done', true, false],
   ]);
   for (const list of others) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
@@ -206,6 +206,21 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('a title is one line: line breaks in task, subtask and note titles become spaces, and details keep theirs', () => {
+  let s = initialState();
+  const [tasks, , notes] = s.categories[0].lists;
+  s = act(s, { type: 'task.add', listId: tasks.id, id: 'trip', title: 'Pack\nfor trip', details: 'Bag\nShoes' });
+  const trip = () => s.categories[0].lists[0].tasks.find(task => task.id === 'trip');
+  assert.deepEqual([trip().title, trip().details], ['Pack for trip', 'Bag\nShoes']);
+  s = act(s, { type: 'task.edit', listId: tasks.id, taskId: 'trip', title: ' Pack \r\n\n  for the trip\n', details: '',
+    subtasks: [{ id: 'pass', title: 'Pass\nport' }] });
+  assert.equal(trip().title, 'Pack for the trip');
+  assert.equal(s.categories[0].lists[0].tasks.find(task => task.id === 'pass').title, 'Pass port');
+  s = act(s, { type: 'task.add', listId: notes.id, id: 'idea', title: 'Big\nidea', details: 'First\nSecond' });
+  const idea = s.categories[0].lists[2].tasks.find(note => note.id === 'idea');
+  assert.deepEqual([idea.title, idea.details], ['Big idea', 'First\nSecond']);
+});
+
 test('individual deletions can be undone out of order without changing the original task order', () => {
   const workspace = initialState();
   const [list] = workspace.categories[0].lists;

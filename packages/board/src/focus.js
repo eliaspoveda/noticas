@@ -1,3 +1,4 @@
+import { TITLE_LIMIT, oneLine } from './core.js';
 import { setMousePointer } from './mouse-hover.js';
 
 export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
@@ -42,6 +43,17 @@ const promptRows = '.task-details-prompt,.task-subtask-prompt,.task-screen-subta
 export function syncPromptValue(input) {
   input.closest?.(promptRows)?.classList.toggle('has-value', input.value !== '');
 }
+// A title field is a textarea so a long title wraps, but a title is one line: a line break that gets in, from a paste
+// or from Enter while a keyboard is still composing, becomes a space where it was. Every title field, of a task, a
+// subtask or a note, takes TITLE_LIMIT characters. This listens first, so the field's own handlers see the one line.
+function keepTitleOneLine(field) {
+  if (field.maxLength !== TITLE_LIMIT || !/[\r\n]/.test(field.value)) return;
+  const before = oneLine(field.value.slice(0, field.selectionEnd));
+  field.value = before + oneLine(field.value.slice(field.selectionEnd));
+  field.setSelectionRange(before.length, before.length);
+}
 document.addEventListener('input', event => {
-  if (event.target.matches?.('textarea')) syncPromptValue(event.target);
+  if (!event.target.matches?.('textarea')) return;
+  keepTitleOneLine(event.target);
+  syncPromptValue(event.target);
 }, true);

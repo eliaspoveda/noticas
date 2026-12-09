@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   emptyState, parseBackup, serializeBackup, transition, validateState,
-  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, TRASH_DAYS, TRASH_LIMIT, WorkspaceLimitError,
+  MAX_WORKSPACE_BYTES, MAX_WORKSPACE_CIPHERTEXT_BYTES, MAX_WORKSPACE_GENERATION, TRASH_DAYS, TRASH_LIMIT, WorkspaceLimitError, workspaceFill, workspaceSpace,
   decryptWorkspaceSnapshot, encryptWorkspace, newWorkspaceKey,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
@@ -58,6 +58,32 @@ test('completed tasks do not count toward the limits, and reopening one does', (
   assert.equal(transition(completed, { type: 'task.add', listId: 'today', title: 'One more' }).categories[0].lists[0].tasks.length, 1101);
 });
 
+test('Storage parts the space used into open items, completed tasks and Recently deleted', () => {
+  const empty = workspaceSpace(workspace(category('home', [list('today')])));
+  assert.equal(empty.completed, 0);
+  assert.equal(empty.deleted, 0);
+
+  const base = workspace(category('home', [list('today', 3, 40), list('later', 2)]));
+  const state = transition(base, { type: 'task.delete', categoryId: 'home', listId: 'later', taskId: 'later-0' });
+  const space = workspaceSpace(state);
+  assert.equal(space.used, workspaceFill(state));
+  assert.ok(Math.abs(space.open + space.completed + space.deleted - space.used) < 1e-12);
+  assert.ok(space.completed > space.open && space.deleted > 0);
+
+  // Deleting the completed tasks for good frees their part and adds nothing to Recently deleted.
+  const cleared = workspaceSpace(transition(state, { type: 'list.delete-completed', categoryId: 'home', listId: 'today' }));
+  assert.equal(cleared.completed, 0);
+  assert.equal(cleared.deleted, space.deleted);
+});
+
+test('Storage deletes the completed tasks of every list but shared ones', () => {
+  const board = workspace(category('home', [list('today', 2, 3), { ...list('team', 1, 2), sharedId: 'shared-team' }]), category('work', [list('later', 0, 4)]));
+  const cleared = transition(board, { type: 'workspace.delete-completed' });
+  assert.deepEqual(cleared.categories.flatMap(each => each.lists.map(own => own.tasks.length)), [2, 3, 0]);
+  assert.equal(workspaceSpace(cleared).completed, 0);
+  assert.equal(cleared.trash.length, 0);
+});
+
 test('a workspace states version 4 only while it holds more than older versions allowed', () => {
   const small = transition(workspace(category('home', [list('today', 10, 490)])), { type: 'list.rename', listId: 'today', name: 'Today' });
   assert.equal(small.version, 1);
@@ -66,7 +92,7 @@ test('a workspace states version 4 only while it holds more than older versions 
   const longer = transition(long, { type: 'task.add', listId: 'today', title: 'New' });
   assert.equal(longer.categories[0].lists[0].tasks.length, 501);
   assert.equal(longer.version, 4);
-  assert.equal(transition(longer, { type: 'list.delete-completed', listId: 'today' }).version, 1);
+  assert.equal(transition(longer, { type: 'list.delete-completed', categoryId: 'home', listId: 'today' }).version, 1);
   // More than 2,000 in all, with no list over 500.
   const wide = transition(workspace(category('home', items(5, i => list(`list-${i}`, 1, 400)))), { type: 'task.add', listId: 'list-0', title: 'New' });
   assert.equal(wide.version, 4);

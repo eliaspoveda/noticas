@@ -418,6 +418,26 @@ function workspaceCountProblem(workspace) {
 export function workspaceFill(board) {
   return encoder.encode(serializeBackup(splitBoard(board).workspace)).byteLength / MAX_WORKSPACE_BYTES;
 }
+/**
+ * What takes the workspace's space, each as a share of its size limit as workspaceFill gives it: completed tasks,
+ * Recently deleted, and the rest (open tasks and notes, and the lists and categories that hold them). The three add up
+ * to `used`. Shared lists are saved apart, so their items count toward none of them.
+ */
+export function workspaceSpace(board) {
+  const { workspace } = splitBoard(board);
+  const bytes = text => encoder.encode(text).byteLength;
+  const total = bytes(serializeBackup(workspace));
+  const deleted = total - bytes(serializeBackup({ ...workspace, trash: [] }));
+  let completed = 0;
+  for (const category of workspace.categories) {
+    for (const list of category.lists) {
+      // Each with the comma that parts it from the next.
+      for (const task of list.tasks) if (task.done) completed += bytes(JSON.stringify(task)) + 1;
+    }
+  }
+  const share = value => value / MAX_WORKSPACE_BYTES;
+  return { used: share(total), completed: share(completed), deleted: share(deleted), open: share(total - completed - deleted) };
+}
 // From here Settings marks the space used, and the person is told once that Noticas is nearly full.
 export const WORKSPACE_NEARLY_FULL = 0.9;
 export const workspaceCountError = workspace => workspaceCountProblem(workspace)?.message ?? '';
@@ -580,25 +600,31 @@ function starterIds(owner) {
  */
 export function initialState(owner) {
   // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
-  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds a few tasks that teach the
-  // board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both. Clearing
-  // them is the tour. With them on the board, the first-task hint waits until the person has emptied it.
+  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds one task whose subtasks
+  // teach the board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both.
+  // It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
+  // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
+  // emptied it.
   //
   // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
   // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
   // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
-  // it was. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
+  // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
+  // dropped the same way. Take IDs for anything new after all of these, and never reorder them, so devices on two
+  // versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
   const notes = { ...createList('Notes', [], id()), kind: 'notes' };
+  Array.from({ length: 5 }, id);
   const task = (title, details = '') => ({ id: id(), title, details, done: false });
-  const subtasked = task('Open a task to add details, a reminder or subtasks', 'Subtasks sit under their task, and completing the task completes them too.');
+  const tour = task('Tick this box once you’ve tried these', 'Completing a task completes its subtasks too.');
   const lessons = [
-    task('Tick the box to complete a task'),
-    task('Drag a task to reorder it, or onto another list or category'),
-    subtasked,
-    { ...task('Like this one'), parentId: subtasked.id },
-    task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
+    tour,
+    ...[
+      task('Drag a task to reorder it, or onto another list or category'),
+      task('Open a task to add details, a reminder or subtasks'),
+      task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
+    ].map(lesson => ({ ...lesson, parentId: tour.id })),
   ];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
@@ -618,16 +644,19 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+// A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
+// the next time it is saved.
+export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 // A note needs a title, some text or an image.
 const noteValue = ({ title = '', details = '' }, hasImage = false) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
 const withImages = images => images.length ? { images } : {};
 const taskValue = ({ title, details = '' }) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if (!title || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Add a title (up to 1,024 characters) and details (up to 10,000 characters).');
   return { title, details };
@@ -765,11 +794,18 @@ export function transition(current, action, report) {
     // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
     case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {
-      // Undo for a change of kind puts the list's items back as they were.
+      // Undo for a change of kind puts the list's items back as they were. Only those still in it: what was moved
+      // out or deleted since stays where it went, and what came in since stays too, taking the list's restored form.
       if (!list || isSharedList(list) || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
       if (action.kind === 'notes') list.kind = 'notes';
       else delete list.kind;
-      list.tasks = structuredClone(action.tasks);
+      const saved = new Map(action.tasks.map(item => [item.id, item]));
+      const items = list.tasks.map(item => (saved.has(item.id) ? structuredClone(saved.get(item.id)) : item));
+      fitToList(list, items.filter(item => !saved.has(item.id)), now);
+      // A subtask whose parent has left the list stands on its own.
+      const ids = new Set(items.map(item => item.id));
+      for (const item of items) if (item.parentId && !ids.has(item.parentId)) delete item.parentId;
+      list.tasks = items;
       if (!validateState(state)) throw new Error('That list could not be put back.');
       break;
     }
@@ -793,6 +829,10 @@ export function transition(current, action, report) {
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
     case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
+    // Every completed task in the person's own lists, which is what takes their space; shared lists are saved apart.
+    case 'workspace.delete-completed':
+      for (const each of categories) for (const own of each.lists) if (!isSharedList(own)) own.tasks = own.tasks.filter(task => !task.done);
+      break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       if (!list || !destination || !Number.isInteger(action.index)) break;

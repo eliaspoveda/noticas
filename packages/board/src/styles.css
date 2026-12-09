@@ -3812,8 +3812,9 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
   /* New category reads "+ New" in the quiet colour of the lists' options, so the categories above it lead; pointed
      at, pressed, or with its dialog open, it lights fully, as the categories do. It keeps its full name for screen
-     readers and in the collapsed sidebar's tooltip. */
-  :where(:root:not([data-platform="android"])) .category-add-row { color:var(--quiet-icon) }
+     readers and in the collapsed sidebar's tooltip. Search, in the header, is as quiet, and lights the same way. */
+  :where(:root:not([data-platform="android"])) .category-add-row,
+  :where(:root:not([data-platform="android"])) .category-actions>[data-action="search"] { color:var(--quiet-icon) }
 
   /* Search opens beside the sidebar, over the lists, level with its button, and unfolds out of it; the results open
      downward from there. */

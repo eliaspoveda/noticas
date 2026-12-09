@@ -205,7 +205,7 @@ function insertSubtaskCards(list, subtasks, listElement, editor) {
  * edit's finish function with the rest of the board, which closes it before acting.
  */
 export function createInlineEditing({
-  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved,
+  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions,
   refreshSortedTaskCards, imagesFull, pickImagesFor,
 }) {
   // The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
@@ -418,7 +418,7 @@ export function createInlineEditing({
       title: () => titleInput.value.trim() || findTask()?.title || '',
       reminder: () => findTask()?.reminder ?? null,
       save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
-        { render: false, message: reminder ? 'Reminder set.' : 'Reminder removed.' }),
+        reminderOptions(taskId, reminder, { render: false })),
     });
     // Add image adds pictures to the saved task at once, as its menu's Add image does, and keeps the edit open.
     const toolsPrompt = card.querySelector(':scope>.task-reminder-prompt');

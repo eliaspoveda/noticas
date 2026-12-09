@@ -1999,6 +1999,11 @@ body.category-manager-open #desktop-category-manage,
   outline-offset:-2px; background:none; --hover-highlight-opacity:1
 }
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
+/* A menu whose last actions stay in view: only the rows above them scroll. */
+.popover-menu.menu-with-pinned { display:flex; flex-direction:column; padding:0; overflow:hidden }
+.menu-with-pinned>.menu-scroll { flex:0 1 auto; min-height:0; padding-top:var(--space-2); overflow:auto; overscroll-behavior:contain }
+.menu-with-pinned>.menu-pinned { flex:none; padding-bottom:var(--space-2) }
+.menu-with-pinned>.menu-pinned:first-child { padding-top:var(--space-2) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .list-sort-menu { min-width:min(180px,calc(100vw - 16px)) }
 .menu-section-label { padding:var(--space-2) var(--space-4) var(--space-0-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }

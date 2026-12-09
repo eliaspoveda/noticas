@@ -623,7 +623,7 @@ export function initialState(owner) {
     ...[
       task('Drag a task to reorder it, or onto another list or category'),
       task('Open a task to add details, a reminder or subtasks'),
-      task('Delete these when you’re done, from a task’s ⋮ menu'),
+      task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
     ].map(lesson => ({ ...lesson, parentId: tour.id })),
   ];
   const categories = [

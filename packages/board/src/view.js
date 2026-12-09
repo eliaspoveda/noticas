@@ -425,6 +425,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
+        <div id="sound-prompt" role="note" hidden>
+          <span id="sound-prompt-text">${t.soundPrompt}</span>
+          ${button('soundPrompt.on', t.soundPromptOn, null, '', 'aria-describedby="sound-prompt-text"')}
+          ${button('soundPrompt.off', t.soundPromptOff, null, '', 'aria-describedby="sound-prompt-text"')}
+        </div>
         <div id="release-notice" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
           ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}

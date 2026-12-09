@@ -2571,6 +2571,17 @@ dialog.account-panel-dialog[open].dialog-closing {
 .whats-new-tag { color:var(--accent); font-size:var(--text-sm); font-weight:600 }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
 .settings-value[data-nearly-full] { color:var(--danger) }
+/* Storage: a bar of the space each part takes, of the whole, with a row naming each part in the bar's colours. */
+.storage-section { display:grid; gap:var(--space-2) }
+.storage-section>.dialog-description { margin:var(--space-1) 0 0; font-size:var(--text-sm); line-height:1.5 }
+.storage-meter { display:flex; height:8px; overflow:hidden; background:color-mix(in srgb,var(--theme-foreground) 10%,transparent) }
+.storage-meter>span { flex:none; width:calc(var(--share) * 100%) }
+.storage-parts { display:grid; margin:0; padding:0; list-style:none }
+.storage-parts>li { display:flex; align-items:center; gap:var(--space-2-5); min-height:36px }
+.storage-key { flex:none; width:10px; height:10px }
+:is(.storage-meter>span,.storage-key)[data-part="open"],.storage-meter>span[data-part="images"] { background:var(--accent) }
+:is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--theme-background)) }
+:is(.storage-meter>span,.storage-key)[data-part="deleted"] { background:var(--quiet-icon) }
 .settings-download { display:flex; margin-inline-end:calc(var(--settings-chevron-space) - 12px) }
 .settings-download svg { width:16px; height:16px }
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }

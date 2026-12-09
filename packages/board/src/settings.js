@@ -37,16 +37,63 @@ export function accountMenuHTML() {
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-/** Image storage as Settings shows it: the usage, or a note that it shows once known. */
+/** Image storage as the Storage page shows it: the usage, or a note that it shows once known. */
 export function imageUsageText(used) {
   return used === null ? t.imageUsageUnknown : p.imageUsage(used, IMAGE_QUOTA_BYTES);
 }
 
-/** `imageUsage` is undefined when images stay on this device, where no quota applies. */
+/**
+ * The Storage row's figure: the fuller of the workspace's space and image storage, from 0 to 1, and whether either is
+ * nearly full. `imageUsage` is in bytes, null when not yet known, or undefined when images stay on this device.
+ */
+export function storageSummary(spaceUsed, imageUsage) {
+  const images = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
+  return {
+    share: Math.max(spaceUsed, images),
+    nearlyFull: spaceUsed >= WORKSPACE_NEARLY_FULL || (typeof imageUsage === 'number' && imageUsage >= IMAGE_NEARLY_FULL_BYTES),
+  };
+}
+const nearlyFull = full => full ? ' data-nearly-full' : '';
+const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
+
+/**
+ * What takes the space, as a bar and a row for each part, then the image storage when images go to the account.
+ * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it.
+ */
+export function storageHTML({ space, imageUsage = undefined }) {
+  const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
+  const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
+  const content = `<div class="settings-page storage-page">
+    <section class="storage-section">
+      <div class="settings-choice">
+        <span>${t.storageTasks}</span>
+        <span class="settings-value"${nearlyFull(space.used >= WORKSPACE_NEARLY_FULL)}>${e(p.spaceUsage(space.used))}</span>
+      </div>
+      <div class="storage-meter" aria-hidden="true">${parts.map(part => `<span data-part="${part}" style="--share:${meterShare(space[part])}"></span>`).join('')}</div>
+      <ul class="storage-parts">${parts.map(part => `<li>
+        <span class="storage-key" data-part="${part}" aria-hidden="true"></span>
+        <span>${t.storageParts[part]}</span>
+        <span class="settings-value">${e(space[part] > 0 ? p.spaceUsage(space[part]) : '0%')}</span>
+      </li>`).join('')}</ul>
+      <p class="dialog-description">${t.storageTasksDetail}</p>
+    </section>
+    ${imageUsage === undefined ? '' : `<section class="storage-section image-usage">
+      <div class="settings-choice">
+        <span>${t.imageStorage}</span>
+        <span class="settings-value"${nearlyFull(imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES)}>${e(imageUsageText(imageUsage))}</span>
+      </div>
+      <div class="storage-meter" aria-hidden="true"><span data-part="images" style="--share:${meterShare(imageShare)}"></span></div>
+      <p class="dialog-description">${t.storageImagesDetail}</p>
+    </section>`}
+  </div>`;
+  return compactDialogHTML(t.storage, content, null, { headerBack: true });
+}
+
 // `accountLast`: the panel rises from the account button at the bottom of the desktop sidebar, so the account comes
 // last, beside the button that opened it. Elsewhere the account button is at the top, and so is the account.
-// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1.
+// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
 export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false, spaceUsed = 0 }) {
+  const summary = storageSummary(spaceUsed, imageUsage);
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
         aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
@@ -112,14 +159,9 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </label>` : ''}
     </section>
     <section class="settings-actions">
-      <div class="settings-choice space-usage">
-        <span>${t.spaceUsed}</span>
-        <span class="settings-value"${spaceUsed >= WORKSPACE_NEARLY_FULL ? ' data-nearly-full' : ''}>${e(p.spaceUsage(spaceUsed))}</span>
-      </div>
-      ${imageUsage === undefined ? '' : `<div class="settings-choice image-usage">
-        <span>${t.imageStorage}</span>
-        <span class="settings-value"${imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES ? ' data-nearly-full' : ''}>${e(imageUsageText(imageUsage))}</span>
-      </div>`}
+      <button type="button" data-action="settings.storage" aria-haspopup="dialog">
+        <span>${t.storage}</span><span class="settings-value storage-summary"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
+      </button>
       <button type="button" data-action="settings.trash" aria-haspopup="dialog">
         <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
       </button>

@@ -1,7 +1,7 @@
 import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
-  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, WORKSPACE_NEARLY_FULL,
+  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
@@ -56,7 +56,7 @@ import { showSignInOtherDevice } from './qr-sign-in-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, storageHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -3196,15 +3196,29 @@ function settings(returnAction) {
     playSound(event.target.checked ? 'switchOn' : 'switchOff');
   };
 }
-// Settings opens with the usage this device last learned and shows the server's figure once it arrives.
+// Settings and Storage open with the image usage this device last learned and show the server's figure once it arrives.
 function showImageUsage() {
-  const row = dialog.querySelector('.image-usage');
   void images.usage().then(used => {
+    if (used === null) return;
+    const summary = dialog.querySelector('.storage-summary');
+    if (summary?.isConnected) {
+      const { share, nearlyFull } = storageSummary(workspaceFill(state), used);
+      summary.textContent = p.spaceUsage(share);
+      summary.toggleAttribute('data-nearly-full', nearlyFull);
+    }
+    const row = dialog.querySelector('.image-usage');
     const value = row?.isConnected && row.querySelector('.settings-value');
-    if (!value || used === null) return;
+    if (!value) return;
     value.textContent = imageUsageText(used);
     value.toggleAttribute('data-nearly-full', used >= IMAGE_NEARLY_FULL_BYTES);
+    row.querySelector('.storage-meter>span')?.style.setProperty('--share', Math.min(1, used / IMAGE_QUOTA_BYTES).toFixed(4));
   });
+}
+function showStorage() {
+  openSettingsSurface(storageHTML({ space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined }), 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.storage');
+  if (images.synced) showImageUsage();
+  focusSettingsRow();
 }
 function showAccountMenu(returnAction) {
   openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
@@ -5175,6 +5189,7 @@ document.addEventListener('click', event => {
       // Shared lists too: the file is for taking everything to another app, not for restoring.
       backups.showMarkdown(() => state);
       break;
+    case 'settings.storage': showStorage(); break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
     case 'trash.restore': restoreFromTrash(id); break;

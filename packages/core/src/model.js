@@ -771,11 +771,18 @@ export function transition(current, action, report) {
     // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
     case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {
-      // Undo for a change of kind puts the list's items back as they were.
+      // Undo for a change of kind puts the list's items back as they were. Only those still in it: what was moved
+      // out or deleted since stays where it went, and what came in since stays too, taking the list's restored form.
       if (!list || isSharedList(list) || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
       if (action.kind === 'notes') list.kind = 'notes';
       else delete list.kind;
-      list.tasks = structuredClone(action.tasks);
+      const saved = new Map(action.tasks.map(item => [item.id, item]));
+      const items = list.tasks.map(item => (saved.has(item.id) ? structuredClone(saved.get(item.id)) : item));
+      fitToList(list, items.filter(item => !saved.has(item.id)), now);
+      // A subtask whose parent has left the list stands on its own.
+      const ids = new Set(items.map(item => item.id));
+      for (const item of items) if (item.parentId && !ids.has(item.parentId)) delete item.parentId;
+      list.tasks = items;
       if (!validateState(state)) throw new Error('That list could not be put back.');
       break;
     }

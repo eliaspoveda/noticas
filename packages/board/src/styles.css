@@ -69,6 +69,7 @@
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
+  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
   --toast:var(--panel);
   --toast-ink:var(--ink);
   --toast-control:var(--muted);
@@ -133,7 +134,7 @@
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
-  --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial;
+  --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial; --theme-yellow-text:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
@@ -147,7 +148,17 @@
   --danger-ink:var(--theme-background);
   --success:var(--green-text);
   --success-ink:var(--theme-background);
+  /* The accent as a fill behind the main text: faint under the main button, stronger when the button is pointed at or
+     an option is chosen, and over a list for selected tasks. A fill behind text takes one of these, so each theme's
+     contrast is checked against a short list. */
+  --accent-tint:color-mix(in srgb,var(--theme-accent) 8%,transparent);
+  --accent-tint-strong:color-mix(in srgb,var(--theme-accent) 16%,transparent);
+  --accent-selected:color-mix(in srgb,var(--theme-accent) 24%,var(--theme-dark-background));
+  --danger-tint:color-mix(in srgb,var(--red-text) 8%,transparent);
   --search-match-fill:var(--theme-yellow);
+  /* A search match's words sit on the theme's yellow in a dark brown, which reads on every yellow so far; a theme whose
+     yellow is too dark for it sets --theme-yellow-text. */
+  --search-match-ink:var(--theme-yellow-text,#211600);
   /* Notices take a tint of their colour behind the main text. */
   --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
   --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
@@ -308,7 +319,7 @@ a { color:inherit; text-underline-offset:3px }
   border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
 }
 .landing-header .landing-get-app svg { width:18px; height:18px; stroke-width:2 }
-.mouse-hover .landing-header .landing-get-app:hover { background:color-mix(in srgb,var(--accent) 12%,transparent) }
+.mouse-hover .landing-header .landing-get-app:hover { background:var(--accent-tint-strong) }
 /* Phones have no room for both, and their Sign in button beside Create account is already on the first screen. The
    download page keeps its link to Noticas, which is all its header holds. */
 @media (width <= 600px) {
@@ -341,7 +352,7 @@ a { color:inherit; text-underline-offset:3px }
 .download-actions { display:grid; justify-items:end; gap:var(--space-1-5) }
 .download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:44px; text-decoration:none }
 .download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
-.mouse-hover .download-actions .primary-button:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+.mouse-hover .download-actions .primary-button:hover { background:var(--primary-fill-pressed) }
 .download-soon,.download-version { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
 /* Phones put the download under the name, at full width, within reach of a thumb. */
 @media (width <= 600px) {
@@ -387,7 +398,7 @@ a { color:inherit; text-underline-offset:3px }
   border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-size:var(--text-lg)
 }
 .landing-actions .primary-button svg { width:20px; height:20px; stroke-width:2.2; transition:translate var(--duration-fast) var(--ease) }
-.mouse-hover .landing-actions .primary-button:enabled:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+.mouse-hover .landing-actions .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
 .mouse-hover .landing-actions .primary-button:enabled:hover svg { translate:3px 0 }
 /* Sign in sits beside Create account at the same size, so returning visitors find it where the page's eye goes. */
 .landing-actions .secondary-button {
@@ -466,7 +477,7 @@ a { color:inherit; text-underline-offset:3px }
   min-height:48px; margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
   font-size:var(--text-lg); font-weight:600
 }
-.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
 .signin-auth .signin-form .primary-button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
 @media(forced-colors:active) {
   .signin-auth .signin-form .primary-button { border-color:ButtonText }
@@ -555,7 +566,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
 /* A Ctrl-clicked task keeps an accent highlight, like the board's selection. */
-.landing-demo-task.selected { background:color-mix(in srgb,var(--accent) 24%,var(--surface)) }
+.landing-demo-task.selected { background:var(--accent-selected) }
 /* The space a carried task leaves, or will land in, stays empty. */
 .landing-demo-slot>* { visibility:hidden }
 /* The card being carried floats over the frame, lifted on a shadow like the board's drag preview, with the other
@@ -927,7 +938,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-meta { font-size:var(--text-xs) }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
-  color:#211600; background:var(--search-match-fill); border-radius:0
+  color:var(--search-match-ink); background:var(--search-match-fill); border-radius:0
 }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
@@ -1106,10 +1117,10 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
 /* Buttons are outlined squares, as in Omarchy's own apps. */
 .primary-button {
-  min-height:40px; border:1px solid var(--accent); border-radius:0; background:color-mix(in srgb,var(--accent) 8%,transparent);
+  min-height:40px; border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
   color:var(--ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
 }
-.mouse-hover .primary-button:enabled:hover { background:color-mix(in srgb,var(--accent) 16%,transparent) }
+.mouse-hover .primary-button:enabled:hover { background:var(--accent-tint-strong) }
 .primary-button svg { width:18px; height:18px }
 .secondary-button {
   min-height:40px; border:1px solid var(--line); border-radius:0;
@@ -2664,7 +2675,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-option svg { width:18px; height:18px }
 .week-start-option { width:auto; min-width:32px; padding-inline:var(--space-2); font-size:var(--text-sm) }
 .theme-option:has(input:checked) { --hover-highlight-opacity:0 }
-.theme-option:has(input:checked) { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink) }
+.theme-option:has(input:checked) { border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink) }
 :where(.mouse-hover) .theme-option:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-option:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 /* Mode, light themes and dark themes read as three separate groups. */
@@ -2684,7 +2695,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   color:var(--muted); font-size:var(--text-xs); line-height:1.3; overflow-wrap:anywhere; cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),border-color var(--duration-fast)
 }
 .theme-card:has(input:checked) {
-  --hover-highlight-opacity:0; border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
+  --hover-highlight-opacity:0; border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink)
 }
 :where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
@@ -3146,7 +3157,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .add-task-fab::before { content:""; position:absolute; inset:-12px }
   .add-task-fab svg { width:24px; height:24px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
-  .add-task-fab:active { background:color-mix(in srgb,var(--primary-fill) 86%,var(--ink)) }
+  .add-task-fab:active { background:var(--primary-fill-pressed) }
   /* Out of the way while something is typed, so it never covers a field. While something is dragged it stays in sight
      but lets the drag pass through it. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .add-task-fab {
@@ -3363,7 +3374,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* The chosen time reads large above the dial: its hour and minutes switch the dial between them. */
 .reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-2); color:var(--muted) }
 .reminder-clock .reminder-clock-head [data-mode] { background:var(--hover); color:var(--muted) }
-.reminder-clock .reminder-clock-head [data-mode][aria-pressed="true"] { background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink) }
+.reminder-clock .reminder-clock-head [data-mode][aria-pressed="true"] { background:var(--accent-tint-strong); color:var(--ink) }
 .reminder-clock .reminder-clock-head [data-mode] { min-width:88px; min-height:72px; font-size:44px }
 .reminder-clock-colon { font-size:44px }
 .reminder-clock-head.is-typing { align-items:flex-start }
@@ -3375,7 +3386,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-clock-meridiem { display:grid; gap:var(--space-1); margin-inline-start:var(--space-2) }
 .reminder-clock .reminder-clock-meridiem button { min-width:48px; min-height:34px; border:1px solid var(--line); color:var(--muted); font-size:var(--text-sm) }
 .reminder-clock .reminder-clock-meridiem button[aria-checked="true"] {
-  border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); color:var(--ink)
+  border-color:var(--accent); background:var(--accent-tint-strong); color:var(--ink)
 }
 /* The dial is round, unlike the square calendar above it, and keeps a clock's direction in right-to-left languages. */
 .reminder-dial {
@@ -3539,7 +3550,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @media(prefers-reduced-motion:reduce) { .task-reminder-prompt { transition:none } }
 .restore-warning {
   display:grid; gap:var(--space-1); padding:var(--space-3) var(--space-3-5);
-  border-inline-start:3px solid var(--danger); background:color-mix(in srgb,var(--danger) 8%,transparent)
+  border-inline-start:3px solid var(--danger); background:var(--danger-tint)
 }
 .restore-warning>strong { color:var(--danger); font-size:var(--text-md); font-weight:700 }
 .restore-warning>p { margin:0; color:var(--muted); font-size:var(--text-md); line-height:1.5; overflow-wrap:anywhere }
@@ -3572,7 +3583,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* Ctrl-click (⌘-click) selection: the picked tasks keep an accent highlight, the picked lists an accent frame. */
 .task.task-selected {
-  --hover-highlight:color-mix(in srgb,var(--accent) 24%,var(--surface)); --hover-highlight-opacity:1
+  --hover-highlight:var(--accent-selected); --hover-highlight-opacity:1;
+  /* Details are too faint to read over the accent, so a selected task's take the title's colour. */
+  --task-detail-ink:var(--task-ink)
 }
 .board > .list.list-selected { box-shadow:inset 0 0 0 2px var(--focus) }
 /* The other selected lists wait faded while one of them is dragged. */

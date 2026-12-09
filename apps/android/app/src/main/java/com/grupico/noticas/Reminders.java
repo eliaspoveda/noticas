@@ -38,6 +38,7 @@ final class Reminders {
     static final String EXTRA_TASK = "com.grupico.noticas.TASK";
     static final String ACTION_DONE = "com.grupico.noticas.REMINDER_DONE";
     static final String ACTION_LATER = "com.grupico.noticas.REMINDER_LATER";
+    static final String ACTION_SNOOZE = "com.grupico.noticas.REMINDER_SNOOZE";
     private static final String EXTRA_DATE = "com.grupico.noticas.DATE";
     private static final String EXTRA_TIME = "com.grupico.noticas.TIME";
     private static final String ACTIONS = "actions";
@@ -52,6 +53,9 @@ final class Reminders {
     private static final String CHANNEL = "reminders";
     private static final String PREFS = "noticas-reminders";
     private static final String ITEMS = "items";
+    // Snoozed notifications, by task: the reminder each one showed and when it comes back.
+    private static final String SNOOZED = "snoozed";
+    private static final long SNOOZE_MILLIS = 15 * 60_000;
     private static final String SCHEDULED = "scheduled";
     // Android limits how many alarms an app can hold, so only the soonest are scheduled.
     private static final int MAX_SCHEDULED = 100;
@@ -83,8 +87,54 @@ final class Reminders {
         // A press the board hasn't applied yet still counts, so this list doesn't bring back what it did.
         JSONArray actions = actions(context);
         for (int i = 0; i < actions.length(); i++) applyAction(items, actions.optJSONObject(i));
-        prefs(context).edit().putString(ITEMS, items.toString()).apply();
+        SharedPreferences prefs = prefs(context);
+        prefs.edit().putString(ITEMS, items.toString()).putString(SNOOZED, currentSnoozes(items, snoozed(prefs)).toString()).apply();
         schedule(context);
+    }
+
+    // Snooze brings the notification back in a few minutes and leaves the task as it is, so it stays on this device
+    // and needs nothing from the board. It lasts only while the reminder is the one the notification showed.
+    static void snooze(Context context, String id, String date, String time) {
+        context.getSystemService(NotificationManager.class).cancel(id, 1);
+        SharedPreferences prefs = prefs(context);
+        JSONObject snoozed = snoozed(prefs);
+        try {
+            snoozed.put(id, new JSONObject().put("date", date).put("time", time)
+                    .put("until", System.currentTimeMillis() + SNOOZE_MILLIS));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+        prefs.edit().putString(SNOOZED, currentSnoozes(items(prefs), snoozed).toString()).apply();
+        schedule(context);
+    }
+
+    // The snoozes whose reminder is still the one their notification showed.
+    private static JSONObject currentSnoozes(JSONArray items, JSONObject snoozed) {
+        JSONObject kept = new JSONObject();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            JSONObject snooze = item == null ? null : snoozed.optJSONObject(item.optString("id"));
+            if (snooze == null || !snooze.optString("date").equals(item.optString("date"))
+                    || !snooze.optString("time").equals(item.optString("time"))) continue;
+            try {
+                kept.put(item.optString("id"), snooze);
+            } catch (JSONException invalid) {
+                throw new IllegalStateException(invalid);
+            }
+        }
+        return kept;
+    }
+
+    // When a reminder is next due: its own time, or the end of its snooze.
+    private static Long due(JSONObject item, JSONObject snoozed) {
+        Long at = moment(item);
+        if (at == null) return null;
+        JSONObject snooze = snoozed.optJSONObject(item.optString("id"));
+        if (snooze != null && snooze.optString("date").equals(item.optString("date"))
+                && snooze.optString("time").equals(item.optString("time"))) {
+            return Math.max(at, snooze.optLong("until"));
+        }
+        return at;
     }
 
     // Done or Later on a reminder's notification. Noticas may be closed, so the press waits for the board, which
@@ -194,8 +244,10 @@ final class Reminders {
         long now = System.currentTimeMillis();
         List<long[]> upcoming = new ArrayList<>();
         JSONArray items = items(prefs);
+        JSONObject snoozed = snoozed(prefs);
         for (int i = 0; i < items.length(); i++) {
-            Long at = moment(items.optJSONObject(i));
+            JSONObject item = items.optJSONObject(i);
+            Long at = item == null ? null : due(item, snoozed);
             if (at != null && at > now) upcoming.add(new long[]{at, i});
         }
         upcoming.sort((a, b) -> Long.compare(a[0], b[0]));
@@ -215,8 +267,9 @@ final class Reminders {
     static void show(Context context, String id) {
         JSONObject item = find(context, id);
         Long at = item == null ? null : moment(item);
-        // The task may have been completed, deleted or moved to another time since the alarm was set.
-        if (at == null || at > System.currentTimeMillis() + 60_000) return;
+        // The task may have been completed, deleted or moved to another time since the alarm was set, or snoozed.
+        Long due = item == null ? null : due(item, snoozed(prefs(context)));
+        if (at == null || due > System.currentTimeMillis() + 60_000) return;
         if (Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -249,6 +302,7 @@ final class Reminders {
         String date = item.optString("date");
         String time = item.optString("time");
         notification.addAction(new Notification.Action.Builder(null, "Done", action(context, ACTION_DONE, id, date, time)).build());
+        notification.addAction(new Notification.Action.Builder(null, "Snooze", action(context, ACTION_SNOOZE, id, date, time)).build());
         notification.addAction(new Notification.Action.Builder(null, laterToday(LocalDateTime.now()) ? "Later today" : "Tomorrow",
                 action(context, ACTION_LATER, id, date, time)).build());
         notifications.notify(id, 1, notification.build());
@@ -309,6 +363,14 @@ final class Reminders {
             return new JSONArray(prefs.getString(ITEMS, "[]"));
         } catch (JSONException invalid) {
             return new JSONArray();
+        }
+    }
+
+    private static JSONObject snoozed(SharedPreferences prefs) {
+        try {
+            return new JSONObject(prefs.getString(SNOOZED, "{}"));
+        } catch (JSONException invalid) {
+            return new JSONObject();
         }
     }
 

@@ -8,6 +8,7 @@ import { moveCardPage, onScreen } from './card-page-motion.js';
 import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
+import { attachSheetSwipe } from './sheet-swipe.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
   button, compactDialogHTML, iconButton, listChoicesHTML, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
@@ -487,6 +488,8 @@ export function showTaskScreen({
     else if (picker.open) picker.close();
     else close();
   };
+  // A new task's or note's sheet can be swiped down to close it, as Back would.
+  if (isDraft) attachSheetSwipe(dialog, surface, { signal, dismiss: back });
 
   // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
   // disabled until one is typed.

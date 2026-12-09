@@ -418,6 +418,26 @@ function workspaceCountProblem(workspace) {
 export function workspaceFill(board) {
   return encoder.encode(serializeBackup(splitBoard(board).workspace)).byteLength / MAX_WORKSPACE_BYTES;
 }
+/**
+ * What takes the workspace's space, each as a share of its size limit as workspaceFill gives it: completed tasks,
+ * Recently deleted, and the rest (open tasks and notes, and the lists and categories that hold them). The three add up
+ * to `used`. Shared lists are saved apart, so their items count toward none of them.
+ */
+export function workspaceSpace(board) {
+  const { workspace } = splitBoard(board);
+  const bytes = text => encoder.encode(text).byteLength;
+  const total = bytes(serializeBackup(workspace));
+  const deleted = total - bytes(serializeBackup({ ...workspace, trash: [] }));
+  let completed = 0;
+  for (const category of workspace.categories) {
+    for (const list of category.lists) {
+      // Each with the comma that parts it from the next.
+      for (const task of list.tasks) if (task.done) completed += bytes(JSON.stringify(task)) + 1;
+    }
+  }
+  const share = value => value / MAX_WORKSPACE_BYTES;
+  return { used: share(total), completed: share(completed), deleted: share(deleted), open: share(total - completed - deleted) };
+}
 // From here Settings marks the space used, and the person is told once that Noticas is nearly full.
 export const WORKSPACE_NEARLY_FULL = 0.9;
 export const workspaceCountError = workspace => workspaceCountProblem(workspace)?.message ?? '';

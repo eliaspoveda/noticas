@@ -14,15 +14,15 @@ function checkStarterWorkspace(workspace) {
     ['Work', 'briefcase', [['To do', 'tasks']]],
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
-  // Personal's first list teaches the board by being done; one task shows a subtask under it. The rest start empty.
+  // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
+  // ticks them in a run and clears the list. The rest start empty.
   const [lessons, ...others] = workspace.categories.flatMap(c => c.lists);
   const { parents } = groupTasks(lessons.tasks);
   assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
-    ['Tick the box to complete a task', false, false],
-    ['Drag a task to reorder it, or onto another list or category', false, false],
-    ['Open a task to add details, a reminder or subtasks', false, false],
-    ['Like this one', true, false],
-    ['Delete these when you’re done, from a task’s ⋮ menu', false, false],
+    ['Tick this box once you’ve tried these', false, false],
+    ['Drag a task to reorder it, or onto another list or category', true, false],
+    ['Open a task to add details, a reminder or subtasks', true, false],
+    ['Delete these when you’re done, from a task’s ⋮ menu', true, false],
   ]);
   for (const list of others) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));

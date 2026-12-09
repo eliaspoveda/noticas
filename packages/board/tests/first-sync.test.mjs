@@ -25,7 +25,7 @@ test('an account’s starter workspace has the same IDs on every device, and oth
   const other = initialState('c0ffee00-1111-4222-8333-444455556667');
   assert.equal(new Set([...ids(first), ...ids(other)]).size, 12);
   // Its starter tasks too, so one device's ticking or deleting one is the same task on the others.
-  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 10);
+  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 8);
   // A workspace kept on one device only has new IDs each time.
   assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 12);
   // The IDs are part of what devices on different versions agree on, so they are pinned here.
@@ -92,8 +92,8 @@ test('two devices that each start before the cloud has a workspace end with one,
   await until(first, () => first.hasWorkspace, 'the first device has its starter workspace');
   const [todo, shopping] = first.workspace.categories[0].lists;
   assert.ok(first.saveWorkspace(add(first.workspace, todo.id, 'From the first device')));
-  // It also deletes the first starter task, which the second device still has.
-  const [lesson] = todo.tasks;
+  // It also deletes the last starter task, which the second device still has.
+  const lesson = todo.tasks.at(-1);
   assert.ok(first.saveWorkspace(transition(first.workspace, { type: 'task.delete', listId: todo.id, taskId: lesson.id })));
   assert.equal(cloud.row, null);
 
@@ -111,7 +111,7 @@ test('two devices that each start before the cloud has a workspace end with one,
   assert.deepEqual(titles(first.workspace), ['From the first device', 'From the second device']);
   assert.deepEqual(first.workspace.categories.map(category => category.name), ['Personal', 'Work']);
   // The starter tasks are there once each, less the one the first device deleted.
-  assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).slice(1).map(task => task.id));
+  assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).slice(0, -1).map(task => task.id));
   assert.deepEqual(first.recoveries(), []);
   await synced(second);
   assert.deepEqual(titles(second.workspace), ['From the first device', 'From the second device']);

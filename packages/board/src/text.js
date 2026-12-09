@@ -468,7 +468,7 @@ export const copy = {
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
   imageStorage: 'Images', imageUsageUnknown: 'Shows when online', storage: 'Storage', storageTasks: 'Tasks and notes',
   storageParts: { completed: 'Completed', open: 'Open', deleted: 'Recently deleted' },
-  storageTasksDetail: 'When full, the oldest in Recently deleted go first.',
+  storageTasksDetail: 'When Noticas is full, it makes room by permanently deleting the oldest items in Recently deleted first.',
   storageImagesDetail: 'Removed images free space once they leave Recently deleted.',
 };
 // Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.

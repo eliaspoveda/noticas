@@ -76,7 +76,7 @@ export function storageHTML({ space, imageUsage = undefined, completed = 0 }) {
         <span>${t.storageParts[part]}</span>
         <span class="settings-value">${e(space[part] > 0 ? p.spaceUsage(space[part]) : '0%')}</span>
       </li>`).join('')}</ul>
-      ${completed ? button('storage.deleteCompleted', t.deleteCompleted, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
+      ${completed ? button('storage.deleteCompleted', t.deleteCompleted, null, 'secondary-button danger-text storage-delete-completed', 'aria-haspopup="dialog"') : ''}
       <p class="dialog-description">${t.storageTasksDetail}</p>
     </section>
     ${imageUsage === undefined ? '' : `<section class="storage-section image-usage">

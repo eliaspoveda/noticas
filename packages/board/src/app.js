@@ -4849,7 +4849,7 @@ function askForNotifications() {
     if (permission === 'granted') reminderPush?.receiveReminders();
     if (permission !== 'denied') return;
     const message = 'Allow notifications for Noticas to get reminders.';
-    toasts.show({ message });
+    toasts.show({ message, wrap: true });
     announce(message);
   });
 }
@@ -6416,7 +6416,7 @@ android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   const receiveShare = () => receiveWebShare(showSharedTask, () => {
     const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
-    toasts.show({ message });
+    toasts.show({ message, wrap: true });
     announce(message);
   });
   window.addEventListener('hashchange', receiveShare);

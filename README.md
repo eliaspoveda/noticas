@@ -44,14 +44,25 @@ Requires Node.js 22+, JDK 17 and Android SDK Platform 36. From `apps/android`, r
 
 APKs land in `app/build/outputs/apk/`; install with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug key and are for development only.
 
-Release builds (`./gradlew :app:assemblePersonalRelease`, or `bundlePersonalRelease` for Google Play) are signed with the Noticas release key, the same for Play and APK downloads. Android only installs updates signed with the original key, so keep the keystore and its password backed up in two places. The key never goes in this repository; set it in `~/.gradle/gradle.properties`:
+Release builds come in two kinds, each signed with its own key:
+
+- **APKs for the download page**: `./gradlew :app:assemblePersonalRelease`, signed with the Noticas release key.
+- **Bundles for Google Play**: `./gradlew :app:bundlePersonalPlay`, signed with the upload key. Play checks that signature, removes it and signs what it serves with the release key.
+
+Android only installs an update signed with the same key as the installed app. Because Play signs with the release key too, a copy installed from Play and one from the download page update each other. **This only works if Play has the release key.** When Play App Signing is set up for the app, Play Console offers to generate a new app signing key. Don't accept that. Choose to upload your own key instead: export `noticas-release.jks` with Google's PEPK tool as Play Console explains, and register the upload key's certificate there too. Once Play has an app signing key, it can't be swapped for another one, so get this right the first time.
+
+Google can replace a lost or leaked upload key, but no one can replace the release key. Keep the release keystore and its password backed up in two places, and use it only on the machine that builds download-page APKs. Make the upload key once with `keytool -genkeypair -v -keystore noticas-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`.
+
+Neither key goes in this repository. Set them in `~/.gradle/gradle.properties`:
 
 ```properties
 noticasReleaseStoreFile=/path/to/noticas-release.jks
 noticasReleaseStorePassword=…
+noticasUploadStoreFile=/path/to/noticas-upload.jks
+noticasUploadStorePassword=…
 ```
 
-The alias defaults to `noticas`; set `noticasReleaseKeyAlias` and `noticasReleaseKeyPassword` if yours differ. Without these properties, release builds are unsigned.
+The aliases default to `noticas` and `upload`. If yours differ, set `noticasReleaseKeyAlias` or `noticasUploadKeyAlias`. Key passwords default to the keystore's; set `noticasReleaseKeyPassword` or `noticasUploadKeyPassword` if they differ. A build whose key isn't set comes out unsigned. `./gradlew :app:signingReport` shows which key signs each variant.
 
 The site's download page ([/download](https://noticas.grupico.com/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
 

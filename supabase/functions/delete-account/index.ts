@@ -29,9 +29,9 @@ Deno.serve(async request => {
   if (authError || !user || user.is_anonymous) {
     return Response.json({ error: 'Sign in required' }, { status: 401, headers });
   }
-  // What the account's sessions could have made by themselves: a new password, a sign-in token. See recent-sign-in.ts.
+  // When the password last changed: a sign-in with one that just changed is no proof yet. See recent-sign-in.ts.
   const { data: row, error: proofsError } = await admin.from('noticas_account_proofs')
-    .select('password_changed_at, sign_in_token_at').eq('user_id', user.id).maybeSingle();
+    .select('password_changed_at').eq('user_id', user.id).maybeSingle();
   const proofs = proofsError ? null : accountProofs(row);
   if (!proofs) {
     console.error('Account proofs failed', proofsError?.code);

@@ -4125,4 +4125,3 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-invite input { width:100% }
 .share-error { margin:var(--space-2) 0 0 }
 .share-delete { margin-inline-end:auto }
-.compact-dialog-body>.dialog-actions { margin-top:var(--space-5) }

@@ -2139,7 +2139,7 @@ function showMenu(kind, id, trigger, point) {
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
   const label = choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
-    : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'task-move' ? (!batch && taskMenuCard(trigger)?.matches('.note') ? t.moveNoteTo : t.moveTaskTo) : 'List options';
+    : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'task-move' ? t.moveToList : 'List options';
   el.setAttribute('aria-label', label);
   const divider = '<div class="menu-divider" role="separator"></div>';
   if (choosingCategory) {
@@ -2194,12 +2194,8 @@ function showMenu(kind, id, trigger, point) {
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
       : taskMoveGroups(card.dataset.listId, { anyKind: true });
-    // A task list offered to a note says it becomes a task there.
-    const fromNotes = !batch && isNotesList(current()?.lists.find(list => list.id === card?.dataset.listId));
-    const hint = list => (fromNotes && !isNotesList(list) ? t.asTask : '');
     const choice = (category, list) => button('task.move-to', list.name, null, '',
-      `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`)
-      .replace(/<\/button>$/, hint(list) ? `<span class="task-list-kind">${e(hint(list))}</span></button>` : '</button>');
+      `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
     el.classList.add('task-move-menu');
     // Each category reads as a heading, with its icon, and its lists sit indented under its name.
     el.innerHTML = groups.map(({ category, lists }, index) => (groups.length > 1

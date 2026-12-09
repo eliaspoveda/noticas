@@ -3,7 +3,8 @@
 import { copy as t, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { iconButton, listChoicesHTML, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { TITLE_LIMIT, isNotesList } from './core.js';
 import { dismissOnBackdrop } from './dialogs.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
@@ -50,10 +51,7 @@ export function showNoteScreen({
       </div>
       ${workspaceLimitHTML}
     </div>
-    ${movable ? `<dialog id="note-list-picker" class="list-picker" aria-labelledby="note-list-picker-title">
-      <h2 id="note-list-picker-title">${t.moveNoteTo}</h2>
-      <div class="task-list-choices"></div>
-    </dialog>` : ''}`;
+    ${movable ? listPickerHTML('note-list-picker', t.moveToList) : ''}`;
   dialog.setAttribute('aria-label', isNew ? t.addNote : note.title || t.noteText);
   const title = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="title"]'));
   const details = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('[name="details"]'));
@@ -130,36 +128,26 @@ export function showNoteScreen({
   const picker = /** @type {HTMLDialogElement | null} */ (dialog.querySelector('#note-list-picker'));
   const pickList = /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-pick-list]'));
   if (picker && pickList && listGroups && move) {
-    const choices = /** @type {HTMLElement} */ (picker.querySelector('.task-list-choices'));
-    let currentId = listId;
-    pickList.addEventListener('click', () => {
-      // A task list says the note becomes a task there.
-      choices.innerHTML = listChoicesHTML(listGroups(), currentId, item => (isNotesList(item) ? '' : t.asTask));
-      pickList.setAttribute('aria-expanded', 'true');
-      picker.showModal();
-    }, { signal });
-    picker.addEventListener('close', () => pickList.setAttribute('aria-expanded', 'false'), { signal });
-    dismissOnBackdrop(picker, () => picker.close(), () => true);
-    choices.addEventListener('click', event => {
-      const id = /** @type {HTMLElement} */ (event.target).closest('[data-action="task.choose-list"]')?.getAttribute('data-id');
-      const destination = listGroups().flatMap(group => group.lists).find(item => item.id === id);
-      if (!destination) return;
-      // An emptied note has nothing to take along: closing the page decides whether it goes.
-      if (destination.id === currentId || empty(fields())) {
+    let currentId = listId ?? '';
+    attachListPicker({
+      picker, trigger: pickList, groups: listGroups, currentId: () => currentId, dismissOnBackdrop, signal,
+      choose(destination) {
+        // An emptied note has nothing to take along: closing the page decides whether it goes.
+        if (empty(fields())) return true;
+        if (!flush() || !move(destination)) return false;
+        edited = true;
         picker.close();
-        return;
-      }
-      if (!flush() || !move(destination)) return;
-      edited = true;
-      picker.close();
-      if (!isNotesList(destination)) {
-        close();
-        return;
-      }
-      currentId = destination.id;
-      const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
-      /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);
-    }, { signal });
+        // In a task list it is a task, which this page can't show.
+        if (!isNotesList(destination)) {
+          close();
+          return true;
+        }
+        currentId = destination.id;
+        const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
+        /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);
+        return true;
+      },
+    });
   }
   dialog.addEventListener('cancel', event => {
     event.preventDefault();

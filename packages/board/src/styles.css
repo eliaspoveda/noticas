@@ -1341,6 +1341,14 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
+/* A new task's highlight reaches up to its card's top edge, as the first task's does. The draft clips its task while
+   it opens and closes, so it clips only below and lets that reach show above. */
+.list:not([data-kind="notes"]) .task-list>.task-draft:first-child {
+  overflow:visible; clip-path:inset(calc(-1 * var(--space-2)) -1px 0)
+}
+.list:not([data-kind="notes"]) .task-list>.task-draft:first-child>.task>.task-highlight::before {
+  content:''; position:absolute; inset-inline:0; bottom:100%; height:calc(var(--space-2) + 1px); background:inherit; pointer-events:none
+}
 /* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
    place as the draft grows above it, scrolling the draft's fields back out of view. */
 .list-body:has(.task-draft) { overflow-anchor:none }

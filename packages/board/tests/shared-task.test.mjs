@@ -26,3 +26,14 @@ test('shared links go on the details line and their text becomes the title', () 
     title: 'example.org/a', details: 'https://example.org/a\nhttps://example.org/b',
   });
 });
+
+test('a shared post on X leaves the title for the person to write, with its link on the details line', () => {
+  const link = 'https://x.com/NASA/status/1234567890123456789?s=20';
+  assert.deepEqual(sharedTask(link), { title: '', details: link });
+  assert.equal(sharedTask('https://twitter.com/jack/status/20').title, '');
+  assert.equal(sharedTask('https://mobile.twitter.com/jack/status/20/photo/1').title, '');
+  assert.equal(sharedTask('https://x.com/i/web/status/20').title, '');
+  assert.equal(sharedTask('https://x.com/i/status/20').title, '');
+  assert.equal(sharedTask('https://x.com/NASA').title, 'x.com/NASA');
+  assert.equal(sharedTask('Look at this https://x.com/NASA/status/20').title, 'Look at this');
+});

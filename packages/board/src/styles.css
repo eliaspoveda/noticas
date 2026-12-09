@@ -1914,6 +1914,39 @@ body.category-manager-open #desktop-category-manage,
 .task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px
 }
+/* The task being edited is also outlined in the accent, so it stands apart from a row the pointer is on. A panel is
+   outlined as one: each piece draws the sides, its first row the top and its last piece the bottom. Where a highlight
+   reaches to its card's edge, the reach draws that edge instead. */
+.task:is(.task-editing,.task-edit-panel)>.task-highlight,
+.task:is(.task-editing,.task-edit-panel)>.task-highlight::before,
+.task:is(.task-editing,.task-edit-panel)>.task-highlight::after,
+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
+  --edit-stroke:2px; --edit-stroke-top:0 0 transparent; --edit-stroke-bottom:0 0 transparent;
+  box-shadow:inset var(--edit-stroke) 0 var(--accent),inset calc(-1 * var(--edit-stroke)) 0 var(--accent),
+    var(--edit-stroke-top),var(--edit-stroke-bottom)
+}
+.task:is(.task-editing,.task-edit-panel):not(.task-edit-panel+.task-edit-panel)>.task-highlight,
+.list:not([data-kind="notes"])
+  :is(.task-list>.task:nth-child(1 of :not([hidden])),.task-list>.task-draft:first-child>.task):is(.task-editing,.task-edit-panel)
+  >.task-highlight::before {
+  --edit-stroke-top:inset 0 var(--edit-stroke) var(--accent)
+}
+.list:not([data-kind="notes"])
+  :is(.task-list>.task:nth-child(1 of :not([hidden])),.task-list>.task-draft:first-child>.task):is(.task-editing,.task-edit-panel)
+  >.task-highlight {
+  --edit-stroke-top:0 0 transparent
+}
+.task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart))
+  )>.task-highlight,
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden])):is(.task-editing,.task-edit-panel)
+  >.task-highlight::after,
+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
+  --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
+}
+.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden])):is(.task-editing,.task-edit-panel)
+  >.task-highlight {
+  --edit-stroke-bottom:0 0 transparent
+}
 .task-subtask-prompt>.task-check { pointer-events:none }
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
   .task-screen-subtask-draft:not(.has-value),.task-screen-subtask-prompt:not(.has-value))>.task-check>span {

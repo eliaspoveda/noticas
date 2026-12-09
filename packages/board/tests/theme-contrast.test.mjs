@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { colorThemes } from '../src/theme.js';
+import { contrast, over, themeColors } from './theme-colors.mjs';
+
+// The contrast styles.css promises for every theme, measured from the theme's own colours. Text needs 4.5:1 and
+// edges, icons and the focus ring 3:1 (WCAG 2.2 AA). A new theme that falls short on a line here needs a readable
+// version of that colour, as the comment above the themes in styles.css describes.
+const text = 4.5;
+const edge = 3;
+
+function shortfalls(palette, mode) {
+  const { color, literal } = themeColors(palette);
+  const panel = color('panel');
+  const list = color('surface');
+  const surfaces = {
+    'the page': color('paper'),
+    panels: panel,
+    lists: list,
+    'highlighted rows': over(color('hover-highlight'), list),
+    'hovered controls': color('hover'),
+    'selected items': color('selected'),
+  };
+  const found = [];
+  const check = (name, foreground, where, least) => {
+    for (const place of where) {
+      const ratio = contrast(foreground, surfaces[place] ?? place.colour);
+      if (ratio < least) found.push(`${name} on ${place.name ?? place}: ${ratio.toFixed(2)}:1, needs ${least}:1`);
+    }
+  };
+  const fill = role => ({ name: `the ${role} fill`, colour: color(role) });
+
+  check('Text', color('ink'), Object.keys(surfaces), text);
+  check('Task titles', color('task-ink'), ['lists', 'highlighted rows', 'panels'], text);
+  check('Secondary text', color('muted'), ['panels', 'lists', 'highlighted rows', 'hovered controls'], text);
+  check('Subtle text', color('subtle'), ['panels', 'lists'], text);
+  check('Empty task fields', color('task-placeholder'), ['panels', 'lists'], text);
+  check('Task details', color('task-detail-ink'), ['panels', 'lists', 'highlighted rows'], text);
+  for (const [name, role] of [['Accent text', 'accent-text'], ['Red text', 'red-text'], ['Green text', 'green-text']]) {
+    check(name, color(role), ['panels', 'lists', 'highlighted rows'], text);
+  }
+  check('Field borders', color('field-line'), ['the page', 'lists'], edge);
+  check('Quiet icons', color('quiet-icon'), ['the page', 'lists'], edge);
+  check('The focus ring', color('focus'), ['panels', 'lists', 'highlighted rows'], edge);
+
+  check('Text on the main button', color('primary-ink'), [fill('primary-fill')], text);
+  check('Text on a delete button', color('danger-ink'), [fill('danger')], text);
+  check('Text on a success mark', color('success-ink'), [fill('success')], text);
+  check('Text on a warning', color('warning-ink'), [fill('warning')], text);
+  check('Text on a success notice', color('ink'), [fill('success-fill')], text);
+  check('Text on a toast', color('toast-ink'), [fill('toast')], text);
+  // The search match's text is the same dark brown in every theme.
+  check('A search match', literal('#211600'), [fill('search-match-fill')], text);
+
+  // Secondary and subtle text step down from the main text, never past it.
+  const onPanel = role => contrast(color(role), panel);
+  if (!(onPanel('ink') >= onPanel('muted') && onPanel('muted') >= onPanel('subtle'))) {
+    found.push('Secondary and subtle text should each be no stronger than the text above them');
+  }
+  const darkText = contrast(literal('#000'), panel) > contrast(literal('#fff'), panel);
+  if (darkText !== (mode === 'light')) found.push(`Its background is not ${mode}, but it is listed as a ${mode} theme`);
+  return found;
+}
+
+for (const [mode, palettes] of Object.entries(colorThemes)) {
+  for (const palette of palettes) {
+    test(`${palette} keeps text, edges and the focus ring readable`, () => {
+      assert.deepEqual(shortfalls(palette, mode), []);
+    });
+  }
+}
+
+test('contrast and colour mixes are measured as WCAG and browsers define them', () => {
+  const { literal } = themeColors(colorThemes.light[0]);
+  assert.equal(contrast(literal('#000'), literal('#fff')).toFixed(2), '21.00');
+  assert.equal(contrast(literal('#777'), literal('#fff')).toFixed(2), '4.48');
+  assert.deepEqual(literal('color-mix(in srgb,#fff 25%,#000)'), [.25, .25, .25, 1]);
+  assert.deepEqual(over(literal('color-mix(in srgb,#fff 10%,transparent)'), literal('#000')).map(part => Number(part.toFixed(4))), [.1, .1, .1, 1]);
+});

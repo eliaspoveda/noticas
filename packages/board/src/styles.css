@@ -1181,7 +1181,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
    line up with the list titles beside it. */
 .board-add-list {
   display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
-  min-width:200px; height:60px; padding:0 var(--list-inset); border-radius:0;
+  height:60px; padding:0 var(--list-inset); border-radius:0;
   color:var(--quiet-icon); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
 .board-add-list svg { width:20px; height:20px; flex:none }

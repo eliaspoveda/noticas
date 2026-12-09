@@ -4485,8 +4485,8 @@ function imageDropPlace(event) {
       if (event.clientY < top + edge && !card.dataset.parentTask) return { list, gap: true, before: card };
       if (event.clientY > bottom - edge && !cards[index + 1]?.dataset.parentTask) return { list, gap: true, before: slot(index + 1) };
     }
-    const parent = card.dataset.parentTask ? app.querySelector(`[data-task="${CSS.escape(card.dataset.parentTask)}"]`) : card;
-    return parent ? { card: /** @type {HTMLElement} */ (parent) } : null;
+    // A subtask takes the pictures itself, so one can be moved from a task down to its subtasks.
+    return { card };
   }
   if (!canAdd) return null;
   if (!ordered) return { list, gap: false, before: null };

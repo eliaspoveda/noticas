@@ -237,12 +237,19 @@ const sounds = {
   addOpen(ac) {
     tone(ac, { type: 'triangle', from: 660, to: 880, length: 0.05, gain: 0.28 });
   },
-  // A task or note added: a quick round bubble pop, flicking up in its first 25ms, with a soft edge of air.
+  // A task added: a quick round bubble pop, flicking up in its first 25ms, with a soft edge of air.
   // Short and light, as tasks are often added several in a row.
   add(ac) {
     tone(ac, { from: 520, to: 1100, glide: 0.025, length: 0.075, gain: 0.5, attack: 0.002 });
     tone(ac, { from: 1040, to: 2200, glide: 0.025, length: 0.035, gain: 0.08, attack: 0.002 });
     whoosh(ac, { from: 3000, to: 2400, length: 0.015, gain: 0.12, q: 1.4, attack: 0.001 });
+  },
+  // A note added: the task's pop a fifth lower, slower to flick up and longer to fade, as a note is a bigger card
+  // than a task's row. Clearly the same sound, only rounder.
+  addNote(ac) {
+    tone(ac, { from: 350, to: 740, glide: 0.035, length: 0.11, gain: 0.52, attack: 0.002 });
+    tone(ac, { from: 700, to: 1480, glide: 0.035, length: 0.05, gain: 0.07, attack: 0.002 });
+    whoosh(ac, { from: 2000, to: 1600, length: 0.018, gain: 0.1, q: 1.4, attack: 0.001 });
   },
   // A deleted task: a falling whoosh as the row is swiped away. Like the row's ease-out slide it is loudest
   // at the start, then fades with the row over the same 220ms (taskDeleteFade in board-motion.js).

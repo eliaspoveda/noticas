@@ -2419,8 +2419,8 @@ function closeDialog(force = false) {
   listReorderDrag?.cancel();
   listReorderDrag = null;
   cancelDialogMotion();
-  // The blade closing at once, as when a click on the sidebar goes through it, sounds as its slide away does.
-  if (isSettingsBlade() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
+  // Settings closing at once, as when a click on the sidebar goes through it, sounds as its slide away does.
+  if (isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;
@@ -2531,7 +2531,7 @@ function dismissDialog() {
   }
   cancelDialogMotion();
   dialog.classList.add('dialog-closing');
-  if (isSettingsBlade()) playSound('bladeClose');
+  if (isSettingsPanel()) playSound('bladeClose');
   dialog.firstElementChild.inert = true;
   // The panel slides away as a whole, or beside the desktop sidebar its contents slide out of it.
   const animations = [...dialog.getAnimations(), ...content.getAnimations()];
@@ -3140,8 +3140,9 @@ function deleteCompletedTasks(listId) {
   };
 }
 // Settings as the desktop blade beside the sidebar, rather than the phone's full-screen panel.
-function isSettingsBlade() {
-  return dialog.classList.contains('account-panel-dialog') && dialog.classList.contains('beside');
+// Settings slides in, as a blade beside the desktop sidebar or a panel from the screen's edge, and sounds as it does.
+function isSettingsPanel() {
+  return dialog.classList.contains('account-panel-dialog');
 }
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
@@ -3162,7 +3163,7 @@ function settings(returnAction) {
     haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
     accountLast: Boolean(sidebarOf(settingsTrigger())),
   }), returnAction ? 'back' : undefined);
-  if (opening && isSettingsBlade()) playSound('bladeOpen');
+  if (opening && isSettingsPanel()) playSound('bladeOpen');
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
@@ -4050,9 +4051,13 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     }
     activeInlineEdit = null;
     events.abort();
-    tools.remove();
-    if (categoryId !== state.selectedId) return;
+    if (categoryId !== state.selectedId) {
+      tools.remove();
+      return;
+    }
+    // Measured with the tools still under the fields, so the space they leave closes up instead of going at once.
     const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
+    tools.remove();
     // A new note left empty folds away, and the notes below move back up.
     if (draft && empty) {
       card.classList.remove('task-editing');

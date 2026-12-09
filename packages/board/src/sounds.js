@@ -318,7 +318,7 @@ const sounds = {
   // The Settings blade sliding out from under the desktop sidebar: a smooth brush of air, loudest as it starts, since
   // its 320ms ease-out (account-panel-from-sidebar in styles.css) covers most of the way in the first 120ms. Rounder
   // and lower than the sidebar's papery shuffle, so the two never sound alike, and no musical note, so it never clashes
-  // with the rings.
+  // with the rings. A phone's Settings, sliding in from the screen's edge over about the same time, sounds the same.
   bladeOpen(ac) {
     whoosh(ac, { from: 600, to: 1900, length: 0.2, gain: 0.26, q: 0.9, attack: 0.025 });
   },

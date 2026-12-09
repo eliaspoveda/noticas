@@ -644,16 +644,19 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+// A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
+// the next time it is saved.
+export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 // A note needs a title, some text or an image.
 const noteValue = ({ title = '', details = '' }, hasImage = false) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
 const withImages = images => images.length ? { images } : {};
 const taskValue = ({ title, details = '' }) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if (!title || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Add a title (up to 1,024 characters) and details (up to 10,000 characters).');
   return { title, details };

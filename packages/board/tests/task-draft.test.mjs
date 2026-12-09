@@ -121,9 +121,10 @@ async function fixture() {
             }
             assert.equal(position, 'afterend');
             assert.match(markup, /\btask-subtask-inputs\b/);
+            const done = Object.assign(node(), { children: [] });
             card.nextElementSibling = {
               classList: { toggle() {} },
-              querySelector: () => subtasks,
+              querySelector: selector => selector === '.task-done-subtasks' ? done : subtasks,
               remove: () => { card.nextElementSibling = null; },
             };
           };
@@ -458,6 +459,8 @@ test('editing a title reveals an empty details and saves both fields together', 
     assert.equal(card.details.inert, true);
     const title = f.editTitle(card);
     assert.equal(card.details.inert, false);
+    // A task with no completed subtasks lists none in its edit.
+    assert.equal(card.nextElementSibling.querySelector('.task-done-subtasks').hidden, true);
     const details = card.details.querySelector('textarea');
     assert.equal(details.placeholder, 'Add description');
     title.value = 'New title';

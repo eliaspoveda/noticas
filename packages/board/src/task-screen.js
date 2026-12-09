@@ -335,6 +335,13 @@ export function showTaskScreen({
       }
       saved.done = check.checked;
       check.setAttribute('aria-label', taskToggleLabel(saved));
+      // The tick sounds and draws itself as it does on the board.
+      if (isDraft) return;
+      dragFeedback?.pulse(saved.done ? 'confirm' : 'tick', saved.done ? 'complete' : 'reopen');
+      if (dragFeedback?.reducedMotion()) return;
+      row.classList.remove('task-completing', 'task-reopening');
+      void row.offsetWidth;
+      row.classList.add(saved.done ? 'task-completing' : 'task-reopening');
     }, { signal });
     subtasks.append(row);
     updateHandle();

@@ -3212,9 +3212,24 @@ function showImageUsage() {
 // The completed tasks in the person's own lists: what Storage counts as theirs and offers to delete.
 const ownCompletedCount = () => state.categories.reduce((sum, category) => sum + category.lists
   .reduce((count, list) => count + (isSharedList(list) ? 0 : list.tasks.filter(task => task.done).length), 0), 0);
+// What in Recently deleted this person can delete for good: a shared list's deletions only for its owner.
+function purgeableTrash() {
+  const owned = ownedSharedLists();
+  return state.trash.filter(item => !item.shared || owned.includes(item.shared));
+}
 const storagePageHTML = () => storageHTML({
-  space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined, completed: ownCompletedCount(),
+  space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined,
+  completed: ownCompletedCount(), purgeable: purgeableTrash().length,
 });
+// Redraws Storage in place after it deleted something, and says what went.
+function redrawStorage(page, message) {
+  const next = document.createElement('div');
+  next.innerHTML = storagePageHTML();
+  page.replaceWith(next.querySelector('.storage-page'));
+  if (images.synced) showImageUsage();
+  dialog.querySelector('#dialog-title').focus({ preventScroll: true });
+  announce(message);
+}
 function showStorage() {
   openSettingsSurface(storagePageHTML(), 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.storage');
@@ -3257,12 +3272,7 @@ function deleteAllCompleted(count) {
   images.collectSoon();
   pulse('confirm');
   playSound('delete');
-  const next = document.createElement('div');
-  next.innerHTML = storagePageHTML();
-  page.replaceWith(next.querySelector('.storage-page'));
-  if (images.synced) showImageUsage();
-  dialog.querySelector('#dialog-title').focus({ preventScroll: true });
-  announce(p.deletedCompleted(count));
+  redrawStorage(page, p.deletedCompleted(count));
 }
 function showAccountMenu(returnAction) {
   openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
@@ -3307,13 +3317,11 @@ function restoreFromTrash(id) {
 // with none the whole trash.
 function confirmPurge(id) {
   const entry = id === undefined ? null : state.trash.find(item => item.entity.id === id);
-  // A shared list's deletions go for good only for its owner.
-  const owned = ownedSharedLists();
-  const purgeable = state.trash.filter(item => !item.shared || owned.includes(item.shared));
+  const purgeable = purgeableTrash();
   if ((id !== undefined && !entry) || !purgeable.length || dialog.querySelector(':scope > .discard-confirmation')) return;
   const name = entry ? trashEntryDetails(state, entry).name : '';
   const withImages = hasImages({ categories: [], trash: entry ? [entry] : purgeable });
-  const opener = dialog.querySelector(id === undefined ? '[data-action="trash.purgeAll"]' : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
+  const opener = dialog.querySelector(id === undefined ? '[data-action="trash.purgeAll"],[data-action="storage.emptyTrash"]' : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
   const confirmation = document.createElement('dialog');
   confirmation.className = 'discard-confirmation';
   confirmation.setAttribute('role', 'alertdialog');
@@ -3338,11 +3346,12 @@ function confirmPurge(id) {
   dialog.append(confirmation);
   confirmation.showModal();
 }
-// Deletes for good and redraws Recently deleted in place. Images nothing refers to any more are cleared from the
-// server at the next sync instead of the daily check, so their space comes back soon.
+// Deletes for good and redraws Recently deleted, or Storage, in place. Images nothing refers to any more are cleared
+// from the server at the next sync instead of the daily check, so their space comes back soon.
 function purgeFromTrash(id, name, withImages) {
+  const storage = id === undefined && dialog.querySelector('.storage-page');
   const page = dialog.querySelector('.trash-page');
-  if (!page) return;
+  if (!page && !storage) return;
   const index = id === undefined ? 0 : [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
   // An Undo toast for a deletion that is gone for good goes with it.
   const banner = id === undefined ? undefined : toasts.findUndo(item => item.deletedId === id);
@@ -3351,6 +3360,7 @@ function purgeFromTrash(id, name, withImages) {
   if (withImages) { images.collectSoon(); clearSharedImagesSoon = true; }
   pulse('confirm');
   playSound('delete');
+  if (storage) { redrawStorage(storage, t.trashEmptied); return; }
   const next = document.createElement('div');
   next.innerHTML = trashHTML(state, new Set(ownedSharedLists()));
   page.replaceWith(next.querySelector('.trash-page'));
@@ -5265,6 +5275,7 @@ document.addEventListener('click', event => {
       break;
     case 'settings.storage': showStorage(); break;
     case 'storage.deleteCompleted': confirmDeleteAllCompleted(); break;
+    case 'storage.emptyTrash': confirmPurge(); break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
     case 'trash.restore': restoreFromTrash(id); break;

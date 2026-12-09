@@ -1950,17 +1950,18 @@ body.category-manager-open #desktop-category-manage,
   --edit-stroke-bottom:0 0 transparent
 }
 .task-subtask-prompt:not(.task-done-subtask)>.task-check { pointer-events:none }
-:where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
-  .task-screen-subtask-draft:not(.has-value),.task-screen-subtask-prompt:not(.has-value))>.task-check>span {
-  color:var(--task-placeholder)
-}
+/* Add subtask, on the board and on a task's page alike, is a prompt in the quiet colour of New category, its box as
+   quiet as its words, so the task and its subtasks stand out among the prompts. */
+:where(.task-subtask-prompt:not(.has-value),.task-screen-subtask-prompt:not(.has-value),.task-screen-add-subtask,
+  .task-screen-subtask-draft:not(.has-value))>.task-check>span { color:var(--quiet-icon) }
+.task-subtask-prompt .task-input-hint { color:var(--quiet-icon) }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) { .task-subtask-prompt { display:none } }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:var(--space-2); color:var(--danger); font-size:var(--text-xs); line-height:1.5 }
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
 .task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
-.task p.task-field>.task-inline-input::placeholder { color:var(--task-placeholder); opacity:1 }
+.task p.task-field>.task-inline-input::placeholder { color:var(--quiet-icon); opacity:1 }
 .task-text,#task-screen textarea,.list-head>.task-add-button { font-family:var(--font) }
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
@@ -2137,7 +2138,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    sit one step in. */
 .task-screen-details {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start;
-  column-gap:var(--task-screen-title-gap); margin-top:var(--space-2); color:var(--task-placeholder)
+  column-gap:var(--task-screen-title-gap); margin-top:var(--space-2); color:var(--quiet-icon)
 }
 .task-screen-details:has(textarea:not(:placeholder-shown)) { color:var(--ink) }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
@@ -2161,7 +2162,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   /* Less top padding keeps the details close to the title while staying a 44px tap target. */
   min-height:44px; padding-block:var(--space-2) var(--space-3); color:var(--ink); font-size:var(--text-lg); line-height:24px
 }
-#task-screen textarea:not([name="title"])::placeholder { color:var(--task-placeholder); opacity:1 }
+/* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
+   category, so the title and the subtasks stand out among them. */
+#task-screen textarea:not([name="title"])::placeholder { color:var(--quiet-icon); opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
@@ -2194,9 +2197,12 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   translate:calc(-1 * var(--space-3)) calc(-1 * var(--space-1));
   background:var(--panel); outline:2px solid var(--accent); outline-offset:-2px
 }
+/* Add subtask is a 24px line in 12px of padding above and below, as a subtask's own line is, rather than centred in
+   48px: so when it grows in under a subtask being typed, its padding grows with it and the line opens downward from
+   the top, as Add subtask does in the inline editor. */
 .task-screen-add-subtask:not([hidden]) {
-  align-items:center; width:100%; min-height:48px; padding:0;
-  border-radius:0; color:var(--task-placeholder); font-size:var(--text-lg); text-align:start
+  align-items:start; width:100%; min-height:48px; padding:var(--space-3) 0; line-height:24px;
+  border-radius:0; color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
 }
 .task-screen-add-subtask[hidden] { display:none }
 #task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
@@ -2208,6 +2214,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 :is(.task-screen-panel,.subtask-drag-ghost) .task-check > span { align-self:center; margin-top:0 }
 .task-screen-title .task-check { height:44px }
+.task-screen-add-subtask>.task-check { height:24px }
 .task-screen-panel span.task-check { pointer-events:none }
 .task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
 :is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
@@ -3289,7 +3296,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .task-screen-reminder-button {
   justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:44px; padding:0 var(--space-3) 0 0; border-radius:0;
-  color:var(--task-placeholder); font-size:var(--text-lg); text-align:start
+  color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
 .task-screen-reminder-button>svg:last-child { width:18px; height:18px }
@@ -3468,6 +3475,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   top:calc(var(--task-detail-spacing) + (var(--task-detail-line-height) - 16px) / 2)
 }
 .task-editing :is(.task-details-prompt.has-value,p.task-field.is-editing)::before { color:var(--ink) }
+/* Add description, while a task is edited in place, reads in the quiet colour of New category, so the task and its
+   subtasks lead the edit. It lights to the text colour once the description has words. */
+.task-editing .task-details-prompt:not(.has-value)::before,
+.task-details-prompt p.task-field>.task-input-hint { color:var(--quiet-icon) }
+.task-editing p.task-field.is-editing:has(>.task-inline-input:placeholder-shown)::before { color:var(--quiet-icon) }
 .task-reminder-prompt {
   grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease,visibility 0s var(--duration-medium)
@@ -4003,12 +4015,13 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .task-draft-images:empty { display:none }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
 /* A task or note being edited on the board ends with a row of its tools, as icons: Add image, and for a task Add
-   reminder, whose date shows beside the bell once one is set. A task's row sits under Add subtask, a note's under its
+   reminder, whose date shows beside the bell once one is set. Like Add description they are prompts, so they take the
+   quiet colour of New category until pointed at, and a set reminder's date reads as the description does. A task's row sits under Add subtask, a note's under its
    text and pictures. The icons line up with the text above them, their 28px press reaching a little past it. */
 .task-edit-tools { --tool-pad:5px; display:flex; align-items:center; gap:var(--space-1); min-width:0; margin-block-start:var(--space-1) }
 .task-edit-tools>.image-field-add,.task-edit-tools .task-inline-reminder {
   width:auto; min-width:28px; height:28px; min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
-  color:var(--task-placeholder); justify-content:center
+  color:var(--quiet-icon); justify-content:center
 }
 .task-edit-tools>.image-field-add { margin-inline-start:calc(-1 * var(--tool-pad)) }
 .task-edit-tools>.image-field-add[hidden] { display:none }
@@ -4063,6 +4076,9 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* A new task or note keeps Add image in the sheet's top corner, across from its list. */
 /* Centered on the list's row. */
 #task-screen.task-sheet .task-screen-panel>.image-field-add { position:absolute; inset:16px 4px auto auto }
+/* Add image is as quiet on a task's page as in the board's edit tools, lighting when pointed at. */
+#task-screen .image-field-add { color:var(--quiet-icon) }
+.mouse-hover #task-screen .image-field-add:hover { color:var(--ink) }
 #task-screen.task-sheet .task-screen-panel:has(>.image-field-add) .task-screen-list { max-width:calc(100% - 40px) }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel>.image-field-add { display:none }
 /* A subtask's page has no list in its header, so Add image keeps to the right beside the options. */

@@ -115,6 +115,15 @@ export function showNoteScreen({ dialog, categoryName, listName, note, isNew, fo
     event.preventDefault();
     close();
   }, { signal });
+  // Control+Enter, or Command+Enter, in the title or text saves and closes the note, as Back would. It listens
+  // first, before the title's own Enter.
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
+        || !(event.target instanceof HTMLTextAreaElement)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  }, { signal, capture: true });
   // Enter in the title moves on to the text.
   title.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;

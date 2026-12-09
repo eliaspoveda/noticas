@@ -1,4 +1,4 @@
-// Bullet lists in a note's text. The text stays plain: a bullet is a "• " at the start of a line, so it reads the same
+// Bullet lists in a note's text or a task's description. The text stays plain: a bullet is a "• " at the start of a line, so it reads the same
 // in every app, in search, in backups and on the command line. In the editor, "- " or "* " at the start of a line
 // becomes a bullet, Enter on a bulleted line starts the next one, Enter on an empty one ends the list, and Backspace
 // right after a bullet takes it away. Control+Shift+8 turns the selected lines into a list, or back.

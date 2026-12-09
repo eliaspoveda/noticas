@@ -37,7 +37,15 @@ async function notify(reminder) {
   };
   try {
     const registration = await navigator.serviceWorker?.getRegistration();
-    if (registration) return await registration.showNotification(reminder.title, options);
+    // Done and Later work only from the service worker, which handles their presses (sw.js), as on pushed reminders.
+    if (registration) {
+      /** @type {NotificationOptions & { actions: { action: string, title: string }[] }} */
+      const withActions = {
+        ...options, data: { ...options.data, date: reminder.date, time: reminder.time },
+        actions: [{ action: 'done', title: 'Done' }, { action: 'later', title: new Date().getHours() + 3 <= 21 ? 'Later today' : 'Tomorrow' }],
+      };
+      return await registration.showNotification(reminder.title, withActions);
+    }
   } catch { /* Fall back to a page notification. */ }
   try {
     const notification = new Notification(reminder.title, options);
@@ -116,4 +124,27 @@ export function dismissNotificationPrompt(owner) {
 export async function requestReminderPermission() {
   if (nativeSchedule || globalThis.Notification?.permission !== 'default') return globalThis.Notification?.permission ?? 'unsupported';
   try { return await Notification.requestPermission(); } catch { return 'default'; }
+}
+
+// Done and Later pressed on reminders' notifications in a browser wait in this cache until a tab takes them (sw.js).
+// A tab takes each one by deleting it, so two open tabs never both apply it. `apply` returns the keys of those it dealt
+// with, and the rest go back to wait, for example while an edit can't be closed.
+const reminderActionsCacheName = 'noticas-reminder-actions';
+let taking = Promise.resolve();
+/** @param {(actions: any[]) => string[]} apply */
+export function takeReminderActions(apply) {
+  taking = taking.then(async () => {
+    if (!globalThis.caches || !await caches.has(reminderActionsCacheName)) return;
+    const cache = await caches.open(reminderActionsCacheName);
+    const taken = [];
+    for (const request of await cache.keys()) {
+      const action = await (await cache.match(request))?.json().catch(() => null);
+      if (await cache.delete(request) && action) taken.push({ request, action });
+    }
+    if (!taken.length) return;
+    const handled = new Set(apply(taken.map(({ action }) => action)));
+    await Promise.all(taken.filter(({ action }) => !handled.has(action.key))
+      .map(({ request, action }) => cache.put(request, new Response(JSON.stringify(action)))));
+  }).catch(() => { /* They wait for the next try. */ });
+  return taking;
 }

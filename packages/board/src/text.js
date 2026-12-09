@@ -467,9 +467,9 @@ export const copy = {
   imagesFullShared: 'The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space.',
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
   imageStorage: 'Images', imageUsageUnknown: 'Shows when online', storage: 'Storage', storageTasks: 'Tasks and notes',
-  storageParts: { completed: 'Completed tasks', open: 'Open tasks and notes', deleted: 'Recently deleted' },
-  storageTasksDetail: 'Completed tasks are kept until you delete them, and what you delete stays in Recently deleted for a while, so both take space. To make room, use Delete completed tasks in a list’s menu. When Noticas is full, the oldest items in Recently deleted are deleted for good first.',
-  storageImagesDetail: 'Images have their own space. A removed image frees its space once it leaves Recently deleted.',
+  storageParts: { completed: 'Completed', open: 'Open', deleted: 'Recently deleted' },
+  storageTasksDetail: 'When full, the oldest in Recently deleted go first.',
+  storageImagesDetail: 'Removed images free space once they leave Recently deleted.',
 };
 // Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
 const megabytes = bytes => {
@@ -617,6 +617,7 @@ export const phrases = {
   sharedEmptied: list => `Many items were removed from “${list}”. A copy from before is in Recovery copies.`,
   deleteCompletedScope: (count, list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
   deletedCompleted: count => `Deleted ${phrases.completedTaskCount(count)}.`,
+  deleteAllCompletedScope: count => `This permanently deletes ${phrases.completedTaskCount(count)}.`,
   position: (name, index, total) => `${name} moved to position ${index + 1} of ${total}.`,
   listMoved: (list, category) => `“${list}” moved to “${category}”.`,
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,

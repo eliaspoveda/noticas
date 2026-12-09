@@ -1,5 +1,6 @@
 // Dialog helpers that need nothing from the board's state: sizing full-screen dialogs to the visible viewport,
 // closing a dialog from its backdrop, and the slide between account panels.
+import { easeExit } from './motion.js';
 
 export function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
@@ -107,7 +108,7 @@ export function animateAccountPanelNavigation(dialog, direction, outgoing) {
     layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
     const exit = `${-slide}px 0`;
     const fade = layer.animate([
-      { opacity, translate: 'none', easing: 'cubic-bezier(.4,0,1,1)' },
+      { opacity, translate: 'none', easing: easeExit },
       { opacity: 0, translate: exit, offset: handoff },
       { opacity: 0, translate: exit },
     ], { ...timing, easing: 'linear', fill: 'forwards' });

@@ -2,9 +2,10 @@
 // while the rows around them close the gap, moved rows slide to their new place, and new or edited
 // rows keep a brief tint. It only measures and animates the elements it is given.
 import { reduce } from './board-motion.js';
+import { ease } from './motion.js';
 
-const moveTiming = { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' };
-const enterTiming = { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' };
+const moveTiming = { duration: 280, easing: ease };
+const enterTiming = { duration: 220, easing: ease, fill: 'backwards' };
 const exitTiming = { duration: 200, easing: 'ease-out', fill: 'forwards' };
 // Past this many visible changes the tints stop helping the eye find anything.
 const cueLimit = 24;

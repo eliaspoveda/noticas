@@ -2,6 +2,7 @@ import { uid } from './core.js';
 import { keyboardFocus } from './focus.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton } from './view.js';
+import { ease } from './motion.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
@@ -123,7 +124,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       const shift = previous.top - bounds.top;
       if (shift) {
         const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
-          duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
+          duration: 240, easing: ease,
         });
         slide.id = 'toast-slide';
       }

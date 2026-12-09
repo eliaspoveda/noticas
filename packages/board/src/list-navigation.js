@@ -1,4 +1,5 @@
 import { phoneLayout } from './platform.js';
+import { ease } from './motion.js';
 
 const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
@@ -368,7 +369,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     for (const [i, peer] of tabs.entries()) {
       if (!shifts[i]) continue;
       tabShifts.set(peer, peer.animate({ translate: [`${shifts[i]}px`, '0px'] }, {
-        duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)',
+        duration: 190, easing: ease,
       }));
     }
   }

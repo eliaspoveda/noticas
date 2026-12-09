@@ -74,6 +74,7 @@ import { lookForRelease, onRelease, releaseReady, releasesWatched } from './rele
 import { createNoticeEntry } from './notice-entry.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
+import { ease } from './motion.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -575,7 +576,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
             ? { duration: Math.min(720, 520 + Math.abs(old.top - rect.top) * .35),
               delay: Math.min(72, index * 9), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }
             : action.type === 'task.delete' ? taskDeleteSlide
-            : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+            : { duration: 200, easing: ease }));
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
       const fadedTabId = showExit ? action.listId : null;
@@ -1708,7 +1709,7 @@ function dropTaskBatch(primaryId) {
 }
 // The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
 // around them slide over instead of jumping.
-function slideTaskRows(listIds, change, timing = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }) {
+function slideTaskRows(listIds, change, timing = { duration: 200, easing: ease }) {
   const selector = listIds.map(id => `[data-list="${CSS.escape(id)}"] :is([data-task],.completed-section)`).join(',');
   const key = el => el.dataset.task ?? `completed-${el.closest('[data-list]').dataset.list}`;
   const before = selector && !reduce.matches && new Map([...app.querySelectorAll(selector)]
@@ -1977,7 +1978,7 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
   const ids = state.categories.map(category => category.id);
   const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
   const slide = !isAndroid && !narrow.matches;
-  const timing = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  const timing = { duration: 180, easing: ease };
   board.animate(slide
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
@@ -2273,7 +2274,7 @@ function showMenu(kind, id, trigger, point) {
   menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
   if (!reduce.matches) {
     el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
-      duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
+      duration: 165, easing: ease, fill: 'backwards',
     });
   }
   trigger.setAttribute('aria-expanded', 'true');
@@ -2675,7 +2676,7 @@ function animateArrival(element, { delay = 0, inert = false, from = { transform:
   if (inert) element.inert = true;
   const rest = Object.fromEntries(Object.keys(from).map(property => [property, property === 'transform' ? 'none' : getComputedStyle(element)[property]]));
   const arrival = element.animate([{ opacity: 0, ...from }, { opacity: 1, ...rest }],
-    { delay, duration: ARRIVAL_MS, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    { delay, duration: ARRIVAL_MS, easing: ease, fill: 'backwards' });
   const enable = () => { element.inert = false; };
   if (inert) arrival.finished.then(enable, enable);
 }
@@ -3109,7 +3110,7 @@ function removeEntity(kind, id, returnTo) {
     // The deleted tab fades and shrinks as the other tabs close the gap and the next category's board fades in,
     // all in step with the falling sound.
     fadeTab?.();
-    if (kind === 'category' && !reduce.matches) app.querySelector('#board')?.animate({ opacity: [.4, 1] }, { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    if (kind === 'category' && !reduce.matches) app.querySelector('#board')?.animate({ opacity: [.4, 1] }, { duration: 200, easing: ease });
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -4491,7 +4492,7 @@ let imageDropGap = null;
 let imageDropGapPlace = null;
 
 // The gap opens and closes at the pace cards make room for one being moved, so the list is never seen to jump.
-const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: ease };
 function imageDropGapShape(gap) {
   const style = getComputedStyle(gap);
   const between = parseFloat(getComputedStyle(/** @type {Element} */ (gap.parentElement)).rowGap) || 0;

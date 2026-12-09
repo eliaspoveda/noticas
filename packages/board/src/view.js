@@ -7,6 +7,7 @@ import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
+import { prefersReducedMotion } from './motion.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -191,7 +192,7 @@ export function showTaskTitleRequired(input, announce) {
   if (!row?.animate) return;
   const circle = input.closest('.task')?.querySelector(':scope > .task-check');
   const parts = circle ? [row, circle] : [row];
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = prefersReducedMotion();
   const fadeDuration = 240;
   const holdDuration = 4000;
   const duration = holdDuration + 2 * fadeDuration;

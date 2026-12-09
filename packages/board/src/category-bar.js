@@ -1,3 +1,5 @@
+import { easeMove, prefersReducedMotion } from './motion.js';
+
 const inlinePadding = element => {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
@@ -8,7 +10,7 @@ const inlinePadding = element => {
 const PULSE_DURATION = 340;
 const PULSE_PEAK = 90 / PULSE_DURATION;
 const PULSE_OUT = 'cubic-bezier(.2,.7,.3,1)';
-const PULSE_SETTLE = 'cubic-bezier(.4,0,.2,1)';
+const PULSE_SETTLE = easeMove;
 
 // Fits the phone category bar to its width. Each category gets an equal slot for its icon, as does More at the end;
 // those that don't fit go behind More, while the open one always keeps a place, in the last slot if need be.
@@ -112,7 +114,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   const moreClick = () => {
     if (more.getAttribute('aria-expanded') === 'true') return;
     onMore();
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (prefersReducedMotion()) return;
     more.animate([
       { transform: 'scale(.6)', opacity: 0, easing: PULSE_OUT },
       { transform: 'scale(1.08)', opacity: 1, offset: PULSE_PEAK, easing: PULSE_SETTLE },

@@ -1,7 +1,9 @@
 // A task dropped among notes, or a note among tasks, is drawn again in its new form. Measure the old card so the
 // new one can change into it in place: the text glides to its new indent while the checkbox fades away or in.
 // Callers skip this when motion is reduced.
-export const conversionTiming = { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' };
+import { ease } from './motion.js';
+
+export const conversionTiming = { duration: 280, easing: ease };
 export function captureConvertingCard(card) {
   if (!card) return null;
   const check = card.querySelector(':scope > .task-check');

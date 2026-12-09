@@ -1028,6 +1028,13 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
 .category-add-row:focus-visible { outline:none }
+/* Beside the Settings blade the sidebar is inert, so the control under the pointer is marked [data-pointer-over] (app.js)
+   and lit as a hover would light it. */
+:where(.mouse-hover) .topbar :is(button:enabled:not([aria-disabled="true"]),.category-add-row)[data-pointer-over] {
+  --hover-highlight-opacity:1
+}
+.mouse-hover .topbar :is(.icon-button:not(:has(>.account-avatar)),.category-add-row)[data-pointer-over] { color:var(--ink) }
+dialog.pointer-over-sidebar { cursor:pointer }
 :where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:2px solid var(--focus) }
 #desktop-category-manage { flex:none; color:var(--subtle) }
 /* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
@@ -1040,7 +1047,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
      categories leaves the bar quiet; a category's own menu also has Manage categories. */
   #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
-  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
+  .category-tab-actions:is(:hover,:has([data-pointer-over])) #desktop-category-manage,#desktop-category-manage:focus-visible,
   body.category-manager-open #desktop-category-manage { opacity:1 }
 }
 .category-panel {
@@ -1367,7 +1374,7 @@ body.category-manager-open #desktop-category-manage,
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
-/* Only the desktop popover leaves the account button in sight while it is open. Behind the full-screen panel the
+/* Only the desktop blade leaves the account button in sight while it is open. Behind the full-screen panel the
    highlight is never seen, and lit there it would fade out in plain view as the panel slides away. */
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
   :where(:root:not([data-platform="android"])) body.account-panel-open .category-navigation>[data-action="settings"] {
@@ -2195,26 +2202,40 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 .account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:var(--space-2) var(--space-5) var(--space-6) }
 .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) { padding-inline-start:var(--space-5) }
 @media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+  /* A blade as tall as the window: beside the sidebar, whose account button opens it, or at the right edge under the
+     topbar's. Its height never depends on what it shows, so no page grows or shrinks it; a page longer than the window
+     scrolls. A divider like the sidebar's own runs down the edge that faces the board. */
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
-    --compact-dialog-width:340px;
-    --compact-dialog-height:calc(100dvh - var(--account-panel-top,12px) - 12px);
-    inset:var(--account-panel-top,12px) var(--account-panel-right,12px) auto auto;
-    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-right,12px) - 12px));
-    /* One height for every page, the Settings menu's own (see fitAccountPanel), so moving between pages never grows or
-       shrinks the panel; longer pages scroll. */
-    height:min(var(--compact-dialog-height),var(--account-panel-fit,720px),720px); max-height:var(--compact-dialog-height); padding:0;
-    border-radius:var(--board-surface-radius); box-shadow:var(--panel-shadow)
+    --compact-dialog-width:340px; --compact-dialog-height:100dvh;
+    inset:0 0 0 auto; width:min(var(--compact-dialog-width),calc(100vw - 24px));
+    height:100dvh; max-height:none; padding:0; border-radius:0; box-shadow:-1px 0 var(--panel-line)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
-    --compact-dialog-height:calc(100dvh - var(--account-panel-bottom,12px) - 12px);
-    inset:auto auto var(--account-panel-bottom,12px) var(--account-panel-left,12px);
-    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,12px) - 12px))
+    inset:0 auto 0 var(--account-panel-left,0px);
+    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,0px) - 24px));
+    background:transparent; box-shadow:none
   }
-  /* A notice about something done in the popover, as a saved name, sits at its foot rather than the screen's. */
+  /* Beside the sidebar the frame stays put at the sidebar's edge and its contents carry the blade's colour and divider,
+     so they can slide in and out of it, the frame's edge hiding whatever is still behind the sidebar. The colour is the
+     lists' surface, setting the blade apart from the sidebar. While one page gives way to the next, the frame shows that
+     colour behind the two. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside>.compact-dialog {
+    background:var(--surface); box-shadow:inset -1px 0 var(--panel-line)
+  }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.dialog-navigating { background:var(--surface) }
+  /* The divider is the blade's edge, not part of a page, so it doesn't slide and fade with them: while one page
+     gives way to the next, the frame draws it in the same place, above both pages, and the pages leave theirs off. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving>.compact-dialog { box-shadow:none }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving::after {
+    content:""; position:absolute; inset-block:0; right:0; z-index:2; width:1px; background:var(--panel-line); pointer-events:none
+  }
+  /* A field the browser fills in, as on Settings' email and password pages, keeps the blade's colour. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside .signin-fields { --signin-autofill-background:var(--surface) }
+  /* A notice about something done in the blade, as a saved name, sits at its foot rather than the screen's. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.toast-stack {
     position:absolute; bottom:var(--space-4); max-width:calc(100% - 2 * var(--space-4))
   }
-  /* The popover closes on Escape or a click outside, so Settings shows its title without a close button, its height
+  /* The blade closes on Escape or a click outside, so Settings shows its title without a close button, its height
      matching a page's heading with the back button so the title stays put moving between them. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
     min-height:calc(44px + var(--space-2) + var(--space-1-5)); padding-inline:var(--space-5)
@@ -2232,17 +2253,29 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color var(--duration-medium) var(--ease) }
 }
-/* Full-screen panels slide in from the trigger's edge; the desktop popover fades. */
+/* Panels slide in from the screen's edge; on desktop the blade beside the sidebar slides out from under it. */
 dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
 dialog.account-panel-dialog[open].dialog-closing {
   animation:none; translate:100% 0; transition:translate var(--duration-medium) cubic-bezier(.4,0,1,1)
 }
-@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) {
-    animation:account-panel-in var(--duration-fast) var(--ease)
+@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) and (prefers-reduced-motion:no-preference) {
+  /* Beside the sidebar the blade slides out from under the sidebar's edge and back under it: its contents move inside
+     the frame, whose edge hides them, as one composited motion, so nothing is ever drawn over the sidebar. Leaving is
+     quicker than arriving. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating) {
+    animation:none
   }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open].dialog-closing {
-    translate:none; opacity:0; transition:opacity var(--duration-fast) var(--ease)
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)>.compact-dialog {
+    animation:account-panel-from-sidebar 320ms cubic-bezier(.16,1,.3,1)
+  }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing { translate:none; transition:none }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog {
+    translate:-100% 0; transition:translate 180ms cubic-bezier(.4,0,1,1)
+  }
+  /* What the blade shows fades over the same slide, so the text and controls dim as they move and only the blade's
+     colour reaches the sidebar. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog>* {
+    opacity:0; transition:opacity 180ms linear
   }
 }
 @media (prefers-reduced-motion:reduce) {
@@ -2828,6 +2861,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @keyframes dialog-in { from { opacity:0; transform:translateY(8px) scale(.985) } to { opacity:1; transform:none } }
 @keyframes account-panel-in { from { opacity:0 } to { opacity:1 } }
 @keyframes account-panel-slide-in { from { translate:100% 0 } to { translate:none } }
+@keyframes account-panel-from-sidebar { from { translate:-100% 0 } to { translate:none } }
 @keyframes category-manager-in { from { opacity:0 } to { opacity:1 } }
 @media(hover:none) {
   :root { --list-action-width:48px }

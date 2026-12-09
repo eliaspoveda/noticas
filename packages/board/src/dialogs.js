@@ -14,7 +14,7 @@ export function positionFullScreenDialog(surface) {
   surface.toggleAttribute('data-short-viewport', viewport.height - keyboardLift < 320);
 }
 
-// Closes `surface` when a press starts and ends on its backdrop.
+// Calls `dismiss` with the click when a press starts and ends on the backdrop of `surface`.
 export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
   let backdropPointer = null;
   let releasedOutside = false;
@@ -43,8 +43,20 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
     backdropPointer = null;
     event.preventDefault();
     event.stopPropagation();
-    if (releasedOutside) dismiss();
+    if (releasedOutside) dismiss(event);
   }, true);
+}
+
+// The control in `area` under the point (x, y). A modal dialog hides everything outside it from the browser's hit
+// testing, so this goes by where each control sits; of controls inside one another, the innermost wins.
+export function controlAt(area, x, y, selector = 'button, [role="tab"], a[href]') {
+  let found = null;
+  for (const control of area.querySelectorAll(selector)) {
+    if (control.disabled || control.checkVisibility?.({ visibilityProperty: true }) === false) continue;
+    const { left, right, top, bottom } = control.getBoundingClientRect();
+    if (x >= left && x < right && y >= top && y < bottom) found = control;
+  }
+  return found;
 }
 
 // A copy of the account panel that is showing, to fade out while the next panel slides in.
@@ -75,8 +87,7 @@ export function snapshotAccountPanel(dialog, from) {
 }
 
 // Returns the animations, so a new navigation can cancel them.
-export function animateAccountPanelNavigation(dialog, from, direction, outgoing) {
-  const to = dialog.getBoundingClientRect();
+export function animateAccountPanelNavigation(dialog, direction, outgoing) {
   const content = dialog.firstElementChild;
   const width = `${content.getBoundingClientRect().width}px`;
   const slide = direction === 'back' ? -30 : 30;
@@ -85,7 +96,6 @@ export function animateAccountPanelNavigation(dialog, from, direction, outgoing)
   // this is the share of the motion the old page takes to leave, and the new page waits.
   const handoff = .35;
   const enter = `${slide}px 0`;
-  // Resize the panel while the new content keeps its final line wrapping and text size.
   const motion = [content.animate(outgoing ? [
     { width, opacity: 0, translate: enter },
     { width, opacity: 0, translate: enter, offset: handoff, easing: 'cubic-bezier(.2,.75,.25,1)' },
@@ -104,16 +114,5 @@ export function animateAccountPanelNavigation(dialog, from, direction, outgoing)
     fade.onfinish = () => layer.remove();
     motion.push(fade);
   }
-  if (from.width === to.width && from.height === to.height && from.left === to.left && from.top === to.top) return motion;
-  // Resizing moves the edges the panel isn't pinned to, so only the pinned edges need carrying from where they were:
-  // the popover under the topbar keeps its top right corner, the one beside the sidebar its bottom left.
-  const beside = dialog.classList.contains('beside');
-  const x = beside ? from.left - to.left : from.right - to.right;
-  const y = beside ? from.bottom - to.bottom : from.top - to.top;
-  motion.push(dialog.animate({
-    width: [`${from.width}px`, `${to.width}px`],
-    height: [`${from.height}px`, `${to.height}px`],
-    translate: [`${x}px ${y}px`, 'none'],
-  }, timing));
   return motion;
 }

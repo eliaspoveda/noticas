@@ -20,7 +20,7 @@ import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './
 import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
-import { animateAccountPanelNavigation, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { animateAccountPanelNavigation, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createTaskSearch } from './task-search.js';
 import {
   createInlineEditing, foldSavedReminderRow, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
@@ -56,7 +56,7 @@ import { showSignInOtherDevice } from './qr-sign-in-settings.js';
 import { sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, fitAccountPanel, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -2356,6 +2356,7 @@ function openListReorder(trigger) {
 function cancelDialogMotion() {
   for (const animation of dialogMotion) animation.cancel();
   dialogMotion = [];
+  dialog.classList.remove('page-moving');
   dialog.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
 function openDialog(content, returnTo, direction, { accountPanel = false } = {}) {
@@ -2378,7 +2379,14 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   else dialog.replaceChildren(content);
   dialogDirty = () => false;
   dialog.showModal();
-  if (from) dialogMotion = animateAccountPanelNavigation(dialog, from, direction, outgoing);
+  if (from) {
+    // `page-moving` lasts while one page gives way to the next, so the blade's edge can stay still as they move.
+    const motion = dialogMotion = animateAccountPanelNavigation(dialog, direction, outgoing);
+    dialog.classList.add('page-moving');
+    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
+      if (dialogMotion === motion) dialog.classList.remove('page-moving');
+    });
+  }
   trackOverlayHistory();
 }
 // Asked on top of the dialog, as the task screen asks about a draft, so the form underneath stays exactly as it was.
@@ -2411,11 +2419,12 @@ function closeDialog(force = false) {
   listReorderDrag?.cancel();
   listReorderDrag = null;
   cancelDialogMotion();
+  // The blade closing at once, as when a click on the sidebar goes through it, sounds as its slide away does.
+  if (isSettingsBlade() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;
-  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
-  dialog.style.removeProperty('--account-panel-fit');
+  dialog.classList.remove('dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
   if (categoryManager.contains(returnTo)) {
@@ -2522,12 +2531,14 @@ function dismissDialog() {
   }
   cancelDialogMotion();
   dialog.classList.add('dialog-closing');
+  if (isSettingsBlade()) playSound('bladeClose');
   dialog.firstElementChild.inert = true;
-  const [animation] = dialog.getAnimations();
+  // The panel slides away as a whole, or beside the desktop sidebar its contents slide out of it.
+  const animations = [...dialog.getAnimations(), ...content.getAnimations()];
   const finish = () => {
     if (content.isConnected && dialog.classList.contains('dialog-closing')) closeDialog();
   };
-  if (animation) animation.finished.then(finish, finish);
+  if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
   else finish();
 }
 function goBackInDialog() {
@@ -3127,6 +3138,10 @@ function deleteCompletedTasks(listId) {
     })) playSound('delete');
   };
 }
+// Settings as the desktop blade beside the sidebar, rather than the phone's full-screen panel.
+function isSettingsBlade() {
+  return dialog.classList.contains('account-panel-dialog') && dialog.classList.contains('beside');
+}
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
@@ -3141,11 +3156,12 @@ function focusSettingsRow(returnAction) {
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
 function settings(returnAction) {
+  const opening = !dialog.open;
   openSettingsSurface(settingsHTML({
     haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
     accountLast: Boolean(sidebarOf(settingsTrigger())),
   }), returnAction ? 'back' : undefined);
-  fitAccountPanel(dialog);
+  if (opening && isSettingsBlade()) playSound('bladeOpen');
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
@@ -5226,7 +5242,37 @@ document.addEventListener('keydown', event => {
     boardNavigation?.handleKey(event);
   }
 });
-dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
+// A click on the desktop sidebar beside the Settings blade closes the blade and does what was clicked, so the sidebar
+// never seems dead; a click anywhere else outside a dialog only closes it, so a stray click on the board can't tick a
+// task or open a menu. The account button only closes the blade, as it would without this.
+function sidebarControlBesideBlade({ clientX, clientY }) {
+  const sidebar = dialog.classList.contains('account-panel-dialog') ? sidebarOf(settingsTrigger()) : null;
+  return sidebar && controlAt(sidebar, clientX, clientY);
+}
+function dismissDialogFromBackdrop(event) {
+  const control = sidebarControlBesideBlade(event);
+  if (!control || control === settingsTrigger()) return dismissDialog();
+  closeDialog();
+  if (!dialog.open && control.isConnected) control.click();
+}
+// The blade leaves the sidebar inert, so the browser shows no hover there; the control under the pointer is marked
+// instead and takes the look and cursor a hover gives it.
+let sidebarPointerControl = null;
+function markSidebarPointer(control) {
+  if (control === sidebarPointerControl) return;
+  sidebarPointerControl?.removeAttribute('data-pointer-over');
+  sidebarPointerControl = control;
+  control?.setAttribute('data-pointer-over', '');
+  dialog.classList.toggle('pointer-over-sidebar', Boolean(control));
+}
+dialog.addEventListener('pointermove', event => {
+  const { left, right, top, bottom } = dialog.getBoundingClientRect();
+  const outside = event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+  markSidebarPointer(outside && event.pointerType === 'mouse' && !event.buttons ? sidebarControlBesideBlade(event) || null : null);
+});
+dialog.addEventListener('pointerleave', () => markSidebarPointer(null));
+dialog.addEventListener('close', () => markSidebarPointer(null));
+dismissOnBackdrop(dialog, dismissDialogFromBackdrop, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
 dismissOnBackdrop(categoryManager, () => categoryManager.close());
 dismissOnBackdrop(noteScreen, () => activeNote?.close(), () => true);
 searchScreen.addEventListener('cancel', event => {

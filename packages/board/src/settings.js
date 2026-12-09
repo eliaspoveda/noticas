@@ -198,7 +198,7 @@ export function appearanceHTML() {
   return compactDialogHTML(t.appearance, content, null, { headerBack: true });
 }
 
-/** The desktop sidebar `trigger` sits in, when the account panel opens beside it and rises from its bottom left. */
+/** The desktop sidebar `trigger` sits in, when the account panel opens beside it. */
 export function sidebarOf(trigger) {
   return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
     ? trigger.closest('.topbar') : null;
@@ -206,17 +206,10 @@ export function sidebarOf(trigger) {
 
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
-    const { bottom, right } = trigger.getBoundingClientRect();
-    // In the desktop sidebar the account sits at the bottom left, so the panel opens beside the sidebar and rises from it.
+    // In the desktop sidebar the account sits at the bottom left, so the blade opens from the sidebar's edge.
     const sidebar = sidebarOf(trigger);
     dialog.classList.toggle('beside', Boolean(sidebar));
-    if (sidebar) {
-      dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right + 6}px`);
-      dialog.style.setProperty('--account-panel-bottom', `${Math.max(12, innerHeight - bottom)}px`);
-    } else {
-      dialog.style.setProperty('--account-panel-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-      dialog.style.setProperty('--account-panel-right', `${Math.max(12, innerWidth - right)}px`);
-    }
+    if (sidebar) dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right}px`);
   }
   const viewport = window.visualViewport;
   if (viewport?.scale === 1) {
@@ -226,19 +219,6 @@ export function positionAccountPanel(dialog, trigger) {
     dialog.style.removeProperty('--account-viewport-top');
     dialog.style.removeProperty('--account-viewport-height');
   }
-}
-
-/** Sizes the desktop popover to the Settings menu, which it keeps for every page until it closes: no space is left
- * below the menu, and the panel never grows or shrinks between pages. Taller pages scroll. */
-export function fitAccountPanel(dialog) {
-  const page = dialog.querySelector('.compact-dialog-body>.settings-page');
-  if (!page) return;
-  const body = page.parentElement;
-  const { paddingTop, paddingBottom } = getComputedStyle(body);
-  const heading = body.previousElementSibling?.offsetHeight ?? 0;
-  const border = dialog.offsetHeight - dialog.clientHeight;
-  const height = heading + parseFloat(paddingTop) + page.offsetHeight + parseFloat(paddingBottom) + border;
-  dialog.style.setProperty('--account-panel-fit', `${Math.ceil(height)}px`);
 }
 
 export function attachThemePicker(dialog) {

@@ -2172,14 +2172,14 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   justify-content:flex-start; inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--space-5)), 760px);
   margin:var(--space-3) var(--space-5) max(var(--space-3),env(safe-area-inset-bottom))
 }
-#task-list-picker {
+.list-picker {
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
   max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
   margin:0; padding:0 env(safe-area-inset-right) calc(var(--space-5) + var(--safe-area-bottom)) env(safe-area-inset-left);
   border:0; border-radius:0; background:var(--panel); overflow:hidden; box-shadow:none
 }
-#task-list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in var(--duration-medium) var(--ease) }
-#task-list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-md); letter-spacing:normal; color:var(--muted) }
+.list-picker[open] { display:flex; flex-direction:column; animation:task-list-picker-in var(--duration-medium) var(--ease) }
+.list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-md); letter-spacing:normal; color:var(--muted) }
 .task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
 .task-list-group h3 {
   margin:0; padding:var(--space-4) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:600; color:var(--muted); overflow-wrap:anywhere
@@ -2193,6 +2193,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   background:var(--paper); outline-offset:-3px
 }
 .task-list-choices button:not([aria-current]) svg { visibility:hidden }
+.task-list-kind { margin-inline-start:auto; font-size:var(--text-sm); color:var(--muted); white-space:nowrap }
 @keyframes task-list-picker-in { from { transform:translateY(100%) } to { transform:none } }
 dialog:has(>.compact-dialog) {
   --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);
@@ -2693,7 +2694,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager .toast-stack:empty { display:none }
 .toast>span { font-size:var(--text-sm); line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .toast>.toast-wrap-message { white-space:normal; overflow-wrap:anywhere }
-#task-list-picker>[data-workspace-limit] { margin:0 var(--space-4) var(--space-2); font-size:var(--text-sm) }
+.list-picker>[data-workspace-limit] { margin:0 var(--space-4) var(--space-2); font-size:var(--text-sm) }
 .toast .icon-button { color:var(--toast-control); width:32px; min-width:32px; height:36px }
 .toast .icon-button:enabled:hover { color:var(--toast-ink) }
 .toast-undo { color:var(--accent-text); font-size:var(--text-md); font-weight:600; padding:var(--space-2) var(--space-2); border-radius:0; min-height:36px }
@@ -3561,6 +3562,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   color:var(--muted); font-size:var(--text-md)
 }
+button.note-screen-list {
+  display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-height:44px; margin-inline-end:auto;
+  padding:0 var(--space-2); text-align:start
+}
+button.note-screen-list>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+button.note-screen-list svg { flex:none; width:16px; height:16px }
 .note-screen-body {
   display:flex; flex:1; flex-direction:column; min-height:240px; overflow:auto;
   padding:var(--space-2) var(--space-6) var(--space-6); cursor:text

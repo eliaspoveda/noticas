@@ -1,20 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { versionCode } from '../../../packages/board/src/version.js';
+import { releaseUrl, repository, versionCode } from '../../../packages/board/src/version.js';
 
 // Android releases are published as GitHub Releases: `npm run publish:apk` uploads one and records it here. The
 // download page offers the release this file names; without it, the page says the Android app is coming soon.
 export const androidRelease = fileURLToPath(new URL('../downloads/android.json', import.meta.url));
-export const repository = 'eliaspoveda/noticas';
 
-export { versionCode };
+export { releaseUrl, repository, versionCode };
 
 /** Whether version a is higher than version b. @param {string} a @param {string} b */
 export const isNewer = (a, b) => versionCode(a) > versionCode(b);
 
-/** Where GitHub serves a release's APK. @param {string} version */
-export const releaseUrl = version => `https://github.com/${repository}/releases/download/v${version}/noticas-${version}.apk`;
 
 /**
  * The published Android release, as `npm run publish:apk` recorded it, or null when there is none.

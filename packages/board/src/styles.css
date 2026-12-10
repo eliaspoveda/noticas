@@ -1164,6 +1164,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   background:var(--task-title-error); pointer-events:none
 }
 :is(.category-picker-label,.category-picker-menu [data-action="category.select"]) { position:relative }
+/* A newer Android version: a green dot after About in Settings, the same size as the overdue one. */
+.update-dot { display:inline-block; width:6px; height:6px; margin-inline-start:var(--space-2); vertical-align:.3em; background:var(--success) }
 /* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
    beside the name it shows: 4px before it and a little above its letters. */
 .category-picker-menu .overdue-dot {
@@ -3629,7 +3631,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   .search-target-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
   :root { --sync-change-cue-fill:transparent }
   .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
-  #sync-progress::before,.overdue-dot { forced-color-adjust:none; background:Highlight }
+  #sync-progress::before,.overdue-dot,.update-dot { forced-color-adjust:none; background:Highlight }
   :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
   :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
     outline-color:Highlight; outline-offset:2px

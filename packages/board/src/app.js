@@ -1458,7 +1458,7 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   const withSubtasks = childIds.size > 0;
   const action = {
     type: 'task.move', categoryId: source.id, listId: sourceList.id, taskId: task.id, toCategoryId: target.id, toListId,
-    index: savedIndex, done, parentId: withSubtasks ? null : parentId, completedIndex: done ? index : undefined, withSubtasks,
+    index: savedIndex, done, parentId, completedIndex: done ? index : undefined, withSubtasks,
   };
   if (carried.batch?.length && changesKind([task.id, ...carried.batch], destination)) {
     rejectKindChange();

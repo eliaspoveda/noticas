@@ -522,6 +522,33 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   assert.equal(parents().get('child'), parentId);
 });
 
+test('a task whose subtasks are all completed becomes a subtask, and they go to its new parent', () => {
+  let workspace = blankStarter();
+  const listId = workspace.categories[0].lists[0].id;
+  const tasks = state => state.categories[0].lists[0].tasks;
+  workspace = act(workspace, { type: 'task.add', listId, id: 'repo', title: 'Make the repository public' });
+  workspace = act(workspace, { type: 'task.add', listId, id: 'launch', title: 'Launch' });
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'launch', id: 'site', title: 'Version the site' });
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'repo', id: 'audit', title: 'Audit the history' });
+  workspace = act(workspace, { type: 'task.toggle', listId, taskId: 'audit' });
+  const after = state => tasks(state).filter(task => task.id !== 'repo' && task.id !== 'audit').findIndex(task => task.id === 'site') + 1;
+  const nest = state => act(state, { type: 'task.move', listId, taskId: 'repo', toListId: listId, index: after(state), done: false,
+    parentId: 'launch', withSubtasks: true });
+
+  const nested = nest(workspace);
+  const { parents } = groupTasks(tasks(nested));
+  assert.equal(parents.get('repo'), 'launch');
+  assert.equal(tasks(nested).find(task => task.id === 'audit').parentId, 'launch');
+  assert.ok(validateState(structuredClone(nested)));
+
+  // An open subtask keeps a task at the top level, with its subtasks under it.
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'repo', id: 'flip', title: 'Flip the switch' });
+  const refused = nest(workspace);
+  assert.equal(groupTasks(tasks(refused)).parents.get('repo'), undefined);
+  assert.equal(groupTasks(tasks(refused)).parents.get('flip'), 'repo');
+  assert.equal(tasks(refused).find(task => task.id === 'audit').parentId, 'repo');
+});
+
 test('completing the last open subtask leaves its parent open, and reopening a subtask of a done parent reopens the parent', () => {
   let workspace = blankStarter();
   const listId = workspace.categories[0].lists[0].id;

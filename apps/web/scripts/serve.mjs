@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readRelease, withApk } from './apk.mjs';
 import { resolve, extname, join, sep, basename } from 'node:path';
-import { boardSource, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
+import { boardSource, contentSecurityPolicy, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
 const preview = hosted || process.argv.includes('--dist');
@@ -43,13 +43,16 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset && !(hosted && /^icons\/[\w-]+\.png$/.test(relative)))) {
       res.writeHead(404); res.end('Not found'); return;
     }
+    // Every file goes out with the policy the hosted site sends, as its _headers file does.
+    const index = preview ? await readFile(join(root, 'index.html'), 'utf8') : authPreview
+      ? withApk(authenticatedIndex(await readBoardIndex(), authPreview.supabaseUrl), await readRelease())
+      : await readBoardIndex();
     let body;
-    if (!preview && relative === 'index.html') {
-      body = await readBoardIndex();
-      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await readRelease());
-    } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
+    if (!preview && relative === 'index.html') body = index;
+    else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': contentSecurityPolicy(index), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     res.end(body);
   } catch { res.writeHead(404); res.end('Not found'); }
 }).listen(port, '127.0.0.1', () => console.log(`Noticas is ready at http://127.0.0.1:${port} (${root})`));

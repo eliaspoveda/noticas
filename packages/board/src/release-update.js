@@ -3,7 +3,8 @@
 //
 // It runs no timers: it looks when the window comes back into view or back online, at most every half hour, and
 // at once when sync finds a workspace this release can't read. Each look is one small request for the service
-// worker, which the server usually answers as unchanged. Nothing reloads by itself; the board offers a Reload button.
+// worker, which the server usually answers as unchanged. The board opens a ready release by itself while the window
+// is out of view, at most once a day.
 
 const CHECK_AT_MOST_EVERY = 30 * 60_000;
 // Sync may ask often while it waits for an update; looking again within a minute would find the same.
@@ -115,4 +116,23 @@ export const releasesWatched = () => watch !== null;
 export function onRelease(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// A window reloads itself into a newer release at most once a day, so frequent releases don't keep redrawing it.
+// The mark lives in the window's own session storage, which a reload keeps and another window doesn't share.
+const QUIET_RELOAD_KEY = 'noticas.quietReload';
+export const QUIET_RELOAD_EVERY = 24 * 60 * 60_000;
+
+/** @param {{ storage?: Pick<Storage, 'getItem'>, now?: number }} [options] */
+export function quietReloadAllowed({ storage = globalThis.sessionStorage, now = Date.now() } = {}) {
+  let last;
+  try { last = Number(storage.getItem(QUIET_RELOAD_KEY) ?? 0); } catch { return false; }
+  const since = now - last;
+  // A mark from the future means the clock was set back, and says nothing about how long ago it was.
+  return !Number.isFinite(since) || since >= QUIET_RELOAD_EVERY || since < 0;
+}
+
+/** Notes a quiet reload; false if it couldn't be noted, and then the window doesn't reload. */
+export function noteQuietReload({ storage = globalThis.sessionStorage, now = Date.now() } = {}) {
+  try { storage.setItem(QUIET_RELOAD_KEY, String(now)); return true; } catch { return false; }
 }

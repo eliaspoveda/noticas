@@ -414,7 +414,7 @@ document.addEventListener('paste', event => {
   const kept = field.value.length - Math.abs((field.selectionEnd ?? 0) - (field.selectionStart ?? 0));
   if (kept + pasted.length <= field.maxLength) return;
   const message = p.pasteCut(field.maxLength);
-  toasts.show({ message, wrap: true, inCategoryManager: categoryManager.open, host: topDialog() });
+  toasts.show({ message, wrap: true, timed: true, inCategoryManager: categoryManager.open, host: topDialog() });
   announce(message);
 });
 function showLimitError(error, action) {
@@ -511,18 +511,19 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     delete banner.undoAction;
     banner.message = message = gaveWay.deleted;
     banner.wrap = true;
+    banner.timed = true;
   }
   if (!render) markOverdueReminders();
   // The rest of the board still shows this tab's older copy until nothing is open.
   if (caughtUp && !render) { boardBehind = true; scheduleCatchUp(); }
   toasts.stage(banner, dismissBanner);
   if (crossing) {
-    toasts.show({ message: crossing, wrap: true, inCategoryManager: categoryManager.open });
+    toasts.show({ message: crossing, wrap: true, timed: true, inCategoryManager: categoryManager.open });
     announce(crossing);
   }
   if (!gaveWay.older && !gaveWay.deleted && !['category.select', 'haptics'].includes(action.type)) warnNearlyFull();
   if (gaveWay.older) {
-    toasts.show({ message: gaveWay.older, wrap: true, inCategoryManager: categoryManager.open, host: topDialog() });
+    toasts.show({ message: gaveWay.older, wrap: true, timed: true, inCategoryManager: categoryManager.open, host: topDialog() });
     announce(gaveWay.older);
   }
   if (render) {
@@ -624,7 +625,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
 }
 // The lists in the open category that an action changes, when it changes nothing else.
 const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.reminder', 'task.delete', 'task.move', 'task.subtask.add',
-  'list.sort', 'list.delete-completed']);
+  'list.sort', 'list.delete-completed', 'list.restore-completed']);
 function changedLists(action) {
   if (action.type === 'task.move' && action.toCategoryId) {
     return action.toCategoryId === state.selectedId ? [action.toListId] : undefined;
@@ -632,12 +633,22 @@ function changedLists(action) {
   if (!listActions.has(action.type) || (action.categoryId && action.categoryId !== state.selectedId)) return undefined;
   return action.type === 'task.move' && action.toListId ? [action.listId, action.toListId] : [action.listId];
 }
+function undoStillApplies(entry) {
+  const deleted = entry.deletedIds ?? (entry.deletedId ? [entry.deletedId] : null);
+  if (deleted) return deleted.every(id => state.trash.some(item => item.entity.id === id));
+  if (entry.taskMoves) return entry.taskMoves.every(move => locateTask(move.taskId));
+  if (entry.listMove) return state.categories.some(cat => cat.lists.some(list => list.id === entry.listMove.listId));
+  if (entry.completedRestore) return state.categories.some(cat => cat.lists.some(list => list.id === entry.completedRestore.listId));
+  return false;
+}
 function applyWorkspace(workspace) {
   const previous = state;
   const layout = !showingLoading && app.querySelector('#board') ? captureSyncLayout(app) : null;
   state = workspace;
-  // Undo stays offered for anything deleted here that the synced lists still keep in the trash.
-  toasts.clear(entry => Boolean(entry.deletedId) && state.trash.some(item => item.entity.id === entry.deletedId));
+  // Undo stays offered for anything deleted here that the synced lists still keep in the trash, and for a move whose
+  // items or list are still there to move back, as after closing a task's page, which syncs at once. A timed
+  // confirmation stays for its few seconds too.
+  toasts.clear(undoStillApplies, { keepTimed: true });
   renderApp();
   updateReminderAlerts(state);
   updateShareTargets(state);
@@ -3194,6 +3205,13 @@ function removeEntity(kind, id, returnTo) {
   dialog.querySelector('[data-action="dialog.close"]').focus();
   dialog.querySelector('#confirm-delete').onclick = () => doRemove();
 }
+function undoDeleteCompleted(banner) {
+  const restore = banner?.completedRestore;
+  if (!restore) return;
+  if (!dispatch({ type: 'list.restore-completed', ...restore }, { dismissBanner: banner, message: t.completedRestored })) return;
+  pulse('confirm');
+  playSound('undo');
+}
 function deleteCompletedTasks(listId) {
   const category = current();
   const list = category?.lists.find(list => list.id === listId);
@@ -3206,7 +3224,11 @@ function deleteCompletedTasks(listId) {
   openDialog(compactDialogHTML(t.deleteCompletedTitle, description, actions));
   dialog.querySelector('#confirm-delete').onclick = () => {
     closeDialog(true);
-    const banner = { message: p.deletedCompleted(count) };
+    // They are deleted for good rather than kept in Recently deleted, which would take as much space, but the banner
+    // keeps copies for its Undo while it shows.
+    const items = list.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []);
+    const banner = { message: p.deletedCompleted(count), undoAction: 'list.undo-delete-completed',
+      completedRestore: { categoryId: category.id, listId, items } };
     if (dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
       message: banner.message, banner,
       focus: listMenuSelector(listId),
@@ -3974,7 +3996,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
       // What another app sent into a shared list is now everyone's on it.
-      if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true });
+      if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true, timed: true });
       // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
       // put them a third of a second behind the finger.
       pulse('confirm');
@@ -4921,7 +4943,7 @@ function askForNotifications() {
     if (permission === 'granted') reminderPush?.receiveReminders();
     if (permission !== 'denied') return;
     const message = 'Allow notifications for Noticas to get reminders.';
-    toasts.show({ message, wrap: true });
+    toasts.show({ message, wrap: true, timed: true });
     announce(message);
   });
 }
@@ -5300,6 +5322,7 @@ document.addEventListener('click', event => {
     case 'category.delete': removeEntity('category', id, target); break;
     case 'list.delete': removeEntity('list', id); break;
     case 'list.delete-completed': deleteCompletedTasks(id); break;
+    case 'list.undo-delete-completed': undoDeleteCompleted(toasts.forTarget(target)); break;
     case 'completed.more': showMoreCompleted(target); break;
     case 'task.add': {
       toasts.dismissUndo();
@@ -6531,7 +6554,7 @@ android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   const receiveShare = () => receiveWebShare(showSharedTask, () => {
     const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
-    toasts.show({ message, wrap: true });
+    toasts.show({ message, wrap: true, timed: true });
     announce(message);
   });
   window.addEventListener('hashchange', receiveShare);

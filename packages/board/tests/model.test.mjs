@@ -310,6 +310,18 @@ test('bulk deletion clears only completed tasks in the selected list', () => {
   assert.deepEqual(act(updated, action), updated);
   assert.deepEqual(parseBackup(serializeBackup(updated)), updated);
 });
+test('undo for bulk deletion puts each completed task back where it was', () => {
+  const state = exampleWorkspace();
+  const today = state.categories[0].lists[0];
+  today.tasks.splice(1, 0, { id: 'sent', title: 'Send the brief', details: '', done: true });
+  today.tasks.push({ id: 'filed', title: 'File it', details: '', done: true });
+  const items = today.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []);
+  const cleared = act(state, { type: 'list.delete-completed', listId: today.id });
+  const restored = act(cleared, { type: 'list.restore-completed', listId: today.id, items });
+  assert.deepEqual(restored.categories[0].lists[0].tasks, today.tasks);
+  // A second Undo, or one after the tasks came back some other way, adds no copies.
+  assert.deepEqual(act(restored, { type: 'list.restore-completed', listId: today.id, items }).categories[0].lists[0].tasks, today.tasks);
+});
 test('task moves preserve content and completion within a list, across lists, and after reload', () => {
   let s = exampleWorkspace();
   const original = structuredClone(s);

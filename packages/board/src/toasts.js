@@ -30,8 +30,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   // A notice marked `kept` tells the person something they may need to act on, as a clash in a shared list: it
   // stays through what only tidies the toasts away, changes arriving from sync or a change of category, and
   // goes when they dismiss it, when another notice takes its place, or when everything is cleared.
-  function clear(keepUndo) {
-    if (!keepUndo || !toast?.kept) toast = null;
+  // `keepTimed` also keeps a confirmation that leaves on its own timer.
+  function clear(keepUndo, { keepTimed = false } = {}) {
+    if (!keepUndo || !(toast?.kept || (keepTimed && toast?.timed))) toast = null;
     undoToasts = keepUndo ? undoToasts.filter(keepUndo) : [];
   }
 

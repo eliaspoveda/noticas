@@ -3190,8 +3190,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      so the name reads as the heading of all of them while as much of the list as possible stays in view. */
   .list-head h2:has(>.list-title-drag) { display:block }
   /* A shared list's mark sits on the name's line, after it. */
-  .list[data-shared] .list-head h2:has(>.list-title-drag) { display:flex; align-items:center }
-  .list[data-shared] .list-title-drag { min-width:0 }
+  .list[data-shared] .list-head h2:has(>:is(.list-title-drag,.list-title-input)) { display:flex; align-items:center }
+  .list[data-shared] :is(.list-title-drag,.list-title-input) { min-width:0 }
+  /* While the name is edited, its field takes the line and the mark stays at its end. */
+  .list[data-shared] .list-title-input { flex:1 }
   .list-head>.task-add-button {
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);

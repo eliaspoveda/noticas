@@ -177,6 +177,19 @@ let appStarted = false;
 let shareOffers = [];
 let shareOffersChecked = -Infinity;
 let shareOfferBusy = false;
+// What answering an invite did, shown in the invite banner for a moment before the next invite or nothing.
+// `sharedId` is the list's, for its Show button once it is on the board.
+/** @type {{ message: string, sharedId: string | null, accepted: boolean } | null} */
+let shareAnswer = null;
+let shareAnswerTimer = 0;
+// Whether the person is on the invite banner with the keyboard. A redraw of the board replaces the banner and drops
+// its focus, so this is kept apart from the element, and only moving focus elsewhere clears it.
+let shareInviteFocused = false;
+document.addEventListener('focusin', event => {
+  const target = /** @type {Element} */ (event.target);
+  // Focus left there by a click doesn't count: the answer moves on for someone using the mouse.
+  shareInviteFocused = Boolean(target?.closest?.('#share-invite')) && target.matches(':focus-visible');
+});
 let catchUpTimer = null;
 const otherTabRetry = 400;
 let menu = null;
@@ -810,7 +823,7 @@ function hideRecoveryReminder() {
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
-const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
+const showingShareInvite = () => (shareOffers.length > 0 || Boolean(shareAnswer)) && !showingRecoveryReminder;
 // Sound is off until it is turned on, so a device with no choice yet asks, once. It waits for the recovery code
 // reminder to be checked, so it doesn't show for a moment and then give way to it. Without an account there is none.
 let recoveryReminderChecked = !sync;
@@ -5348,6 +5361,7 @@ document.addEventListener('click', event => {
     case 'shareInvite.accept': acceptShareInvite(target); break;
     case 'shareInvite.accept-to': closeMenu(); void answerShareInvite(true, id); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
+    case 'shareInvite.show': showShareAnswer(); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
     case 'list.menu': {
@@ -5976,25 +5990,95 @@ function refreshShareInvite() {
   const banner = app.querySelector('#share-invite');
   if (!banner) return;
   const [offer] = shareOffers;
-  const show = Boolean(offer) && !showingRecoveryReminder;
-  // Saying yes or no to someone is where it matters who they are: their name comes with their address.
-  const from = show ? p.person(offer.fromName, offer.from) : '';
-  if (show) {
-    banner.querySelector('#share-invite-text').textContent = offer.handover ? p.invitedTakeOver(from, offer.name)
+  const show = showingShareInvite();
+  const acceptButton = banner.querySelector('[data-action="shareInvite.accept"]');
+  const declineButton = banner.querySelector('[data-action="shareInvite.decline"]');
+  const showButton = banner.querySelector('[data-action="shareInvite.show"]');
+  if (show && shareAnswer) {
+    // What the answer did stays where the person was looking, with a way to the list once it is on the board.
+    banner.dataset.mode = `answer:${shareAnswer.sharedId ?? ''}`;
+    banner.querySelector('#share-invite-text').textContent = shareAnswer.message;
+    acceptButton.hidden = true;
+    declineButton.hidden = true;
+    showButton.hidden = !shareAnswerList();
+    // The answer's buttons replace the ones pressed, and a redraw replaces the banner: someone on it with the keyboard
+    // stays on it, on Show once the list is on the board.
+    const active = /** @type {HTMLElement | null} */ (document.activeElement);
+    if (shareInviteFocused && (!active || active === document.body || active === banner || active.hidden)) {
+      (showButton.hidden ? banner : showButton).focus({ preventScroll: true });
+    }
+  } else if (show) {
+    // Each invite slides in as one of its own, so the next after an answer doesn't read as the same one.
+    banner.dataset.mode = `offer:${offer.sharedId}`;
+    // Saying yes or no to someone is where it matters who they are: their name comes with their address.
+    const from = p.person(offer.fromName, offer.from);
+    const text = offer.handover ? p.invitedTakeOver(from, offer.name)
       : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
-    const acceptButton = banner.querySelector('[data-action="shareInvite.accept"]');
+    banner.querySelector('#share-invite-text').textContent = shareOffers.length > 1 ? `${text} ${p.invitesWaiting(shareOffers.length - 1)}` : text;
+    acceptButton.hidden = false;
+    declineButton.hidden = false;
+    showButton.hidden = true;
     acceptButton.textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
     if (!offer.handover && state.categories.length > 1) acceptButton.setAttribute('aria-haspopup', 'menu');
     else acceptButton.removeAttribute('aria-haspopup');
-    banner.querySelector('[data-action="shareInvite.decline"]').textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
+    declineButton.textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
   }
   noticesChanged();
   if (banner.hidden === show) {
     banner.hidden = !show;
     refreshSoundPrompt();
-      refreshWhatsNewNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   }
+}
+// The list an answer put on the board, and the category it is in.
+function shareAnswerList() {
+  const sharedId = shareAnswer?.sharedId;
+  if (!sharedId) return null;
+  for (const cat of state.categories) {
+    const list = cat.lists.find(each => each.sharedId === sharedId);
+    if (list) return { cat, list };
+  }
+  return null;
+}
+// How long an answer stays in the banner. It waits while the person is on it, to read it or press Show.
+const SHARE_ANSWER_TIME = 6000;
+function holdShareAnswer() {
+  clearTimeout(shareAnswerTimer);
+  shareAnswerTimer = setTimeout(() => {
+    const banner = app.querySelector('#share-invite');
+    const showing = banner?.querySelector('[data-action="shareInvite.show"]:not([hidden])');
+    if (banner && (banner.matches(':hover') || (shareInviteFocused && showing))) return holdShareAnswer();
+    endShareAnswer();
+  }, SHARE_ANSWER_TIME);
+}
+function endShareAnswer() {
+  if (!shareAnswer) return;
+  clearTimeout(shareAnswerTimer);
+  const { accepted } = shareAnswer;
+  const focused = shareInviteFocused;
+  shareAnswer = null;
+  refreshShareInvite();
+  if (focused) app.querySelector(shareOffers.length ? '#share-invite [data-action="shareInvite.accept"]' : '#board')?.focus({ preventScroll: true });
+  // The name is offered once the answer has been seen, so its dialog doesn't cover it.
+  if (accepted) offerAccountName();
+}
+// Opens the category the accepted list went into, on that list.
+function showShareAnswer() {
+  const found = shareAnswerList();
+  endShareAnswer();
+  if (!found) return;
+  selectCategory(found.cat.id, () => {
+    // On a phone its tab is opened; on a wider screen the board scrolls to it. Either way it grows in, as a new list does.
+    const element = app.querySelector(`#board-list-${CSS.escape(found.list.id)}`);
+    showList(found.list.id, { animate: true });
+    if (element && !narrow.matches) {
+      if (boardNavigation) boardNavigation.reveal(element);
+      else element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+    animateArrival(element);
+    app.querySelector('#board')?.focus({ preventScroll: true });
+  });
 }
 async function answerShareInvite(accept, categoryId = state.selectedId ?? state.categories[0]?.id) {
   const [offer] = shareOffers;
@@ -6009,9 +6093,10 @@ async function answerShareInvite(accept, categoryId = state.selectedId ?? state.
     const message = offer.handover ? (!accept ? t.takeOverDeclined : answer === 'waiting' ? t.takeOverWaiting : p.takenOver(offer.name))
       : !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from)
       : into ? p.inviteAcceptedIn(offer.name, into.name) : p.inviteAccepted(offer.name);
-    toasts.show({ message, timed: true, wrap: true });
+    // The answer shows in the banner, where the person was looking, instead of in a toast elsewhere.
+    shareAnswer = { message, sharedId: accept ? offer.sharedId : null, accepted: accept && !offer.handover };
+    holdShareAnswer();
     announce(message);
-    if (accept && !offer.handover) offerAccountName();
   } catch (error) {
     showActionError(sharingError(error));
     // An invite that is no longer open goes from the banner.

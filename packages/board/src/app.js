@@ -1585,12 +1585,11 @@ function findTaskIn(category, taskId) {
 }
 // Moves a task, with its subtasks, just before or after another task in the open category.
 // Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
-// The lists something in the given list can be moved to: the open category's first, then the others. One task or
+// The lists something in the given list can be moved to, in the workspace's order. One task or
 // note can go to a list of the other kind too, where it takes that list's form; several tasks at once stay among task
 // lists, as when they're dragged.
 function taskMoveGroups(fromListId, { anyKind = false } = {}) {
-  const home = current();
-  return [home, ...state.categories.filter(cat => cat !== home)].filter(Boolean)
+  return state.categories
     .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId && (anyKind || !isNotesList(list))) }))
     .filter(group => group.lists.length);
 }
@@ -2214,7 +2213,7 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {
-    // Lists in the open category come first; the others are grouped under their categories.
+    // Lists are grouped under their categories, in the workspace's order.
     const card = taskMenuCard(trigger);
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
@@ -3919,9 +3918,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   };
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
-    // A task can be added or moved to a list in another category; its sheet lists the open category first.
-    listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
-      .filter(cat => cat?.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
+    // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
+    listGroups: !pendingList ? state.categories
+      .filter(cat => cat.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
@@ -4276,9 +4275,9 @@ function openNoteScreen({ card, listId: newListId }) {
   let movedNotice = '';
   activeNote = showNoteScreen({
     listId,
-    // Every list, the open category's first.
-    listGroups: () => [current(), ...state.categories.filter(cat => cat !== current())]
-      .filter(cat => cat?.lists.length).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
+    // Every list, in the workspace's order.
+    listGroups: () => state.categories
+      .filter(cat => cat.lists.length).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
     move(destination) {
       const from = state.categories.find(cat => cat.id === categoryId);
       const source = from?.lists.find(item => item.id === listId);

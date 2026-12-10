@@ -21,4 +21,58 @@
     <style name="ThemeOverlay.Noticas.Kanagawa" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#DCD7BA</item>
     </style>
+    <style name="ThemeOverlay.Noticas.Lupine" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#164EE5</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.White" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#616161</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.AndurilBluechip" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#407DFF</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Catppuccin" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#89B4FA</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Ethereal" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#7D82D9</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Everforest" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#7FBBB3</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Hackerman" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#82FB9C</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.JadeHorse" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#8BCBB1</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.LastHorizon" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#B59790</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Lumon" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#8BC9EB</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.MatteBlack" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#E68E0D</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Miasma" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#8B9757</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Nord" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#88A6C4</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Retro82" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#FAA968</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Ristretto" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#F38D70</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Solitude" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#81898D</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Starship" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#FF9F0A</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.Vantablack" parent="android:ThemeOverlay.Material.Dark">
+        <item name="android:colorAccent">#8D8D8D</item>
+    </style>
 </resources>

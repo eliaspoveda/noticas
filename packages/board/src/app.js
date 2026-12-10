@@ -932,7 +932,7 @@ function refreshSyncStatus() {
 // Phones choose categories from the bar at the bottom; Android tablets from the title picker; wider screens from tabs,
 // with New category below them.
 function categoryPickerTrigger() {
-  if (categoryBar?.shown()) return categoryBar.more;
+  if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(state.selectedId) : categoryBar.more;
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
 }
 function focusCategory(id = state.selectedId) {
@@ -2176,7 +2176,8 @@ function showMenu(kind, id, trigger, point) {
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
     const showSelection = !id && compactCategories() && !fromBar;
-    // The phone's bar hides the categories that don't fit behind its More; the sidebar shows every one.
+    // The phone's bar hides the categories that don't fit behind its More, whose menu holds only those and Manage
+    // categories; the sidebar shows every one.
     const hidden = fromBar ? categoryBar?.hiddenIds : null;
     const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
       && (id || hidden?.has(cat.id))));
@@ -2189,7 +2190,7 @@ function showMenu(kind, id, trigger, point) {
     if (!id) {
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.innerHTML += (destinations.length ? divider : '')
-        + (showSelection || fromBar ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
       markOverdueMenuRows(el);
     }

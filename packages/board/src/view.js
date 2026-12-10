@@ -114,7 +114,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newShort}</span></span></button>
+          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>

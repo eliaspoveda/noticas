@@ -4055,11 +4055,17 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
   :root:not([data-platform="android"]) #desktop-category-manage { display:none }
-  /* Collapsed, New category is its plus alone, lined up with the categories' icons, and names itself in a tooltip. */
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-add-row .category-name { opacity:0 }
-  /* New category reads "+ New" in the quiet colour of the lists' options, so the categories above it lead; pointed
-     at, pressed, or with its dialog open, it lights fully, as the categories do. It keeps its full name for screen
-     readers and in the collapsed sidebar's tooltip. Search, in the header, is as quiet, and lights the same way. */
+  /* New category is its plus alone, lined up with the categories' icons, so the categories above it lead. Pointed at,
+     reached with the keyboard, or with its dialog open, it writes "New category" beside the plus; collapsed, where
+     there is no room for that, it names itself in a tooltip instead. */
+  :root:not([data-platform="android"]) .category-add-row .category-name { opacity:0 }
+  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row:hover .category-name,
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(.category-add-row[data-pointer-over],.category-add-row:focus-visible,body.category-editor-picker .category-add-row) .category-name {
+    opacity:1
+  }
+  /* It reads in the quiet colour of the lists' options; pointed at, pressed, or with its dialog open, it lights fully,
+     as the categories do. It keeps its full name for screen readers. Search, in the header, is as quiet, and lights
+     the same way. */
   :where(:root:not([data-platform="android"])) .category-add-row,
   :where(:root:not([data-platform="android"])) .category-actions>[data-action="search"] { color:var(--quiet-icon) }
 
@@ -4103,6 +4109,10 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.sidebar-brand,.topbar .category-navigation>[data-action="settings"]>span:last-child:not(.account-avatar)) {
+    transition:opacity var(--duration-fast) var(--ease)
+  }
+  /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
   /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so

@@ -71,7 +71,7 @@ import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
-import { createNoticeEntry } from './notice-entry.js';
+import { createBannerMotion, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
 import { ease } from './motion.js';
@@ -736,8 +736,15 @@ function refreshLoading() {
   const text = app.querySelector('.board-loading');
   if (text && text.textContent !== status) text.textContent = status;
 }
-// Slides in the floating notice when a different one comes on screen.
-const noticesChanged = createNoticeEntry({ container: () => app.querySelector('#board-notices') });
+// Slides a banner in when it comes on screen and out once it goes, in its two places: the floating notices in the
+// corner, and an invite at the top of the board.
+const noticesChanged = createBannerMotion({
+  places: [
+    { banners: () => app.querySelector('#board-notices')?.children },
+    { banners: () => [app.querySelector('#share-invite')] },
+  ],
+  leave: (banner, live) => slideOut(banner, live, app),
+});
 function refreshStatus() {
   noticesChanged();
   refreshLoading();
@@ -748,7 +755,7 @@ function refreshStatus() {
   const canReload = message === STORAGE_CONFLICT;
   const detail = canReload ? t.unsavedTabChanges : message;
   const canRetry = Boolean(message) && !(sync?.readOnly ?? loaded?.readOnly);
-  for (const warning of document.querySelectorAll('.storage-warning')) {
+  for (const warning of document.querySelectorAll('.storage-warning:not(.banner-leaving)')) {
     const [copy, retry, reload] = warning.children;
     const [title, text] = copy.children;
     title.hidden = !canReload;
@@ -5819,9 +5826,9 @@ function refreshShareInvite() {
     banner.querySelector('[data-action="shareInvite.accept"]').textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
     banner.querySelector('[data-action="shareInvite.decline"]').textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
   }
+  noticesChanged();
   if (banner.hidden === show) {
     banner.hidden = !show;
-    noticesChanged();
     refreshSoundPrompt();
     refreshReleaseNotice();
     refreshWhatsNewNotice();

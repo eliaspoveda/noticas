@@ -36,12 +36,12 @@ export function reorderHandleHTML(name, className, helpId, disabled = false) {
 export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit role="alert" hidden></p>';
 
 export function storageWarningHTML(id) {
-  return `<div id="${id}" class="storage-warning" hidden>
+  return `<div id="${id}" class="storage-warning banner-warning" hidden>
     <div class="storage-warning-copy" role="alert">
       <strong hidden>${t.workspaceUpdatedInAnotherTab}</strong>
       <span id="${id}-detail"></span>
     </div>
-    ${button('retry', t.retrySave, null, 'text-button', 'hidden')}
+    ${button('retry', t.retrySave, null, 'banner-action', 'hidden')}
     ${button('workspace.reload', t.reloadWorkspace, null, 'primary-button', `aria-describedby="${id}-detail" hidden`)}
   </div>`;
 }
@@ -416,47 +416,42 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
   return `<div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="board-notices">
         ${storageWarningHTML('storage-warning')}
-        <div id="sync-notice" hidden>
+        <div id="sync-notice" class="banner banner-warning" hidden>
           <span></span>
-          ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
-          ${button('release.reload', t.reload, null, '', 'hidden')}
+          ${button('sync', t.reviewChanges, null, 'banner-action', 'aria-haspopup="dialog" hidden')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'hidden')}
         </div>
-        <div id="recovery-reminder" role="note" hidden>
+        <div id="recovery-reminder" class="banner" role="note" hidden>
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>
-          ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
+          ${button('recoveryReminder.create', t.recoveryReminderAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
-        <div id="release-notice" role="note" hidden>
+        <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
+          ${icon('sound')}
+          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt}</span>
+          ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+          ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+        </div>
+        <div id="release-notice" class="banner" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
-          ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
-        <div id="whats-new-notice" role="note" hidden>
+        <div id="whats-new-notice" class="banner" role="note" hidden>
           <span id="whats-new-notice-text">${t.whatsNewNotice}</span>
-          ${button('whatsNew.open', t.whatsNew, null, '', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
+          ${button('whatsNew.open', t.whatsNew, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
           ${iconButton('whatsNew.dismiss', t.dismissWhatsNew, 'close', 'aria-describedby="whats-new-notice-text"')}
         </div>
-        <div id="notification-prompt" role="note" hidden>
+        <div id="notification-prompt" class="banner" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
-          ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
+          ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
       </div>
-      <div id="sound-prompt" role="note" hidden>
-        ${icon('sound')}
-        <div class="sound-prompt-copy">
-          <strong id="sound-prompt-title">${t.soundPromptTitle}</strong>
-          <span id="sound-prompt-text">${t.soundPrompt}</span>
-        </div>
-        <div class="sound-prompt-actions">
-          ${button('soundPrompt.on', t.soundPromptOn, null, '', 'aria-describedby="sound-prompt-title sound-prompt-text"')}
-          ${button('soundPrompt.off', t.soundPromptOff, null, '', 'aria-describedby="sound-prompt-title sound-prompt-text"')}
-        </div>
-      </div>
-      <div id="share-invite" role="note" hidden>
+      <div id="share-invite" class="banner banner-question banner-raised" role="note" hidden>
         <span id="share-invite-text"></span>
-        ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
-        ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.accept', t.inviteAccept, null, 'banner-action', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
       </div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

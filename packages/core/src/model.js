@@ -974,6 +974,13 @@ export function transition(current, action, report) {
       }
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
+        // Tasks nest one level deep. An open task whose subtasks are all completed looks like any other task on the
+        // board, so it can still become a subtask, and its completed subtasks go to its new parent.
+        if (action.parentId && action.parentId !== item.id && !item.done && subtasks.every(task => task.done)) {
+          item.parentId = action.parentId;
+          if (groupTasks(destination.tasks).parents.has(item.id)) for (const task of subtasks) task.parentId = action.parentId;
+          else delete item.parentId;
+        }
         break;
       }
       move(list.tasks, item, action.index, destination.tasks);

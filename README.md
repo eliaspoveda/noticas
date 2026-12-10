@@ -2,7 +2,7 @@
 
 A board for tasks and notes, for web and Android with an end-to-end encrypted workspace that syncs across devices and works offline after the first sign-in.
 
-Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK (Android 11+, up-to-date Android System WebView).
+Use [Noticas on the web](https://noticas.org) or install the Android APK (Android 11+, up-to-date Android System WebView).
 
 Noticas is free. The hosted cloud version may become paid later to cover the cost of running it; users will be told well ahead, and can always export their workspace or host Noticas themselves under the [AGPL-3.0](LICENSE.md).
 
@@ -13,8 +13,8 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`apps/cli/`](apps/cli/): the `noticas` command, which gives scripts and AI agents the workspace.
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `qr-sign-in`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
-- [`VERSION`](VERSION): app version.
+- [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
+- [`VERSION`](VERSION): the version of Noticas; see [Android releases](#android-releases).
 
 ## Checks
 
@@ -44,16 +44,40 @@ Requires Node.js 22+, JDK 17 and Android SDK Platform 36. From `apps/android`, r
 
 APKs land in `app/build/outputs/apk/`; install with `adb install -r app/build/outputs/apk/personal/local/app-personal-local.apk`. `Local` builds use the debug key and are for development only.
 
-Release builds (`./gradlew :app:assemblePersonalRelease`, or `bundlePersonalRelease` for Google Play) are signed with the Noticas release key, the same for Play and APK downloads. Android only installs updates signed with the original key, so keep the keystore and its password backed up in two places. The key never goes in this repository; set it in `~/.gradle/gradle.properties`:
+Release builds come in two kinds, each signed with its own key:
+
+- **APKs for the download page**: `./gradlew :app:assemblePersonalRelease`, signed with the Noticas release key.
+- **Bundles for Google Play**: `./gradlew :app:bundlePersonalPlay`, signed with the upload key. Play checks that signature, removes it and signs what it serves with the release key.
+
+Android only installs an update signed with the same key as the installed app. Because Play signs with the release key too, a copy installed from Play and one from the download page update each other. **This only works if Play has the release key.** When Play App Signing is set up for the app, Play Console offers to generate a new app signing key. Don't accept that. Choose to upload your own key instead: export `noticas-release.jks` with Google's PEPK tool as Play Console explains, and register the upload key's certificate there too. Once Play has an app signing key, it can't be swapped for another one, so get this right the first time.
+
+Google can replace a lost or leaked upload key, but no one can replace the release key. Keep the release keystore and its password backed up in two places, and use it only on the machine that builds download-page APKs. Make the upload key once with `keytool -genkeypair -v -keystore noticas-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`.
+
+Neither key goes in this repository. Set them in `~/.gradle/gradle.properties`:
 
 ```properties
 noticasReleaseStoreFile=/path/to/noticas-release.jks
 noticasReleaseStorePassword=…
+noticasUploadStoreFile=/path/to/noticas-upload.jks
+noticasUploadStorePassword=…
 ```
 
-The alias defaults to `noticas`; set `noticasReleaseKeyAlias` and `noticasReleaseKeyPassword` if yours differ. Without these properties, release builds are unsigned.
+The aliases default to `noticas` and `upload`. If yours differ, set `noticasReleaseKeyAlias` or `noticasUploadKeyAlias`. Key passwords default to the keystore's; set `noticasReleaseKeyPassword` or `noticasUploadKeyPassword` if they differ. A build whose key isn't set comes out unsigned. `./gradlew :app:signingReport` shows which key signs each variant.
 
-The site's download page ([/download](https://noticas.grupico.com/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+### Android releases
+
+[`VERSION`](VERSION) holds the version of Noticas, `X.Y.Z`, with each part up to 999. About shows it, on the web and in the Android app, and the Android build takes it as its `versionName`. Its `versionCode` is major × 1,000,000 + minor × 1,000 + patch (1.2.3 is 1002003), so a higher version always gets a higher code and installs over the one before. The web app deploys on every push and doesn't need a new version for that; raise `VERSION` to release a new Android app, or for a web release worth naming. Raise the patch for fixes, the minor for new features, and the major when older apps can no longer read what the new one saves.
+
+Android releases are [GitHub Releases](https://github.com/eliaspoveda/noticas/releases), tagged `vX.Y.Z`, each with the APK as `noticas-X.Y.Z.apk`. `apps/web/downloads/android.json` records the latest one; the site's download page ([/download](https://noticas.org/download)) offers it and shows its version, `/android.json` tells installed apps about it, and `/noticas.apk` redirects to it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+
+To cut a release, on the machine with the release key and the [GitHub CLI](https://cli.github.com) signed in:
+
+1. Raise `VERSION`, commit, and merge into `main` and push. The web app deploys with the new version in About.
+2. From `apps/web`, run the [production hosted build](#android-builds) (`npm run build:hosted` with the production values), then from `apps/android` run `./gradlew :app:assemblePersonalRelease`.
+3. From `apps/web`, run `npm run publish:apk`. It checks that the APK is signed, is the version in `VERSION` with that version's code, and is newer than the last release, so no two published APKs can share a code. Then it creates the GitHub Release at the pushed commit and writes `android.json`. `npm run publish:apk -- --check` only checks; pass another APK's path after `--` to publish that one.
+4. Commit `apps/web/downloads/android.json` and push. The next deploy offers the new APK.
+
+The same `versionCode` goes into the Play bundle of that version (`./gradlew :app:bundlePersonalPlay`), and Play refuses a code it has already seen.
 
 ## Command line
 
@@ -104,27 +128,12 @@ Database and edge function changes are deployed by hand from the repository root
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv
 apps/web/node_modules/.bin/supabase functions deploy delete-account --remote=yvvuhiqhqhaafekhdxvv --use-api
-apps/web/node_modules/.bin/supabase functions deploy qr-sign-in --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy send-reminders --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remote=yvvuhiqhqhaafekhdxvv --use-api
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
-
-### Signing in by QR code
-
-A device signs in without a password by QR code, from Sign in with a QR code on it and Settings, Account, Sign in on another device on a signed-in one. Either device can show the code and the other scan it; phones start with the camera, computers with a code.
-
-A code holds a random ID, a secret, and a commitment to a public key made for that sign-in (its hash, not the key). What follows is the same whichever device shows it:
-
-- The device that scans the code makes its own key pair and leaves its public key for the ID, sealed with the code's secret: a signed-in device with `noticas_start_qr_sign_in`, a device signing in with `noticas_request_qr_sign_in` after the signed-in one offered the ID with `noticas_offer_qr_sign_in`.
-- The device showing the code answers with the key it committed to (`noticas_reveal_qr_sign_in`), and the scanner refuses any other key. Each reads what the other left with `noticas_qr_sign_in_messages`.
-- Both devices now show the same six digits, worked out from the ID and the two public keys. The signed-in device names its account's address and asks whether both screens show the code; the question ends by itself after two and a half minutes. Each side had fixed its key before it saw the other's, so someone who photographed a code and answered it first, or who sits between two devices with a code of their own, can't choose what the digits will be: the screen in the person's hand shows other digits, or none.
-- On a yes, the signed-in device asks the `qr-sign-in` function for a one-time sign-in token for its own account (the token an email sign-in link carries, made without sending an email), seals the token and its copy of the workspace key with the two keys the digits came from, and leaves them with `noticas_answer_qr_sign_in`, which takes an answer only after the keys were swapped.
-- The device signing in collects the answer once with `noticas_take_qr_sign_in` and refuses one sealed by any device but the one it compared digits with. It shows "Sign in as" with the account's address and asks before it spends the token or keeps the workspace key, and refuses a token that turns out to be for another account or address. The workspace key also opens the account's key pairs.
-
-Codes only travel from screen to camera, so the server never holds what opens what it stores. The digits protect a person who compares them on a device in their own hand. They don't protect someone who scans a code on a web page that passes everything on to an attacker's device and shows that device's digits: the signed-in device's question, which names the account and says the other device will see everything in it, is what stands in the way there. The Android app asks for the camera only when someone scans.
+Supabase Auth: Site URL `https://noticas.org`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
 
 ### Images
 
@@ -154,7 +163,7 @@ Someone invited to a shared list at an address that has no account is told by em
 Emails go through [Resend](https://resend.com). One-time setup, after `db push`:
 
 1. In Resend, verify the domain the emails come from and create an API key that can only send.
-2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv RESEND_API_KEY=… NOTICAS_INVITE_FROM='Noticas <invites@…>' NOTICAS_SITE_URL=https://noticas.grupico.com`
+2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv RESEND_API_KEY=… NOTICAS_INVITE_FROM='Noticas <invites@…>' NOTICAS_SITE_URL=https://noticas.org`
 3. Deploy `invite-email` (above).
 
 Until then the function answers that invite emails are not set up, the invite is made all the same, and the app asks again the next time it is opened.
@@ -194,7 +203,7 @@ After each upload, a device publishes the due times of upcoming reminders, with 
 One-time setup, after `db push`:
 
 1. Create a VAPID key pair with `node supabase/functions/send-reminders/generate-vapid-keys.ts`. Keep the private key secret; changing the pair makes every browser subscribe again.
-2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://noticas.grupico.com NOTICAS_CRON_SECRET=<a long random value>`
+2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://noticas.org NOTICAS_CRON_SECRET=<a long random value>`
 3. Deploy `send-reminders` (above).
 4. In the SQL editor:
 

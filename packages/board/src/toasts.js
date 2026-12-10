@@ -2,12 +2,13 @@ import { uid } from './core.js';
 import { keyboardFocus } from './focus.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton } from './view.js';
+import { ease } from './motion.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
   return `<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
-    ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', description) : ''}
+    ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', `${description}${toast.action.id ? ` data-id="${e(toast.action.id)}"` : ''}`) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
 
@@ -15,7 +16,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   const notificationHome = notification.parentElement;
   const toastElements = new Map();
   const toastLimit = 3;
-  const undoToastDuration = 3_000;
+  // Undo needs time to read what happened, decide and reach the button; a confirmation only needs reading.
+  const undoToastDuration = 6_000;
+  const timedToastDuration = 3_000;
   let toast = null;
   let undoToasts = [];
 
@@ -30,6 +33,13 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function clear(keepUndo) {
     if (!keepUndo || !toast?.kept) toast = null;
     undoToasts = keepUndo ? undoToasts.filter(keepUndo) : [];
+  }
+
+  // A change that went through takes away a notice that one was refused.
+  function clearError() {
+    if (!toast?.error) return;
+    toast = null;
+    renderToast();
   }
 
   function stage(banner, dismissed) {
@@ -60,11 +70,15 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   }
 
   function renderToast() {
+    // A notice about something done in a dialog is shown in it, over the modal, and at the bottom of the screen
+    // once the dialog closes.
+    for (const entry of [toast, ...undoToasts]) if (entry?.host && !entry.host.open) entry.host = null;
     const entries = [toast, ...undoToasts].filter(entry => entry && !entry.pending).slice(0, toastLimit);
     const wasInManager = notification.parentElement !== notificationHome;
-    const categoryActions = categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
+    const host = entries.find(entry => entry.host)?.host ?? null;
+    const categoryActions = !host && categoryManager.open && entries.length && (wasInManager || entries.some(entry => entry.inCategoryManager))
       ? categoryManager.querySelector('.dialog-actions') : null;
-    const sameSurface = notification.parentElement === (categoryActions?.parentElement ?? notificationHome);
+    const sameSurface = notification.parentElement === (host ?? categoryActions?.parentElement ?? notificationHome);
     const changed = entries.length !== toastElements.size
       || entries.some((entry, index) => toastElements.get(entry) !== notification.children[index]);
     const before = !reducedMotion() && changed
@@ -72,7 +86,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
         element, { bounds: element.getBoundingClientRect(), opacity: getComputedStyle(element).opacity },
       ])) : null;
     const exitAnchor = wasInManager ? notification.parentElement : app;
-    if (categoryActions) {
+    if (host) {
+      if (notification.parentElement !== host) host.append(notification);
+    } else if (categoryActions) {
       if (notification.nextElementSibling !== categoryActions) categoryActions.before(notification);
     } else if (notification.parentElement !== notificationHome) notificationHome.append(notification);
     if (!changed && sameSurface) return;
@@ -96,7 +112,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       }
       const position = notification.children[index];
       if (element !== position) notification.insertBefore(element, position || null);
-      // Confirmations marked timed leave on the same timer as undo toasts.
+      // Confirmations marked timed leave on a timer too, a shorter one than undo toasts'.
       if (entering && (entry.undoAction || entry.timed)) startUndoToastTimer(entry, element);
     }
     const slides = [];
@@ -110,7 +126,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       const shift = previous.top - bounds.top;
       if (shift) {
         const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
-          duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
+          duration: 240, easing: ease,
         });
         slide.id = 'toast-slide';
       }
@@ -129,7 +145,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function startUndoToastTimer(entry, element) {
     const events = new AbortController();
     const options = { signal: events.signal };
-    let remaining = entry.timeRemaining ?? undoToastDuration;
+    let remaining = entry.timeRemaining ?? (entry.undoAction ? undoToastDuration : timedToastDuration);
     let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
     let timeout, startedAt;
 
@@ -199,6 +215,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   return {
     render: renderToast,
     show,
+    clearError,
     stage,
     reveal,
     clear,

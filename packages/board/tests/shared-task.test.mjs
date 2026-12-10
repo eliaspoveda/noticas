@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sharedTask } from '../src/shared-task.js';
+import { shareListId, sharedTask } from '../src/shared-task.js';
 
 test('shared text fills a new task without treating it as markup', () => {
   assert.deepEqual(sharedTask('  <b>Read later</b>\r\nSecond line  '), {
@@ -20,5 +20,29 @@ test('shared links go on the details line and their text becomes the title', () 
   assert.deepEqual(sharedTask('Tea https://en.wikipedia.org/wiki/Tea_(drink)'), {
     title: 'Tea', details: 'https://en.wikipedia.org/wiki/Tea_(drink)',
   });
-  assert.deepEqual(sharedTask('https://example.org/article'), { title: 'https://example.org/article', details: '' });
+  assert.deepEqual(sharedTask('https://example.org/article'), { title: 'example.org/article', details: 'https://example.org/article' });
+  assert.deepEqual(sharedTask('https://www.example.org/'), { title: 'example.org', details: 'https://www.example.org/' });
+  assert.deepEqual(sharedTask('https://example.org/a https://example.org/b'), {
+    title: 'example.org/a', details: 'https://example.org/a\nhttps://example.org/b',
+  });
+});
+
+test('a shared post on X leaves the title for the person to write, with its link on the details line', () => {
+  const link = 'https://x.com/NASA/status/1234567890123456789?s=20';
+  assert.deepEqual(sharedTask(link), { title: '', details: link });
+  assert.equal(sharedTask('https://twitter.com/jack/status/20').title, '');
+  assert.equal(sharedTask('https://mobile.twitter.com/jack/status/20/photo/1').title, '');
+  assert.equal(sharedTask('https://x.com/i/web/status/20').title, '');
+  assert.equal(sharedTask('https://x.com/i/status/20').title, '');
+  assert.equal(sharedTask('https://x.com/NASA').title, 'x.com/NASA');
+  assert.equal(sharedTask('Look at this https://x.com/NASA/status/20').title, 'Look at this');
+});
+
+test('a share goes to the list picked in the share sheet, or else the last list shared to that still exists', () => {
+  const categories = [{ lists: [{ id: 'inbox' }, { id: 'reading' }] }, { lists: [{ id: 'notes' }] }];
+  assert.equal(shareListId(categories, ['notes', 'inbox'], 'reading'), 'reading');
+  assert.equal(shareListId(categories, ['notes', 'inbox']), 'notes');
+  assert.equal(shareListId(categories, ['deleted', 'inbox']), 'inbox');
+  assert.equal(shareListId(categories, ['deleted']), undefined);
+  assert.equal(shareListId(categories, []), undefined);
 });

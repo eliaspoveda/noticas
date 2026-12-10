@@ -6,13 +6,14 @@ import {
 import { captureConvertingCard, morphConvertedCard } from './conversion-motion.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
+import { ease, prefersReducedMotion } from './motion.js';
 
 // How long a card held at a phone's side waits before turning to the list after the next one.
 const PAGE_REPEAT_MS = 650;
 
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
-const TASK_LAYOUT_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const TASK_LAYOUT_MOTION = { duration: 160, easing: ease };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 // Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
 const ROW_REACHES_START = '.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))';
@@ -28,11 +29,16 @@ function copyTaskCard(element) {
   return card;
 }
 
+// The subtasks that travel in the lifted stack: those in the task's own section. An open task's completed subtasks stay
+// in Completed, or aren't drawn at all, so it can still be dropped as a subtask; they then go to its new parent.
+const liftedChildren = task => task.children.filter(child => child.element.parentElement === task.source);
+
 // A lifted task as it leaves one board for another: the floating ghost stays in
 // <body> and the copied card becomes the drop placeholder on the next board.
 function carryTask(task, card = task.carried?.card) {
   return { ...task.carried, card, taskId: task.element.dataset.task, listId: task.listId, completed: task.completed,
-    childCount: task.carried?.childCount ?? task.children.length, ghost: task.ghost, offsetX: task.offsetX,
+    childCount: task.carried?.childCount ?? task.children.length,
+    liftedChildCount: task.carried?.liftedChildCount ?? liftedChildren(task).length, ghost: task.ghost, offsetX: task.offsetX,
     offsetY: task.offsetY, x: task.x, y: task.y, pointerId: task.pointerId, mouse: task.mouse, batch: task.batch,
     followers: task.followers };
 }
@@ -55,6 +61,9 @@ export function attachTaskDrag({
   // A task dropped into its own list's Completed section can leave the list with nothing open:
   // isListCleared(listId) asks, and onListCleared(listId) celebrates it, as checking the task off does.
   isListCleared = () => false, onListCleared = () => {},
+  // A Completed section has cards only for the tasks it shows: `data-undrawn` counts the rest, and
+  // drawCompleted(list) draws a closed section's first ones.
+  drawCompleted = () => {},
 }) {
   let drag = null;
   let settlePrevious;
@@ -75,6 +84,10 @@ export function attachTaskDrag({
   const cardBounds = list => (list.querySelector('.list-content') ?? scrollerFor(list)).getBoundingClientRect();
   // A carried parent leaves its subtasks behind on the other board, so it counts its children.
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
+  // A task with subtasks of its own stays at the top level. Over Completed that counts all of them, since there the task
+  // would be completed with them.
+  const staysTopLevel = (task, completed) => completed ? grouped(task)
+    : task.carried ? task.carried.liftedChildCount > 0 : liftedChildren(task).length > 0;
   // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
   const closedSectionOf = element => element.closest('.completed-section:not([open])');
   // Phones show one list at a time and snap the board to each (styles.css's --board-snap).
@@ -126,7 +139,7 @@ export function attachTaskDrag({
     for (const list of lists()) {
       const taskGroup = taskGroupFor(list, true);
       const previews = drag?.children.filter(child => child.preview.parentElement === taskGroup).length ?? 0;
-      taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews);
+      taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews + Number(taskGroup.parentElement.dataset.undrawn ?? 0));
     }
   }
   function layoutTop(element) {
@@ -284,11 +297,12 @@ export function attachTaskDrag({
     const others = peers(taskGroup);
     index = Math.max(0, Math.min(others.length, index));
     // A parent moves as a group. Skip slots between another parent and its children.
-    while (grouped(drag) && index > 0 && others[index]?.dataset.parentTask) index += direction;
+    const topLevel = staysTopLevel(drag, completed);
+    while (topLevel && index > 0 && others[index]?.dataset.parentTask) index += direction;
     const above = others[index - 1];
     const below = others[index];
     const root = above?.dataset.parentTask ?? above?.dataset.task;
-    const parentId = !grouped(drag) && root && root !== drag.element.dataset.task &&
+    const parentId = !topLevel && root && root !== drag.element.dataset.task &&
       (below?.dataset.parentTask === root || indent > 0 || (indent === 0 && drag.parentId === root)) ? root : null;
     drag.targetParentId = parentId;
     drag.arrow.classList.toggle('is-visible', indent > 0 && Boolean(parentId));
@@ -360,7 +374,7 @@ export function attachTaskDrag({
     // out from under the pointer and the target would flicker.
     const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight)
       : box.bottom + (drag.closedTarget === section ? drag.closedShift : 0);
-    const hasCompleted = tasks(completedGroup).length > 0 || section === drag.completedSource;
+    const hasCompleted = tasks(completedGroup).length > 0 || Boolean(section.dataset.undrawn) || section === drag.completedSource;
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
     // A gap opened from below can push Completed under the pointer. Require a
@@ -414,7 +428,7 @@ export function attachTaskDrag({
         if (from && next) {
           drag.pagedAt = time;
           const left = board.scrollLeft + next.getBoundingClientRect().left - from.getBoundingClientRect().left;
-          board.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          board.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         }
       } else if (!sideways && time - (drag.pagedAt ?? -Infinity) > 250) drag.pagedAt = -Infinity;
       drag.lastScrollLeft = board.scrollLeft;
@@ -924,6 +938,8 @@ export function attachTaskDrag({
       const all = lists();
       const next = all[all.indexOf(list) + (key === 'ArrowRight' ? 1 : -1)];
       if (next) {
+        // The move opens the next list's Completed section, so its cards are needed to count the place.
+        if (completed) drawCompleted(next);
         const taskGroup = taskGroupFor(next, completed);
         place(next, completed, completed && !taskGroup.parentElement.open ? tasks(taskGroup).length : index);
       }

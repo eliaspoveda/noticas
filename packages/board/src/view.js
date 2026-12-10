@@ -1,11 +1,13 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account, accountLabel } from './account.js';
-import { TITLE_LIMIT, isNotesList, itemName, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNotesList, itemName, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
+import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
+import { prefersReducedMotion } from './motion.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -15,6 +17,11 @@ export const firstTaskHint = state => state.categories.some(cat => taskCount(cat
 export function button(action, label, glyph, className = '', attrs = '') {
   return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
 }
+
+// Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
+export const placeHTML = (category, list) => (category
+  ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
+  : e(list));
 
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
@@ -29,12 +36,12 @@ export function reorderHandleHTML(name, className, helpId, disabled = false) {
 export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit role="alert" hidden></p>';
 
 export function storageWarningHTML(id) {
-  return `<div id="${id}" class="storage-warning" hidden>
+  return `<div id="${id}" class="storage-warning banner-warning" hidden>
     <div class="storage-warning-copy" role="alert">
       <strong hidden>${t.workspaceUpdatedInAnotherTab}</strong>
       <span id="${id}-detail"></span>
     </div>
-    ${button('retry', t.retrySave, null, 'text-button', 'hidden')}
+    ${button('retry', t.retrySave, null, 'banner-action', 'hidden')}
     ${button('workspace.reload', t.reloadWorkspace, null, 'primary-button', `aria-describedby="${id}-detail" hidden`)}
   </div>`;
 }
@@ -86,7 +93,8 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       </span></button>
     </div>
     <div class="category-actions">
-      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
+      <p class="sidebar-brand" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="24" height="24"/><path d="M6.4 12.4l3.7 3.7 7.5-8.2"/></svg><span>Noticas</span></p>
+      ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
@@ -106,17 +114,16 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name">${t.newCategory}</span></span></button>
+          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
-    ${button('sidebar.toggle', t.collapse, 'sidebar', 'icon-button', `aria-label="${t.collapseSidebar}" data-tooltip="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"`)}
     ${settingsButtonHTML(dialogAttrs)}
   </div>`;
 }
 
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. category-bar.js
-// hides the categories that don't fit behind More, which also adds and manages them.
+// hides the categories that don't fit behind More, which leads to Manage categories too and shows only when needed.
 function categoryBarHTML({ categories }, cat, loading = false) {
   // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
   const tabs = categories.map(category => `<button type="button" class="category-bar-tab" data-action="category.select"
@@ -136,8 +143,7 @@ function listNavigationHTML(lists) {
       aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
   ).join('');
   return `<nav class="list-navigation" aria-label="Lists">
-    <div class="list-tabs">${tabs}</div>
-    ${iconButton('list.add', t.addList, 'plus')}
+    <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
     ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
   </nav>`;
 }
@@ -185,7 +191,7 @@ export function showTaskTitleRequired(input, announce) {
   if (!row?.animate) return;
   const circle = input.closest('.task')?.querySelector(':scope > .task-check');
   const parts = circle ? [row, circle] : [row];
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = prefersReducedMotion();
   const fadeDuration = 240;
   const holdDuration = 4000;
   const duration = holdDuration + 2 * fadeDuration;
@@ -282,7 +288,7 @@ function taskPromptFieldHTML(field, hint, label = hint) {
   const limits = field === 'details' ? 'maxlength="10000"' : `maxlength="${TITLE_LIMIT}"${field === 'title' ? ' required' : ''}`;
   return `<${tag} class="task-field"><textarea class="task-prompt-input"
     name="${field}" rows="1" ${limits} placeholder="${hint}" aria-label="${label}"
-    aria-describedby="inline-edit-help" aria-keyshortcuts="Enter Escape"></textarea><span
+    aria-describedby="inline-edit-help" ${field === 'details' ? 'data-multiline aria-keyshortcuts="Control+Enter Meta+Enter Escape"' : 'aria-keyshortcuts="Enter Control+Enter Meta+Enter Escape"'}></textarea><span
     class="task-input-hint" aria-hidden="true">${hint}</span></${tag}>`;
 }
 
@@ -292,9 +298,17 @@ export function taskSubtaskPromptHTML() {
   </div>`;
 }
 
+// A task edited in place lists its completed subtasks above the field for new ones, as its page does on phones;
+// on the board they show only in Completed.
 export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
-  <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
+  <div class="task task-subtask-editor"><div class="task-done-subtasks" hidden></div><div class="task-text task-subtask-inputs"></div></div>
 </div></div>`;
+
+export function inlineDoneSubtaskHTML(task) {
+  return `<div class="task-subtask-prompt task-done-subtask" data-done-subtask="${task.id}">
+    ${taskCheckHTML(task)}<span class="task-field">${e(task.title)}</span>
+  </div>`;
+}
 
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
@@ -319,20 +333,40 @@ export function taskDraftHTML() {
 }
 
 // Every item in a notes list shows, whatever an older version of the app saved on it.
-export function notesInOrder(list) {
+function notesInOrder(list) {
   if (list.sortOrder !== 'name') return list.tasks;
   return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
 }
 
+// How many completed tasks an open Completed section draws at first, and how many more each "Show more" adds.
+export const COMPLETED_BATCH = 100;
+
+// The cards of a list's first `count` completed tasks, as its Completed section shows them, with how many were drawn
+// and how many left out. Subtasks stay with their parent, so a few more than `count` can be drawn. `from` leaves out
+// the cards of the first ones, for adding to a section that already shows those.
+export function completedCards(list, count, { completed, parents } = sortedTaskGroups(list.tasks, sortOrderOf(list)), from = 0) {
+  let drawn = Math.max(0, Math.min(count, completed.length));
+  while (drawn > 0 && drawn < completed.length && parents.has(completed[drawn].id)) drawn++;
+  return {
+    html: completed.slice(from, drawn).map(task => taskHTML(task, list.id, parents.get(task.id))).join(''),
+    drawn, undrawn: completed.length - drawn,
+  };
+}
+
+// A list can have thousands of completed tasks, and building a card for each made every change on the board slow. A
+// closed Completed section holds no cards, and an open one its first `expanded` (true for the first batch);
+// `data-undrawn` says how many were left out. The app draws them when the section opens or more are asked for
+// (drawCompleted in app.js).
 export function listHTML(list, expanded, emptyHint = '') {
   const notes = isNotesList(list);
-  const { active, completed, parents } = notes ? { active: [], completed: [], parents: new Map() }
-    : sortedTaskGroups(list.tasks, list.sortOrder);
+  const groups = notes ? { active: [], completed: [], parents: new Map() } : sortedTaskGroups(list.tasks, sortOrderOf(list));
+  const { active, completed, parents } = groups;
+  const cards = completedCards(list, expanded === true ? COMPLETED_BATCH : Number(expanded) || 0, groups);
   const attrs = `data-id="${list.id}"`;
   // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
   const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
   const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${list.sortOrder || 'manual'}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedMark}</h2>
@@ -349,9 +383,10 @@ export function listHTML(list, expanded, emptyHint = '') {
         ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
     : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
-          <details class="completed-section" ${completed.length && expanded ? 'open' : ''}>
+          <details class="completed-section"${cards.drawn ? ' open' : ''}${cards.undrawn ? ` data-undrawn="${cards.undrawn}"` : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
-            <div class="completed-task-list">${completed.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+            <div class="completed-task-list">${cards.html}</div>
+            <button type="button" class="completed-more" data-action="completed.more"${cards.undrawn ? '' : ' hidden'}>${t.showMore}</button>
           </details>
         </div>
       </div>
@@ -359,14 +394,15 @@ export function listHTML(list, expanded, emptyHint = '') {
   </section>`;
 }
 
-// `loading` is the status shown instead of an empty board until the first sync brings the lists.
+// `loading` is the status shown instead of an empty board until the first sync brings the lists. `expandedCompleted`
+// maps each list whose Completed section is open to how many of its completed tasks to draw.
 export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '') {
   const hasLists = Boolean(cat?.lists.length);
   let contents;
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
-    contents = cat.lists.map(list => listHTML(list, expandedCompleted.has(list.id), emptyHint)).join('')
+    contents = cat.lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
       + button('list.add', t.addList, 'plus', 'board-add-list');
   } else if (cat) {
     // Sits where the first list will appear, so the new list lands under the pointer.
@@ -379,36 +415,42 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
   return `<div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="board-notices">
         ${storageWarningHTML('storage-warning')}
-        <div id="sync-notice" hidden>
+        <div id="sync-notice" class="banner banner-warning" hidden>
           <span></span>
-          ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
-          ${button('release.reload', t.reload, null, '', 'hidden')}
+          ${button('sync', t.reviewChanges, null, 'banner-action', 'aria-haspopup="dialog" hidden')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'hidden')}
         </div>
-        <div id="recovery-reminder" role="note" hidden>
+        <div id="recovery-reminder" class="banner" role="note" hidden>
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>
-          ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
+          ${button('recoveryReminder.create', t.recoveryReminderAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
-        <div id="release-notice" role="note" hidden>
+        <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
+          ${icon('sound')}
+          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt}</span>
+          ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+          ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+        </div>
+        <div id="release-notice" class="banner" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
-          ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
-        <div id="whats-new-notice" role="note" hidden>
+        <div id="whats-new-notice" class="banner" role="note" hidden>
           <span id="whats-new-notice-text">${t.whatsNewNotice}</span>
-          ${button('whatsNew.open', t.whatsNew, null, '', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
+          ${button('whatsNew.open', t.whatsNew, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
           ${iconButton('whatsNew.dismiss', t.dismissWhatsNew, 'close', 'aria-describedby="whats-new-notice-text"')}
         </div>
-        <div id="notification-prompt" role="note" hidden>
+        <div id="notification-prompt" class="banner" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
-          ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
+          ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
       </div>
-      <div id="share-invite" role="note" hidden>
+      <div id="share-invite" class="banner banner-question banner-raised" role="note" hidden>
         <span id="share-invite-text"></span>
-        ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
-        ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.accept', t.inviteAccept, null, 'banner-action', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
       </div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
@@ -426,7 +468,9 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
 
 export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
-    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
+    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}
+      <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
+        aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div></header>
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;

@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, transition as act } from '../src/core.js';
+import { transition as act } from '../src/core.js';
+import { blankStarter } from './fixtures.mjs';
 import { trashEntryDetails, trashHTML } from '../src/trash.js';
 import { showBullets } from '../src/bullets.js';
 import { copy as t } from '../src/text.js';
 import { CATEGORY_ICONS } from '../src/category-icons.js';
 
 function workspace() {
-  let state = initialState();
+  let state = blankStarter();
   const category = state.categories[0];
   const list = category.lists[0];
   state = act(state, { type: 'task.add', categoryId: category.id, listId: list.id, id: 'task-1', title: 'Buy milk',
@@ -21,7 +22,7 @@ test('Recently deleted names each deletion, where it was and how much it held, n
   state = act(state, { type: 'list.delete', categoryId: category.id, listId: category.lists[1].id });
   const [task, deletedList] = state.trash;
   assert.deepEqual(trashEntryDetails(state, task), {
-    kind: t.trashTask, name: 'Buy milk', where: 'Personal › To-Do · 1 subtask', blocked: '',
+    kind: t.trashTask, name: 'Buy milk', where: 'Personal › To do · 1 subtask', blocked: '',
   });
   assert.deepEqual(trashEntryDetails(state, deletedList), {
     kind: t.trashList, name: 'Shopping', where: 'Personal · 0 tasks', blocked: '',
@@ -35,7 +36,7 @@ test('a deletion whose list is deleted too waits for that list to come back', ()
   state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
   state = act(state, { type: 'list.delete', categoryId: category.id, listId: list.id });
   const task = state.trash[0];
-  assert.equal(trashEntryDetails(state, task).blocked, 'Restore “To-Do” first');
+  assert.equal(trashEntryDetails(state, task).blocked, 'Restore “To do” first');
   assert.match(trashHTML(state), /data-id="task-1"[^>]*disabled/);
   state = act(state, { type: 'undo', deletedId: list.id });
   assert.equal(trashEntryDetails(state, state.trash[0]).blocked, '');

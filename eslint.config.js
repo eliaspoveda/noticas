@@ -24,7 +24,7 @@ export default [
   },
   {
     // App code runs in the browser and the Android WebView.
-    files: ['packages/*/src/**/*.js', 'apps/android/web/src/**/*.js'],
+    files: ['packages/*/src/**/*.js', 'packages/board/review/**/*.js', 'apps/android/web/src/**/*.js'],
     languageOptions: { globals: globals.browser },
   },
   {

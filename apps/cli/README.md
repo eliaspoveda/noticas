@@ -1,6 +1,6 @@
 # Noticas command line
 
-[Noticas](https://noticas.grupico.com) keeps your tasks and notes in an end-to-end encrypted workspace. This is Noticas for a terminal, for scripts and for AI agents: it works on the same workspace as the apps.
+[Noticas](https://noticas.org) keeps your tasks and notes in an end-to-end encrypted workspace. This is Noticas for a terminal, for scripts and for AI agents: it works on the same workspace as the apps.
 
 It is one more of your devices. It signs in with your email and password, keeps the workspace key on your computer and syncs the encrypted workspace, so the server still sees nothing it can read.
 

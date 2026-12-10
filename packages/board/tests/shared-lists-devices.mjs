@@ -2,8 +2,10 @@
 // server, with the board an app would hold.
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  createSharedLists, createSync, encryptSharedList, makeListGrant, memoryRecordStore, newListKey, transition, uid,
+  createSharedLists, createSync, encryptSharedList, makeListGrant, newListKey, transition, uid,
 } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
+import { withoutLessons } from './fixtures.mjs';
 
 export const ok = async request => { const { data, error } = await request; if (error) throw Object.assign(new Error(error.message), error); return data; };
 export const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
@@ -51,7 +53,7 @@ export async function device(t, server, account, { storage = memoryStorage(), st
       if (!shared.save(self.board)) throw new Error(sync.error || 'not saved');
     },
     list: name => self.board.categories.flatMap(category => category.lists).find(list => list.name === name),
-    titles: name => self.list(name).tasks.map(item => item.title),
+    titles: name => withoutLessons(self.list(name).tasks).map(item => item.title),
     category: name => self.board.categories.find(category => category.name === name),
   });
   await sync.start();

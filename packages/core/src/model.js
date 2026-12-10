@@ -1,6 +1,6 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
-import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WORKSPACE_SIZE_ERROR, WorkspaceLimitError } from './workspace-backup.js';
-import { isReminder, nextReminder, reminderValue } from './reminders.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
+import { DEFAULT_REMINDER_TIME, isReminder, isReminderDate, isReminderTime, laterReminder, nextReminder, reminderValue, seriesReminder } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
@@ -111,11 +111,29 @@ export function groupTasks(tasks) {
   return { active, completed, parents };
 }
 
-// Sort each visible group without separating subtasks from their parent.
+// How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Notes
+// have no reminders, so a notes list sorted by reminder, as a task list turned into one by someone it is shared
+// with could be, shows in its own order.
+export const SORT_ORDERS = ['manual', 'name', 'reminder'];
+export const sortOrderOf = list => list?.sortOrder === 'name' || (list?.sortOrder === 'reminder' && !isNotesList(list)) ? list.sortOrder : 'manual';
+/** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
+export const isSortedList = list => sortOrderOf(list) !== 'manual';
+
+const byName = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+// Tasks with a reminder come first, soonest first; those without keep their own order after them.
+const reminderKey = task => task.reminder ? `${task.reminder.date}T${task.reminder.time ?? DEFAULT_REMINDER_TIME}` : null;
+const byReminder = (a, b) => {
+  const [first, second] = [reminderKey(a), reminderKey(b)];
+  return first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1;
+};
+
+// Sort each visible group without separating subtasks from their parent. A task is placed by its own name or
+// reminder, and its subtasks are sorted below it. Completed tasks keep the order they were completed in when sorted
+// by reminder, since a completed task's reminder no longer comes.
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
-  if (sortOrder !== 'name') return groups;
-  const compare = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+  if (sortOrder !== 'name' && sortOrder !== 'reminder') return groups;
+  const compare = sortOrder === 'name' ? byName : byReminder;
   const sort = items => {
     const blocks = [];
     for (const task of items) {
@@ -125,7 +143,7 @@ export function sortedTaskGroups(tasks, sortOrder) {
     blocks.sort((a, b) => compare(a[0], b[0]));
     return blocks.flatMap(([root, ...children]) => [root, ...children.sort(compare)]);
   };
-  return { ...groups, active: sort(groups.active), completed: sort(groups.completed) };
+  return { ...groups, active: sort(groups.active), completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
 const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
@@ -177,6 +195,7 @@ function withdrawNextOccurrence(list, item) {
   }
 }
 
+/** @param {string} name @param {any[]} tasks @param {string} [id] */
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 
 // A list is for tasks or for notes. A notes list is marked `kind: 'notes'`; a list with no kind is for tasks, as
@@ -233,6 +252,8 @@ export function fitToList(list, items, now) {
 function setListKind(list, kind, now) {
   if (kind === 'notes') list.kind = 'notes';
   else delete list.kind;
+  // Notes have no reminders to sort by.
+  if (kind === 'notes' && list.sortOrder === 'reminder') delete list.sortOrder;
   fitToList(list, list.tasks, now);
 }
 
@@ -259,7 +280,7 @@ const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
 const withoutReminder = ({ reminder, ...task }) => task;
 
 /** What a shared list on the board holds for everyone on it, as it is saved in the shared list itself. */
-export function sharedListContent(list, trash) {
+function sharedListContent(list, trash) {
   /** @type {Record<string, any>} */
   const content = {
     version: SHARED_LIST_VERSION, name: list.name,
@@ -340,38 +361,100 @@ const encoder = new TextEncoder();
  */
 export const trashExpired = (entry, now) => Number.isSafeInteger(entry.deleted) && entry.deleted <= trustedTime(now) - TRASH_KEPT_MS;
 
-export function workspaceCountError(workspace) {
-  if (!Array.isArray(workspace?.categories)) return '';
-  if (workspace.categories.length > MAX_CATEGORIES) return `A workspace can have up to ${MAX_CATEGORIES} categories.`;
+// How many of a list's items count toward the limits: the open ones. Completed tasks are history, held back only by
+// the workspace's size. A note is never completed, so every note counts.
+const openCount = tasks => tasks.reduce((n, task) => n + (task?.done === true ? 0 : 1), 0);
+
+// A shared list is one record of its own with room for MAX_TASKS_PER_LIST items, completed ones included
+// (shared-list.js). A list of the person's own can have that many open.
+function listCountProblem(list) {
+  if (!Array.isArray(list?.tasks)) return null;
+  const sharedList = isSharedList(list);
+  const notes = isNotesList(list);
+  if ((sharedList ? list.tasks.length : openCount(list.tasks)) <= MAX_TASKS_PER_LIST) return null;
+  const name = `“${list.name}”`;
+  const message = sharedList
+    ? notes ? `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} notes. Delete some to make room.`
+      : `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} tasks, completed ones included. Delete some of its completed tasks to make room.`
+    : notes ? `${name} can have up to ${MAX_TASKS_PER_LIST} notes. Move or delete some to make room.`
+      : `${name} can have up to ${MAX_TASKS_PER_LIST} open tasks. Complete, move or delete some to make room.`;
+  return { code: 'list', message, listId: list.id, listName: list.name, notes, sharedList };
+}
+
+/**
+ * The first of the workspace's count limits it passes, as the details of a WorkspaceLimitError (see its `code`),
+ * or null.
+ */
+function workspaceCountProblem(workspace) {
+  if (!Array.isArray(workspace?.categories)) return null;
+  if (workspace.categories.length > MAX_CATEGORIES) return { code: 'categories', message: `You can have up to ${MAX_CATEGORIES} categories.` };
 
   let tasks = 0;
   for (const category of workspace.categories) {
     const lists = category && Object.hasOwn(category, 'lists') ? category.lists : category?.columns;
     if (!Array.isArray(lists)) continue;
-    if (lists.length > MAX_LISTS_PER_CATEGORY) return `A category can have up to ${MAX_LISTS_PER_CATEGORY} lists.`;
+    if (lists.length > MAX_LISTS_PER_CATEGORY) {
+      const name = typeof category.name === 'string' ? `“${category.name}”` : 'A category';
+      return { code: 'lists', message: `${name} can have up to ${MAX_LISTS_PER_CATEGORY} lists.`, categoryName: category.name };
+    }
     for (const list of lists) {
       if (!Array.isArray(list?.tasks)) continue;
-      if (list.tasks.length > MAX_TASKS_PER_LIST) return `A list can have up to ${MAX_TASKS_PER_LIST} ${isNotesList(list) ? 'notes' : 'tasks'}.`;
+      const problem = listCountProblem(list);
+      if (problem) return problem;
       // A shared list's items are not in the workspace, so they don't count toward its total.
       if (isSharedList(list)) continue;
-      tasks += list.tasks.length;
-      if (tasks > MAX_TASKS_PER_WORKSPACE) return `A workspace can have up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} tasks.`;
+      tasks += openCount(list.tasks);
+      if (tasks > MAX_TASKS_PER_WORKSPACE) {
+        return { code: 'total', message: `Noticas can hold up to ${MAX_TASKS_PER_WORKSPACE.toLocaleString('en')} open tasks and notes. Complete or delete some to make room.` };
+      }
     }
   }
-  return '';
+  return null;
 }
+/**
+ * How much of its size limit the workspace on a board takes, from 0 to past 1. Deletions kept in Recently deleted
+ * count: they are saved with it.
+ */
+export function workspaceFill(board) {
+  return encoder.encode(serializeBackup(splitBoard(board).workspace)).byteLength / MAX_WORKSPACE_BYTES;
+}
+/**
+ * What takes the workspace's space, each as a share of its size limit as workspaceFill gives it: completed tasks,
+ * Recently deleted, and the rest (open tasks and notes, and the lists and categories that hold them). The three add up
+ * to `used`. Shared lists are saved apart, so their items count toward none of them.
+ */
+export function workspaceSpace(board) {
+  const { workspace } = splitBoard(board);
+  const bytes = text => encoder.encode(text).byteLength;
+  const total = bytes(serializeBackup(workspace));
+  const deleted = total - bytes(serializeBackup({ ...workspace, trash: [] }));
+  let completed = 0;
+  for (const category of workspace.categories) {
+    for (const list of category.lists) {
+      // Each with the comma that parts it from the next.
+      for (const task of list.tasks) if (task.done) completed += bytes(JSON.stringify(task)) + 1;
+    }
+  }
+  const share = value => value / MAX_WORKSPACE_BYTES;
+  return { used: share(total), completed: share(completed), deleted: share(deleted), open: share(total - completed - deleted) };
+}
+// From here Settings marks the space used, and the person is told once that Noticas is nearly full.
+export const WORKSPACE_NEARLY_FULL = 0.9;
+export const workspaceCountError = workspace => workspaceCountProblem(workspace)?.message ?? '';
+export const LIST_ITEM_LIMIT = MAX_TASKS_PER_LIST;
+export const OPEN_ITEM_LIMIT = MAX_TASKS_PER_WORKSPACE;
 
 // On a board, the workspace and each shared list are saved apart, so each has its own size limit. An error for a
 // shared list names it in `shared`.
 export function assertWorkspaceLimits(workspace) {
-  const message = workspaceCountError(workspace);
-  if (message) throw new WorkspaceLimitError(message);
+  const problem = workspaceCountProblem(workspace);
+  if (problem) throw new WorkspaceLimitError(problem.message, problem);
   const { workspace: personal, lists } = splitBoard(workspace);
   encodeWorkspaceData(serializeBackup(personal));
   for (const [id, content] of lists) {
     const text = JSON.stringify(content);
     if (text.length > MAX_SHARED_LIST_BYTES || encoder.encode(text).byteLength > MAX_SHARED_LIST_BYTES) {
-      throw Object.assign(new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR), { shared: id });
+      throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR, { code: 'shared-size', shared: id });
     }
   }
 }
@@ -379,9 +462,11 @@ export function assertWorkspaceLimits(workspace) {
 /**
  * Drops from the trash what it no longer keeps, oldest first: deletions older than TRASH_DAYS, any before the last
  * TRASH_LIMIT, and as many more as it takes for the workspace to fit its size limit. Then checks the workspace's
- * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped.
+ * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped. Returns the entries
+ * dropped to fit the size, which the person is told about: the others go as the trash says they will.
  */
 export function fitWorkspaceLimits(workspace, now = Date.now()) {
+  const forSize = [];
   // The workspace and each shared list keep their own trash, each with its own limits.
   const counts = new Map();
   for (const entry of workspace.trash) counts.set(entry.shared, (counts.get(entry.shared) ?? 0) + 1);
@@ -393,9 +478,9 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
   if (kept.length !== workspace.trash.length) workspace.trash = kept;
   for (;;) {
     let shared;
-    try { return assertWorkspaceLimits(workspace); }
+    try { assertWorkspaceLimits(workspace); return forSize; }
     catch (error) {
-      const size = error instanceof WorkspaceLimitError && [WORKSPACE_SIZE_ERROR, SHARED_LIST_SIZE_ERROR].includes(error.message);
+      const size = error instanceof WorkspaceLimitError && (error.code === 'size' || error.code === 'shared-size');
       shared = /** @type {any} */ (error).shared;
       if (!size || !workspace.trash.some(entry => entry.shared === shared)) throw error;
     }
@@ -409,6 +494,7 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
       if (dropped.size && excess <= 0) break;
       excess -= encoder.encode(JSON.stringify(entry)).byteLength + 1;
       dropped.add(entry);
+      forSize.push(entry);
     }
     workspace.trash = workspace.trash.filter(entry => !dropped.has(entry));
   }
@@ -423,9 +509,47 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 3 added shared lists. A version that came before them would show a pointer as an empty list of the
 // person's own and let it be filled, renamed and deleted, so a workspace says it is version 3 while it holds a
 // pointer: only an account with a shared list asks an older Noticas to update.
-export const WORKSPACE_VERSION = 3;
+//
+// Version 4 stopped counting completed tasks toward the limits. A version that came before would refuse a list of
+// more than 500 items, or a workspace of more than 2,000, as over a limit, with no word about updating. So a
+// workspace says it is version 4 while it holds more than those versions allowed, in its lists or in a deleted list:
+// only an account with that much history asks an older Noticas to update.
+//
+// Version 5 added sorting by reminder. A version that came before would refuse a list sorted that way as damaged, so
+// a workspace says it is version 5 while one of its lists, or a deleted one, is sorted by reminder: only an account
+// that sorts that way asks an older Noticas to update.
+//
+// Version 6 added putting a repeating reminder off with Later, which keeps where it was in its series. A version
+// that came before would carry the later time on to every following occurrence, so a workspace says it is version 6
+// while an open task, or a deleted one, holds a reminder put off that way: only an account with one asks an older
+// Noticas to update, and only until that task is completed. Completing it puts its reminder back in its series.
+export const WORKSPACE_VERSION = 6;
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
-const versionOf = workspace => hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+function pastOldCounts(workspace) {
+  let total = 0;
+  for (const category of workspace.categories) {
+    for (const list of category.lists) {
+      if (list.tasks.length > MAX_TASKS_PER_LIST) return true;
+      if (!isSharedList(list)) total += list.tasks.length;
+    }
+  }
+  if (total > MAX_TASKS_PER_WORKSPACE) return true;
+  return (workspace.trash ?? []).some(entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
+    .some(list => list.tasks.length > MAX_TASKS_PER_LIST));
+}
+function sortsByReminder(workspace) {
+  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
+    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
+  return lists.some(list => list.sortOrder === 'reminder');
+}
+function holdsLaterOccurrence(workspace) {
+  const tasks = entity => entity.tasks ?? [];
+  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
+    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
+  const deletedTasks = (workspace.trash ?? []).filter(entry => entry.kind === 'task').flatMap(entry => [entry.entity, ...(entry.children ?? [])]);
+  return [...lists.flatMap(tasks), ...deletedTasks].some(task => task.reminder?.occurrence);
+}
+const versionOf = workspace => holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -475,24 +599,42 @@ function starterIds(owner) {
  * @param {string} [owner]
  */
 export function initialState(owner) {
-  // A new workspace starts with a few common categories so the category bar shows what it is for, each with two lists
-  // so it shows from the start that a category can hold more than one. Ideas holds notes lists, so a list for notes
-  // is there to be found without making one.
-  // The IDs are taken in the order written here, a category's before its lists'. Keep that order when the starter
-  // workspace changes, and take IDs for anything new after these, so devices on two versions still start alike.
+  // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
+  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds one task whose subtasks
+  // teach the board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both.
+  // It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
+  // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
+  // emptied it.
+  //
+  // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
+  // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
+  // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
+  // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
+  // dropped the same way. Take IDs for anything new after all of these, and never reorder them, so devices on two
+  // versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
-  const list = name => ({ ...createList(name, []), id: id() });
-  const notes = name => ({ ...list(name), kind: 'notes' });
+  const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
+  const notes = { ...createList('Notes', [], id()), kind: 'notes' };
+  Array.from({ length: 5 }, id);
+  const task = (title, details = '') => ({ id: id(), title, details, done: false });
+  const tour = task('Tick this box once you’ve tried these', 'Completing a task completes its subtasks too.');
+  const lessons = [
+    tour,
+    ...[
+      task('Drag a task to reorder it, or onto another list or category'),
+      task('Open a task to add details, a reminder or subtasks'),
+      task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
+    ].map(lesson => ({ ...lesson, parentId: tour.id })),
+  ];
   const categories = [
-    { id: id(), name: 'Personal', icon: 'home', lists: [list('To-Do'), list('Shopping')] },
-    { id: id(), name: 'Work', icon: 'briefcase', lists: [list('Tasks'), list('Waiting on')] },
-    { id: id(), name: 'Ideas', icon: 'idea', lists: [notes('Inbox'), notes('Side project')] },
+    { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
+    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('To do', [], workTodo)] },
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
 }
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.
-export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
 const iconValue = value => {
   if (!isCategoryIcon(value)) throw new Error('Choose an icon from the list.');
   return value;
@@ -502,16 +644,19 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+// A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
+// the next time it is saved.
+export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 // A note needs a title, some text or an image.
 const noteValue = ({ title = '', details = '' }, hasImage = false) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
 const withImages = images => images.length ? { images } : {};
 const taskValue = ({ title, details = '' }) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if (!title || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Add a title (up to 1,024 characters) and details (up to 10,000 characters).');
   return { title, details };
@@ -565,7 +710,12 @@ export function previewTaskGroupMove(source, destination, action) {
   return to;
 }
 
-export function transition(current, action) {
+/**
+ * Applies an action to a copy of the state and returns the copy. `report`, when given, gets `trashDropped`: the
+ * deletions dropped from the trash, oldest first, so the change would fit the size limit (see fitWorkspaceLimits).
+ * @param {any} current @param {any} action @param {{ trashDropped?: any[] }} [report]
+ */
+export function transition(current, action, report) {
   const state = structuredClone(current);
   const { categories, trash } = state;
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
@@ -644,16 +794,23 @@ export function transition(current, action) {
     // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
     case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {
-      // Undo for a change of kind puts the list's items back as they were.
+      // Undo for a change of kind puts the list's items back as they were. Only those still in it: what was moved
+      // out or deleted since stays where it went, and what came in since stays too, taking the list's restored form.
       if (!list || isSharedList(list) || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
       if (action.kind === 'notes') list.kind = 'notes';
       else delete list.kind;
-      list.tasks = structuredClone(action.tasks);
+      const saved = new Map(action.tasks.map(item => [item.id, item]));
+      const items = list.tasks.map(item => (saved.has(item.id) ? structuredClone(saved.get(item.id)) : item));
+      fitToList(list, items.filter(item => !saved.has(item.id)), now);
+      // A subtask whose parent has left the list stands on its own.
+      const ids = new Set(items.map(item => item.id));
+      for (const item of items) if (item.parentId && !ids.has(item.parentId)) delete item.parentId;
+      list.tasks = items;
       if (!validateState(state)) throw new Error('That list could not be put back.');
       break;
     }
     case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
-    case 'list.sort': if (list && ['manual', 'name'].includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
+    case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder) && !(action.sortOrder === 'reminder' && isNotesList(list))) list.sortOrder = action.sortOrder; break;
     case 'list.delete': {
       if (!list) break;
       // A shared list leaves the board through `list.unpin`, once whoever asked has dealt with the shared list itself.
@@ -672,6 +829,10 @@ export function transition(current, action) {
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
     case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
+    // Every completed task in the person's own lists, which is what takes their space; shared lists are saved apart.
+    case 'workspace.delete-completed':
+      for (const each of categories) for (const own of each.lists) if (!isSharedList(own)) own.tasks = own.tasks.filter(task => !task.done);
+      break;
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       if (!list || !destination || !Number.isInteger(action.index)) break;
@@ -749,6 +910,7 @@ export function transition(current, action) {
       // Keep the saved task position so reopening also restores child placement.
       const group = [item, ...children];
       const next = item.reminder?.repeat ? nextReminder(item.reminder, action.now ? new Date(action.now) : undefined) : null;
+      if (item.reminder) item.reminder = seriesReminder(item.reminder);
       for (const task of group) task.done = true;
       prependCompletedTasks(list.tasks, group);
       if (next) addNextOccurrence(list, item, children, next, action.nextId);
@@ -769,6 +931,13 @@ export function transition(current, action) {
       if (!item || isNotesList(list)) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
+      break;
+    }
+    // Puts an open task's reminder off until another day and time, keeping how it repeats: Later on its notification.
+    case 'task.later': {
+      if (!item?.reminder || item.done || isNotesList(list)) break;
+      if (!isReminderDate(action.date) || !isReminderTime(action.time)) throw new Error('Choose a valid reminder date and time.');
+      item.reminder = laterReminder(item.reminder, action.date, action.time);
       break;
     }
     case 'task.delete': {
@@ -805,6 +974,13 @@ export function transition(current, action) {
       }
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
+        // Tasks nest one level deep. An open task whose subtasks are all completed looks like any other task on the
+        // board, so it can still become a subtask, and its completed subtasks go to its new parent.
+        if (action.parentId && action.parentId !== item.id && !item.done && subtasks.every(task => task.done)) {
+          item.parentId = action.parentId;
+          if (groupTasks(destination.tasks).parents.has(item.id)) for (const task of subtasks) task.parentId = action.parentId;
+          else delete item.parentId;
+        }
         break;
       }
       move(list.tasks, item, action.index, destination.tasks);
@@ -911,7 +1087,8 @@ export function transition(current, action) {
       for (const task of peer.tasks) if (task.reminder?.repeat || task.reminder?.next) task.reminder = ownReminder(task.reminder);
     }
   }
-  fitWorkspaceLimits(state, now);
+  const dropped = fitWorkspaceLimits(state, now);
+  if (report) report.trashDropped = dropped;
   return stampVersion(state);
 }
 // Validate stored content before it can reach the interface.
@@ -941,7 +1118,7 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || ['manual', 'name'].includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && c.tasks.length <= MAX_TASKS_PER_LIST && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
     && (c.sharedId === undefined || pointerOk(c));
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;

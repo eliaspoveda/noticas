@@ -12,7 +12,7 @@ import {
 } from './workspace-crypto.js';
 
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
-export const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
+const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
 // The database keeps the epoch as an integer.
 export const MAX_LIST_EPOCH = 2_147_483_647;
 
@@ -25,7 +25,8 @@ export const MAX_SHARED_LIST_CIPHERTEXT_BYTES = 512 * 1024;
 export const MAX_SHARED_LIST_BYTES = Math.floor(
   (MAX_SHARED_LIST_CIPHERTEXT_BYTES - ('v2.'.length + String(MAX_WORKSPACE_GENERATION).length + 1 + 16 + 1)) * 3 / 4,
 ) - 16;
-export const SHARED_LIST_SIZE_ERROR = 'Shared list data exceeds its size limit.';
+export const SHARED_LIST_SIZE_ERROR = 'This shared list is full. Delete some of its tasks, completed ones included, to make room.';
+const sharedListSizeError = () => new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR, { code: 'shared-size' });
 
 /** A grant or ciphertext from an epoch below the one this device has already accepted for the list. */
 export class StaleListEpochError extends Error {
@@ -88,9 +89,9 @@ export async function encryptSharedList(key, version, list) {
   const parameters = listParameters(iv, version);
   const text = JSON.stringify(list);
   if (text === undefined) throw new Error('Invalid shared list.');
-  if (text.length > MAX_SHARED_LIST_BYTES) throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR);
+  if (text.length > MAX_SHARED_LIST_BYTES) throw sharedListSizeError();
   const plaintext = encoder.encode(text);
-  if (plaintext.byteLength > MAX_SHARED_LIST_BYTES) throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR);
+  if (plaintext.byteLength > MAX_SHARED_LIST_BYTES) throw sharedListSizeError();
   const ciphertext = await crypto.subtle.encrypt(parameters, key, plaintext);
   return `v2.${version.generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
 }
@@ -106,7 +107,7 @@ export async function decryptSharedList(key, { listId, revision, epoch, cipherte
   if (!isEpoch(epoch) || !isEpoch(epochFloor)) throw new Error('Invalid shared list epoch.');
   if (epoch < epochFloor) throw new StaleListEpochError();
   if (typeof ciphertext !== 'string') throw new Error('Unrecognized encrypted shared list.');
-  if (ciphertext.length > MAX_SHARED_LIST_CIPHERTEXT_BYTES) throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR);
+  if (ciphertext.length > MAX_SHARED_LIST_CIPHERTEXT_BYTES) throw sharedListSizeError();
   const [version, generationText, iv, payload, extra] = ciphertext.split('.');
   // A later envelope comes from a newer Noticas. It is told apart before decrypting, which would fail on it the
   // way a wrong key does.

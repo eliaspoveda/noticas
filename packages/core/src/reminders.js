@@ -4,7 +4,11 @@
 /**
  * @typedef {{ every: number, unit: 'day' | 'week' | 'month' | 'year', weekdays?: number[], start?: string,
  *   until?: string, count?: number }} ReminderRepeat
- * @typedef {{ date: string, time?: string, repeat?: ReminderRepeat, next?: string }} Reminder
+ * @typedef {{ date: string, time?: string }} ReminderOccurrence
+ * @typedef {{ date: string, time?: string, repeat?: ReminderRepeat, next?: string, occurrence?: ReminderOccurrence }} Reminder
+ *
+ * `occurrence` is where a repeating reminder put off with Later belongs in its series: the day and time it was due
+ * before it was moved. The series carries on from there, at its own time, once the task is completed.
  */
 
 const REPEAT_UNITS = ['day', 'week', 'month', 'year'];
@@ -27,7 +31,7 @@ export function isReminderDate(value) {
 }
 
 /** @param {unknown} value */
-const isReminderTime = value => typeof value === 'string' && timePattern.test(value);
+export const isReminderTime = value => typeof value === 'string' && timePattern.test(value);
 
 /** @param {string} date */
 const dayNumber = date => {
@@ -122,12 +126,38 @@ function followingDate(repeat, start, after, time, now) {
 export function nextReminder(reminder, now = new Date()) {
   const { repeat } = reminder;
   if (!repeat || (repeat.count !== undefined && repeat.count <= 1)) return null;
-  const start = repeat.start ?? reminder.date;
-  const date = followingDate(repeat, start, reminder.date, reminder.time, now);
+  const due = reminder.occurrence ?? reminder;
+  const start = repeat.start ?? due.date;
+  const date = followingDate(repeat, start, due.date, due.time, now);
   if (!date || (repeat.until && date > repeat.until)) return null;
   const next = { ...repeat, start };
   if (repeat.count !== undefined) next.count = repeat.count - 1;
-  return { date, ...(reminder.time ? { time: reminder.time } : {}), repeat: next };
+  return { date, ...(due.time ? { time: due.time } : {}), repeat: next };
+}
+
+/**
+ * A reminder put off until another day and time, as Later on a reminder's notification does. A repeating one
+ * remembers where it was in its series, so neither its day nor its time moves the rest of the series.
+ * @param {Reminder} reminder @param {string} date @param {string} time
+ * @returns {Reminder}
+ */
+export function laterReminder(reminder, date, time) {
+  const { next: _, occurrence, ...rest } = reminder;
+  const later = { ...rest, date, time };
+  if (!reminder.repeat) return later;
+  return { ...later, occurrence: occurrence ?? (reminder.time ? { date: reminder.date, time: reminder.time } : { date: reminder.date }) };
+}
+
+/**
+ * The reminder a completed task keeps: one put off with Later goes back to where it was in its series, so reopening
+ * the task puts the series back as it was.
+ * @param {Reminder} reminder @returns {Reminder}
+ */
+export function seriesReminder(reminder) {
+  const { occurrence, ...rest } = reminder;
+  if (!occurrence) return reminder;
+  const { time: _, ...withoutTime } = rest;
+  return { ...withoutTime, date: occurrence.date, ...(occurrence.time ? { time: occurrence.time } : {}) };
 }
 
 /** @param {unknown} value */
@@ -136,7 +166,11 @@ export function isReminder(value) {
   const reminder = /** @type {Record<string, any>} */ (value);
   if (!isReminderDate(reminder.date) || (reminder.time !== undefined && !isReminderTime(reminder.time))) return false;
   if (reminder.next !== undefined && (typeof reminder.next !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(reminder.next))) return false;
-  if (reminder.repeat === undefined) return true;
+  if (reminder.repeat === undefined) return reminder.occurrence === undefined;
+  const occurrence = reminder.occurrence;
+  if (occurrence !== undefined && (!occurrence || typeof occurrence !== 'object' || Array.isArray(occurrence)
+    || !isReminderDate(occurrence.date) || (occurrence.time !== undefined && !isReminderTime(occurrence.time))
+    || Object.keys(occurrence).some(key => key !== 'date' && key !== 'time'))) return false;
   const repeat = reminder.repeat;
   if (!repeat || typeof repeat !== 'object' || Array.isArray(repeat)) return false;
   const count = (/** @type {unknown} */ n, /** @type {number} */ max) => Number.isSafeInteger(n) && Number(n) >= 1 && Number(n) <= max;

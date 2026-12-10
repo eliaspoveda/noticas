@@ -101,7 +101,7 @@ function noteFile(note) {
 }
 
 /** Every image the lists refer to, without those in Recently deleted. */
-export function exportedImages({ categories }) {
+function exportedImages({ categories }) {
   const images = new Map();
   for (const category of categories) for (const list of category.lists) if (!list.unavailable) for (const item of list.tasks) {
     for (const image of item.images ?? []) images.set(image.id, image);

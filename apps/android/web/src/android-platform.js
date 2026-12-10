@@ -2,6 +2,8 @@ import { themeAppearance } from './theme.js';
 
 let port;
 let shareHandler;
+let openTaskHandler;
+let reminderActionsHandler;
 let lastShareId;
 let refreshHandler;
 let reminders;
@@ -13,7 +15,7 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
   if (port || event.data !== 'noticas-android' || event.ports?.length !== 1) return;
   port = event.ports[0];
   port.onmessage = ({ data }) => {
-    const { type, id, text, listId, images, visible, value, ...move } = JSON.parse(data);
+    const { type, id, text, listId, images, visible, value, actions, ...move } = JSON.parse(data);
     if (type === 'keyboardMove') {
       document.dispatchEvent(new CustomEvent('noticas-keyboardmove', { detail: move }));
       return;
@@ -35,6 +37,18 @@ if (typeof window !== 'undefined') window.addEventListener('message', event => {
     if (type === 'backupSaved') {
       backupSaved?.();
       backupSaved = undefined;
+      return;
+    }
+    // A reminder's notification was tapped.
+    if (type === 'openTask') {
+      openTaskHandler?.(id);
+      return;
+    }
+    // Done or Later was pressed on reminders' notifications. Android keeps each until the board says it is applied.
+    if (type === 'reminderActions') {
+      if (!reminderActionsHandler || !Array.isArray(actions)) return;
+      const applied = reminderActionsHandler(actions);
+      if (applied.length) send({ type: 'reminderActionsApplied', keys: applied });
       return;
     }
     if (type === 'refresh') {
@@ -80,6 +94,18 @@ function send(message) {
   if (!port) return false;
   port.postMessage(JSON.stringify(message));
   return true;
+}
+
+// Android sends a tapped reminder's task once the board says it is ready, through readyForShares.
+export function onOpenTask(handler) {
+  openTaskHandler = handler;
+}
+
+// `handler` applies what was pressed on reminders' notifications and returns the keys of those it has dealt with,
+// applied or no longer applicable. Android sends them once the board is ready, through readyForShares, and again
+// whenever another is pressed or the app comes back to the front with some still waiting.
+export function onReminderActions(handler) {
+  reminderActionsHandler = handler;
 }
 
 export function readyForShares(handler) {

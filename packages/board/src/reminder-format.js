@@ -63,7 +63,7 @@ export function reminderChipHTML(task) {
   const repeat = task.reminder.repeat ? describeRepeat(task.reminder.repeat) : '';
   const at = reminderMoment(task.reminder).getTime();
   const description = `Reminder ${label}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder`;
-  // The chip opens the picker; the X after it removes the reminder in one tap.
+  // The chip opens the picker; with a mouse, the X after it removes the reminder in one click, with Undo.
   return `<div class="reminder-chip-row"><button type="button" class="reminder-chip${isOverdue(task) ? ' is-overdue' : ''}" data-action="task.reminder"
     data-reminder-at="${at}" aria-haspopup="dialog" aria-label="${e(description)}">${icon('bell')}<span>${e(label)}</span>${repeat ? icon('repeat') : ''}</button><button
     type="button" class="icon-button reminder-chip-clear" data-action="task.reminder-clear" aria-label="${e(`Remove reminder ${label}`)}">${icon('close')}</button></div>`;

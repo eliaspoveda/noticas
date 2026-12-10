@@ -10,14 +10,13 @@
  * @typedef {{ id: string, due: number, payload: string }} ScheduleEntry
  */
 
-import { base64url, fromBase64url } from './workspace-crypto.js';
+import { base64url } from './workspace-crypto.js';
 
 // Notifications show a short title and body, which keeps every push message small.
 const REMINDER_TITLE_LENGTH = 120;
 const REMINDER_BODY_LENGTH = 120;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true });
 
 /** @param {string} owner @param {string} id @param {number} due */
 const reminderContext = (owner, id, due) => `noticas.reminder.v1:${owner}:${id}:${due}`;
@@ -37,15 +36,6 @@ export async function sealReminder(key, owner, id, due, contents) {
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(reminderContext(owner, id, due)) },
     key, encoder.encode(JSON.stringify(contents)));
   return `v1.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
-}
-
-/** @param {CryptoKey} key @param {string} owner @param {ScheduleEntry} entry @returns {Promise<ReminderContents>} */
-export async function openReminder(key, owner, { id, due, payload }) {
-  const match = /^v1\.([\w-]{16})\.([\w-]+)$/.exec(payload);
-  if (!match) throw new Error('Unrecognized reminder.');
-  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64url(match[1]), additionalData: encoder.encode(reminderContext(owner, id, due)) },
-    key, fromBase64url(match[2]));
-  return JSON.parse(decoder.decode(plaintext));
 }
 
 /**

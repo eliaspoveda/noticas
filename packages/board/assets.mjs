@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 export const boardSource = fileURLToPath(new URL('./src', import.meta.url));
 export const coreSource = fileURLToPath(new URL('../core/src', import.meta.url));
 export const favicon = fileURLToPath(new URL('./favicon.svg', import.meta.url));
+// Pages for reviewing the design while working on Noticas. The dev server serves them; no build includes them.
+export const reviewPages = Object.fromEntries(['themes.html', 'themes.css', 'themes.js']
+  .map(file => [file, fileURLToPath(new URL(`./review/${file}`, import.meta.url))]));
 
 export async function readBoardIndex({ android = false, installable = false } = {}) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
@@ -13,7 +16,6 @@ export async function readBoardIndex({ android = false, installable = false } = 
   html = html.replace('__NOTICAS_VERSION__', version);
   if (android) {
     html = html.replace('<html lang="en">', '<html lang="en" data-platform="android">')
-      .replace("connect-src 'self';", "connect-src 'self'; frame-src 'none';")
       .replace('  <script type="module" src="./src/startup.js"></script>',
         '  <link rel="stylesheet" href="./src/android.css">\n'
         + '  <script type="module" src="./src/android-platform.js"></script>\n'
@@ -24,6 +26,18 @@ export async function readBoardIndex({ android = false, installable = false } = 
       + '  <link rel="apple-touch-icon" href="./apple-touch-icon.png">\n  <link rel="icon"');
   }
   return html;
+}
+
+/**
+ * The Content-Security-Policy a server sends with the app: the policy the page's own meta tag sets, so the two can't
+ * disagree, and frame-ancestors, which only a header can set, so no other site can frame Noticas. Sent with every
+ * file, it also holds the service worker to the same rules.
+ * @param {string} html
+ */
+export function contentSecurityPolicy(html) {
+  const policy = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1];
+  if (!policy || /'unsafe-eval'|script-src[^;]*'unsafe-inline'/.test(policy)) throw new Error('The page needs a policy that allows only its own scripts.');
+  return `${policy}; frame-ancestors 'none'`;
 }
 
 export async function copyBoard(output) {

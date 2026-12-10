@@ -29,7 +29,6 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -72,7 +71,6 @@ public final class MainActivity extends Activity {
     private static final int SAVE_BACKUP = 2;
     private static final int NOTIFICATIONS = 3;
     private static final int TAKE_PHOTO = 4;
-    private static final int CAMERA = 5;
     private static final int MAX_SHARES = 4;
     private static final int MAX_SHARE_CHARS = 10301;
     // As many pictures as a note or task can hold. The page shrinks each one, so only an absurd file is refused.
@@ -82,19 +80,41 @@ public final class MainActivity extends Activity {
     // The backup, an account's whole image quota, and the zip's own records.
     private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
-    private static final Map<String, Integer> THEME_OVERLAYS = Map.of(
-            "catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte,
-            "rose-pine", R.style.ThemeOverlay_Noticas_RosePine,
-            "flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight,
-            "tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight,
-            "gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox,
-            "kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa);
+    private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
+            Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
+            Map.entry("rose-pine", R.style.ThemeOverlay_Noticas_RosePine),
+            Map.entry("flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight),
+            Map.entry("tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight),
+            Map.entry("gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox),
+            Map.entry("kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa),
+            Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
+            Map.entry("white", R.style.ThemeOverlay_Noticas_White),
+            Map.entry("anduril-bluechip", R.style.ThemeOverlay_Noticas_AndurilBluechip),
+            Map.entry("catppuccin", R.style.ThemeOverlay_Noticas_Catppuccin),
+            Map.entry("ethereal", R.style.ThemeOverlay_Noticas_Ethereal),
+            Map.entry("everforest", R.style.ThemeOverlay_Noticas_Everforest),
+            Map.entry("hackerman", R.style.ThemeOverlay_Noticas_Hackerman),
+            Map.entry("jade-horse", R.style.ThemeOverlay_Noticas_JadeHorse),
+            Map.entry("last-horizon", R.style.ThemeOverlay_Noticas_LastHorizon),
+            Map.entry("lumon", R.style.ThemeOverlay_Noticas_Lumon),
+            Map.entry("matte-black", R.style.ThemeOverlay_Noticas_MatteBlack),
+            Map.entry("miasma", R.style.ThemeOverlay_Noticas_Miasma),
+            Map.entry("nord", R.style.ThemeOverlay_Noticas_Nord),
+            Map.entry("retro-82", R.style.ThemeOverlay_Noticas_Retro82),
+            Map.entry("ristretto", R.style.ThemeOverlay_Noticas_Ristretto),
+            Map.entry("solitude", R.style.ThemeOverlay_Noticas_Solitude),
+            Map.entry("starship", R.style.ThemeOverlay_Noticas_Starship),
+            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
+            Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
 
     // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
     // them quieter by as much as the volume rose, so they never play at full volume.
     private static final float SOUND_CEILING = 0.6f;
 
     private final ArrayList<Bundle> shares = new ArrayList<>();
+    private final Runnable reminderActionsListener = this::deliverReminderActions;
+    // The task of a tapped reminder notification, shown once the board is ready.
+    private String openTask;
     private float sentSoundLevel = -1;
     // Android has no public callback for volume changes; they are written to the system settings, which can be watched.
     private final ContentObserver volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
@@ -115,7 +135,6 @@ public final class MainActivity extends Activity {
     private String receivingBackup;
     private long receivedBackupBytes;
     private ValueCallback<Uri[]> fileChooser;
-    private PermissionRequest cameraRequest;
     private File pendingBackup;
     // Shared pictures are copied here, as the sharing app's permission to read them may end before the page does.
     private File sharedImages;
@@ -125,6 +144,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Reminders.actionsListener = reminderActionsListener;
         pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
         sharedImages = new File(getCacheDir(), "shared");
         photos = new File(getCacheDir(), "photos");
@@ -133,7 +153,9 @@ public final class MainActivity extends Activity {
             clear(sharedImages);
             clear(photos);
             acceptShare(getIntent());
+            acceptOpenTask(getIntent());
         } else {
+            openTask = state.getString("openTask");
             ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
             if (saved != null) shares.addAll(saved);
             exportPending = state.getBoolean("exportPending") && pendingBackup.isFile();
@@ -514,28 +536,6 @@ public final class MainActivity extends Activity {
             }
             return true;
         }
-
-        // Only the app's own page can use the camera, to scan a QR code that signs in another device.
-        @Override
-        public void onPermissionRequest(PermissionRequest request) {
-            String[] resources = request.getResources();
-            if (!localOrigin(request.getOrigin()) || resources.length != 1
-                    || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) {
-                request.deny();
-            } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                request.grant(resources);
-            } else if (cameraRequest == null) {
-                cameraRequest = request;
-                requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
-            } else {
-                request.deny();
-            }
-        }
-
-        @Override
-        public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (cameraRequest == request) cameraRequest = null;
-        }
     }
 
     // The camera app saves the photo into a file of Noticas's own, so it needs no camera permission and the photo
@@ -578,6 +578,8 @@ public final class MainActivity extends Activity {
             switch (message.optString("type")) {
                 case "ready":
                     boardReady = true;
+                    deliverOpenTask();
+                    deliverReminderActions();
                     deliverShare();
                     break;
                 case "refreshReady":
@@ -643,6 +645,9 @@ public final class MainActivity extends Activity {
                     JSONArray reminders = message.optJSONArray("reminders");
                     if (reminders != null) Reminders.replace(this, reminders);
                     break;
+                case "reminderActionsApplied":
+                    Reminders.applied(this, message.optJSONArray("keys"));
+                    break;
                 case "requestNotifications":
                     requestNotifications();
                     break;
@@ -701,15 +706,6 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NOTIFICATIONS && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
             notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-        if (code == CAMERA && cameraRequest != null) {
-            PermissionRequest request = cameraRequest;
-            cameraRequest = null;
-            if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
-                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            } else {
-                request.deny();
-            }
         }
     }
 
@@ -1042,12 +1038,44 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         acceptShare(intent);
+        acceptOpenTask(intent);
+        deliverOpenTask();
         deliverShare();
+    }
+
+    private void acceptOpenTask(Intent intent) {
+        if (!Reminders.ACTION_OPEN_TASK.equals(intent.getAction())) return;
+        String id = intent.getStringExtra(Reminders.EXTRA_TASK);
+        intent.removeExtra(Reminders.EXTRA_TASK);
+        if (id != null && id.matches("[a-zA-Z0-9-]{1,80}")) openTask = id;
+    }
+
+    private void deliverOpenTask() {
+        if (!boardReady || port == null || openTask == null) return;
+        try {
+            port.postMessage(new WebMessage(new JSONObject().put("type", "openTask").put("id", openTask).toString()));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
+        openTask = null;
+    }
+
+    // Done and Later pressed on reminders' notifications, sent until the board says it has dealt with them.
+    private void deliverReminderActions() {
+        if (!boardReady || port == null) return;
+        JSONArray actions = Reminders.actions(this);
+        if (actions.length() == 0) return;
+        try {
+            port.postMessage(new WebMessage(new JSONObject().put("type", "reminderActions").put("actions", actions).toString()));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException(invalid);
+        }
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putParcelableArrayList("shares", shares);
+        state.putString("openTask", openTask);
         state.putBoolean("exportPending", exportPending);
         super.onSaveInstanceState(state);
     }
@@ -1083,6 +1111,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         if (web != null) web.onResume();
+        deliverReminderActions();
         getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
         sendSoundLevel();
     }
@@ -1101,6 +1130,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Reminders.actionsListener == reminderActionsListener) Reminders.actionsListener = null;
         closePort();
         if (web != null) {
             refreshLayout.removeView(web);

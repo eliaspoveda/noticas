@@ -1,8 +1,9 @@
 // On Android the new-task sheet rides on top of the keyboard. The app lays the keyboard over the page
 // instead of resizing it, and reports each slide's distance, duration and curve, so the sheet moves in a
 // single compositor animation that matches the keyboard frame for frame.
+import { prefersReducedMotion } from './motion.js';
+
 export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let slide = null;
   let lift = 0;
   let waiting = true;
@@ -11,7 +12,7 @@ export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
   const release = timing => {
     if (!waiting) return;
     waiting = false;
-    if (timing && !reduce.matches) {
+    if (timing && !prefersReducedMotion()) {
       surface.style.transition = `transform ${timing.duration}ms ${timing.easing}`;
       setTimeout(() => surface.style.removeProperty('transition'), timing.duration + 50);
     }
@@ -28,7 +29,7 @@ export function rideKeyboard(dialog, surface, { signal, onLift, onDismiss }) {
     surface.style.translate = `0 ${-to}px`;
     dialog.style.setProperty('--keyboard-lift', `${to}px`);
     onLift?.(to);
-    const animated = duration > 0 && from !== to && !reduce.matches;
+    const animated = duration > 0 && from !== to && !prefersReducedMotion();
     if (animated) {
       slide = surface.animate({ translate: [`0 ${-from}px`, `0 ${-to}px`] }, { duration, easing });
     }

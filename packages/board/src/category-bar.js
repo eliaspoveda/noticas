@@ -1,3 +1,5 @@
+import { easeMove, prefersReducedMotion } from './motion.js';
+
 const inlinePadding = element => {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
@@ -8,10 +10,11 @@ const inlinePadding = element => {
 const PULSE_DURATION = 340;
 const PULSE_PEAK = 90 / PULSE_DURATION;
 const PULSE_OUT = 'cubic-bezier(.2,.7,.3,1)';
-const PULSE_SETTLE = 'cubic-bezier(.4,0,.2,1)';
+const PULSE_SETTLE = easeMove;
 
-// Fits the phone category bar to its width. Each category gets an equal slot for its icon, as does More at the end;
-// those that don't fit go behind More, while the open one always keeps a place, in the last slot if need be.
+// Fits the phone category bar to its width. Each category gets an equal slot for its icon. When they don't all fit,
+// More takes the last slot and the rest go behind it, while the open one always keeps a place, in the last slot left
+// if need be. When they all fit, More is hidden: holding a category opens Manage categories, as More's menu does.
 // One highlight sits under the open tab's icon. When the selection changes it leaves the old tab at once and pulses
 // in on the new one, rather than travelling across the tabs in between.
 // A long press on a category (a touch that stays put for HOLD_DELAY) calls onHold instead of opening it.
@@ -50,18 +53,20 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     const available = bar.clientWidth - inlinePadding(bar);
     if (available <= 0) return;
     const selected = selectedTab();
-    // More always takes one of the slots.
-    const slots = Math.floor(available / slot) - 1;
+    // More shows only when some categories don't fit, and then takes one of the slots.
+    const slots = Math.floor(available / slot);
+    const overflow = tabs.length > slots;
+    more.hidden = !overflow;
     let shown = tabs;
-    if (tabs.length > slots) {
-      const count = Math.max(1, slots);
+    if (overflow) {
+      const count = Math.max(1, slots - 1);
       shown = tabs.slice(0, count);
       if (selected && !shown.includes(selected)) shown = [...shown.slice(0, count - 1), selected];
     }
     const visible = new Set(shown);
     const focused = document.activeElement;
     for (const tab of tabs) tab.hidden = !visible.has(tab);
-    if (focused?.hidden && bar.contains(focused)) more.focus({ preventScroll: true });
+    if (focused?.hidden && bar.contains(focused)) (more.hidden ? selected : more)?.focus({ preventScroll: true });
     placeIndicator();
     const nextHidden = new Set(tabs.filter(tab => tab.hidden).map(tab => tab.dataset.id));
     const changed = nextHidden.size !== hiddenIds.size || [...nextHidden].some(id => !hiddenIds.has(id));
@@ -112,7 +117,7 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   const moreClick = () => {
     if (more.getAttribute('aria-expanded') === 'true') return;
     onMore();
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (prefersReducedMotion()) return;
     more.animate([
       { transform: 'scale(.6)', opacity: 0, easing: PULSE_OUT },
       { transform: 'scale(1.08)', opacity: 1, offset: PULSE_PEAK, easing: PULSE_SETTLE },

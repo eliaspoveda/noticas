@@ -82,6 +82,14 @@ test('a task with subtasks cannot become a subtask', () => {
   assert.throws(() => execute(state, ['task', 'move', 'draft', '--list', 'ideas', '--subtask-of', 'sketch']), /cannot become a subtask/);
 });
 
+test('a task whose subtasks are all completed becomes a subtask, and they go to its new parent', () => {
+  let { state } = run(exampleWorkspace(), ['task', 'add', '--subtask-of', 'draft', 'Outline']);
+  const outline = state.categories[0].lists[0].tasks.find(entry => entry.title === 'Outline').id;
+  ({ state } = run(state, ['task', 'done', outline], ['task', 'move', 'draft', '--subtask-of', 'sketch']));
+  assert.equal(task(state, 'draft').parentId, 'sketch');
+  assert.equal(task(state, outline).parentId, 'sketch');
+});
+
 test('a task moves to another list with its subtasks', () => {
   const { state } = run(exampleWorkspace(), ['task', 'add', '--subtask-of', 'draft', 'Outline'], ['task', 'move', 'draft', '--list', 'ideas', '--last']);
   assert.deepEqual(titles(state, 'ideas'), ['Sketch a direction', 'Draft the brief', 'Outline']);
@@ -162,6 +170,10 @@ test('categories and lists are added, renamed, moved and deleted', () => {
   assert.deepEqual(state.categories[1].lists.map(list => list.name), ['Later', 'Now']);
   assert.deepEqual(state.categories[0].lists.map(list => list.name), ['Ideas']);
   assert.equal(state.categories[1].lists[1].sortOrder, 'name');
+  ({ state } = run(state, ['list', 'edit', 'today', '--sort', 'reminder']));
+  assert.equal(state.categories[1].lists[1].sortOrder, 'reminder');
+  assert.throws(() => execute(state, ['list', 'edit', 'today', '--kind', 'notes', '--sort', 'reminder']), /Notes have no reminders/);
+  assert.throws(() => execute(state, ['list', 'edit', 'today', '--sort', 'date']), /manual, name or reminder/);
   ({ state } = run(state, ['list', 'clear-completed', 'today'], ['category', 'delete', groceries]));
   assert.deepEqual(titles(state, 'today'), ['Draft the brief']);
   assert.deepEqual(state.categories.map(category => category.name), ['Work', 'Personal']);

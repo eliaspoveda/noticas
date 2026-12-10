@@ -3,7 +3,8 @@
 // key the person who went still holds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decryptSharedList, memoryRecordStore, SharedListError, validateState } from '../src/core.js';
+import { decryptSharedList, SharedListError, validateState } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage } from './shared-lists-devices.mjs';

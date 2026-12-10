@@ -5,7 +5,7 @@ import {
   createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
+import { LISTS_PER_CATEGORY, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -2185,6 +2185,7 @@ function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
   const fromBar = trigger.id === 'category-bar-more';
   const choosingCategory = kind === 'category-picker';
+  const acceptingShare = kind === 'share-accept';
   if (!fromTab && menu?.trigger === trigger && menu.kind === kind) return closeMenu();
   // With several tasks selected, a task's menu acts on all of them, and its Move to… keeps them.
   const batch = kind === 'task' ? taskMenuBatch(taskMenuCard(trigger)) : kind === 'task-move' ? menu?.batch ?? null : null;
@@ -2192,12 +2193,19 @@ function showMenu(kind, id, trigger, point) {
   if (kind === 'task' && !batch && taskMenuCard(trigger)) clearSelection();
   closeMenu(false, { animate: false });
   const el = document.createElement('div'); el.className = 'popover-menu'; el.setAttribute('role', 'menu');
-  const label = choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
+  const label = acceptingShare ? t.inviteAcceptTo
+    : choosingCategory ? (id ? t.moveToCategory : trigger.getAttribute('aria-label') || t.categories)
     : fromTab ? p.menu(trigger.querySelector('.category-name').textContent)
     : kind === 'task' ? trigger.getAttribute('aria-label') : kind === 'task-move' ? t.moveToList : 'List options';
   el.setAttribute('aria-label', label);
   const divider = '<div class="menu-divider" role="separator"></div>';
-  if (choosingCategory) {
+  if (acceptingShare) {
+    // Accepting a shared list asks which category it goes in: the open one is ticked, and a full one can't take it.
+    el.classList.add('category-picker-menu');
+    const rows = state.categories.map(cat => button('shareInvite.accept-to', cat.name, categoryIcon(cat), '',
+      `role="menuitemradio" aria-checked="${cat.id === state.selectedId}" data-id="${e(cat.id)}"${cat.lists.length >= LISTS_PER_CATEGORY ? ' disabled' : ''}`)).join('');
+    el.innerHTML = `<div class="menu-section-label" role="presentation">${e(t.inviteAcceptTo)}</div>${rows}`;
+  } else if (choosingCategory) {
     el.classList.add('category-picker-menu');
     const showSelection = !id && compactCategories() && !fromBar;
     // The phone's bar hides the categories that don't fit behind its More, whose menu holds only those and Manage
@@ -5305,7 +5313,8 @@ document.addEventListener('click', event => {
       toasts.dismiss(toasts.forTarget(target));
       showRecoveryCopiesPage();
       break;
-    case 'shareInvite.accept': void answerShareInvite(true); break;
+    case 'shareInvite.accept': acceptShareInvite(target); break;
+    case 'shareInvite.accept-to': closeMenu(); void answerShareInvite(true, id); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
@@ -5901,8 +5910,35 @@ async function checkShareInvites(force = false) {
   shareOffersChecked = performance.now();
   // An invite already answered, which waits for the list's owner, asks nothing more of this person. A list that
   // was waiting like that and can be read now goes into the open category.
-  try { shareOffers = (await shared.invites(state.selectedId)).filter(offer => !offer.waiting); } catch { return; }
+  const chosen = shareInviteCategories();
+  try { shareOffers = (await shared.invites(state.selectedId, sharedId => chosen[sharedId]?.categoryId)).filter(offer => !offer.waiting); } catch { return; }
+  // A choice is kept until its list is on the board, or for two months for a list that never comes.
+  const onBoard = new Set(state.categories.flatMap(cat => cat.lists.map(list => list.sharedId)).filter(Boolean));
+  const kept = Object.fromEntries(Object.entries(chosen).filter(([sharedId, { at }]) => !onBoard.has(sharedId) && Date.now() - at < 60 * 86400000));
+  if (Object.keys(kept).length !== Object.keys(chosen).length) saveShareInviteCategories(kept);
   refreshShareInvite();
+}
+// The categories chosen on this device for lists accepted before they could be named, which come to the board later.
+const shareInviteCategoriesKey = () => `noticas.share-invite-categories.${account.id}`;
+/** @returns {Record<string, { categoryId: string, at: number }>} */
+function shareInviteCategories() {
+  try {
+    const found = JSON.parse(storage.getItem(shareInviteCategoriesKey()) ?? '{}');
+    return found && typeof found === 'object' && !Array.isArray(found) ? found : {};
+  } catch { return {}; }
+}
+function saveShareInviteCategories(/** @type {Record<string, { categoryId: string, at: number }>} */ chosen) {
+  try {
+    if (Object.keys(chosen).length) storage.setItem(shareInviteCategoriesKey(), JSON.stringify(chosen));
+    else storage.removeItem(shareInviteCategoriesKey());
+  } catch { /* The list goes into the open category, then. */ }
+}
+// Accept asks which category the list goes in, when there is more than one. Taking over a list keeps it where it is.
+function acceptShareInvite(/** @type {HTMLElement} */ trigger) {
+  const [offer] = shareOffers;
+  if (!offer || shareOfferBusy) return;
+  if (offer.handover || state.categories.length < 2) return void answerShareInvite(true);
+  showMenu('share-accept', null, trigger);
 }
 function refreshShareInvite() {
   const banner = app.querySelector('#share-invite');
@@ -5914,7 +5950,10 @@ function refreshShareInvite() {
   if (show) {
     banner.querySelector('#share-invite-text').textContent = offer.handover ? p.invitedTakeOver(from, offer.name)
       : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
-    banner.querySelector('[data-action="shareInvite.accept"]').textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
+    const acceptButton = banner.querySelector('[data-action="shareInvite.accept"]');
+    acceptButton.textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
+    if (!offer.handover && state.categories.length > 1) acceptButton.setAttribute('aria-haspopup', 'menu');
+    else acceptButton.removeAttribute('aria-haspopup');
     banner.querySelector('[data-action="shareInvite.decline"]').textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
   }
   noticesChanged();
@@ -5925,16 +5964,19 @@ function refreshShareInvite() {
     refreshNotificationPrompt();
   }
 }
-async function answerShareInvite(accept) {
+async function answerShareInvite(accept, categoryId = state.selectedId ?? state.categories[0]?.id) {
   const [offer] = shareOffers;
   if (!offer || shareOfferBusy) return;
   shareOfferBusy = true;
   try {
-    const answer = accept ? await shared.accept(offer, state.selectedId ?? state.categories[0]?.id) : await shared.decline(offer);
+    const answer = accept ? await shared.accept(offer, categoryId) : await shared.decline(offer);
+    if (accept && offer.unnamed && categoryId) saveShareInviteCategories({ ...shareInviteCategories(), [offer.sharedId]: { categoryId, at: Date.now() } });
+    const into = categoryId !== state.selectedId ? state.categories.find(cat => cat.id === categoryId) : null;
     shareOffers = shareOffers.filter(each => each !== offer);
     // Taking over a list: it is this person's at once, or once the owner's device has signed it again.
     const message = offer.handover ? (!accept ? t.takeOverDeclined : answer === 'waiting' ? t.takeOverWaiting : p.takenOver(offer.name))
-      : !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from) : p.inviteAccepted(offer.name);
+      : !accept ? t.inviteDeclined : offer.unnamed ? p.inviteAcceptedEarly(offer.fromName || offer.from)
+      : into ? p.inviteAcceptedIn(offer.name, into.name) : p.inviteAccepted(offer.name);
     toasts.show({ message, timed: true, wrap: true });
     announce(message);
     if (accept && !offer.handover) offerAccountName();

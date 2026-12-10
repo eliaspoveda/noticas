@@ -2427,9 +2427,11 @@ export function createSharedLists({
 
   /**
    * The lists others have shared with this account that it has not answered. Each is opened with its grant to
-   * name it; what will be pinned for it is what the server names now, trusted this first time.
+   * name it; what will be pinned for it is what the server names now, trusted this first time. A list said yes to
+   * before it could be named goes on the board once it can be, in the category `chosenFor` gives for it if that
+   * has room, or else in `categoryId`, or else the first with room.
    */
-  async function invites(categoryId) {
+  async function invites(categoryId, chosenFor = (/** @type {string} */ _sharedId) => /** @type {string | undefined} */ (undefined)) {
     const [grants, asked] = await Promise.all([
       ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner)),
       ask(client.from('noticas_list_invites').select('list_id,role,invited_by,accepted_by')).catch(() => []),
@@ -2470,8 +2472,9 @@ export function createSharedLists({
         };
         if (accepted === null) offers.push(offer);
         else {
-          const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
-            ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
+          const roomy = (/** @type {string | undefined} */ id) => sync.workspace.categories.find(each => (id === undefined || each.id === id) && each.lists.length < MAX_LISTS_PER_CATEGORY);
+          const chosen = chosenFor(sharedId);
+          const category = (chosen ? roomy(chosen) : undefined) ?? roomy(categoryId) ?? roomy(undefined);
           if (category && putOnBoard(offer, category.id)) say({ kind: 'joined', sharedId, name: offer.name, from: offer.from, fromName: offer.fromName });
         }
       } catch { /* An invite this device can't open is not offered. */ }

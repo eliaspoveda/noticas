@@ -3,7 +3,7 @@
 import { TITLE_LIMIT, groupTasks, parentForNewSubtasks, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
-  taskHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
+  taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
   watchUntitledDraftUnload,
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
@@ -12,8 +12,10 @@ import {
   inlineEditCloseTiming, inlineEditTiming, growInSubtaskRow, reduce, reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
 import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
+import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
+import { attachBullets } from './bullets.js';
 import { imageAddHTML } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
@@ -66,13 +68,15 @@ export function watchInlineEdit(inputs, finish, onEnter) {
     }, { signal });
     input.addEventListener('keydown', event => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
+      // Control+Enter, or Command+Enter, saves from any field, as it submits a dialog.
+      const done = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
       // A field for longer text, like a note's, keeps Enter for new lines.
-      if (event.key === 'Enter' && input.dataset?.multiline !== undefined) return;
+      if (event.key === 'Enter' && !done && input.dataset?.multiline !== undefined) return;
       event.preventDefault();
       event.stopPropagation();
       // Escape saves like clicking away, then keeps focus on what was edited.
       if (event.key === 'Escape') finish({ escape: true });
-      else if (!onEnter?.()) finish({ submit: true });
+      else if (done || !onEnter?.()) finish({ submit: true });
     }, { signal });
   }
   for (const input of inputs) addInput(input, onEnter);
@@ -118,7 +122,9 @@ function taskEditInput(task, field) {
   input.placeholder = field === 'details' ? t.addDescription : t.titlePlaceholder;
   input.setAttribute('aria-label', p.editField(field, task.title));
   input.setAttribute('aria-describedby', 'inline-edit-help');
-  input.setAttribute('aria-keyshortcuts', 'Enter Escape');
+  // A description, like a note's text, keeps Enter for new lines.
+  if (field === 'details') input.dataset.multiline = '';
+  input.setAttribute('aria-keyshortcuts', field === 'details' ? 'Control+Enter Meta+Enter Escape' : 'Enter Control+Enter Meta+Enter Escape');
   return input;
 }
 
@@ -178,7 +184,7 @@ function inlineEditPanelRows(card, parentId, anchor) {
   return [card];
 }
 
-export function insertSubtaskCards(list, subtasks, listElement, editor) {
+function insertSubtaskCards(list, subtasks, listElement, editor) {
   const { active, parents } = groupTasks(list.tasks);
   const subtaskId = subtasks[0].id;
   const index = active.findIndex(task => task.id === subtaskId);
@@ -199,7 +205,7 @@ export function insertSubtaskCards(list, subtasks, listElement, editor) {
  * edit's finish function with the rest of the board, which closes it before acting.
  */
 export function createInlineEditing({
-  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved,
+  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions,
   refreshSortedTaskCards, imagesFull, pickImagesFor,
 }) {
   // The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
@@ -313,11 +319,12 @@ export function createInlineEditing({
       titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
       announce(message);
     };
-    let pickingImages = false;
+    let pickingImages = false, refused = false;
     function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder moves focus into its picker, and pictures into the file picker; the edit stays open meanwhile.
       if (reminderPickerOpen() || pickingImages) return;
+      if (draftDiscardOpen()) return false;
       const latest = findTask();
       if (!latest) return;
       const value = titleInput.value.trim();
@@ -333,9 +340,19 @@ export function createInlineEditing({
       const title = value || latest.title;
       const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
       if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
+        // Once Noticas refuses the change, leaving the edit asks whether to discard it; Enter tries again.
+        if (refused && !submit) {
+          askToDiscardDraft(events, {
+            title: t.discardTitle, discard: () => finish({ cancel: true, focus: true }), keep: () => titleInput.focus({ preventScroll: true }),
+          });
+          return false;
+        }
         const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
         if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks, subtaskParentId },
-          { render: false, message })) return;
+          { render: false, message })) {
+          refused = true;
+          return false;
+        }
       }
       setActiveEdit(null);
       events.abort();
@@ -396,11 +413,12 @@ export function createInlineEditing({
       return true;
     });
     titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+    attachBullets(detailsInput, events.signal);
     watchInlineReminder(card, events, finish, {
       title: () => titleInput.value.trim() || findTask()?.title || '',
       reminder: () => findTask()?.reminder ?? null,
       save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
-        { render: false, message: reminder ? 'Reminder set.' : 'Reminder removed.' }),
+        reminderOptions(taskId, reminder, { render: false })),
     });
     // Add image adds pictures to the saved task at once, as its menu's Add image does, and keeps the edit open.
     const toolsPrompt = card.querySelector(':scope>.task-reminder-prompt');
@@ -442,9 +460,11 @@ export function createInlineEditing({
       if (!reduce.matches) {
         subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       }
+      showDoneSubtasks(subtaskEditor.querySelector('.task-done-subtasks'),
+        editingSubtask || task.done ? [] : findList().tasks.filter(child => child.parentId === subtaskParentId && child.done));
       if (subtaskAnchor !== card) {
         // Existing subtasks have their own controls between these two editor fields.
-        const firstSubtaskInput = subtaskEditor.querySelector('textarea');
+        const firstSubtaskInput = subtaskEditor.querySelector('.task-done-subtasks:not([hidden]) input, textarea');
         for (const [from, to, backward] of [[detailsInput, firstSubtaskInput, false], [firstSubtaskInput, detailsInput, true]]) {
           from.addEventListener('keydown', event => {
             if (event.key !== 'Tab' || event.shiftKey !== backward) return;
@@ -452,6 +472,32 @@ export function createInlineEditing({
             to.focus();
           }, { signal: events.signal });
         }
+      }
+    }
+    // A task's completed subtasks show in its edit, ticked; unticking one saves the edit and puts the subtask back
+    // under its task, as unticking it in Completed does.
+    function showDoneSubtasks(group, subtasks) {
+      group.innerHTML = subtasks.map(inlineDoneSubtaskHTML).join('');
+      group.hidden = !subtasks.length;
+      for (const row of group.children) {
+        const check = row.querySelector('input');
+        const subtaskId = row.dataset.doneSubtask;
+        events.addControl(row);
+        events.addControl(check);
+        check.addEventListener('change', () => {
+          if (!dispatch({ type: 'task.toggle', categoryId, listId, taskId: subtaskId },
+            { focus: `[data-task="${subtaskId}"] input`, message: t.taskReopened })) check.checked = true;
+        }, { signal: events.signal });
+        check.addEventListener('keydown', event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          finish({ escape: true });
+        }, { signal: events.signal });
+        check.addEventListener('blur', () => setTimeout(() => {
+          const focused = document.activeElement;
+          if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+        }, 0), { signal: events.signal });
       }
     }
     let editScope = card;

@@ -56,6 +56,8 @@ async function fixture() {
           const list = this, card = node();
           card.firstElementChild = node();
           card.dataset = { listId: id };
+          // Every card here is a draft, and a collapsing one is inert.
+          card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
           const fields = Object.fromEntries(['title', 'details'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
@@ -119,9 +121,10 @@ async function fixture() {
             }
             assert.equal(position, 'afterend');
             assert.match(markup, /\btask-subtask-inputs\b/);
+            const done = Object.assign(node(), { children: [] });
             card.nextElementSibling = {
               classList: { toggle() {} },
-              querySelector: () => subtasks,
+              querySelector: selector => selector === '.task-done-subtasks' ? done : subtasks,
               remove: () => { card.nextElementSibling = null; },
             };
           };
@@ -275,6 +278,34 @@ test('saving a draft with only details asks for a title and preserves the detail
   } finally { f.cleanup(); }
 });
 
+test('Control+Enter or Command+Enter saves from a task\'s description, where Enter starts a new line', async () => {
+  const f = await fixture();
+  try {
+    const draft = f.add();
+    const details = f.list.firstElementChild.querySelector('[name="details"]');
+    draft.value = 'New task';
+    f.blur(draft, details);
+    details.value = 'First line\nSecond line';
+    f.key(details, 'Enter', { ctrlKey: true });
+    assert.equal(f.writes(), 1);
+    assert.equal(f.saved().categories[0].lists[0].tasks[0].details, 'First line\nSecond line');
+  } finally { f.cleanup(); }
+  const g = await fixture();
+  try {
+    const draft = g.add();
+    draft.value = 'Saved task';
+    g.blur(draft);
+    const card = g.list.firstElementChild;
+    const title = g.editTitle(card);
+    const editDetails = card.details.querySelector('textarea');
+    g.blur(title, editDetails);
+    editDetails.value = 'Changed';
+    g.key(editDetails, 'Enter', { metaKey: true });
+    assert.equal(g.writes(), 2);
+    assert.equal(g.saved().categories[0].lists[0].tasks[0].details, 'Changed');
+  } finally { g.cleanup(); }
+});
+
 test('Escape saves a new task like clicking away', async () => {
   const f = await fixture();
   try {
@@ -378,6 +409,19 @@ test('repeated add clicks replace an untouched draft and save a named one', asyn
   } finally { f.cleanup(); }
 });
 
+test('Add task opens a new task while the top task is still ticking off', async () => {
+  const f = await fixture();
+  try {
+    // A row being ticked off is inert until it moves to Completed, but it is no draft to reopen.
+    const ticking = { inert: true, dataset: { heldTask: 'ticking' }, matches: () => false };
+    f.list.cards.unshift(ticking);
+    const input = f.add();
+    assert.equal(f.list.cards.length, 2);
+    assert.notEqual(f.list.firstElementChild, ticking);
+    assert.equal(f.doc.activeElement, input);
+  } finally { f.cleanup(); }
+});
+
 test('switching categories finishes a draft in its original list before rerendering', async () => {
   const f = await fixture();
   try {
@@ -415,6 +459,8 @@ test('editing a title reveals an empty details and saves both fields together', 
     assert.equal(card.details.inert, true);
     const title = f.editTitle(card);
     assert.equal(card.details.inert, false);
+    // A task with no completed subtasks lists none in its edit.
+    assert.equal(card.nextElementSibling.querySelector('.task-done-subtasks').hidden, true);
     const details = card.details.querySelector('textarea');
     assert.equal(details.placeholder, 'Add description');
     title.value = 'New title';
@@ -433,8 +479,12 @@ test('editing a title reveals an empty details and saves both fields together', 
     f.blur(edit, editDetails);
     editDetails.value = 'Added details';
     assert.equal(f.writes(), 2);
+    // Enter in the description starts a new line, as in a note's; Enter in the title saves.
     let prevented = false;
     f.key(editDetails, 'Enter', { preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false);
+    assert.equal(f.writes(), 2);
+    f.key(edit, 'Enter', { preventDefault: () => { prevented = true; } });
     assert.equal(prevented, true);
     assert.equal(f.doc.activeElement, f.doc.body);
     const [saved] = f.saved().categories[0].lists[0].tasks;
@@ -462,6 +512,8 @@ test('editing a task with saved details opens both fields in one edit', async ()
     details.value = 'Updated details';
     assert.equal(f.writes(), 1);
     f.key(details, 'Enter');
+    assert.equal(f.writes(), 1);
+    f.key(title, 'Enter');
     const [saved] = f.saved().categories[0].lists[0].tasks;
     assert.equal(saved.title, 'Updated title');
     assert.equal(saved.details, 'Updated details');

@@ -1,5 +1,5 @@
 import { account, accountLabel } from './account.js';
-import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES } from './core.js';
+import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, WORKSPACE_NEARLY_FULL } from './core.js';
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
@@ -26,9 +26,6 @@ export function accountMenuHTML() {
         null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}
       ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
     </section>
-    ${account.approveQrSignIn ? `<section class="settings-actions">
-      ${button('account.signInOtherDevice', t.signInOtherDevice, null, '', 'aria-haspopup="dialog"')}
-    </section>` : ''}
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
       ${account.deleteAccount ? button('account.delete', t.deleteAccount, null, 'danger-text', 'aria-haspopup="dialog"') : ''}
@@ -37,15 +34,69 @@ export function accountMenuHTML() {
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
 }
 
-/** Image storage as Settings shows it: the usage, or a note that it shows once known. */
+/** Image storage as the Storage page shows it: the usage, or a note that it shows once known. */
 export function imageUsageText(used) {
   return used === null ? t.imageUsageUnknown : p.imageUsage(used, IMAGE_QUOTA_BYTES);
 }
 
-/** `imageUsage` is undefined when images stay on this device, where no quota applies. */
+/**
+ * The Storage row's figure: the fuller of the workspace's space and image storage, from 0 to 1, and whether either is
+ * nearly full. `imageUsage` is in bytes, null when not yet known, or undefined when images stay on this device.
+ */
+export function storageSummary(spaceUsed, imageUsage) {
+  const images = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
+  return {
+    share: Math.max(spaceUsed, images),
+    nearlyFull: spaceUsed >= WORKSPACE_NEARLY_FULL || (typeof imageUsage === 'number' && imageUsage >= IMAGE_NEARLY_FULL_BYTES),
+  };
+}
+const nearlyFull = full => full ? ' data-nearly-full' : '';
+const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
+
+/**
+ * What takes the space, as a bar and a row for each part, then the image storage when images go to the account.
+ * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it. `completed`: how many completed tasks
+ * the person's own lists hold, and `purgeable`: how much in Recently deleted they can delete for good. The page offers
+ * to delete each.
+ */
+export function storageHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
+  const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
+  const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
+  const content = `<div class="settings-page storage-page">
+    <section class="storage-section">
+      <div class="settings-choice">
+        <span>${t.storageTasks}</span>
+        <span class="settings-value"${nearlyFull(space.used >= WORKSPACE_NEARLY_FULL)}>${e(p.spaceUsage(space.used))}</span>
+      </div>
+      <div class="storage-meter" aria-hidden="true">${parts.map(part => `<span data-part="${part}" style="--share:${meterShare(space[part])}"></span>`).join('')}</div>
+      <ul class="storage-parts">${parts.map(part => `<li>
+        <span class="storage-key" data-part="${part}" aria-hidden="true"></span>
+        <span>${t.storageParts[part]}</span>
+        <span class="settings-value">${e(space[part] > 0 ? p.spaceUsage(space[part]) : '0%')}</span>
+      </li>`).join('')}</ul>
+      ${completed || purgeable ? `<div class="storage-actions">
+        ${completed ? button('storage.deleteCompleted', t.deleteCompleted, null, 'secondary-button danger-text', 'aria-haspopup="dialog"') : ''}
+        ${purgeable ? button('storage.emptyTrash', t.emptyRecentlyDeleted, null, 'secondary-button danger-text', 'aria-haspopup="dialog"') : ''}
+      </div>` : ''}
+      <p class="dialog-description">${t.storageTasksDetail}</p>
+    </section>
+    ${imageUsage === undefined ? '' : `<section class="storage-section image-usage">
+      <div class="settings-choice">
+        <span>${t.imageStorage}</span>
+        <span class="settings-value"${nearlyFull(imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES)}>${e(imageUsageText(imageUsage))}</span>
+      </div>
+      <div class="storage-meter" aria-hidden="true"><span data-part="images" style="--share:${meterShare(imageShare)}"></span></div>
+      <p class="dialog-description">${t.storageImagesDetail}</p>
+    </section>`}
+  </div>`;
+  return compactDialogHTML(t.storage, content, null, { headerBack: true });
+}
+
 // `accountLast`: the panel rises from the account button at the bottom of the desktop sidebar, so the account comes
 // last, beside the button that opened it. Elsewhere the account button is at the top, and so is the account.
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false }) {
+// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false, spaceUsed = 0 }) {
+  const summary = storageSummary(spaceUsed, imageUsage);
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
         aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
@@ -111,16 +162,18 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </label>` : ''}
     </section>
     <section class="settings-actions">
-      ${imageUsage === undefined ? '' : `<div class="settings-choice image-usage">
-        <span>${t.imageStorage}</span>
-        <span class="settings-value"${imageUsage !== null && imageUsage >= IMAGE_NEARLY_FULL_BYTES ? ' data-nearly-full' : ''}>${e(imageUsageText(imageUsage))}</span>
-      </div>`}
+      <button type="button" data-action="settings.storage" aria-haspopup="dialog">
+        <span>${t.storage}</span><span class="settings-value storage-summary"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
+      </button>
       <button type="button" data-action="settings.trash" aria-haspopup="dialog">
         <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
       </button>
       ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
     </section>
     <footer class="settings-actions">
+      ${isAndroid || !account.id ? '' : `<button type="button" data-action="settings.download">
+        <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>
+      </button>`}
       ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
     ${accountLast ? profile : ''}
@@ -190,7 +243,7 @@ export function appearanceHTML() {
   return compactDialogHTML(t.appearance, content, null, { headerBack: true });
 }
 
-/** The desktop sidebar `trigger` sits in, when the account panel opens beside it and rises from its bottom left. */
+/** The desktop sidebar `trigger` sits in, when the account panel opens beside it. */
 export function sidebarOf(trigger) {
   return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
     ? trigger.closest('.topbar') : null;
@@ -198,17 +251,10 @@ export function sidebarOf(trigger) {
 
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
-    const { bottom, right } = trigger.getBoundingClientRect();
-    // In the desktop sidebar the account sits at the bottom left, so the panel opens beside the sidebar and rises from it.
+    // In the desktop sidebar the account sits at the bottom left, so the blade opens from the sidebar's edge.
     const sidebar = sidebarOf(trigger);
     dialog.classList.toggle('beside', Boolean(sidebar));
-    if (sidebar) {
-      dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right + 6}px`);
-      dialog.style.setProperty('--account-panel-bottom', `${Math.max(12, innerHeight - bottom)}px`);
-    } else {
-      dialog.style.setProperty('--account-panel-top', `${Math.min(bottom + 6, innerHeight / 2)}px`);
-      dialog.style.setProperty('--account-panel-right', `${Math.max(12, innerWidth - right)}px`);
-    }
+    if (sidebar) dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right}px`);
   }
   const viewport = window.visualViewport;
   if (viewport?.scale === 1) {
@@ -218,19 +264,6 @@ export function positionAccountPanel(dialog, trigger) {
     dialog.style.removeProperty('--account-viewport-top');
     dialog.style.removeProperty('--account-viewport-height');
   }
-}
-
-/** Sizes the desktop popover to the Settings menu, which it keeps for every page until it closes: no space is left
- * below the menu, and the panel never grows or shrinks between pages. Taller pages scroll. */
-export function fitAccountPanel(dialog) {
-  const page = dialog.querySelector('.compact-dialog-body>.settings-page');
-  if (!page) return;
-  const body = page.parentElement;
-  const { paddingTop, paddingBottom } = getComputedStyle(body);
-  const heading = body.previousElementSibling?.offsetHeight ?? 0;
-  const border = dialog.offsetHeight - dialog.clientHeight;
-  const height = heading + parseFloat(paddingTop) + page.offsetHeight + parseFloat(paddingBottom) + border;
-  dialog.style.setProperty('--account-panel-fit', `${Math.ceil(height)}px`);
 }
 
 export function attachThemePicker(dialog) {

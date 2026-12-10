@@ -127,8 +127,8 @@ test('an invite to an address without an account says who it is from by name, an
   await his.shared.accept(offer, his.board.categories[0].id);
   await his.shared.invites();
   clock += 61_000;
-  await hers.round();
-  await hers.round();
+  // The grant, and the notice that follows it, finish in the background of a check.
+  for (let count = 0; count < 10 && server.mail.notices.length < 2; count++) await hers.round(1);
   assert.deepEqual(server.mail.notices.map(notice => [notice.kind, notice.name]), [['accepted', 'Sam Lee'], ['ready', 'Pat Smith']]);
   // The list arrives by itself, and the notice of it names her.
   clock += 61_000;

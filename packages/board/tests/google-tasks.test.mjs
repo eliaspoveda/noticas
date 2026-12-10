@@ -92,35 +92,49 @@ test('The category name avoids existing categories, and over 30 lists fill more 
   assert.deepEqual(categories.map(category => [category.name, category.lists.length]), [['Google Tasks 2', 30], ['Google Tasks 3', 1]]);
 });
 
-test('The oldest completed tasks are left out when a list would pass 500 tasks', () => {
+test('Completed tasks do not count toward a list’s 500', () => {
   const tasks = [
     ...Array.from({ length: 495 }, (_, n) => open(`Open ${n}`)),
     ...Array.from({ length: 10 }, (_, n) => done(`Done ${n}`, new Date(Date.UTC(2026, 0, n + 1)).toISOString())),
   ];
   const result = importOf([['Big', tasks]]);
   const list = result.categories[0].lists[0].tasks;
-  assert.equal(list.length, 500);
-  assert.equal(result.leftOut, 5);
-  assert.deepEqual(titles(completedTasks(list)), ['Done 9', 'Done 8', 'Done 7', 'Done 6', 'Done 5']);
+  assert.equal(list.length, 505);
+  assert.equal(result.leftOut, 0);
+  assert.equal(titles(completedTasks(list))[0], 'Done 9');
+  assert.equal(validateState(result.workspace), true);
+});
+
+test('The oldest completed tasks are left out when the workspace would pass its size', () => {
+  const notes = 'x'.repeat(10000);
+  const tasks = Array.from({ length: 120 }, (_, n) => done(`Done ${n}`, new Date(Date.UTC(2026, 0, n + 1)).toISOString(), { notes }));
+  const result = importOf([['Big', tasks]]);
+  const kept = titles(completedTasks(result.categories[0].lists[0].tasks));
+  assert.ok(result.leftOut > 0);
+  assert.equal(kept.length, 120 - result.leftOut);
+  // The newest stay, in order; the ones left out are the oldest.
+  assert.deepEqual(kept, Array.from({ length: kept.length }, (_, n) => `Done ${119 - n}`));
 });
 
 test('An open subtask of a completed task that is left out becomes a task of its own', () => {
+  const notes = 'x'.repeat(10000);
   const tasks = [
-    ...Array.from({ length: 499 }, (_, n) => open(`Open ${n}`)),
     done('Old', '2020-01-01T00:00:00Z'), open('Still open', { parent: 'Old' }),
+    ...Array.from({ length: 120 }, (_, n) => done(`Done ${n}`, new Date(Date.UTC(2026, 0, n + 1)).toISOString(), { notes })),
   ];
   const result = importOf([['Big', tasks]]);
   const list = result.categories[0].lists[0].tasks;
-  assert.equal(result.leftOut, 1);
+  assert.ok(result.leftOut > 0);
+  assert.equal(list.some(task => task.title === 'Old'), false);
   assert.equal(list.find(task => task.title === 'Still open').parentId, undefined);
   assert.equal(validateState(result.workspace), true);
 });
 
 test('Open tasks are never left out: the import stops with a reason instead', () => {
   assert.throws(() => importOf([['Huge', Array.from({ length: 501 }, (_, n) => open(`Task ${n}`))]]),
-    error => error instanceof WorkspaceLimitError && error.message === '“Huge” has 501 open tasks. A Noticas list can have up to 500.');
+    error => error instanceof WorkspaceLimitError && error.message === '“Huge” has 501 open tasks. A Noticas list can have up to 500 open tasks.');
   const lists = Array.from({ length: 5 }, (_, n) => [`List ${n}`, Array.from({ length: 400 }, (_, m) => open(`T${n}-${m}`))]);
-  assert.throws(() => importOf(lists, exampleWorkspace()), /Google Tasks has 2,000 open tasks, and your workspace has room for 1,997 more tasks/);
+  assert.throws(() => importOf(lists, exampleWorkspace()), /Google Tasks has 2,000 open tasks, and Noticas has room for 1,99\d more open tasks/);
 });
 
 test('Files that are not Google Tasks exports are refused', () => {

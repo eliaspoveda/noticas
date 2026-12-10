@@ -506,18 +506,6 @@ export function sharedListsServer({ now = Date.now } = {}) {
           server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
         }
-        // The notice of the handover_notices migration: for a handover the caller made in the last hour, to the
-        // person it names while they own the list, once, and once an hour between the same two people.
-        if (body.notice === 'owned') {
-          const handover = tables.noticas_list_handovers.find(row => row.list_id === body.listId && row.from_owner === caller && row.to_owner === body.userId
-            && !row.told_at && row.created_at > now() - 60 * 60 * 1000 && list(body.listId)?.owner_id === body.userId);
-          if (!handover) return { data: { sent: false }, error: null };
-          const recent = tables.noticas_list_handovers.some(row => row.from_owner === caller && row.to_owner === body.userId && row.told_at > now() - 60 * 60 * 1000);
-          handover.told_at = now();
-          if (recent) return { data: { sent: false }, error: null };
-          server.mail.notices.push({ kind: 'owned', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
-          return { data: { sent: 'email' }, error: null };
-        }
         // The handover_consent migration: for an open request the caller made in the last hour, to the person it
         // names, once, and once an hour between the same two people, counted apart from the requests.
         if (body.notice === 'asked') {

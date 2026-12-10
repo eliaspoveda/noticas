@@ -3,7 +3,8 @@
 // with, nothing of a list deleted for everyone is kept.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSharedList, listAsWorkspace, listFromCopy, memoryRecordStore, serializeBackup, transition, validateState } from '../src/core.js';
+import { isSharedList, listAsWorkspace, listFromCopy, serializeBackup, transition, validateState } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, ok, pin, task } from './shared-lists-devices.mjs';
 

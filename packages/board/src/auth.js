@@ -4,7 +4,7 @@ import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
 import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
-  accountName, deriveAccountKeys, followSessionTime, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, sealQrSignIn, trustedDeviceKey,
+  accountName, deriveAccountKeys, followSessionTime, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey,
   trustSavedSession, workspaceStorageKey,
 } from './core.js';
 import {
@@ -14,7 +14,6 @@ import {
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecovery } from './recovery.js';
-import { showQrSignIn } from './qr-sign-in-page.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import {
@@ -422,61 +421,6 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     } catch { return emailErrors.failed; }
   };
 
-  // Signing another device in by QR code, from Settings. Once both devices showed the same digits and the person
-  // here confirmed, answers with a one-time sign-in token for this account and this device's copy of the workspace
-  // key, sealed so only the device those digits came from can open them. `email` is the address the person was shown;
-  // nothing is sent if the account now has another. Returns an error to show, or null.
-  account.approveQrSignIn = async (exchange, email) => {
-    if (!navigator.onLine) return t.scanFailed;
-    try {
-      const key = await trustedDeviceKey(id).catch(() => null);
-      if (!key) return t.scanSignInAgain;
-      const { data: { session }, error: sessionError } = await client.auth.getSession();
-      if (authUnavailable(sessionError)) return t.scanFailed;
-      if (sessionError || session?.user.id !== id) return t.scanSignInAgain;
-      const { data, error, response } = await client.functions.invoke('qr-sign-in', {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (response?.status === 401) return t.scanSignInAgain;
-      if (error || data?.user !== id || typeof data.token !== 'string' || typeof data.email !== 'string') return t.scanFailed;
-      if (normalizeAccountEmail(data.email) !== normalizeAccountEmail(email)) return t.scanFailed;
-      const envelope = await sealQrSignIn(exchange, { user: id, email: data.email, token: data.token, key });
-      const { data: answered, error: answerError } = await client.rpc('noticas_answer_qr_sign_in', { p_id: exchange.id, p_envelope: envelope });
-      if (answerError) return t.scanFailed;
-      return answered ? null : t.scanCodeUsed;
-    } catch { return t.scanFailed; }
-  };
-  // Whether the other device has collected the answer yet: true once it has, false while it waits.
-  account.qrSignInCollected = async exchange => {
-    const { data, error } = await client.rpc('noticas_qr_sign_in_waiting', { p_id: exchange.id });
-    if (error) throw error;
-    return data === false;
-  };
-  // A code shown here: the server keeps its ID, so the device that scans it can send its key back.
-  account.offerQrSignIn = async offerId => {
-    const { error } = await client.rpc('noticas_offer_qr_sign_in', { p_id: offerId });
-    if (error) throw error;
-  };
-  // A code scanned here: leaves this device's key for it. False when another device scanned the code first.
-  account.startQrSignIn = async (codeId, hello) => {
-    const { data, error } = await client.rpc('noticas_start_qr_sign_in', { p_id: codeId, p_hello: hello });
-    if (error) throw error;
-    return data === true;
-  };
-  // Answers the key that came through a code shown here with the key behind the code. False when it no longer can.
-  account.revealQrSignIn = async (offerId, reveal) => {
-    const { data, error } = await client.rpc('noticas_reveal_qr_sign_in', { p_id: offerId, p_reveal: reveal });
-    if (error) throw error;
-    return data === true;
-  };
-  // The sealed keys the two devices left for a code so far.
-  account.qrSignInMessages = async codeId => {
-    const { data, error } = await client.rpc('noticas_qr_sign_in_messages', { p_id: codeId });
-    if (error) throw error;
-    const text = value => (typeof value === 'string' && value ? value : null);
-    return { request: text(data?.request), reveal: text(data?.reveal) };
-  };
-
   try {
     await import('./app.js');
     // Only tabs using this account close when its session is removed.
@@ -509,21 +453,19 @@ const signInFields = `
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
 const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
-const signInQr = `<button type="button" class="secondary-button signin-qr" data-self-service="qr">${icon('qr')}${t.qrSignIn}</button>`;
 const signInSwitch = `<p class="signin-switch">${t.newToNoticas}
   <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>`;
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
 
-// Saves a session just confirmed by a password, an email code or a QR code, then opens its board in place of the
-// sign-in page. The wrapping key comes from the password and opens the account's notes; a QR code brings the
-// workspace key itself instead. A saved session belongs to this device, so the caller must not sign it out;
-// `error` is the message to show otherwise.
-async function openConfirmedSession(session, wrappingKey, canContinue, givenKey = null) {
+// Saves a session just confirmed by a password or an email code, then opens its board in place of the
+// sign-in page. The wrapping key comes from the password and opens the account's notes. A saved session
+// belongs to this device, so the caller must not sign it out; `error` is the message to show otherwise.
+async function openConfirmedSession(session, wrappingKey, canContinue) {
   const { user } = session;
   const id = user?.id;
   if (!userIdPattern.test(id) || user.is_anonymous) return { saved: false, error: t.signInUnavailable };
-  if (!givenKey && !hasPasswordKey(user)) return { saved: false, error: t.accountNotesLocked };
-  const workspaceKey = givenKey ?? await unlockPasswordKey(user, wrappingKey).catch(() => null);
+  if (!hasPasswordKey(user)) return { saved: false, error: t.accountNotesLocked };
+  const workspaceKey = await unlockPasswordKey(user, wrappingKey).catch(() => null);
   if (!canContinue()) return { saved: false };
   if (!workspaceKey) return { saved: false, error: t.accountNotesLocked };
   try { await rememberDeviceKey(id, workspaceKey); }
@@ -562,10 +504,6 @@ function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCr
   });
   form.querySelector('[data-self-service="create"]').onclick = () => showCreate(form.elements.email.value.trim());
   form.querySelector('[data-self-service="reset"]').onclick = () => flows.forgotPassword(form.elements.email.value.trim());
-  form.querySelector('[data-self-service="qr"]').onclick = () => showQrSignIn({
-    panel: form.closest('[data-auth-panel]'), createClient, openSession: openConfirmedSession,
-    back: () => showSignIn({ email: form.elements.email.value.trim() }),
-  });
   bindSignIn(form, { message, verifyEmail: flows.verifyEmail });
   if (resume) flows.resumeCode(resume);
   return flows;
@@ -642,6 +580,11 @@ let currentView = 'landing';
 
 if (!isAndroid) window.addEventListener('popstate', () => {
   if (!app.querySelector('.signin-page')) return;
+  // Back from Sign in opened on the download page returns to it.
+  if (isDownloadPage()) {
+    showDownload({ signedIn: false });
+    return;
+  }
   const view = authView();
   landingBehind = view !== 'landing';
   if (view === 'landing') forgetPendingCode();
@@ -681,7 +624,7 @@ const authPageHTML = notice => `<div class="signin-column">
       <div data-auth-panel>
         <form class="signin-form" aria-labelledby="signin-title">
           <h1 id="signin-title" tabindex="-1">${t.signIn}</h1>
-          ${signInNotice(notice)}${signInFields}${signInSubmit}${signInQr}${signInSwitch}
+          ${signInNotice(notice)}${signInFields}${signInSubmit}${signInSwitch}
         </form>
       </div>
     </div>`;
@@ -717,18 +660,26 @@ function bindPageFooter() {
 }
 
 // The download page is open to everyone: a signed-in visitor sees it too, and its header opens Noticas instead of
-// Sign in.
+// Sign in. Its Sign in opens the Sign in page in place, at the site's root, so browser Back returns to the download page.
+const pageTitle = document.title;
 function showDownload({ signedIn }) {
   document.title = `${t.download.title} · Noticas`;
-  app.innerHTML = `<main id="main" class="signin-page signin-landing download-main" tabindex="-1">
+  app.innerHTML = `<main id="main" class="signin-page signin-landing" tabindex="-1">
     ${downloadPageHTML({ signedIn })}
     ${pageFooterHTML({ download: false })}
   </main>`;
   bindPageFooter();
+  const signIn = app.querySelector('[data-download-sign-in]');
+  if (signIn) signIn.onclick = () => {
+    history.pushState({ [authViewKey]: 'sign-in' }, '', new URL('./', location.href));
+    landingBehind = false;
+    showSignIn('', undefined, 'sign-in');
+  };
 }
 
 // A sign-in message or notice skips the landing page and shows Sign in.
 function showSignIn(message = '', details, view = message || details ? 'sign-in' : isAndroid ? 'landing' : authView()) {
+  document.title = pageTitle;
   if (!isAndroid && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';

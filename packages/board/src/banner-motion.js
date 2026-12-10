@@ -1,0 +1,90 @@
+// Every banner on the board moves the same way: it slides in once when it comes on screen, stays still while it is
+// there, and slides back out where it came from once it is dealt with. The board redraws its banners with every render,
+// so a banner is told apart by what it is, not by its element, and a redraw showing the same one again leaves it
+// still. Banners share a place on the board, one at a time: the first not hidden in a place is the one on screen.
+
+const ENTERING = 'banner-entering';
+const LEAVING = 'banner-leaving';
+
+/** What a banner says, as far as sliding it in again goes: which banner, the sync state it shows, and a stale tab. */
+function bannerKey(banner) {
+  return `${banner.id}:${banner.dataset?.mode ?? ''}:${banner.classList.contains('can-reload')}`;
+}
+
+/**
+ * @typedef {{ banners: () => ArrayLike<any> }} Place
+ * @param {{
+ *   places: Place[],
+ *   schedule?: (run: () => void) => void,
+ *   leave?: (banner: any, live: any) => void,
+ * }} options
+ * `leave` shows a banner that has gone sliding out, given the banner as it was last on screen and the element now
+ * drawn for it, hidden. It isn't called when the banner went with the board itself.
+ */
+export function createBannerMotion({ places, schedule = queueMicrotask, leave = () => {} }) {
+  const shown = places.map(() => ({ key: null, banner: null }));
+  let pending = false;
+
+  function update() {
+    pending = false;
+    places.forEach((place, index) => {
+      const banners = Array.from(place.banners() ?? []).filter(Boolean);
+      const banner = banners.find(element => !element.hidden) ?? null;
+      const key = banner ? bannerKey(banner) : null;
+      const last = shown[index];
+      if (key === last.key) {
+        last.banner = banner;
+        return;
+      }
+      // A banner that changed what it says slides in again in place; one that went slides out.
+      if (last.banner && last.banner.id !== banner?.id) {
+        const live = banners.find(element => element.id === last.banner.id);
+        if (live) leave(last.banner, live);
+      }
+      shown[index] = { key, banner };
+      if (!banner) return;
+      banner.classList.add(ENTERING);
+      banner.addEventListener('animationend', () => banner.classList.remove(ENTERING), { once: true });
+    });
+  }
+
+  // Banners change in several steps within one update, so the ones on screen are read once they are all done.
+  return function bannersChanged() {
+    if (pending) return;
+    pending = true;
+    schedule(update);
+  };
+}
+
+/**
+ * Slides out a copy of a banner that has gone, where it last stood, over whatever comes next. The copy keeps the
+ * banner's id so it keeps its look; it sits outside the board, so the board's own lookups never find it.
+ * @param {HTMLElement} banner the banner as it was last on screen
+ * @param {HTMLElement} live the element drawn for it now, hidden
+ * @param {Element} anchor the copy is placed right after it
+ */
+export function slideOut(banner, live, anchor) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Measured where it stands now, not where it stood, as the board may have moved under it since.
+  live.hidden = false;
+  const bounds = live.getBoundingClientRect();
+  live.hidden = true;
+  if (!bounds.width || !bounds.height) return;
+  const copy = /** @type {HTMLElement} */ (banner.cloneNode(true));
+  copy.hidden = false;
+  copy.classList.remove(ENTERING);
+  copy.classList.add(LEAVING);
+  copy.setAttribute('aria-hidden', 'true');
+  copy.inert = true;
+  Object.assign(copy.style, {
+    position: 'fixed', left: `${bounds.left}px`, top: `${bounds.top}px`, right: 'auto', bottom: 'auto',
+    width: `${bounds.width}px`, height: `${bounds.height}px`, margin: '0', maxWidth: 'none', maxInlineSize: 'none',
+    boxSizing: 'border-box',
+  });
+  anchor.after(copy);
+  const remove = () => copy.remove();
+  copy.addEventListener('animationend', remove, { once: true });
+  copy.addEventListener('animationcancel', remove, { once: true });
+  // In case the animation never runs, the copy still goes.
+  setTimeout(remove, 1000);
+}

@@ -6,10 +6,11 @@ import { boardImages, createImageFiles, ImageQuotaError, newImage } from '../src
 import { pendingReminders } from '../src/reminder-alerts.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, pin, task } from './shared-lists-devices.mjs';
-import { memoryRecordStore } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
+import { withoutLessons } from './fixtures.mjs';
 
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
-const ownTitles = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks.map(item => item.title)));
+const ownTitles = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => withoutLessons(list.tasks).map(item => item.title)));
 // The saves that reached the server, in order: 'list' for a shared list and 'workspace' for the workspace.
 const saves = server => server.calls.flatMap(call => call.rpc === 'noticas_save_shared_list' ? ['list']
   : call.table === 'noticas_workspaces' && call.kind === 'update' ? ['workspace'] : []);
@@ -68,7 +69,7 @@ test('a task moved out of a shared list reaches the workspace first, and someone
   assert.deepEqual(his.titles('Groceries'), ['Oat milk']);
   assert.deepEqual(hers.titles('Groceries'), ['Oat milk']);
   assert.equal(ownTitles(hers.sync.workspace).includes('milk'), true, 'two copies are better than a lost edit');
-  assert.equal(new Set(hers.board.categories.flatMap(each => each.lists.flatMap(each => each.tasks.map(item => item.id)))).size, 3, 'each has an ID of its own on her board');
+  assert.equal(new Set(hers.board.categories.flatMap(each => each.lists.flatMap(each => withoutLessons(each.tasks).map(item => item.id)))).size, 3, 'each has an ID of its own on her board');
 });
 
 test('items that went both ways between the workspace and a list still all arrive', async t => {
@@ -216,13 +217,13 @@ test('a move that has reached the list and not yet the workspace leaves no secon
   assert.deepEqual(saves(server), ['list']);
   // Her laptop holds the task on both sides for now, the personal one under an ID of the board's own.
   await laptop.round();
-  const personal = () => laptop.board.categories[0].lists.find(each => each.id === own).tasks.map(item => item.id);
+  const personal = () => withoutLessons(laptop.board.categories[0].lists.find(each => each.id === own).tasks).map(item => item.id);
   assert.deepEqual(laptop.list('Groceries').tasks.map(item => item.id), ['cake', 'milk']);
   assert.deepEqual(personal(), ['cake-1']);
   // Any change on the laptop saves the board: the workspace still knows the task by its own ID.
   const other = laptop.board.categories[0].lists.find(each => each.id !== own && !each.sharedId).id;
   laptop.act({ type: 'task.add', categoryId: category, listId: other, id: 'tea', title: 'Tea' });
-  assert.deepEqual(laptop.sync.workspace.categories[0].lists.find(each => each.id === own).tasks.map(item => item.id), ['cake']);
+  assert.deepEqual(withoutLessons(laptop.sync.workspace.categories[0].lists.find(each => each.id === own).tasks).map(item => item.id), ['cake']);
   assert.deepEqual(personal(), ['cake-1'], 'the board still tells the two apart');
   await laptop.round();
   // The phone's workspace gets through: the task is in the shared list alone, on both devices.

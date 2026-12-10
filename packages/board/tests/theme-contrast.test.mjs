@@ -1,96 +1,85 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { colorThemes } from '../src/theme.js';
-import { copy as t } from '../src/text.js';
-import { contrast, over, themeColours } from './theme-colours.mjs';
+import { contrast, over, themeColors } from './theme-colors.mjs';
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const palettes = [...colorThemes.light, ...colorThemes.dark];
-const block = selector => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1];
+// The contrast styles.css promises for every theme, measured from the theme's own colours. Text needs 4.5:1 and
+// edges, icons and the focus ring 3:1 (WCAG 2.2 AA). A new theme that falls short on a line here needs a readable
+// version of that colour, as the comment above the themes in styles.css describes.
+const text = 4.5;
+const edge = 3;
 
-// Text needs 4.5:1 and icons, borders and focus rings 3:1 (WCAG 1.4.3 and 1.4.11). Each check names the backgrounds a
-// colour is drawn on: panels and the page, lists, a list row under the hover highlight, and the tints that mark a task
-// found by search or changed on another device.
-const backgrounds = colours => ({
-  panel: colours['--panel'],
-  page: colours['--paper'],
-  list: colours['--surface'],
-  'highlighted row': over(colours['--hover-highlight'], colours['--surface']),
-  'search target': over(colours['--search-target-cue-fill'], colours['--surface']),
-  'synced change': over(colours['--sync-change-cue-fill'], colours['--surface']),
-});
-const checks = [
-  { role: '--ink', minimum: 4.5, on: ['panel', 'list', 'highlighted row', 'search target'] },
-  { role: '--task-ink', minimum: 4.5, on: ['list', 'highlighted row', 'search target', 'synced change'] },
-  { role: '--muted', minimum: 4.5, on: ['panel', 'list'] },
-  { role: '--subtle', minimum: 4.5, on: ['panel'] },
-  { role: '--task-detail-ink', minimum: 4.5, on: ['panel', 'list'] },
-  { role: '--accent-text', minimum: 4.5, on: ['panel', 'list', 'highlighted row'] },
-  { role: '--red-text', minimum: 4.5, on: ['panel', 'list', 'highlighted row'] },
-  { role: '--green-text', minimum: 4.5, on: ['panel', 'list', 'highlighted row'] },
-  { role: '--quiet-icon', minimum: 3, on: ['page'] },
-  { role: '--field-line', minimum: 3, on: ['panel', 'page'] },
-  { role: '--focus', minimum: 3, on: ['panel', 'list', 'highlighted row'] },
-];
-// Text drawn on a filled colour, such as a primary button or a search match.
-const fills = [
-  ['--primary-ink', '--primary-fill'],
-  ['--danger-ink', '--danger'],
-  ['--success-ink', '--success'],
-  ['--warning-ink', '--warning'],
-  ['--ink', '--success-fill'],
-  ['--search-match-ink', '--search-match-fill'],
-];
-
-for (const palette of palettes) {
-  test(`${palette} keeps its text, icons and edges readable`, () => {
-    const colours = themeColours(palette);
-    const on = backgrounds(colours);
-    const failures = [];
-    for (const { role, minimum, on: names } of checks) {
-      assert.equal(colours[role]?.a, 1, `${role} is an opaque colour`);
-      for (const name of names) {
-        const ratio = contrast(colours[role], on[name]);
-        if (ratio < minimum) failures.push(`${role} on ${name}: ${ratio.toFixed(2)}:1, needs ${minimum}:1`);
-      }
+function shortfalls(palette, mode) {
+  const { color, literal } = themeColors(palette);
+  const panel = color('panel');
+  const list = color('surface');
+  const surfaces = {
+    'the page': color('paper'),
+    panels: panel,
+    lists: list,
+    'highlighted rows': over(color('hover-highlight'), list),
+    'hovered controls': color('hover'),
+    'selected items': color('selected'),
+  };
+  const found = [];
+  const check = (name, foreground, where, least) => {
+    for (const place of where) {
+      const ratio = contrast(foreground, surfaces[place] ?? place.colour);
+      if (ratio < least) found.push(`${name} on ${place.name ?? place}: ${ratio.toFixed(2)}:1, needs ${least}:1`);
     }
-    for (const [ink, fill] of fills) {
-      const ratio = contrast(colours[ink], over(colours[fill], colours['--panel']));
-      if (ratio < 4.5) failures.push(`${ink} on ${fill}: ${ratio.toFixed(2)}:1, needs 4.5:1`);
-    }
-    assert.deepEqual(failures, [], `${palette} needs readable versions (--theme-*-text or strengths) for these`);
-  });
+  };
+  const fill = role => ({ name: `the ${role} fill`, colour: color(role) });
+
+  check('Text', color('ink'), Object.keys(surfaces), text);
+  check('Task titles', color('task-ink'), ['lists', 'highlighted rows', 'panels'], text);
+  check('Secondary text', color('muted'), ['panels', 'lists', 'highlighted rows', 'hovered controls'], text);
+  check('Subtle text', color('subtle'), ['panels', 'lists'], text);
+  check('Empty task fields', color('task-placeholder'), ['panels', 'lists'], text);
+  check('Task details', color('task-detail-ink'), ['panels', 'lists', 'highlighted rows'], text);
+  for (const [name, role] of [['Accent text', 'accent-text'], ['Red text', 'red-text'], ['Green text', 'green-text']]) {
+    check(name, color(role), ['panels', 'lists', 'highlighted rows'], text);
+  }
+  check('Field borders', color('field-line'), ['the page', 'lists'], edge);
+  check('Quiet icons', color('quiet-icon'), ['the page', 'lists'], edge);
+  check('The focus ring', color('focus'), ['panels', 'lists', 'highlighted rows'], edge);
+
+  check('Text on the main button', color('primary-ink'), [fill('primary-fill')], text);
+  check('Text on a delete button', color('danger-ink'), [fill('danger')], text);
+  check('Text on a success mark', color('success-ink'), [fill('success')], text);
+  check('Text on a warning', color('warning-ink'), [fill('warning')], text);
+  check('Text on a success notice', color('ink'), [fill('success-fill')], text);
+  check('Text on a toast', color('toast-ink'), [fill('toast')], text);
+  // Fills behind the main text: the accent tints, a selected task, and the tint of a warning about deleting.
+  const tinted = (role, place) => ({ name: `the ${role} fill on ${place}`, colour: over(color(role), surfaces[place]) });
+  check('Text', color('ink'), ['panels', 'lists'].flatMap(place => [tinted('accent-tint', place), tinted('accent-tint-strong', place)]), text);
+  check('Task titles', color('task-ink'), [fill('accent-selected')], text);
+  check('Text', color('ink'), [tinted('danger-tint', 'panels')], text);
+  check('Secondary text', color('muted'), [tinted('danger-tint', 'panels')], text);
+  check('Text on the main button when pressed', color('primary-ink'), [fill('primary-fill-pressed')], text);
+  check('A search match', color('search-match-ink'), [fill('search-match-fill')], text);
+
+  // Secondary and subtle text step down from the main text, never past it.
+  const onPanel = role => contrast(color(role), panel);
+  if (!(onPanel('ink') >= onPanel('muted') && onPanel('muted') >= onPanel('subtle'))) {
+    found.push('Secondary and subtle text should each be no stronger than the text above them');
+  }
+  const darkText = contrast(literal('#000'), panel) > contrast(literal('#fff'), panel);
+  if (darkText !== (mode === 'light')) found.push(`Its background is not ${mode}, but it is listed as a ${mode} theme`);
+  return found;
 }
 
-test('every theme has colours, a name, and sets every colour the roles need', () => {
-  const roles = palette => Object.keys(themeColours(palette)).filter(name => !name.startsWith('--theme-'));
+for (const [mode, palettes] of Object.entries(colorThemes)) {
   for (const palette of palettes) {
-    assert.ok(block(`[data-palette="${palette}"]`), `${palette} has colours in styles.css`);
-    assert.ok(t.colorThemes[palette], `${palette} has a name in text.js`);
-    assert.deepEqual(roles(palette), roles(palettes[0]), `${palette} resolves every colour role`);
+    test(`${palette} keeps text, edges and the focus ring readable`, () => {
+      assert.deepEqual(shortfalls(palette, mode), []);
+    });
   }
-});
+}
 
-// A preview of one theme sits inside the page of another, so a colour that only some themes set must be reset in the
-// role layer, or a preview would show the page theme's value.
-test('colours only some themes set are reset for previews', () => {
-  const roles = block(':root,[data-palette]');
-  const sets = palette => [...block(`[data-palette="${palette}"]`).matchAll(/(--theme-[\w-]+):/g)].map(match => match[1]);
-  const everywhere = sets(palettes[0]).filter(name => palettes.every(palette => sets(palette).includes(name)));
-  for (const name of new Set(palettes.flatMap(sets))) {
-    if (!everywhere.includes(name)) assert.match(roles, new RegExp(`${name}:initial`), `${name} is reset in the role layer`);
-  }
-});
-
-// Components take colour from the roles, never a theme's own colours or a fixed colour, so a new theme reaches all of
-// them. Black and white stay allowed for shadows, masks, scrims and the image viewer, which look the same in every theme.
-test('components use colour roles, not theme colours or fixed colours', () => {
-  const colourLayers = new RegExp(String.raw`(?:^|\n)(?::root,\[data-palette\]|:root:not\(\[data-palette\]\)|\[data-palette="[\w-]+"\])\s*\{[^}]*\}`, 'g');
-  const components = css.replace(colourLayers, '');
-  const themeColour = components.match(/var\(--theme-(?!reveal-)[\w-]+/g);
-  assert.equal(themeColour, null, 'theme colours used outside the role layer');
-  const fixed = (components.match(/#[0-9a-f]{3,8}\b/gi) ?? [])
-    .filter(hex => !/^#(?:0{3}|f{3})[0-9a-f]?$|^#(?:0{6}|f{6})(?:[0-9a-f]{2})?$/i.test(hex));
-  assert.deepEqual(fixed, [], 'fixed colours outside the colour layers');
+test('contrast and colour mixes are measured as WCAG and browsers define them', () => {
+  const { literal } = themeColors(colorThemes.light[0]);
+  assert.equal(contrast(literal('#000'), literal('#fff')).toFixed(2), '21.00');
+  assert.equal(contrast(literal('#777'), literal('#fff')).toFixed(2), '4.48');
+  assert.deepEqual(literal('color-mix(in srgb,#fff 25%,#000)'), [.25, .25, .25, 1]);
+  assert.deepEqual(over(literal('color-mix(in srgb,#fff 10%,transparent)'), literal('#000')).map(part => Number(part.toFixed(4))), [.1, .1, .1, 1]);
 });

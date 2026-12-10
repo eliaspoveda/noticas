@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Noticas mark, a bold tick, inside the adaptive icon's 66dp safe zone. The launcher draws it on @color/brand. -->
+<!-- The Noticas mark, a bold tick, drawn on @color/brand by the launcher. A launcher shows the middle 72dp of
+     the icon, and the tick takes the same share of that as it does of the favicon (packages/board/favicon.svg),
+     scaled from it three times over. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#1A1B26" android:strokeWidth="10"
+    <path android:strokeColor="#1A1B26" android:strokeWidth="9"
         android:strokeLineCap="square" android:strokeLineJoin="miter"
-        android:pathData="M35,56 L48,69 L74,40"/>
+        android:pathData="M37.2,55.2 L48.3,66.3 L70.8,41.7"/>
 </vector>

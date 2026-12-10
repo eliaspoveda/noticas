@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryRecordStore, ownWorkspace, restoredWorkspace, serializeBackup, SharedListError, validateState } from '../src/core.js';
+import { ownWorkspace, restoredWorkspace, serializeBackup, SharedListError, validateState } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 import { MAX_WORKSPACE_BYTES } from '../../core/src/workspace-backup.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage, ok, task } from './shared-lists-devices.mjs';

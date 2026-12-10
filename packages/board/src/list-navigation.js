@@ -1,4 +1,5 @@
 import { phoneLayout } from './platform.js';
+import { ease } from './motion.js';
 
 const indicatorFor = tab => tab.querySelector('.list-tab-indicator');
 const listFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
@@ -201,7 +202,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   const edgeObserver = new ResizeObserver(updateEdges);
   edgeObserver.observe(strip);
-  for (const tab of tabs) edgeObserver.observe(tab);
+  for (const item of strip.children) edgeObserver.observe(item);
   strip.addEventListener('scroll', updateEdges, { passive: true });
   updateEdges();
 
@@ -347,14 +348,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const tab = tabsById.get(listId);
     // A list carried in from another category has no tab here yet.
     if (!tab) return;
-    const order = [...strip.children];
+    const order = [...strip.querySelectorAll('.list-tab')];
     const changed = order.indexOf(tab) !== index;
     const visible = !strip.inert && strip.clientWidth;
     const animate = changed && visible && !reducedMotion();
     const before = animate ? tabs.map(peer => peer.getBoundingClientRect().left + strip.scrollLeft) : [];
     if (changed) {
       const peers = order.filter(peer => peer !== tab);
-      strip.insertBefore(tab, peers[index]);
+      // Past the last tab, it goes before Add list, which ends the row.
+      strip.insertBefore(tab, peers[index] ?? strip.querySelector(':scope>[data-action="list.add"]'));
     }
     if (!visible || (!changed && dragTab === tab)) return;
     if (changed) {
@@ -368,7 +370,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     for (const [i, peer] of tabs.entries()) {
       if (!shifts[i]) continue;
       tabShifts.set(peer, peer.animate({ translate: [`${shifts[i]}px`, '0px'] }, {
-        duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)',
+        duration: 190, easing: ease,
       }));
     }
   }

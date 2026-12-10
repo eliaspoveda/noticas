@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createSharedListContainer, encryptSharedList, InvalidSharedListError, ListGrantError, makeListGrant, memoryRecordStore, newListKey,
+  createSharedListContainer, encryptSharedList, InvalidSharedListError, ListGrantError, makeListGrant, newListKey,
   NewerWorkspaceError, stampSharedList, StaleListEpochError,
 } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 import { sharedListsServer } from './shared-lists-server.mjs';
 
 const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });

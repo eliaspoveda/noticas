@@ -28,7 +28,7 @@ const keyPattern = /^[\w-]{43}$/;
 const size = value => Number.isInteger(value) && value > 0 && value <= 20000;
 
 /** @returns {value is ImageRef} */
-export const isImage = value => Boolean(value) && typeof value === 'object' && idPattern.test(value.id) && keyPattern.test(value.key)
+const isImage = value => Boolean(value) && typeof value === 'object' && idPattern.test(value.id) && keyPattern.test(value.key)
   && size(value.width) && size(value.height);
 
 /** Whether a saved `images` field is valid: absent, or a list of distinct images. */

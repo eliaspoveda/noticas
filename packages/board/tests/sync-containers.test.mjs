@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createContainer, createSync, memoryRecordStore } from '../src/core.js';
+import { createContainer, createSync } from '../src/core.js';
+import { memoryRecordStore } from './memory-record-store.mjs';
 import { fileRecordStore } from '../../../apps/cli/src/files.js';
 
 const until = async done => { for (let i = 0; i < 400 && !done(); i++) await delay(5); };

@@ -11,12 +11,13 @@ export const copy = {
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', noteOptions: 'Note options',
-  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveTaskTo: 'Move task to', moveTo: 'Move to…', addTaskTo: 'Add task to', addNoteTo: 'Add note to',
+  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveToList: 'Move to', moveTo: 'Move to…', addTo: 'Add to',
+  showMore: 'Show more', moreCompletedShown: 'More completed tasks shown.',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed',
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
-  categories: 'Categories', collapseSidebar: 'Collapse sidebar', expandSidebar: 'Expand sidebar', collapse: 'Collapse', moveToCategory: 'Move to category',
+  categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',
@@ -92,8 +93,8 @@ export const copy = {
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
   create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
-  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', description: 'Description', addDescription: 'Add description',
-  inlineHelp: 'Edit in place. Press Enter or Escape, or click away, to save.',
+  categoryName: 'Category name', titlePlaceholder: 'What’s on your mind?', details: 'Details', description: 'Description', addDescription: 'Add description', links: 'Links',
+  inlineHelp: 'Edit in place. Press Control+Enter or Escape, or click away, to save, or Enter in a title. Enter in a description starts a new line.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel. Press F2 to rename it.',
   taskTitleRequired: 'Enter a title before saving.',
@@ -142,11 +143,22 @@ export const copy = {
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',
+    lupine: 'Lupine', white: 'White', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin',
+    ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse',
+    'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
+    'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
+    vantablack: 'Vantablack', 'miri-rosa': 'Miri Rosa',
   },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',
   soundsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  // Asked once on each device, since sound is off until the person turns it on.
+  soundPromptTitle: 'Play sound effects?',
+  soundPrompt: 'Short sounds as you add, complete and move tasks. You can change this anytime in Settings.',
+  soundPromptOn: 'Turn on', soundPromptOff: 'Keep off',
+  soundPromptOnDone: 'Sound effects on. You can turn them off in Settings.',
+  soundPromptOffDone: 'Sound effects stay off. You can turn them on in Settings.',
   haptics: 'Haptic feedback',
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',
@@ -156,7 +168,7 @@ export const copy = {
   recoveryAddList: 'Add to my lists', recoveryShow: 'Show',
   recoveryNoCategory: 'Add a category first, then add this list to it.',
   recoveryAddFailed: 'Couldn’t add this list. Try again.',
-  recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever',
+  recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever', emptyRecentlyDeleted: 'Empty Recently deleted',
   trashEmptied: 'Recently deleted is empty.', trashEmpty: 'Nothing deleted recently.',
   trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
   trashContainerGone: 'Its list is no longer kept, so it can’t come back.', trashShared: 'Shared list',
@@ -284,6 +296,7 @@ export const copy = {
   landingPoints: ['Encrypted', 'Open source', 'Cloud or self-hosted'],
   // The download page at /download.
   getTheApp: 'Get the app',
+  needsJavaScript: 'Noticas needs JavaScript. Turn it on in your browser to sign in or create an account.',
   download: {
     title: 'Get Noticas',
     openNoticas: 'Open Noticas',
@@ -320,9 +333,9 @@ export const copy = {
   accountNotesLocked: 'Your notes are still locked. Choose Forgot password? and use a recovery code or a device that can open your notes.',
   accountKeyStorageFailed: 'Noticas couldn’t save your encryption key on this device. Check that app or site storage is available and try again.',
   recoveryCode: 'Recovery code',
-  shareList: 'Share list…', sharing: 'Sharing…', shareTitle: 'Share list', shareButton: 'Share', shareInvite: 'Invite',
+  shareList: 'Share list…', sharing: 'Sharing…', shareButton: 'Share', shareInvite: 'Invite',
   shareEmailLabel: 'Their email address', shareEmailPlaceholder: 'name@example.com',
-  shareAddressesNote: 'People on a shared list see each other’s email addresses.',
+  shareIntro: 'You can both see and change everything in it.',
   shareMoreIntro: 'Everyone on this list can see and change everything in it.',
   sharePeople: 'People on this list', shareLoadingPeople: 'Loading…', shareNobodyYet: 'Nobody else yet.',
   shareStateAccepted: 'On the list', shareStateInvited: 'Invited', shareStateMissing: 'Not on the list', shareStateRemoving: 'Being removed…', shareStatePending: 'Invited, not on Noticas yet',
@@ -404,56 +417,13 @@ export const copy = {
   },
   recoveryReminder: 'Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.',
   recoveryReminderAction: 'Create recovery code', dismissRecoveryReminder: 'Dismiss recovery code reminder',
-  // Signing in by QR code, whichever device has the camera: under Sign in on the device signing in, and in Settings,
-  // Account, Sign in on another device on a signed-in one. Each can show a code or scan the other's.
-  qrSignIn: 'Sign in with a QR code',
-  qrShowSteps: 'On a phone or computer where you’re signed in to Noticas, open Settings, then Account, then Sign in on another device, and scan this code.',
-  qrScanSteps: 'On a phone or computer where you’re signed in to Noticas, open Settings, then Account, then Sign in on another device, and scan the code it shows.',
-  qrScanInstead: 'Scan a code instead', qrShowInstead: 'Show a code instead',
-  qrSignInImage: 'QR code for signing in to Noticas',
-  qrSignInWaiting: 'Waiting for the code to be scanned…', qrSignInRenewed: 'This is a new code. The last one expired.',
-  qrSignInPaused: 'The code is paused while Noticas is in the background.',
-  qrSignInFailed: 'Couldn’t sign in with this code. Try again, or sign in with your password.',
-  qrSignInOffline: 'You’re offline. Connect to the internet to sign in with a QR code.',
-  qrSignInSwitched: 'The other device answered for a different account than the one it named. Try again.',
-  qrConnecting: 'Connecting to the other device…',
-  qrCheckOnOther: 'Your signed-in device should show this same code. If it does, confirm there.',
-  qrCheckWaiting: 'Waiting for you to confirm on the other device…',
-  qrNotAnswered: 'The other device didn’t confirm this sign-in. Try again.',
-  qrNoReply: 'Couldn’t reach the other device. Check that it still shows its code and try again.',
-  qrAnsweredByOther: 'This code was answered by another device, not the one that showed it, so the sign-in was stopped. Start again with a new code.',
-  qrTooMany: 'Too many sign-ins were started on this account in a short time. Try again in a few minutes.',
-  qrSignInAsBody: 'Continue only if this is your account. What you add on this device will be saved to it.',
-  qrOfferUsed: 'This code was already used or has expired. Scan the new code on the other device.',
-  qrScanNeedsSignedIn: 'That code is from a device that isn’t signed in. Scan the code on a device where you’re signed in, under Settings, Account, Sign in on another device.',
-  signInOtherDevice: 'Sign in on another device',
-  scanSignInSteps: 'On the other device, open Noticas, choose Sign in, then Sign in with a QR code, and scan the code it shows.',
-  showSignInSteps: 'On the other device, open Noticas, choose Sign in, then Sign in with a QR code, and scan this code.',
-  scanSignInWarning: 'Scan only a code on a device you’re using right now. Whoever has that device will see and change all your tasks and notes.',
-  showSignInWarning: 'Noticas asks you here before it signs in the device that scans this code.',
-  showSignInFailed: 'Couldn’t make a sign-in code. Check your connection; Noticas keeps trying.',
-  scanOpening: 'Opening the camera…', scanPointCamera: 'Point the camera at the QR code on the other device.',
-  scanOldCode: 'That code is from an older version of Noticas. Update Noticas on the other device and try again.',
-  scanOtherCode: 'That isn’t a Noticas sign-in code. Scan the code shown under Sign in with a QR code.',
-  scanFromSignedIn: 'That code is from a device that’s already signed in. Scan the code on the device you want to sign in, under Sign in with a QR code.',
-  scanCameraPaused: 'The camera is paused while Noticas is in the background.',
-  scanCameraUnavailable: 'Noticas can’t use the camera. Allow camera access, show a code instead, or sign in with your password.',
-  qrCheckTitle: 'Do both devices show this code?',
-  qrCheckYes: 'They match',
-  qrCheckExpired: 'This took too long. Start again on both devices.',
-  scanSending: 'Signing in…', scanWaiting: 'Waiting for the other device…',
-  scanNotCollected: 'The other device hasn’t signed in yet. If it no longer shows the code, start again on it.',
-  scanDone: 'Almost done. Choose Sign in on the other device.',
-  scanCodeUsed: 'This code was already used or has expired. Show a new code on the other device and scan it again.',
-  scanFailed: 'Couldn’t sign in the other device. Check your connection and try again.',
-  scanSignInAgain: 'Sign in again on this device before signing in another one.',
-  scanAgain: 'Try again',
   notificationPrompt: 'Your tasks have reminders. Turn on notifications to get them in this browser.',
   notificationPromptAction: 'Turn on', dismissNotificationPrompt: 'Dismiss notifications prompt',
   recoveryCodeRejected: 'That recovery code couldn’t unlock your notes. Check the code and try again.',
   recoveryRequired: 'Enter your recovery code or choose to reset sign-in only.',
   recoveryUnavailable: 'Couldn’t check your recovery code. Check your connection and try again.',
   discardTitle: 'Discard these changes?', discardBody: 'Your unsaved edits will be lost.', discard: 'Discard', keepEditing: 'Keep editing',
+  discardRefusedBody: 'It couldn’t be saved, so discarding it loses what you typed.',
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
   addImage: 'Add image', takePhoto: 'Take photo', chooseImages: 'Choose images', removeImage: 'Remove image', imageRemoved: 'Image removed.', undoRemoveImage: 'Undo remove image', imageRestored: 'Image restored.', imageAdded: 'Image added.', imageViewer: 'Image',
   dropNewTask: 'New task', dropNewNote: 'New note', dropOnTask: 'Add to this task', dropOnNote: 'Add to this note',
@@ -464,7 +434,10 @@ export const copy = {
   imageLimit: 'A note or task can have up to 10 images.',
   imagesFullShared: 'The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space.',
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
-  imageStorage: 'Image storage', imageUsageUnknown: 'Shows when online',
+  imageStorage: 'Images', imageUsageUnknown: 'Shows when online', storage: 'Storage', storageTasks: 'Tasks and notes',
+  storageParts: { completed: 'Completed', open: 'Open', deleted: 'Recently deleted' },
+  storageTasksDetail: 'When Noticas is full, it makes room by permanently deleting the oldest items in Recently deleted first.',
+  storageImagesDetail: 'Removed images free space once they leave Recently deleted.',
 };
 // Megabytes as people read them: one decimal below 10, whole numbers above, and never 0 for something stored.
 const megabytes = bytes => {
@@ -477,8 +450,6 @@ const megabytes = bytes => {
 export const phrases = {
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
-  qrCheckBody: email => `If you continue, the other device signs in to ${email} and can see and change everything in it. Continue only if that device is yours and shows this code.`,
-  qrSignInAsTitle: email => `Sign in as ${email}?`,
   markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
   markdownImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
@@ -509,8 +480,11 @@ export const phrases = {
   deleteForeverBody: images => `It can’t be restored afterwards, on any of your devices.${images ? ' Its images stop counting toward your image storage.' : ''}`,
   deleteAllForeverBody: images => `They can’t be restored afterwards, on any of your devices.${images ? ' Their images stop counting toward your image storage.' : ''}`,
   deletedForever: name => `“${name}” deleted forever.`,
-  trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good.`,
+  trashDetail: (days, limit) => `Noticas keeps what you delete for ${days} days, on all your devices, up to your last ${limit} deletions. Older ones are gone for good. When Noticas is full, the oldest are deleted for good to make room, and you’re told when that happens.`,
   trashCount: n => n ? String(n) : '',
+  pasteCut: limit => `Only the first ${limit.toLocaleString('en')} characters fit here. The rest of what you pasted was left out.`,
+  spaceUsage: share => share < 0.01 ? 'Less than 1%' : `${Math.min(100, Math.round(share * 100))}%`,
+  nearlyFull: share => `Noticas is almost full: ${phrases.spaceUsage(share)} of its space is used. When it’s full, the oldest items in Recently deleted are deleted for good to make room. Delete completed tasks or notes you no longer need.`,
   imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
   imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
@@ -518,7 +492,7 @@ export const phrases = {
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
   deleteScope: (kind, lists, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the list and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,
   deleted: name => `“${name}” deleted.`,
-  shareIntro: list => `Share “${list}” with someone. They can see and change everything in it, and it stays in sync for both of you. Someone who is not on Noticas yet gets the list once they sign up with the address you enter.`,
+  shareTitle: list => `Share “${list}”`,
   shareTitleShared: list => `Sharing “${list}”`,
   // Someone else, where it matters who they are: the name they chose, with the address that was checked.
   person: (name, email) => name && email ? `${name} (${email})` : name || email,
@@ -557,7 +531,7 @@ export const phrases = {
   sharedTaken: (list, who, kept) => `${who || 'Someone'} took over “${list}”, so it is no longer on your board.${kept ? ' A copy with the changes this device had not sent is in Recovery copies.' : ''}`,
   handoverDeclined: (list, who) => `${who || 'The person you asked'} said no to taking over “${list}”. It is still yours.`,
   handoverExpired: (list, who) => `${who || 'The person you asked'} didn’t answer in time about taking over “${list}”. It is still yours.`,
-  sharedOwnedNoRoom: list => `“${list}” is yours now, but your workspace is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
+  sharedOwnedNoRoom: list => `“${list}” is yours now, but Noticas is too full to note who it is shared with, so you can’t invite or remove anyone yet. Delete some tasks or notes, or empty Recently deleted, to make room.`,
   sharedOwned: (list, from) => `${from ? `${from} handed “${list}” over to you, so the list is yours now.` : `“${list}” is yours now.`} You decide who it is shared with.`,
   invitedTakeOver: (from, list) => `${from || 'Someone'} asks you to take over “${list}”. If you say yes, it is yours, and you decide who it is shared with.`,
   takenOver: list => `“${list}” is yours now.`,
@@ -609,6 +583,7 @@ export const phrases = {
   sharedEmptied: list => `Many items were removed from “${list}”. A copy from before is in Recovery copies.`,
   deleteCompletedScope: (count, list) => `This permanently deletes ${phrases.completedTaskCount(count)} from “${list}”.`,
   deletedCompleted: count => `Deleted ${phrases.completedTaskCount(count)}.`,
+  deleteAllCompletedScope: count => `This permanently deletes ${phrases.completedTaskCount(count)}.`,
   position: (name, index, total) => `${name} moved to position ${index + 1} of ${total}.`,
   listMoved: (list, category) => `“${list}” moved to “${category}”.`,
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
@@ -628,8 +603,11 @@ export const phrases = {
   deleteItems: (count, notes, tasks) => `Delete ${count} ${itemsNoun(notes, tasks)}`,
   itemsDeleted: (count, notes, tasks) => `${count} ${itemsNoun(notes, tasks)} deleted.`,
   itemsRestored: count => count === 1 ? 'Restored.' : `${count} restored.`,
+  noteMoved: list => `Note moved to “${list}”.`,
+  noteMovedToCategory: (list, category) => `Note moved to “${list}” in “${category}”.`,
   taskMovedToCategory: (list, category) => `Task moved to “${list}” in “${category}”.`,
   taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
+  noteAddedToCategory: (count, list, category) => `${count > 1 ? 'Notes' : 'Note'} added to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
   selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks in “${name}” yet.`,
 };
@@ -647,21 +625,45 @@ export function linkLabel(parsed) {
   const label = cut ? full.slice(0, LINK_LABEL_LIMIT - 1).replace(/[/\-_.]+$/, '') : full;
   return cut || parsed.search || parsed.hash ? `${label}…` : label;
 }
-export function linkify(value) {
-  // Only explicit HTTP(S) and www website URLs. Never interpret HTML or executable protocols.
+/** @returns {URL | null} */
+function websiteAddress(url) {
+  try {
+    const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
+    return ['http:', 'https:'].includes(parsed.protocol) && parsed.hostname.includes('.') && !parsed.username && !parsed.password ? parsed : null;
+  } catch { return null; }
+}
+
+// The website addresses in a text: only explicit HTTP(S) and www ones, never HTML or executable protocols. Each is
+// where it starts, how long it is as written, and the address it opens, or null when it isn't one after all.
+function* findLinks(value) {
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
-  let output = '', cursor = 0;
   for (const match of value.matchAll(pattern)) {
     let url = match[0].replace(/[.,!?:;]+$/, '');
     while (/[)\]}]$/.test(url) && (url.match(/[)\]}]/g)?.length || 0) > (url.match(/[([{]/g)?.length || 0)) url = url.slice(0, -1);
-    output += escapeHTML(value.slice(cursor, match.index));
-    try {
-      const parsed = new URL(/^www\./i.test(url) ? `https://${url}` : url);
-      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) throw new Error();
-      const label = linkLabel(parsed);
-      output += `<a href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
-    } catch { output += escapeHTML(url); }
-    cursor = match.index + url.length;
+    yield { index: match.index, url, parsed: websiteAddress(url) };
+  }
+}
+
+// In running text the icon is tied to the address's first character, so a line never breaks between them.
+const linkHTML = (parsed, url, className = '') => {
+  const label = linkLabel(parsed);
+  const [first = ''] = label;
+  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${className ? icon('link') + escapeHTML(label) : `<span class="link-start">${icon('link')}${escapeHTML(first)}</span>${escapeHTML(label.slice(first.length))}`}</a>`;
+};
+
+export function linkify(value) {
+  let output = '', cursor = 0;
+  for (const { index, url, parsed } of findLinks(value)) {
+    output += escapeHTML(value.slice(cursor, index)) + (parsed ? linkHTML(parsed, url) : escapeHTML(url));
+    cursor = index + url.length;
   }
   return output + escapeHTML(value.slice(cursor));
+}
+
+// The links in an item's texts as buttons, once each, for its page, where its text is being edited and can't open
+// them.
+export function linkButtonsHTML(...values) {
+  const seen = new Set();
+  return values.flatMap(value => [...findLinks(value)]).filter(({ parsed }) => parsed && !seen.has(parsed.href) && seen.add(parsed.href))
+    .map(({ parsed, url }) => `<li>${linkHTML(parsed, url, 'item-link')}</li>`).join('');
 }

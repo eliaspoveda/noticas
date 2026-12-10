@@ -10,8 +10,8 @@ import { ease, prefersReducedMotion } from './motion.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
-// How long a removed picture can be brought back from the Undo left in its place.
-const UNDO_REMOVE_MS = 4000;
+// How long a removed picture can be brought back from the Undo left in its place: as long as an undo toast stays.
+const UNDO_REMOVE_MS = 6000;
 
 /**
  * The strip of images on a card, cropped to the card's height for images; a click opens the whole image. `waiting`

@@ -15,8 +15,13 @@ export function positionFullScreenDialog(surface) {
   surface.toggleAttribute('data-short-viewport', viewport.height - keyboardLift < 320);
 }
 
-/** Whether a press on `target` belongs to `surface` itself rather than to a dialog opened inside it. */
+// What floats over a dialog from inside it, free of its edges: notices, so their Undo works over the modal; menus and the
+// backdrop that closes them; and confirmations, which are dialogs of their own (the Settings blade's reach past it).
+const FLOATING = '.toast-stack, .popover-menu, .popover-backdrop';
+
+/** Whether a press on `target` belongs to `surface` itself rather than to something floating over it from inside. */
 export function isOwnPress(surface, target) {
+  if (target?.closest?.(FLOATING)) return false;
   const owner = target?.closest?.('dialog');
   return !owner || owner === surface;
 }
@@ -26,10 +31,7 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   let backdropPointer = null;
   let releasedOutside = false;
   function isOutside(event) {
-    // Notices float over the screen from inside the dialog, so their Undo works over the modal; they aren't backdrop.
-    if (event.target.closest?.('.toast-stack')) return false;
-    // A confirmation opened on top, inside this dialog, may reach past its edges (the Settings blade's does): a press
-    // there, or on that confirmation's own backdrop, is the confirmation's to handle.
+    // A press on something floating over the dialog, even past its edges, is that thing's to handle.
     if (!isOwnPress(surface, event.target)) return false;
     const { left, right, top, bottom } = surface.getBoundingClientRect();
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;

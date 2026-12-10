@@ -81,6 +81,27 @@ test('someone who signs up with the invited address and says yes gets the list o
   assert.deepEqual(hers.titles('Groceries'), ['bread', 'milk']);
 });
 
+test('a list said yes to before it could be named comes to the category chosen for it, not the open one', async t => {
+  let clock = Date.now();
+  const { server, hers, id } = await invited(t, { now: () => clock });
+  const sam = await server.account('sam@example.com');
+  const his = await device(t, server, sam, { now: () => clock });
+  his.act({ type: 'category.add', name: 'Home' });
+  await his.round();
+  const open = his.board.categories[0].id;
+  const chosen = his.sync.workspace.categories.find(category => category.name === 'Home')?.id;
+  assert.ok(chosen && chosen !== open);
+  await his.shared.accept((await his.shared.invites())[0], chosen);
+  clock += 61_000;
+  for (let count = 0; count < 10 && server.mail.notices.length < 2; count++) await hers.round(1);
+  clock += 61_000;
+  await his.round();
+  await his.shared.invites(open, sharedId => sharedId === id ? chosen : undefined);
+  await his.round();
+  const where = his.sync.workspace.categories.find(category => category.lists.some(list => list.sharedId === id));
+  assert.equal(where?.id, chosen);
+});
+
 test('someone who says yes and then changes their address still gets the list', async t => {
   let clock = Date.now();
   const { server, hers } = await invited(t, { now: () => clock });

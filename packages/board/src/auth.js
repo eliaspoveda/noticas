@@ -24,6 +24,7 @@ import {
   authUnavailable, forgetPendingCode, pendingEmailCode, rememberPendingCode, selfServiceForms,
 } from './self-service-auth.js';
 import { startReleaseWatch } from './release-update.js';
+import { checkAndroidRelease } from './android-update.js';
 import { offerInviteEmailStop } from './invite-email-stop.js';
 import './focus.js';
 
@@ -71,6 +72,12 @@ function createClient(id, autoRefreshToken = false) {
 }
 
 // Local auth development serves source files directly, without an offline cache.
+// The hosted Android app looks for a newer version on the download page when it opens and as it comes back to the
+// front, at most every few hours.
+if (isAndroid) {
+  void checkAndroidRelease();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkAndroidRelease(); });
+}
 if (!isAndroid && 'serviceWorker' in navigator && new URL(supabaseUrl).hostname !== '127.0.0.1') {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(async registration => {
     startReleaseWatch(registration);

@@ -3,10 +3,12 @@ import { setMousePointer } from './mouse-hover.js';
 
 export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';
 
-export function focusSubtaskInput(input) {
+// Focuses a field that Enter opened, such as the next subtask or the next new task's title, with its caret but without
+// the keyboard focus ring: its highlighted card already shows where typing goes. The ring comes back on its next focus.
+export function focusSubtaskInput(input, options) {
   input.classList.add('subtask-enter-focus');
   input.addEventListener('blur', () => input.classList.remove('subtask-enter-focus'), { once: true });
-  input.focus();
+  input.focus(options);
 }
 
 // Scripted focus can inherit :focus-visible from a text field after a click.

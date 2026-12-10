@@ -34,7 +34,7 @@ import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
+import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
@@ -3104,7 +3104,8 @@ function addTask(listId) {
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  titleInput.focus({ preventScroll: true });
+  // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
+  focusSubtaskInput(titleInput, { preventScroll: true });
 }
 // Copies a category's tab before it is deleted. The returned function shows the copy where the tab was and fades it
 // out, so the tab doesn't vanish in one frame while the others slide over its place. The copy sits above the page,
@@ -4222,7 +4223,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   activeInlineEdit = finish;
   const events = watchInlineEdit([titleInput, detailsInput], finish, () => {
     if (document.activeElement !== titleInput) return false;
-    detailsInput.focus({ preventScroll: true });
+    focusSubtaskInput(detailsInput, { preventScroll: true });
     return true;
   });
   // A press on the card around the fields keeps the edit open.

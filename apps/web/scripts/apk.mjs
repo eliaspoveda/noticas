@@ -1,25 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { versionCode } from '../../../packages/board/src/version.js';
 
 // Android releases are published as GitHub Releases: `npm run publish:apk` uploads one and records it here. The
 // download page offers the release this file names; without it, the page says the Android app is coming soon.
 export const androidRelease = fileURLToPath(new URL('../downloads/android.json', import.meta.url));
 export const repository = 'eliaspoveda/noticas';
 
-const semver = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-
-/**
- * The versionCode Android gets for a version: major × 1,000,000 + minor × 1,000 + patch, so a higher version always
- * has a higher code. apps/android/app/build.gradle works it out the same way.
- * @param {string} version @returns {number}
- */
-export function versionCode(version) {
-  const parts = semver.exec(version);
-  if (!parts) throw new Error(`${JSON.stringify(version)} is not a version Android can number: use X.Y.Z, each part up to 999.`);
-  const [major, minor, patch] = parts.slice(1).map(Number);
-  return major * 1_000_000 + minor * 1_000 + patch;
-}
+export { versionCode };
 
 /** Whether version a is higher than version b. @param {string} a @param {string} b */
 export const isNewer = (a, b) => versionCode(a) > versionCode(b);

@@ -39,7 +39,7 @@ abstract class BundleNoticas extends DefaultTask {
 }
 
 // VERSION holds the app's version, X.Y.Z. Its versionCode is major × 1,000,000 + minor × 1,000 + patch, so every
-// higher version gets a higher code; apps/web/scripts/apk.mjs works it out the same way and checks it before publishing.
+// higher version gets a higher code; packages/board/src/version.js works it out the same way, and publishing checks it.
 def appVersion = providers.fileContents(rootProject.layout.projectDirectory.file('../../VERSION')).asText.get().trim()
 def versionParts = appVersion.tokenize('.')
 if (versionParts.size() != 3 || !versionParts.every { it ==~ /\d{1,3}/ }) {

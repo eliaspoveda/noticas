@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { copyBoard, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { androidReleaseOrigin } from '../../../packages/board/src/android-update.js';
 import {
   authenticatedIndex, copyAuthAssets, hostedAuthFields, placeholderPublishableKey, publishableKeyProblem,
 } from '../../../packages/board/auth-assets.mjs';
@@ -47,7 +48,9 @@ await copyBoard(output);
 await cp('web/src', `${output}/src`, { recursive: true });
 let html = await readBoardIndex({ android: true });
 if (personal) {
-  html = authenticatedIndex(html, config.supabaseUrl);
+  // The hosted app also reads the latest Android release from the site, to say when a newer one is out.
+  html = authenticatedIndex(html, config.supabaseUrl).replace("connect-src 'self'", `connect-src 'self' ${androidReleaseOrigin}`);
+  if (!html.includes(`connect-src 'self' ${androidReleaseOrigin} ${config.supabaseUrl};`)) throw new Error('The page policy has no connect-src to extend.');
   await copyAuthAssets(output, config);
 }
 await writeFile(`${output}/index.html`, html);

@@ -202,7 +202,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   const edgeObserver = new ResizeObserver(updateEdges);
   edgeObserver.observe(strip);
-  for (const tab of tabs) edgeObserver.observe(tab);
+  for (const item of strip.children) edgeObserver.observe(item);
   strip.addEventListener('scroll', updateEdges, { passive: true });
   updateEdges();
 
@@ -348,14 +348,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const tab = tabsById.get(listId);
     // A list carried in from another category has no tab here yet.
     if (!tab) return;
-    const order = [...strip.children];
+    const order = [...strip.querySelectorAll('.list-tab')];
     const changed = order.indexOf(tab) !== index;
     const visible = !strip.inert && strip.clientWidth;
     const animate = changed && visible && !reducedMotion();
     const before = animate ? tabs.map(peer => peer.getBoundingClientRect().left + strip.scrollLeft) : [];
     if (changed) {
       const peers = order.filter(peer => peer !== tab);
-      strip.insertBefore(tab, peers[index]);
+      // Past the last tab, it goes before Add list, which ends the row.
+      strip.insertBefore(tab, peers[index] ?? strip.querySelector(':scope>[data-action="list.add"]'));
     }
     if (!visible || (!changed && dragTab === tab)) return;
     if (changed) {

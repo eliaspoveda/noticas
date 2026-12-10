@@ -1,3 +1,5 @@
+import { easeMove } from './motion.js';
+
 // Short interface sounds, synthesized with the Web Audio API so the app ships no audio files.
 // The choice is kept per device, like the week start: sound can suit a laptop and not a phone. Sound stays off until
 // the person turns it on, and a device with no choice yet asks once, with a notice on the board (soundPromptDue).
@@ -26,6 +28,9 @@ export const CLEARED_LENGTH = 944;
 // past the top note it holds there. Reopening, undoing or clearing a list ends the run.
 const STREAK_NOTES = [1568, 1760, 2093, 2349, 2637, 3136];
 const STREAK_MS = 1200;
+// A new theme is revealed by a square growing from the option picked, over THEME_REVEAL_MS on the --ease-move curve.
+// Keep in step with .theme-revealing in styles.css; a test checks it.
+export const THEME_REVEAL_MS = 1200;
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
@@ -169,16 +174,20 @@ function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = leng
   oscillator.stop(start + length + 0.02);
 }
 
-function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length * 0.3 }) {
+function noise(ac) {
   if (!noiseBuffer) {
     const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.5), ac.sampleRate);
     const samples = buffer.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     noiseBuffer = buffer;
   }
+  return noiseBuffer;
+}
+
+function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length * 0.3 }) {
   const start = startTime(ac, at);
   const source = ac.createBufferSource();
-  source.buffer = noiseBuffer;
+  source.buffer = noise(ac);
   const filter = ac.createBiquadFilter();
   filter.type = 'bandpass';
   filter.Q.value = q;
@@ -187,6 +196,56 @@ function whoosh(ac, { at = 0, from, to, length, gain, q = 1.2, attack = length *
   source.connect(filter).connect(envelope(ac, start, gain, attack, length));
   source.start(start);
   source.stop(start + length + 0.02);
+}
+
+// Where a cubic-bezier(x1,y1,x2,y2) timing curve stands at each of `count` even steps in time: how far along it is and
+// how fast it is moving there, as a browser eases a CSS animation.
+function bezierSteps(curve, count) {
+  const [x1, y1, x2, y2] = curve.match(/[\d.]+/g).map(Number);
+  const at = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  const slope = (a, b, s) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+  return Array.from({ length: count }, (_, index) => {
+    const time = index / (count - 1);
+    // The curve's x rises steadily, so halving finds the point at this time.
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 30; step++) {
+      const middle = (low + high) / 2;
+      if (at(x1, x2, middle) < time) low = middle;
+      else high = middle;
+    }
+    const s = (low + high) / 2;
+    const dx = slope(x1, x2, s);
+    return { progress: at(y1, y2, s), speed: dx > 1e-6 ? slope(y1, y2, s) / dx : 0 };
+  });
+}
+
+// A brush of air that lasts as long as a CSS animation on `curve` and moves with it: its pitch glides from `from` to
+// `to` as far along as the animation is, and it is loudest where the animation moves fastest. Returns a function that
+// fades it out at once, for an animation cut short.
+function sweep(ac, { curve, length, from, to, gain, q }) {
+  const steps = bezierSteps(curve, 64);
+  const fastest = Math.max(...steps.map(step => step.speed));
+  const start = startTime(ac, 0);
+  const source = ac.createBufferSource();
+  source.buffer = noise(ac);
+  source.loop = true;
+  const filter = ac.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.value = q;
+  filter.frequency.setValueCurveAtTime(Float32Array.from(steps, ({ progress }) => from * (to / from) ** progress),
+    start, length);
+  const level = ac.createGain();
+  level.gain.setValueCurveAtTime(Float32Array.from(steps, ({ speed }) => gain * speed / fastest), start, length);
+  const fade = ac.createGain();
+  source.connect(filter).connect(level).connect(fade).connect(/** @type {GainNode} */ (output));
+  source.start(start);
+  source.stop(start + length + 0.02);
+  return () => {
+    const now = ac.currentTime;
+    fade.gain.setTargetAtTime(0, now, 0.012);
+    source.stop(Math.max(now, start) + 0.08);
+  };
 }
 
 // Two quiet ticks, `gap` seconds apart, as something opens or closes: rising from a lower to a brighter one as it
@@ -369,11 +428,24 @@ const sounds = {
     tone(ac, { at: 0.018, from: 1500, to: 1300, length: 0.022, gain: 0.18, attack: 0.001 });
     whoosh(ac, { at: 0.018, from: 3200, to: 2600, length: 0.012, gain: 0.14, q: 1.6, attack: 0.001 });
   },
-  // A choice picked in Settings, such as the week's first day or a theme: one crisp tick, lighter than a switch's
+  // A choice picked in Settings, such as the week's first day, or a theme shown at once where motion is reduced: one crisp tick, lighter than a switch's
   // double click, as the selection moves.
   choose(ac) {
     tone(ac, { from: 2300, to: 2100, length: 0.016, gain: 0.2, attack: 0.001 });
     whoosh(ac, { from: 5000, to: 4400, length: 0.01, gain: 0.12, q: 1.6, attack: 0.001 });
+  },
+  // A new theme revealed: a soft, wide brush of air with no musical note, through the whole 1200ms the square grows,
+  // quiet as it sets off, fullest as it sweeps across the middle and fading as it reaches the last edges. It rises and
+  // brightens into a lighter theme, falls and darkens into a darker one, and stays level between two alike. The
+  // longest sound in the app, so it sits below the Settings blade's: people click through several themes in a row.
+  themeReveal(ac, direction) {
+    const [from, to] = { lighter: [500, 2400], darker: [2400, 500], level: [900, 1400] }[direction] ?? [900, 1400];
+    const options = { curve: easeMove, length: THEME_REVEAL_MS / 1000 };
+    const stops = [
+      sweep(ac, { ...options, from, to, gain: 0.17, q: 0.8 }),
+      sweep(ac, { ...options, from: from * 2.6, to: to * 2.6, gain: 0.025, q: 1.1 }),
+    ];
+    return () => { for (const stop of stops) stop(); };
   },
   // A list dropped on a category tab: a quick falling swoop, as the list flies into the tab.
   move(ac) {
@@ -382,12 +454,14 @@ const sounds = {
 };
 
 /**
+ * Returns a function that stops the sound, for one that lasts as long as an animation that can be cut short.
  * @param {keyof typeof sounds} name
  * @param {number} [delay] Milliseconds to wait, for an animation that starts later.
  * @param {any} [detail] What the sound needs to know, such as how many notes to play.
+ * @returns {() => void}
  */
 export function playSound(name, delay = 0, detail = undefined) {
-  if (soundsEnabled()) play(name, delay, detail);
+  return soundsEnabled() ? play(name, delay, detail) : () => {};
 }
 
 /**
@@ -430,15 +504,27 @@ function afterTask(start) {
   nextTask.postMessage('queued');
 }
 
+/** @returns {() => void} */
 function play(name, delay, detail = undefined) {
-  if (document.visibilityState !== 'visible') return;
+  // Stopped before it starts, it never does.
+  let stopped = false;
+  /** @type {(() => void) | null} */
+  let stopSound = null;
+  const stop = () => {
+    stopped = true;
+    try { stopSound?.(); } catch { /* Sound is never required for an interaction. */ }
+    stopSound = null;
+  };
+  if (document.visibilityState !== 'visible') return stop;
   try {
     const ac = audio();
-    if (!ac) return;
+    if (!ac) return stop;
     const start = () => {
+      if (stopped) return;
       try {
         soundDelay = delay / 1000;
-        sounds[name](ac, detail);
+        const result = sounds[name](ac, detail);
+        if (typeof result === 'function') stopSound = result;
       } catch { /* Sound is never required for an interaction. */ }
       finally { soundDelay = 0; }
     };
@@ -447,4 +533,5 @@ function play(name, delay, detail = undefined) {
     if (ac.state === 'running') afterTask(start);
     else ac.resume().then(start, () => {});
   } catch { /* Sound is never required for an interaction. */ }
+  return stop;
 }

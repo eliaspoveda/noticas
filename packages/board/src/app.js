@@ -5127,9 +5127,13 @@ function toggleSidebar() {
   collapseSidebar(!sidebarCollapsed());
 }
 attachSidebarResize({ onCollapse: collapseSidebar });
-// A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds.
+// A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds, and a theme
+// picked sounds from theme.js, with its reveal.
 document.addEventListener('change', event => {
-  if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');
+  const target = event.target;
+  if (target.matches?.('.settings-page input[type="radio"]') && !target.closest('#theme-picker, .theme-cards')) {
+    playSound('choose');
+  }
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');

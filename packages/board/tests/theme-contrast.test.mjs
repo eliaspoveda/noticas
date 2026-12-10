@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { colorThemes } from '../src/theme.js';
 import { contrast, over, themeColors } from './theme-colors.mjs';
@@ -57,6 +58,11 @@ function shortfalls(palette, mode) {
   check('Secondary text', color('muted'), [tinted('danger-tint', 'panels')], text);
   check('Text on the main button when pressed', color('primary-ink'), [fill('primary-fill-pressed')], text);
   check('A search match', color('search-match-ink'), [fill('search-match-fill')], text);
+  // The brief tints that mark a task found by search or changed on another device.
+  check('Task titles', color('task-ink'), [
+    { name: 'the search target tint', colour: over(color('search-target-cue-fill'), list) },
+    { name: 'the synced change tint', colour: over(color('sync-change-cue-fill'), list) },
+  ], text);
 
   // Secondary and subtle text step down from the main text, never past it.
   const onPanel = role => contrast(color(role), panel);
@@ -82,4 +88,30 @@ test('contrast and colour mixes are measured as WCAG and browsers define them', 
   assert.equal(contrast(literal('#777'), literal('#fff')).toFixed(2), '4.48');
   assert.deepEqual(literal('color-mix(in srgb,#fff 25%,#000)'), [.25, .25, .25, 1]);
   assert.deepEqual(over(literal('color-mix(in srgb,#fff 10%,transparent)'), literal('#000')).map(part => Number(part.toFixed(4))), [.1, .1, .1, 1]);
+});
+
+const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const palettes = Object.values(colorThemes).flat();
+const block = selector => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1];
+
+// A preview of one theme sits inside the page of another, so a colour that only some themes set must be reset in the
+// role layer, or the preview would show the page theme's value.
+test('colours only some themes set are reset for previews', () => {
+  const roles = block(':root,[data-palette]');
+  const sets = palette => [...block(`[data-palette="${palette}"]`).matchAll(/(--theme-[\w-]+):/g)].map(match => match[1]);
+  const everywhere = sets(palettes[0]).filter(name => palettes.every(palette => sets(palette).includes(name)));
+  for (const name of new Set(palettes.flatMap(sets))) {
+    if (!everywhere.includes(name)) assert.match(roles, new RegExp(`${name}:initial`), `${name} is reset in the role layer`);
+  }
+});
+
+// Components take colour from the roles, never a theme's own colours or a fixed colour, so a new theme reaches all of
+// them. Black and white stay allowed for shadows, masks, scrims and the image viewer, which look the same in every theme.
+test('components use colour roles, not theme colours or fixed colours', () => {
+  const colourLayers = /(?:^|\n)(?::root,\[data-palette\]|:root:not\(\[data-palette\]\)|\[data-palette="[\w-]+"\])\s*\{[^}]*\}/g;
+  const components = css.replace(colourLayers, '');
+  assert.deepEqual(components.match(/var\(--theme-(?!reveal-)[\w-]+/g) ?? [], [], 'theme colours used outside the role layer');
+  const fixed = (components.match(/#[0-9a-f]{3,8}\b/gi) ?? [])
+    .filter(hex => !/^#(?:0{3}|f{3})[0-9a-f]?$|^#(?:0{6}|f{6})(?:[0-9a-f]{2})?$/i.test(hex));
+  assert.deepEqual(fixed, [], 'fixed colours outside the colour layers');
 });

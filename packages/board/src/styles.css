@@ -168,7 +168,8 @@
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
   --focus-ring:2px solid var(--focus);
-  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
+  /* The search target's tint is about as strong as it can be while a task's title keeps 4.5:1 on it; Everforest is the closest. */
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 28%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
   --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
@@ -2355,7 +2356,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-subtask-handle {
   width:var(--control-lg); height:var(--control-xl); margin-inline-end:calc(-1 * var(--space-3));
   /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
-  color:color-mix(in srgb,var(--theme-foreground) 65%,var(--theme-background));
+  color:var(--field-line);
   cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
 }
 .task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }
@@ -2805,7 +2806,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 /* Storage: a bar of the space each part takes, of the whole, with a row naming each part in the bar's colours. */
 .storage-section { display:grid; gap:var(--space-2) }
 .storage-section>.dialog-description { margin:var(--space-1) 0 0; font-size:var(--text-sm); line-height:1.5 }
-.storage-meter { display:flex; height:8px; overflow:hidden; background:color-mix(in srgb,var(--theme-foreground) 10%,transparent) }
+.storage-meter { display:flex; height:8px; overflow:hidden; background:color-mix(in srgb,var(--ink) 10%,transparent) }
 .storage-meter>span { flex:none; width:calc(var(--share) * 100%) }
 .storage-parts { display:grid; margin:0; padding:0; list-style:none }
 .storage-parts>li { display:flex; align-items:center; gap:var(--space-2-5); min-height:36px }
@@ -2814,7 +2815,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .storage-actions { display:grid; justify-content:start; gap:var(--space-2); margin-top:var(--space-2) }
 .storage-actions>button { border-color:currentColor; color:var(--danger) }
 :is(.storage-meter>span,.storage-key)[data-part="open"],.storage-meter>span[data-part="images"] { background:var(--accent) }
-:is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--theme-background)) }
+:is(.storage-meter>span,.storage-key)[data-part="completed"] { background:color-mix(in srgb,var(--accent) 45%,var(--paper)) }
 :is(.storage-meter>span,.storage-key)[data-part="deleted"] { background:var(--quiet-icon) }
 .settings-download { display:flex; margin-inline-end:calc(var(--settings-chevron-space) - 12px) }
 .settings-download svg { width:16px; height:16px }

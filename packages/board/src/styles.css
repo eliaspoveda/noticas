@@ -1300,6 +1300,8 @@ dialog.pointer-over-sidebar { cursor:pointer }
 }
 .board::-webkit-scrollbar { display:none }
 .board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
+/* Dragging the background scrolls the board sideways (see the board navigation). */
+.board.board-panning,.board.board-panning * { cursor:grabbing; user-select:none }
 .board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 /* The leaving strip covers the tab row, so it carries its stretch of the row's hairline. */
 .list-tabs-outgoing {

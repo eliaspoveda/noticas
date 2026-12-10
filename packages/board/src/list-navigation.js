@@ -167,6 +167,54 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
+
+  // Pressing the board's background with a mouse, below the lists or between them, and dragging sideways scrolls the
+  // board, as a sideways wheel does. A press that doesn't move stays a plain click.
+  let pan;
+  function endPan(event) {
+    if (!pan || event.pointerId !== pan.id) return;
+    const { moved } = pan;
+    if (moved && event.type === 'pointerup') board.scrollLeft = clamp(pan.scroll - (event.clientX - pan.x));
+    pan = null;
+    board.classList.remove('board-panning');
+    if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
+    if (moved && event.type === 'pointerup') {
+      // Keep the release from counting as a click on whatever is under the pointer now.
+      const swallow = stop => {
+        stop.preventDefault();
+        stop.stopImmediatePropagation();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true, signal });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+    }
+    sync();
+  }
+  board.addEventListener('pointerdown', event => {
+    if (event.target !== board || event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
+        || !canScroll() || board.classList.contains('drag-active')) return;
+    pan = { id: event.pointerId, x: event.clientX, scroll: board.scrollLeft, moved: false };
+  }, { signal });
+  board.addEventListener('pointermove', event => {
+    if (!pan || event.pointerId !== pan.id) return;
+    const distance = event.clientX - pan.x;
+    if (!pan.moved) {
+      if (Math.abs(distance) < 4) return;
+      pan.moved = true;
+      board.setPointerCapture(event.pointerId);
+      board.classList.add('board-panning');
+    }
+    // The background under the pointer stays under it, as if the board were held.
+    board.scrollLeft = clamp(pan.scroll - distance);
+  }, { signal });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) board.addEventListener(type, endPan, { signal });
+  // The background holds no text, so a press there starts no selection across the lists beside it.
+  document.addEventListener('selectstart', event => { if (pan) event.preventDefault(); }, { signal });
+  window.addEventListener('blur', () => {
+    if (!pan) return;
+    pan = null;
+    board.classList.remove('board-panning');
+  }, { signal });
+
   function dispose() {
     pressEvents.abort();
     releasePresses();

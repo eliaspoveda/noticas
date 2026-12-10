@@ -71,7 +71,7 @@ import { createImageLibrary, recoveryImages } from './image-library.js';
 import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
-import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
+import { lookForRelease, noteQuietReload, onRelease, quietReloadAllowed, releaseReady, releasesWatched } from './release-update.js';
 import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-update.js';
 import { createBannerMotion, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
@@ -774,7 +774,6 @@ function refreshStatus() {
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
   refreshShareInvite();
   refreshSoundPrompt();
-  refreshReleaseNotice();
   refreshWhatsNewNotice();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
@@ -816,7 +815,6 @@ function answerSoundPrompt(on) {
   const focused = app.querySelector('#sound-prompt')?.contains(document.activeElement);
   setSoundsEnabled(on);
   refreshSoundPrompt();
-  refreshReleaseNotice();
   refreshWhatsNewNotice();
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
@@ -824,29 +822,21 @@ function answerSoundPrompt(on) {
   // Turned on, it plays the Settings switch's click, so the person hears what they chose.
   if (on) playSound('switchOn');
 }
-// A newer release this window can open. Paused sync says so itself, with the same Reload button.
-let releaseDismissed = false;
-const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && sync?.status.mode !== 'update';
-function refreshReleaseNotice() {
-  noticesChanged();
-  const notice = app.querySelector('#release-notice');
-  const show = showingReleaseNotice();
-  if (notice && notice.hidden === show) notice.hidden = !show;
-}
-function dismissReleaseNotice() {
-  const focused = app.querySelector('#release-notice')?.contains(document.activeElement);
-  releaseDismissed = true;
-  refreshReleaseNotice();
-  refreshNotificationPrompt();
-  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
-  announce(t.releaseDismissed);
-}
+// Paused sync offers a Reload button once the newer release it waits for is stored.
 onRelease(refreshStatus);
+// Otherwise a newer release opens by itself while this window is out of view, at most once a day, and only with
+// nothing open and every change kept, so coming back finds Noticas current without a banner asking to reload.
+function quietReload() {
+  if (!document.hidden || !releaseReady() || !quietReloadAllowed() || !canApplySync() || !changesKept()) return;
+  if (noteQuietReload()) location.reload();
+}
+document.addEventListener('visibilitychange', quietReload);
+onRelease(quietReload);
 // The Android app shows a newer version only where it is asked about: About in Settings, and paused sync.
 onAndroidUpdate(refreshStatus);
 // After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
 let freshChanges = unseenChanges();
-const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice();
+const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt();
 function refreshWhatsNewNotice() {
   noticesChanged();
   const notice = app.querySelector('#whats-new-notice');
@@ -869,12 +859,15 @@ function showWhatsNew(opener) {
   openDialog(compactDialogHTML(t.whatsNew, changesHTML(changes, { fresh, newLabel: t.whatsNewTag }), null, { headerClose: true }), opener);
   dialog.querySelector('#dialog-title').focus({ preventScroll: true });
 }
+// Whether a reload would lose nothing: every change is stored on this device, or this tab can't make any.
+function changesKept() {
+  if (sync && !sync.readOnly && !shared.saved(state)) persist();
+  return sync ? sync.readOnly || shared.saved(state) : !storageError || loaded?.readOnly;
+}
 // Reloading opens the newer release. Open edits are saved first, and a change this tab couldn't save keeps it here.
 function reloadForRelease() {
   const saved = saveOpenEdits();
-  if (sync && !sync.readOnly && !shared.saved(state)) persist();
-  const kept = sync ? sync.readOnly || shared.saved(state) : !storageError || loaded?.readOnly;
-  if (!saved || !kept) {
+  if (!saved || !changesKept()) {
     showActionError(t.saveBeforeReload);
     return;
   }
@@ -885,7 +878,7 @@ function refreshNotificationPrompt() {
   noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -3231,8 +3224,7 @@ function settings(returnAction) {
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
     // A choice made here answers the board's sound question too.
     refreshSoundPrompt();
-    refreshReleaseNotice();
-    refreshWhatsNewNotice();
+      refreshWhatsNewNotice();
     refreshNotificationPrompt();
     announce(target.checked ? t.soundsOn : t.soundsOff);
     // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
@@ -5364,7 +5356,6 @@ document.addEventListener('click', event => {
     case 'soundPrompt.on': answerSoundPrompt(true); break;
     case 'soundPrompt.off': answerSoundPrompt(false); break;
     case 'release.reload': reloadForRelease(); break;
-    case 'release.dismiss': dismissReleaseNotice(); break;
     case 'whatsNew.open': showWhatsNew(target); break;
     case 'whatsNew.dismiss':
       seeChanges();
@@ -5853,8 +5844,7 @@ function refreshShareInvite() {
   if (banner.hidden === show) {
     banner.hidden = !show;
     refreshSoundPrompt();
-    refreshReleaseNotice();
-    refreshWhatsNewNotice();
+      refreshWhatsNewNotice();
     refreshNotificationPrompt();
   }
 }
@@ -6407,8 +6397,7 @@ if (sync) {
     recoveryReminderChecked = true;
     refreshRecoveryReminder();
     refreshSoundPrompt();
-    refreshReleaseNotice();
-    refreshWhatsNewNotice();
+      refreshWhatsNewNotice();
     refreshNotificationPrompt();
   });
 }

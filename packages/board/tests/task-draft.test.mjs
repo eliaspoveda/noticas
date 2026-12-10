@@ -47,17 +47,24 @@ async function fixture() {
         ...eventTarget(),
         cards: [],
         get firstElementChild() { return this.cards[0]; },
+        // The draft that is open: after Enter it opens below the task just saved.
+        get draft() { return this.cards.find(card => !card.dataset.task); },
         querySelector(selector) {
           const id = selector.match(/data-task="([^"]+)"/)[1];
-          return this.cards.find(card => card.dataset.task === id)?.fields.title.trigger;
+          const card = this.cards.find(card => card.dataset.task === id);
+          return selector.startsWith(':scope>') ? card ?? null : card?.fields.title.trigger;
         },
         insertAdjacentHTML(position, html) {
           assert.equal(position, 'afterbegin');
+          this.cards.unshift(this.card(html));
+        },
+        card(html) {
           const list = this, card = node();
           card.firstElementChild = node();
           card.dataset = { listId: id };
           // Every card here is a draft, and a collapsing one is inert.
           card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
+          card.closest = () => null;
           const fields = Object.fromEntries(['title', 'details'].map(field => {
             const container = node(), trigger = control('task.inline');
             trigger.dataset.field = field;
@@ -120,10 +127,16 @@ async function fixture() {
               return;
             }
             assert.equal(position, 'afterend');
+            if (/class="task-draft"/.test(markup)) {
+              const draft = list.card(markup);
+              list.cards.splice(list.cards.indexOf(card) + 1, 0, draft);
+              card.nextElementSibling = draft;
+              return;
+            }
             assert.match(markup, /\btask-subtask-inputs\b/);
             const done = Object.assign(node(), { children: [] });
             card.nextElementSibling = {
-              classList: { toggle() {} },
+              classList: { toggle() {} }, matches: () => false,
               querySelector: selector => selector === '.task-done-subtasks' ? done : subtasks,
               remove: () => { card.nextElementSibling = null; },
             };
@@ -144,7 +157,7 @@ async function fixture() {
           };
           card.querySelectorAll = () => Object.values(fields).map(field => field.trigger);
           card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
-          this.cards.unshift(card);
+          return card;
         },
       });
     }
@@ -247,8 +260,9 @@ test('title and details can be filled in either order before saving', async t =>
         title.value = 'Title';
       }
       f.key(f.doc.activeElement, 'Enter');
-      // Enter saves the task and opens the next draft at the top, with its title focused.
-      assert.equal(f.doc.activeElement, f.list.firstElementChild.querySelector('[name="title"]'));
+      // Enter saves the task and opens the next draft below it, with its title focused.
+      assert.equal(f.list.cards[1], f.list.draft);
+      assert.equal(f.doc.activeElement, f.list.draft.querySelector('[name="title"]'));
       const [saved] = f.saved().categories[0].lists[0].tasks;
       assert.equal(saved.title, title.value);
       assert.equal(saved.details, details.value);
@@ -367,8 +381,9 @@ test('several subtasks can be entered before saving a new desktop task', async (
     assert.equal(parent.title, 'Parent task');
     assert.deepEqual(children.map(child => child.title), ['First subtask', 'Second subtask']);
     assert.ok(children.every(child => child.parentId === parent.id));
-    // The next draft opens above the saved task and its subtasks.
-    assert.match(f.list.cards[1].html, new RegExp(`data-parent-task="${parent.id}"`));
+    // The next draft opens below the saved task and its subtasks.
+    assert.match(f.list.cards[0].html, new RegExp(`data-parent-task="${parent.id}"`));
+    assert.equal(f.list.cards[1], f.list.draft);
     assert.equal(f.writes(), 1);
   } finally { f.cleanup(); }
 });
@@ -389,11 +404,30 @@ test('named drafts save once at the top on blur, keyboard save, or page exit', a
       assert.deepEqual(state.trash, f.original.trash);
       assert.equal(f.writes(), 1);
       // Enter opens the next draft, which closes unsaved once left empty.
-      if (action === 'keyboard') f.blur(f.list.firstElementChild.querySelector('[name="title"]'));
+      if (action === 'keyboard') f.blur(f.list.draft.querySelector('[name="title"]'));
       assert.equal(f.writes(), 1);
       assert.equal(f.list.cards.length, 1);
     } finally { f.cleanup(); }
   });
+});
+
+test('a run of tasks saved with Enter keeps the order they were typed in, at the top of the list', async () => {
+  const f = await fixture();
+  try {
+    const first = f.add();
+    first.value = 'First';
+    f.key(first, 'Enter');
+    for (const title of ['Second', 'Third']) {
+      const input = f.list.draft.querySelector('[name="title"]');
+      input.value = title;
+      f.key(input, 'Enter');
+    }
+    const tasks = f.saved().categories[0].lists[0].tasks;
+    assert.deepEqual(tasks.slice(0, 3).map(task => task.title), ['First', 'Second', 'Third']);
+    assert.deepEqual(tasks.slice(3), f.original.categories[0].lists[0].tasks);
+    // The next draft waits below the last of them.
+    assert.equal(f.list.cards.indexOf(f.list.draft), 3);
+  } finally { f.cleanup(); }
 });
 
 test('repeated add clicks replace an untouched draft and save a named one', async () => {

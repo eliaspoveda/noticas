@@ -437,13 +437,16 @@ const sounds = {
   // A new theme revealed: a soft, wide brush of air with no musical note, through the whole 1200ms the square grows,
   // quiet as it sets off, fullest as it sweeps across the middle and fading as it reaches the last edges. It rises and
   // brightens into a lighter theme, falls and darkens into a darker one, and stays level between two alike. The
-  // longest sound in the app, so it sits below the Settings blade's: people click through several themes in a row.
+  // longest sound in the app, so it sits a little below the Settings blade's, as people click through several themes
+  // in a row. Compare how loud they sound, not their peaks: the short sounds fade as soon as they peak, so over their
+  // loudest 200ms they average about a quarter of it, while this one stays near its peak for most of its length.
+  // At 0.055 its loudest 200ms averages about 0.05, against about 0.06 for the blade's.
   themeReveal(ac, direction) {
     const [from, to] = { lighter: [500, 2400], darker: [2400, 500], level: [900, 1400] }[direction] ?? [900, 1400];
     const options = { curve: easeMove, length: THEME_REVEAL_MS / 1000 };
     const stops = [
-      sweep(ac, { ...options, from, to, gain: 0.17, q: 0.8 }),
-      sweep(ac, { ...options, from: from * 2.6, to: to * 2.6, gain: 0.025, q: 1.1 }),
+      sweep(ac, { ...options, from, to, gain: 0.055, q: 0.8 }),
+      sweep(ac, { ...options, from: from * 2.6, to: to * 2.6, gain: 0.008, q: 1.1 }),
     ];
     return () => { for (const stop of stops) stop(); };
   },

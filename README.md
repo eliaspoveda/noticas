@@ -14,7 +14,7 @@ Noticas is free. The hosted cloud version may become paid later to cover the cos
 - [`packages/board/`](packages/board/): shared UI and its tests.
 - [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
 - [`supabase/`](supabase/): local config, migrations, email templates, and the `delete-account`, `send-reminders`, `clear-orphan-images` and `invite-email` functions.
-- [`VERSION`](VERSION): app version.
+- [`VERSION`](VERSION): the version of Noticas; see [Android releases](#android-releases).
 
 ## Checks
 
@@ -64,7 +64,20 @@ noticasUploadStorePassword=…
 
 The aliases default to `noticas` and `upload`. If yours differ, set `noticasReleaseKeyAlias` or `noticasUploadKeyAlias`. Key passwords default to the keystore's; set `noticasReleaseKeyPassword` or `noticasUploadKeyPassword` if they differ. A build whose key isn't set comes out unsigned. `./gradlew :app:signingReport` shows which key signs each variant.
 
-The site's download page ([/download](https://noticas.org/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+### Android releases
+
+[`VERSION`](VERSION) holds the version of Noticas, `X.Y.Z`, with each part up to 999. About shows it, on the web and in the Android app, and the Android build takes it as its `versionName`. Its `versionCode` is major × 1,000,000 + minor × 1,000 + patch (1.2.3 is 1002003), so a higher version always gets a higher code and installs over the one before. The web app deploys on every push and doesn't need a new version for that; raise `VERSION` to release a new Android app, or for a web release worth naming. Raise the patch for fixes, the minor for new features, and the major when older apps can no longer read what the new one saves.
+
+Android releases are [GitHub Releases](https://github.com/eliaspoveda/noticas/releases), tagged `vX.Y.Z`, each with the APK as `noticas-X.Y.Z.apk`. `apps/web/downloads/android.json` records the latest one; the site's download page ([/download](https://noticas.org/download)) offers it and shows its version, `/android.json` tells installed apps about it, and `/noticas.apk` redirects to it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+
+To cut a release, on the machine with the release key and the [GitHub CLI](https://cli.github.com) signed in:
+
+1. Raise `VERSION`, commit, and merge into `main` and push. The web app deploys with the new version in About.
+2. From `apps/web`, run the [production hosted build](#android-builds) (`npm run build:hosted` with the production values), then from `apps/android` run `./gradlew :app:assemblePersonalRelease`.
+3. From `apps/web`, run `npm run publish:apk`. It checks that the APK is signed, is the version in `VERSION` with that version's code, and is newer than the last release, so no two published APKs can share a code. Then it creates the GitHub Release at the pushed commit and writes `android.json`. `npm run publish:apk -- --check` only checks; pass another APK's path after `--` to publish that one.
+4. Commit `apps/web/downloads/android.json` and push. The next deploy offers the new APK.
+
+The same `versionCode` goes into the Play bundle of that version (`./gradlew :app:bundlePersonalPlay`), and Play refuses a code it has already seen.
 
 ## Command line
 

@@ -72,7 +72,7 @@ import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
-import { androidUpdate, androidUpdateDismissed, checkAndroidRelease, dismissAndroidUpdate, onAndroidUpdate } from './android-update.js';
+import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-update.js';
 import { createBannerMotion, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
@@ -824,32 +824,25 @@ function answerSoundPrompt(on) {
   // Turned on, it plays the Settings switch's click, so the person hears what they chose.
   if (on) playSound('switchOn');
 }
-// A newer release this window can open. Paused sync says so itself, with the same Reload button. In the Android app
-// it is a newer version on the download page, which the notice links to instead.
+// A newer release this window can open. Paused sync says so itself, with the same Reload button.
 let releaseDismissed = false;
-const releaseWaiting = () => (isAndroid ? Boolean(androidUpdate()) && !androidUpdateDismissed() : releaseReady() && !releaseDismissed);
-const showingReleaseNotice = () => releaseWaiting() && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && sync?.status.mode !== 'update';
+const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && sync?.status.mode !== 'update';
 function refreshReleaseNotice() {
   noticesChanged();
   const notice = app.querySelector('#release-notice');
   const show = showingReleaseNotice();
-  if (notice && isAndroid && androidUpdate()) {
-    const text = notice.querySelector('#release-notice-text');
-    const message = p.androidUpdate(androidUpdate());
-    if (text.textContent !== message) text.textContent = message;
-  }
   if (notice && notice.hidden === show) notice.hidden = !show;
 }
 function dismissReleaseNotice() {
   const focused = app.querySelector('#release-notice')?.contains(document.activeElement);
-  if (isAndroid) dismissAndroidUpdate();
-  else releaseDismissed = true;
+  releaseDismissed = true;
   refreshReleaseNotice();
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
-  announce(isAndroid ? t.androidUpdateDismissed : t.releaseDismissed);
+  announce(t.releaseDismissed);
 }
 onRelease(refreshStatus);
+// The Android app shows a newer version only where it is asked about: About in Settings, and paused sync.
 onAndroidUpdate(refreshStatus);
 // After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
 let freshChanges = unseenChanges();
@@ -914,7 +907,7 @@ function refreshSyncStatus() {
   // is updated from where it was installed.
   const pausedForRelease = needsAttention && mode === 'update' && releasesWatched();
   if (pausedForRelease) lookForRelease();
-  // The Android app looks for a newer version on the download page, and links to it once there is one.
+  // The Android app looks for a newer version, and links to its APK once there is one.
   const offerDownload = isAndroid && needsAttention && mode === 'update' && Boolean(androidUpdate());
   if (isAndroid && needsAttention && mode === 'update') void checkAndroidRelease({ urgent: true });
   // Reloading is offered wherever the banner asks for it: once the newer release is stored, or on a web page that
@@ -936,7 +929,10 @@ function refreshSyncStatus() {
     notice.hidden = !message;
     action.hidden = !offerDetails;
     reload.hidden = !offerReload;
-    if (download) download.hidden = !offerDownload;
+    if (download) {
+      download.hidden = !offerDownload;
+      if (offerDownload && download.getAttribute('href') !== androidUpdate().url) download.setAttribute('href', androidUpdate().url);
+    }
     const actionLabel = needsReview ? t.reviewChanges : t.details;
     if (action.firstElementChild.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }

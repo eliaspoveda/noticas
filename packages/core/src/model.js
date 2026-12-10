@@ -734,7 +734,7 @@ export function transition(current, action, report) {
   // A shared list the board can't show has no items here to change, and nothing may be put into it.
   const destination = action.toListId === undefined ? null
     : categories.find(c => c.id === (action.toCategoryId || category?.id))?.lists.find(c => c.id === action.toListId);
-  if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(kind|restore|rename|delete-completed)$/.test(action.type)) {
+  if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(kind|restore|rename|delete-completed|restore-completed)$/.test(action.type)) {
     throw new Error(SHARED_LIST_UNAVAILABLE);
   }
   const deletedEntry = action.type === 'undo' && (action.deletedId === undefined ? trash.at(-1) : trash.find(entry => entry.entity.id === action.deletedId));
@@ -829,6 +829,18 @@ export function transition(current, action, report) {
     // A list just added and left unnamed goes without a trace: it holds nothing, so there is nothing to keep in the trash.
     case 'list.discard': if (list && !list.tasks.length) category.lists.splice(category.lists.indexOf(list), 1); break;
     case 'list.delete-completed': if (list) list.tasks = list.tasks.filter(task => !task.done); break;
+    case 'list.restore-completed': {
+      // Undo for Delete completed tasks puts saved copies back where each was, `items` being { index, task } in order.
+      if (!list || !Array.isArray(action.items)) break;
+      const present = new Set(list.tasks.map(task => task.id));
+      for (const { index, task } of action.items) {
+        if (!task || present.has(task.id) || !Number.isInteger(index)) continue;
+        list.tasks.splice(Math.max(0, Math.min(list.tasks.length, index)), 0, structuredClone(task));
+        present.add(task.id);
+      }
+      if (!validateState(state)) throw new Error('Those tasks could not be put back.');
+      break;
+    }
     // Every completed task in the person's own lists, which is what takes their space; shared lists are saved apart.
     case 'workspace.delete-completed':
       for (const each of categories) for (const own of each.lists) if (!isSharedList(own)) own.tasks = own.tasks.filter(task => !task.done);

@@ -26,6 +26,10 @@ export function growInSubtaskRow(row) {
   ], inlineEditTiming);
 }
 
+// Add list ends the tab row and slides along with the tabs. Tapping it gives it the open list's id, so it goes by its
+// action instead.
+const stripKey = button => button.matches('.list-tab') ? button.dataset.id : button.dataset.action;
+
 export function captureListTabs(strip) {
   const selected = strip.querySelector('.list-tab[aria-current]');
   const indicator = selected?.querySelector('.list-tab-indicator');
@@ -35,7 +39,7 @@ export function captureListTabs(strip) {
     indicator: indicator?.getBoundingClientRect(),
     selectedId: selected?.dataset.id,
     indicatorOpacity: indicator && Number(getComputedStyle(indicator).opacity) * Number(getComputedStyle(selected).opacity),
-    buttons: new Map(Array.from(strip.children, button => [button.dataset.id, button.getBoundingClientRect().left])),
+    buttons: new Map(Array.from(strip.children, button => [stripKey(button), button.getBoundingClientRect().left])),
   };
 }
 
@@ -47,8 +51,8 @@ export function slideListTabs(strip, before, restoringId, fadedTabId) {
   let moved = false;
   let selectedShift = 0;
   for (const button of strip.children) {
-    const oldLeft = before.buttons.get(button.dataset.id);
-    if (oldLeft === undefined || button.dataset.id === restoringId) continue;
+    const oldLeft = before.buttons.get(stripKey(button));
+    if (oldLeft === undefined || stripKey(button) === restoringId) continue;
     const shift = oldLeft - button.getBoundingClientRect().left;
     if (button === selected) selectedShift = shift;
     if (shift) {

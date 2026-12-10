@@ -296,6 +296,7 @@ export const copy = {
   landingPoints: ['Encrypted', 'Open source', 'Cloud or self-hosted'],
   // The download page at /download.
   getTheApp: 'Get the app',
+  needsJavaScript: 'Noticas needs JavaScript. Turn it on in your browser to sign in or create an account.',
   download: {
     title: 'Get Noticas',
     openNoticas: 'Open Noticas',

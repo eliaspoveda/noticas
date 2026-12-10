@@ -4,6 +4,7 @@ import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
 import { isNewer, readRelease, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
+import { withStaticPage } from '../../../packages/board/static-pages.mjs';
 
 const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
@@ -94,15 +95,16 @@ if (hosted) {
   const releaseHash = hash.digest('hex').slice(0, 24);
   const release = `releases/${releaseHash}`;
   const releaseFavicon = `${release}/favicon.svg`;
-  const hostedHtml = html.replace('href="./favicon.svg"', `href="/${releaseFavicon}"`)
+  // The home and download pages carry a copy of themselves for visitors and search engines that don't run scripts.
+  const hostedPage = page => withStaticPage(html, page, apk).replace('href="./favicon.svg"', `href="/${releaseFavicon}"`)
     .replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
   await mkdir(`${output}/${release}`, { recursive: true });
   await cp(`${output}/favicon.svg`, `${output}/${releaseFavicon}`);
   await rename(`${output}/src`, `${output}/${release}/src`);
-  const home = withPageInfo(hostedHtml, { path: '/', title: 'Noticas – Notes & Tasks', socialCard, app: true });
+  const home = withPageInfo(hostedPage('home'), { path: '/', title: 'Noticas – Notes & Tasks', socialCard, app: true });
   await writeFile(`${output}/index.html`, home);
   // The same shell at /download opens the download page.
-  await writeFile(`${output}/download.html`, withPageInfo(hostedHtml, { path: '/download', title: 'Get Noticas · Noticas', socialCard }));
+  await writeFile(`${output}/download.html`, withPageInfo(hostedPage('download'), { path: '/download', title: 'Get Noticas · Noticas', socialCard }));
   // A release's own copy of the shell names the home page as the one to list.
   await writeFile(`${output}/${release}/index.html`, home);
   await writeFile(`${output}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);

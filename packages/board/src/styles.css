@@ -1248,8 +1248,8 @@ dialog.pointer-over-sidebar { cursor:pointer }
     #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
 :root[data-platform="android"] .list-navigation { display:flex }
-.list-navigation>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg) }
-.list-navigation>.icon-button:focus-visible { outline-offset:-3px }
+:is(.list-navigation,.list-tabs)>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg) }
+:is(.list-navigation,.list-tabs)>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
   position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
   padding:0 var(--space-3); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
@@ -1541,7 +1541,7 @@ input.list-title-input[type="text"] {
   transition:opacity var(--hover-highlight-transition)
 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after,
-.category-tab-actions>button::after,.list-navigation>.icon-button::after,.list-tabs>.list-tab::after,
+.category-tab-actions>button::after,:is(.list-navigation,.list-tabs)>.icon-button::after,.list-tabs>.list-tab::after,
 .category-bar-end::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
@@ -3294,7 +3294,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
   /* Same widths and gap as Search and the account button above, so the plus sits under the
      magnifier and List options under the account button. */
-  main:has(.add-task-fab) .list-navigation>:is([data-action="list.add"],[data-action="list.menu"]) {
+  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
     display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
   }
   .add-task-fab {

@@ -30,3 +30,25 @@ test('a list that changed hands says who owns it, in words that stay true whoeve
 test('the name and address can’t carry markup into the line', async () => {
   assert.equal(await received('Sam <b>Lee</b> (sam@example.com)', true), 'This list is shared with you. Sam &lt;b&gt;Lee&lt;/b&gt; (sam@example.com) owns it.');
 });
+
+test('after an invite the page says what it did and picks out the row of the person it was for', async () => {
+  const { shareDialogHTML } = await import('../src/sharing.js');
+  const people = [
+    { id: 'a', email: 'pat@example.com', name: 'Pat', state: 'accepted' },
+    { id: 'b', email: 'sam@example.com', name: '', state: 'invited' },
+  ];
+  const quiet = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: true, people });
+  assert.match(quiet, /<p role="status" class="share-notice" hidden><\/p>/);
+  assert.doesNotMatch(quiet, /share-person-highlight/);
+  const page = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: true, people, notice: 'sam@example.com is <already> invited.', highlight: 'sam@example.com' });
+  assert.match(page, /<p role="status" class="share-notice">sam@example.com is &lt;already&gt; invited.<\/p>/);
+  assert.equal(page.match(/share-person-highlight/g).length, 1);
+  assert.match(page, /share-person-highlight">\s*<span>sam@example.com/);
+});
+
+test('inviting someone already on the list says where they stand', async () => {
+  const { phrases: p } = await import('../src/text.js');
+  assert.equal(p.shareAlready('Pat (pat@example.com)', 'accepted'), 'Pat (pat@example.com) is already on this list.');
+  assert.equal(p.shareAlready('sam@example.com', 'invited'), 'sam@example.com is already invited. The list reaches them once they accept.');
+  assert.match(p.shareAlready('kim@example.com', 'pending'), /^kim@example.com is already invited. They are not on Noticas yet/);
+});

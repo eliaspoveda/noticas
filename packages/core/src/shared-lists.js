@@ -1630,7 +1630,9 @@ export function createSharedLists({
    * `before` runs once the address is known to be someone the list can go to, and before they are given it.
    * An invite that fails leaves nothing behind: the invite on the server is cancelled and the person is not
    * kept in the owner's record, so they don't show as someone the list was shared with.
+   * Says 'pending' for an address that has no account yet, and 'already' for someone the list was given to before.
    * @param {string} sharedId @param {string} email @param {string} [role] @param {() => Promise<void>} [before]
+   * @returns {Promise<'pending' | 'already' | undefined>}
    */
   async function invite(sharedId, email, role = 'editor', before) {
     const holder = owned(sharedId);
@@ -1643,8 +1645,8 @@ export function createSharedLists({
     try {
       [found] = await ask(client.rpc('noticas_invite_to_list', { p_list_id: sharedId, p_email: address, p_role: role })) ?? [];
     } catch (error) {
-      // Asked a second time after the grant was stored.
-      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return;
+      // Asked a second time after the grant was stored, or for someone already on the list.
+      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
       throw error;
     }
     // An invite that was waiting for this address to have an account goes on waiting whatever fails here: the
@@ -2427,9 +2429,11 @@ export function createSharedLists({
 
   /**
    * The lists others have shared with this account that it has not answered. Each is opened with its grant to
-   * name it; what will be pinned for it is what the server names now, trusted this first time.
+   * name it; what will be pinned for it is what the server names now, trusted this first time. A list said yes to
+   * before it could be named goes on the board once it can be, in the category `chosenFor` gives for it if that
+   * has room, or else in `categoryId`, or else the first with room.
    */
-  async function invites(categoryId) {
+  async function invites(categoryId, chosenFor = (/** @type {string} */ _sharedId) => /** @type {string | undefined} */ (undefined)) {
     const [grants, asked] = await Promise.all([
       ask(client.from('noticas_list_members').select('list_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner)),
       ask(client.from('noticas_list_invites').select('list_id,role,invited_by,accepted_by')).catch(() => []),
@@ -2470,8 +2474,9 @@ export function createSharedLists({
         };
         if (accepted === null) offers.push(offer);
         else {
-          const category = sync.workspace.categories.find(each => each.id === categoryId && each.lists.length < MAX_LISTS_PER_CATEGORY)
-            ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
+          const roomy = (/** @type {string | undefined} */ id) => sync.workspace.categories.find(each => (id === undefined || each.id === id) && each.lists.length < MAX_LISTS_PER_CATEGORY);
+          const chosen = chosenFor(sharedId);
+          const category = (chosen ? roomy(chosen) : undefined) ?? roomy(categoryId) ?? roomy(undefined);
           if (category && putOnBoard(offer, category.id)) say({ kind: 'joined', sharedId, name: offer.name, from: offer.from, fromName: offer.fromName });
         }
       } catch { /* An invite this device can't open is not offered. */ }

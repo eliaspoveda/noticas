@@ -1630,7 +1630,9 @@ export function createSharedLists({
    * `before` runs once the address is known to be someone the list can go to, and before they are given it.
    * An invite that fails leaves nothing behind: the invite on the server is cancelled and the person is not
    * kept in the owner's record, so they don't show as someone the list was shared with.
+   * Says 'pending' for an address that has no account yet, and 'already' for someone the list was given to before.
    * @param {string} sharedId @param {string} email @param {string} [role] @param {() => Promise<void>} [before]
+   * @returns {Promise<'pending' | 'already' | undefined>}
    */
   async function invite(sharedId, email, role = 'editor', before) {
     const holder = owned(sharedId);
@@ -1643,8 +1645,8 @@ export function createSharedLists({
     try {
       [found] = await ask(client.rpc('noticas_invite_to_list', { p_list_id: sharedId, p_email: address, p_role: role })) ?? [];
     } catch (error) {
-      // Asked a second time after the grant was stored.
-      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return;
+      // Asked a second time after the grant was stored, or for someone already on the list.
+      if (/** @type {any} */ (error).code === 'already' && record.some(member => member.email === address)) return 'already';
       throw error;
     }
     // An invite that was waiting for this address to have an account goes on waiting whatever fails here: the

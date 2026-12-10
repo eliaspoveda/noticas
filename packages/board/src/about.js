@@ -1,6 +1,6 @@
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
-import { androidUpdate, downloadPage } from './android-update.js';
+import { androidUpdate } from './android-update.js';
 import { compactDialogHTML } from './view.js';
 import { changes } from './changelog.js';
 import { changesHTML } from './whats-new.js';
@@ -11,7 +11,7 @@ export function aboutHTML(dialogOptions) {
   const newTab = isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"';
   const details = `<dl class="about-details">
     <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>${isAndroid && androidUpdate() ? `
-    <div><dt>${t.newVersion}</dt><dd><a href="${downloadPage}">${e(p.androidUpdate(androidUpdate()))}</a></dd></div>` : ''}
+    <div><dt>${t.newVersion}</dt><dd><a href="${e(androidUpdate().url)}">${e(p.androidUpdate(androidUpdate().version))}</a></dd></div>` : ''}
     <div><dt>${t.madeBy}</dt><dd><a href="https://grupico.com"${newTab}>Grupico</a></dd></div>
     <div><dt>${t.price}</dt><dd>${t.priceNow}</dd></div>
     <div><dt>${t.license}</dt><dd>

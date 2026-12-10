@@ -1,6 +1,7 @@
 import { account, accountLabel } from './account.js';
 import { IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, WORKSPACE_NEARLY_FULL } from './core.js';
 import { isAndroid } from './platform.js';
+import { androidUpdate } from './android-update.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
@@ -174,7 +175,9 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       ${isAndroid || !account.id ? '' : `<button type="button" data-action="settings.download">
         <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>
       </button>`}
-      ${button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
+      ${isAndroid && androidUpdate() ? `<button type="button" data-action="settings.about" aria-haspopup="dialog" aria-label="${t.about}, ${t.newVersionAvailable}">
+        <span>${t.about}<span class="update-dot" aria-hidden="true"></span></span>
+      </button>` : button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
     ${accountLast ? profile : ''}
   </div>`;

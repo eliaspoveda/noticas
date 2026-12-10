@@ -388,7 +388,8 @@ async function batchCommand(folder, io) {
 // be used side by side.
 async function mcpCommand(io) {
   const folder = privateFolder(homeFolder(io.env));
-  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  // The CLI runs from this repository, so it carries the version of Noticas it was checked out at.
+  const version = readFileSync(new URL('../../../VERSION', import.meta.url), 'utf8').trim();
   await serve({
     input: io.stdin, output: io.stdout, version,
     async run(lines, batch, { images } = {}) {

@@ -6012,11 +6012,14 @@ function showShare(listId) {
   const owner = () => !sharedId || find()?.shared?.owner === account.id || !find()?.shared;
   // What the list's owner is called, read once the page is open.
   let ownerName = '';
+  // What the last invite did, shown on the page with the person's row picked out, until the next one or an error.
+  let outcome = null;
   function draw(error = '', email = '', ownName = '') {
     const shown = find() ?? list;
+    if (error) outcome = null;
     openDialog(shareDialogHTML({
       list: shown, shared: Boolean(sharedId), owner: owner(), people, from: p.person(ownerName, shown.shared?.email),
-      handedOver: Boolean(shown.shared?.handedOver),
+      handedOver: Boolean(shown.shared?.handedOver), notice: outcome?.message ?? '', highlight: outcome?.email ?? '',
       // Someone without a name can give one as they share: the invite then says who it is from.
       askName: Boolean(account.setName) && !account.name,
     }), returnTo);
@@ -6075,6 +6078,17 @@ function showShare(listId) {
     const submit = dialog.querySelector('#share-submit');
     if (!address.trim() || submit.disabled) return;
     submit.disabled = true;
+    outcome = null;
+    const email = address.trim().toLowerCase();
+    // Someone already on the list, or already invited, is not invited again: the page says so and shows their row.
+    const already = person => person && ['accepted', 'invited', 'pending'].includes(person.state);
+    const toldAlready = person => {
+      outcome = { email, message: p.shareAlready(p.person(person?.name, email), person?.state ?? 'accepted') };
+      draw();
+      announce(outcome.message);
+    };
+    const listed = people?.find(person => person.email === email);
+    if (sharedId && already(listed)) return toldAlready(listed);
     // The name goes first, so the invite and its email carry it.
     if (ownName.trim()) {
       const problem = await account.setName(ownName);
@@ -6086,15 +6100,17 @@ function showShare(listId) {
     try {
       // A list of the person's own becomes a shared one only when the invite goes through: an address nobody
       // uses Noticas with leaves it as it was.
-      if (sharedId) await shared.invite(sharedId, address);
+      let result;
+      if (sharedId) result = await shared.invite(sharedId, address);
       else sharedId = await shared.share(listId, { email: address });
       // Someone who is not on Noticas yet is invited all the same, and the screen says what that means.
       people = await shared.people(sharedId).catch(() => null);
-      const waits = people?.find(person => person.state === 'pending' && person.email === address.trim().toLowerCase());
-      const message = !waits ? t.shareInvited : waits.emailed ? t.shareInvitedEmailed : t.shareInvitedPending;
+      const person = people?.find(each => each.email === email);
+      if (result === 'already') return toldAlready(person);
+      const message = person?.state !== 'pending' ? t.shareInvited : person.emailed ? t.shareInvitedEmailed : t.shareInvitedPending;
+      outcome = { email, message };
       draw();
       announce(message);
-      if (waits) toasts.show({ message, wrap: true, timed: true });
       return;
     } catch (error) {
       people = sharedId ? people : null;

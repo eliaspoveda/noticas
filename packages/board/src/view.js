@@ -123,7 +123,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
 }
 
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. category-bar.js
-// hides the categories that don't fit behind More, which also adds and manages them.
+// hides the categories that don't fit behind More, which leads to Manage categories too and shows only when needed.
 function categoryBarHTML({ categories }, cat, loading = false) {
   // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
   const tabs = categories.map(category => `<button type="button" class="category-bar-tab" data-action="category.select"

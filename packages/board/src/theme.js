@@ -2,7 +2,7 @@ import { copy as t } from './text.js';
 import { prefersReducedMotion } from './motion.js';
 import { playSound } from './sounds.js';
 
-// The colour themes are Omarchy's, plus Miri Rosa, which is Noticas's own. As in Omarchy, each is either light or
+// The colour themes are Omarchy's, plus Rosa Miri, which is Noticas's own. As in Omarchy, each is either light or
 // dark. The mode picks which of the two chosen themes shows: Auto follows the system.
 export const colorThemes = {
   light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],

@@ -117,8 +117,7 @@ export const copy = {
   syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
   reloadToUpdate: 'Reload this page to update.',
-  releaseReady: 'A new version of Noticas is ready.', reload: 'Reload', dismissRelease: 'Dismiss new version notice',
-  releaseDismissed: 'Dismissed. The new version opens the next time you open Noticas.',
+  reload: 'Reload',
   // The Android app, when the download page has a newer version than the one installed.
   androidUpdateDownload: 'Download', newVersion: 'New version', newVersionAvailable: 'new version available',
   whatsNew: "What's new", whatsNewNotice: 'Noticas has been updated.', whatsNewTag: 'New',

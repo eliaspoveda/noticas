@@ -16,7 +16,7 @@ function banner(id, { hidden = true, mode } = {}) {
   };
 }
 
-const CORNER = ['storage-warning', 'sync-notice', 'sound-prompt', 'release-notice'];
+const CORNER = ['storage-warning', 'sync-notice', 'sound-prompt', 'whats-new-notice'];
 const TOP = ['share-invite'];
 
 function board() {
@@ -52,20 +52,20 @@ function board() {
 test('a banner slides in when it appears, and a redraw showing it again leaves it still', () => {
   const view = board();
   assert.ok(Object.values(view.render([])).every(element => !element.entering()));
-  const first = view.render(['release-notice']);
-  assert.equal(first['release-notice'].entering(), true);
-  first['release-notice'].finish();
-  assert.equal(first['release-notice'].entering(), false);
-  assert.equal(view.render(['release-notice'])['release-notice'].entering(), false);
+  const first = view.render(['whats-new-notice']);
+  assert.equal(first['whats-new-notice'].entering(), true);
+  first['whats-new-notice'].finish();
+  assert.equal(first['whats-new-notice'].entering(), false);
+  assert.equal(view.render(['whats-new-notice'])['whats-new-notice'].entering(), false);
   assert.deepEqual(view.left, []);
 });
 
 test('the banner on screen is the first shown, and the next slides in once that one slides out', () => {
   const view = board();
-  const both = view.render(['sync-notice', 'release-notice'], 'offline');
+  const both = view.render(['sync-notice', 'whats-new-notice'], 'offline');
   assert.equal(both['sync-notice'].entering(), true);
-  assert.equal(both['release-notice'].entering(), false);
-  assert.equal(view.render(['release-notice'])['release-notice'].entering(), true);
+  assert.equal(both['whats-new-notice'].entering(), false);
+  assert.equal(view.render(['whats-new-notice'])['whats-new-notice'].entering(), true);
   assert.deepEqual(view.left, [{ id: 'sync-notice', live: true, mode: 'offline' }]);
 });
 
@@ -85,23 +85,23 @@ test('the sound question slides in once, stays still through redraws, and slides
   assert.equal(view.render(['sound-prompt'])['sound-prompt'].entering(), true);
   for (let redraw = 0; redraw < 3; redraw++) assert.equal(view.render(['sound-prompt'])['sound-prompt'].entering(), false);
   // The notice that waited behind it slides in as it slides out.
-  assert.equal(view.render(['release-notice'])['release-notice'].entering(), true);
+  assert.equal(view.render(['whats-new-notice'])['whats-new-notice'].entering(), true);
   assert.deepEqual(view.left, [{ id: 'sound-prompt', live: true, mode: undefined }]);
 });
 
 test('the invite at the top and the notices in the corner come and go on their own', () => {
   const view = board();
-  const both = view.render(['share-invite', 'release-notice']);
+  const both = view.render(['share-invite', 'whats-new-notice']);
   assert.equal(both['share-invite'].entering(), true);
-  assert.equal(both['release-notice'].entering(), true);
-  const after = view.render(['release-notice']);
-  assert.equal(after['release-notice'].entering(), false);
+  assert.equal(both['whats-new-notice'].entering(), true);
+  const after = view.render(['whats-new-notice']);
+  assert.equal(after['whats-new-notice'].entering(), false);
   assert.deepEqual(view.left.map(gone => gone.id), ['share-invite']);
 });
 
 test('a banner that goes with the board does not slide out', () => {
   const view = board();
-  view.render(['share-invite', 'release-notice']);
+  view.render(['share-invite', 'whats-new-notice']);
   view.remove();
   assert.deepEqual(view.left, []);
 });

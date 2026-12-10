@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runningRelease, watchReleases } from '../src/release-update.js';
+import { QUIET_RELOAD_EVERY, noteQuietReload, quietReloadAllowed, runningRelease, watchReleases } from '../src/release-update.js';
 
 const older = 'a'.repeat(24), newer = 'b'.repeat(24);
 
@@ -111,4 +111,23 @@ test('a window that skipped the worker offers nothing until a worker takes it ov
   reloaded.takeOver(newer);
   await delay(10);
   assert.equal(reloaded.watch.ready(), true);
+});
+
+test('a window reloads itself into a newer release at most once a day', () => {
+  const items = new Map();
+  const storage = { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) };
+  const start = 1_800_000_000_000;
+  assert.equal(quietReloadAllowed({ storage, now: start }), true);
+  assert.equal(noteQuietReload({ storage, now: start }), true);
+  assert.equal(quietReloadAllowed({ storage, now: start + 60_000 }), false);
+  assert.equal(quietReloadAllowed({ storage, now: start + QUIET_RELOAD_EVERY - 1 }), false);
+  assert.equal(quietReloadAllowed({ storage, now: start + QUIET_RELOAD_EVERY }), true);
+  // After the clock was set back, the mark says nothing about how long ago it was.
+  assert.equal(quietReloadAllowed({ storage, now: start - 60_000 }), true);
+});
+
+test('a window that can\'t note its quiet reload doesn\'t reload', () => {
+  const broken = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  assert.equal(quietReloadAllowed({ storage: broken, now: 0 }), false);
+  assert.equal(noteQuietReload({ storage: broken, now: 0 }), false);
 });

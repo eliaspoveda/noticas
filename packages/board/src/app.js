@@ -2924,7 +2924,33 @@ function newListKindPicker(list, events, finish) {
 // Adds pictures to the new task open on the board, while there is one.
 /** @type {((files: File[]) => void) | null} */
 let taskDraftImages = null;
-function addTask(listId) {
+// Where a task added right after `after` goes in its list: just below it and its subtasks.
+function placeAfterTask(tasks, after) {
+  const index = tasks.findIndex(task => task.id === after);
+  if (index < 0) return {};
+  let next = index + 1;
+  while (tasks[next]?.parentId === after) next += 1;
+  return next < tasks.length ? { before: tasks[next].id } : { last: true };
+}
+// A draft opened below other tasks grows downward from no height, so the list can't scroll to it at once. The list
+// follows its card's lower edge while it opens, so a run of tasks that reaches the bottom of the screen, or the notice
+// floating there, keeps the fields in view.
+function followOpeningDraft(draft, card, open) {
+  const body = draft.closest('.list-body');
+  if (!body) return;
+  const until = performance.now() + 600;
+  const follow = now => {
+    if (!open() || !draft.isConnected) return;
+    const bottom = body.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(body).scrollPaddingBottom) || 0);
+    const overflow = card.getBoundingClientRect().bottom - bottom;
+    if (overflow > .5) body.scrollTop += overflow;
+    if (now < until) requestAnimationFrame(follow);
+  };
+  requestAnimationFrame(follow);
+}
+// `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
+// at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
+function addTask(listId, { after = '' } = {}) {
   const list = current()?.lists.find(c => c.id === listId);
   if (!list) return;
   activeInlineEdit?.();
@@ -2932,10 +2958,14 @@ function addTask(listId) {
   closeMenu(false);
   const id = uid(), categoryId = state.selectedId;
   const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
+  let anchor = after && !isSortedList(list) ? activeTasks.querySelector(`:scope>[data-task="${after}"]`) : null;
+  while (anchor?.nextElementSibling?.matches(`[data-parent-task="${after}"]`)) anchor = anchor.nextElementSibling;
+  if (anchor) anchor.insertAdjacentHTML('afterend', taskDraftHTML());
   // Reopen a collapsing draft in place when Add task is clicked again.
   // A row still ticking off is inert too, but it isn't a draft.
-  if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
-  const draft = activeTasks.firstElementChild;
+  else if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
+  const draft = anchor ? anchor.nextElementSibling : activeTasks.firstElementChild;
+  const placement = anchor ? () => placeAfterTask(current().lists.find(item => item.id === listId)?.tasks ?? [], after) : () => ({});
   // The new task stays highlighted while it's open, like a task being edited.
   const draftCard = draft.firstElementChild;
   const titleInput = draft.querySelector('[name="title"]');
@@ -2975,7 +3005,7 @@ function addTask(listId) {
       return false;
     }
     if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-      ...(pictures.length ? { images: pictures } : {}) }, { render: false, message: 'Task added.' })) {
+      ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
       refused = true;
       return false;
     }
@@ -2985,7 +3015,8 @@ function addTask(listId) {
     events.abort();
     if (saveDraft) {
       const { tasks } = current().lists.find(list => list.id === listId);
-      const [task, ...children] = tasks.slice(0, 1 + subtasks.length);
+      const index = tasks.findIndex(added => added.id === id);
+      const [task, ...children] = tasks.slice(index, index + 1 + subtasks.length);
       const height = !reduce.matches && draft.getBoundingClientRect().height;
       let before;
       if (height) {
@@ -3010,7 +3041,7 @@ function addTask(listId) {
       markAddedTasks([id, ...children.map(child => child.id)]);
       const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
       // Enter saves the task and starts the next one, as it does for subtasks.
-      if (submit) addTask(listId);
+      if (submit) addTask(listId, { after: id });
       else if (escape) focusQuietly(saved);
       else if (focus) saved?.focus({ preventScroll: true });
     } else {
@@ -3139,6 +3170,7 @@ function addTask(listId) {
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  if (anchor) followOpeningDraft(draft, draftCard, () => activeInlineEdit === finish);
   // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
   focusSubtaskInput(titleInput, { preventScroll: true });
 }

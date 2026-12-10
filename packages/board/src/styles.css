@@ -442,6 +442,11 @@ a { color:inherit; text-underline-offset:3px }
   visibility:hidden; animation:show-startup-status 1ms 500ms forwards
 }
 .startup-screen:has(noscript>h1) .startup-status { display:none }
+/* Without scripts, the hosted home and download pages show the copy of themselves the build wrote, in place of the
+   startup screen. With scripts, a noscript holds only text, so this never matches. */
+#app:has(>noscript>.signin-page)>.startup-screen { display:none }
+#app>noscript>.signin-page { min-height:100dvh }
+.landing-no-script { margin:0; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
 @media(forced-colors:active) {
   .app-status-action.primary-button { border-color:LinkText }
   .app-status-action:focus-visible { outline-color:Highlight }

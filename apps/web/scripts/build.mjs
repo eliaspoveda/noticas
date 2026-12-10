@@ -2,7 +2,7 @@ import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/pro
 import { createHash } from 'node:crypto';
 import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
-import { androidApk, readApk, withApk } from './apk.mjs';
+import { isNewer, readRelease, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
 
 const hosted = process.argv.includes('--hosted');
@@ -79,9 +79,10 @@ if (hosted) {
   await copyAuthAssets(output, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY });
   // The sign-in page's modules; the board's load after signing in, while the service worker stores them.
   const signInModules = await staticImports(`${output}/src`, ['recovery.js', 'theme.js', 'list-width.js', 'auth.js']);
-  // The download page offers the Android app when an APK is kept in downloads/; the page learns its size from the shell.
-  const apk = await readApk();
-  if (apk) await cp(androidApk, `${output}/noticas.apk`);
+  // The download page offers the Android release downloads/android.json names, which GitHub serves.
+  const apk = await readRelease();
+  const version = (await readFile('../../VERSION', 'utf8')).trim();
+  if (apk && isNewer(apk.version, version)) throw new Error(`Android ${apk.version} is published, but VERSION says ${version}.`);
   const html = withApk(preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules), apk)
     .replace('href="./apple-touch-icon.png"', `href="./${icons['apple-touch-icon.png']}"`);
   const worker = await readFile('scripts/sw.js', 'utf8');
@@ -90,8 +91,8 @@ if (hosted) {
   const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
   const hash = createHash('sha256').update(worker).update(html);
   for (const file of shell) hash.update(file).update(await readFile(`${output}/${file}`));
-  const version = hash.digest('hex').slice(0, 24);
-  const release = `releases/${version}`;
+  const releaseHash = hash.digest('hex').slice(0, 24);
+  const release = `releases/${releaseHash}`;
   const releaseFavicon = `${release}/favicon.svg`;
   const hostedHtml = html.replace('href="./favicon.svg"', `href="/${releaseFavicon}"`)
     .replaceAll('="./src/', `="/${release}/src/`).replaceAll('="./', '="/');
@@ -110,6 +111,10 @@ if (hosted) {
 ${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}</loc></url>`).join('\n')}
 </urlset>
 `);
+  // Where the latest Android release is, for an installed app to compare with its own version; and the address the
+  // site used to serve the APK at, for links to it from before releases moved to GitHub.
+  await writeFile(`${output}/android.json`, `${JSON.stringify(apk ? { version: apk.version, code: apk.code, url: apk.url } : null)}\n`);
+  if (apk) await writeFile(`${output}/_redirects`, `/noticas.apk ${apk.url} 302\n`);
   // The Android personal build reads the public configuration at this path.
   await mkdir(`${output}/src`);
   await cp(`${output}/${release}/src/auth-config.js`, `${output}/src/auth-config.js`);
@@ -127,7 +132,7 @@ ${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}<
 </html>`,
   ]));
   await writeFile(`${output}/sw.js`, [
-    `const VERSION = ${JSON.stringify(version)};`,
+    `const VERSION = ${JSON.stringify(releaseHash)};`,
     `const SHELL = ${JSON.stringify([`${release}/`, releaseFavicon, ...staticAssets, ...sourceAssets.map(file => `${release}/src/${file}`)])};`,
     `const SHARE_ERRORS = ${JSON.stringify(shareErrors)};`,
     worker,
@@ -135,7 +140,7 @@ ${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}<
   // X-Robots-Tag: noindex under /* keeps the hosted site out of search results until the public launch. Remove that
   // one then; the one under /releases/* stays, since only the home page itself should be listed.
   // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/noticas.apk\n  Cache-Control: no-cache\n  Content-Type: application/vnd.android.package-archive\n  Content-Disposition: attachment\n`);
+  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());
 }

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { androidApk, readApk, withApk } from './apk.mjs';
+import { readRelease, withApk } from './apk.mjs';
 import { resolve, extname, join, sep, basename } from 'node:path';
 import { boardSource, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
@@ -13,8 +13,7 @@ if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
-if (!preview) sharedFiles.set('noticas.apk', androidApk);
+const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'android.json'] : [])];
 // The design review pages, such as /themes.html, are served only from source, never from a build.
 if (!preview) {
   for (const [file, source] of Object.entries(reviewPages)) {
@@ -32,7 +31,7 @@ async function sourceFile(relative) {
   return undefined;
 }
 const port = Number(process.env.PORT || 4173);
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 http.createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -47,7 +46,7 @@ http.createServer(async (req, res) => {
     let body;
     if (!preview && relative === 'index.html') {
       body = await readBoardIndex();
-      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await readApk());
+      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await readRelease());
     } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });

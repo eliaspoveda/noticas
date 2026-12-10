@@ -10,6 +10,7 @@
     "build": "node scripts/build.mjs",
     "build:hosted": "node scripts/build.mjs --hosted",
     "preview": "node scripts/serve.mjs --dist",
+    "publish:apk": "node scripts/publish-apk.mjs",
     "test": "node --test ../../packages/board/tests/*.test.mjs"
   },
   "engines": {

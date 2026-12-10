@@ -2,7 +2,7 @@
 
 A board for tasks and notes, for web and Android with an end-to-end encrypted workspace that syncs across devices and works offline after the first sign-in.
 
-Use [Noticas on the web](https://noticas.grupico.com) or install the Android APK (Android 11+, up-to-date Android System WebView).
+Use [Noticas on the web](https://noticas.org) or install the Android APK (Android 11+, up-to-date Android System WebView).
 
 Noticas is free. The hosted cloud version may become paid later to cover the cost of running it; users will be told well ahead, and can always export their workspace or host Noticas themselves under the [AGPL-3.0](LICENSE.md).
 
@@ -64,7 +64,7 @@ noticasUploadStorePassword=…
 
 The aliases default to `noticas` and `upload`. If yours differ, set `noticasReleaseKeyAlias` or `noticasUploadKeyAlias`. Key passwords default to the keystore's; set `noticasReleaseKeyPassword` or `noticasUploadKeyPassword` if they differ. A build whose key isn't set comes out unsigned. `./gradlew :app:signingReport` shows which key signs each variant.
 
-The site's download page ([/download](https://noticas.grupico.com/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
+The site's download page ([/download](https://noticas.org/download)) offers the APK kept at `apps/web/downloads/noticas.apk`. To publish an Android release, copy `app/build/outputs/apk/personal/release/app-personal-release.apk` there, commit it and push. The next deploy serves it at `/noticas.apk`, and the page offers it. Without the file, the page says the Android app is coming soon. Other platforms are entries in `packages/board/src/download.js` and say they are coming soon until they get a download.
 
 ## Command line
 
@@ -120,7 +120,7 @@ apps/web/node_modules/.bin/supabase functions deploy clear-orphan-images --remot
 apps/web/node_modules/.bin/supabase functions deploy invite-email --remote=yvvuhiqhqhaafekhdxvv --use-api
 ```
 
-Supabase Auth: Site URL `https://noticas.grupico.com`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
+Supabase Auth: Site URL `https://noticas.org`, email signup and confirmation on, anonymous sign-in off, eight-digit codes that expire in ten minutes, the current password required to change it, and the templates in [`supabase/templates/`](supabase/templates/) (the `email_change` one makes email changes use a code).
 
 ### Images
 
@@ -150,7 +150,7 @@ Someone invited to a shared list at an address that has no account is told by em
 Emails go through [Resend](https://resend.com). One-time setup, after `db push`:
 
 1. In Resend, verify the domain the emails come from and create an API key that can only send.
-2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv RESEND_API_KEY=… NOTICAS_INVITE_FROM='Noticas <invites@…>' NOTICAS_SITE_URL=https://noticas.grupico.com`
+2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv RESEND_API_KEY=… NOTICAS_INVITE_FROM='Noticas <invites@…>' NOTICAS_SITE_URL=https://noticas.org`
 3. Deploy `invite-email` (above).
 
 Until then the function answers that invite emails are not set up, the invite is made all the same, and the app asks again the next time it is opened.
@@ -190,7 +190,7 @@ After each upload, a device publishes the due times of upcoming reminders, with 
 One-time setup, after `db push`:
 
 1. Create a VAPID key pair with `node supabase/functions/send-reminders/generate-vapid-keys.ts`. Keep the private key secret; changing the pair makes every browser subscribe again.
-2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://noticas.grupico.com NOTICAS_CRON_SECRET=<a long random value>`
+2. `apps/web/node_modules/.bin/supabase secrets set --remote=yvvuhiqhqhaafekhdxvv VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… VAPID_SUBJECT=https://noticas.org NOTICAS_CRON_SECRET=<a long random value>`
 3. Deploy `send-reminders` (above).
 4. In the SQL editor:
 

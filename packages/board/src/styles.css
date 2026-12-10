@@ -359,7 +359,7 @@
 .theme-revealing::view-transition { pointer-events:none }
 .theme-revealing::view-transition-group(root),.theme-revealing::view-transition-old(root) { animation:none }
 .theme-revealing::view-transition-old(root),.theme-revealing::view-transition-new(root) { mix-blend-mode:normal }
-.theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms var(--ease-move) both }
+.theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms var(--ease-move) both } /* THEME_REVEAL_MS in sounds.js */
 @keyframes theme-reveal {
   /* A square grows from the theme button, matching the app's square corners. */
   from { clip-path:inset(var(--theme-reveal-y) calc(100% - var(--theme-reveal-x)) calc(100% - var(--theme-reveal-y)) var(--theme-reveal-x)) }

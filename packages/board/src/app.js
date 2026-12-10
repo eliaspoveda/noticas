@@ -2182,17 +2182,22 @@ function showMenu(kind, id, trigger, point) {
     const hidden = fromBar ? categoryBar?.hiddenIds : null;
     const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
       && (id || hidden?.has(cat.id))));
-    el.innerHTML = destinations.map(cat => {
+    const rows = destinations.map(cat => {
       const selected = showSelection && cat.id === state.selectedId;
       const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
       return button(id ? 'list.move-to-category' : 'category.select', cat.name, categoryIcon(cat), '',
         `${role} data-id="${cat.id}"${id ? ` data-list-id="${id}"` : ''}`);
     }).join('');
-    if (!id) {
+    if (id) el.innerHTML = rows;
+    else {
+      // The actions (Manage categories, and New category where it's offered) stay in view at the menu's foot, nearest
+      // the bar's More, and only the categories scroll when there are more than the screen holds.
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
-      el.innerHTML += (destinations.length ? divider : '')
+      el.classList.add('menu-with-pinned');
+      el.innerHTML = (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '')
+        + `<div class="menu-pinned" role="none">${rows ? divider : ''}`
         + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
-        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs);
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs) + '</div>';
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task' && batch) {

@@ -5157,6 +5157,23 @@ document.addEventListener('change', event => {
     playSound('choose');
   }
 });
+// On wider screens, a click in a list that is partly off the board's edge slides the board until the whole list is in
+// view, so what was clicked isn't left cut off. A list wider than the board lines up its start instead.
+function revealClickedList(event) {
+  if (narrow.matches || event.defaultPrevented) return;
+  const list = event.target.closest?.('.board > .list');
+  const board = list?.parentElement;
+  if (!board || event.target.closest('[role="menu"]')) return;
+  const style = getComputedStyle(board);
+  const view = board.getBoundingClientRect(), rect = list.getBoundingClientRect();
+  const left = view.left + (parseFloat(style.scrollPaddingLeft) || 0);
+  const right = view.right - (parseFloat(style.scrollPaddingRight) || 0);
+  const shift = rect.left < left || rect.width > right - left ? rect.left - left
+    : rect.right > right ? rect.right - right : 0;
+  if (Math.abs(shift) < 1) return;
+  board.scrollBy({ left: shift, behavior: reduce.matches ? 'instant' : 'smooth' });
+}
+document.addEventListener('click', revealClickedList);
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
   // Opening or closing a list's completed tasks is felt as a light tick, and heard as two quiet ticks, rising as it

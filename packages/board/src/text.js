@@ -148,6 +148,11 @@ export const copy = {
   sounds: 'Sound effects',
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',
   soundsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  // Asked once on each device, since sound is off until the person turns it on.
+  soundPrompt: 'Would you like sound effects as you add, complete and move tasks?',
+  soundPromptOn: 'Turn on', soundPromptOff: 'Keep off',
+  soundPromptOnDone: 'Sound effects on. You can turn them off in Settings.',
+  soundPromptOffDone: 'Sound effects stay off. You can turn them on in Settings.',
   haptics: 'Haptic feedback',
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',

@@ -1,10 +1,10 @@
 import { copy as t } from './text.js';
 import { prefersReducedMotion } from './motion.js';
 
-// As in Omarchy, each colour theme is either light or dark. The mode picks which of the two chosen themes shows:
-// Auto follows the system.
+// The colour themes are Omarchy's, plus Miri Rosa, which is Noticas's own. As in Omarchy, each is either light or
+// dark. The mode picks which of the two chosen themes shows: Auto follows the system.
 export const colorThemes = {
-  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white'],
+  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],
   dark: [
     'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman',
     'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord',

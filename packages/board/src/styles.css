@@ -354,6 +354,16 @@
   --theme-red:#a4a4a4; --theme-yellow:#cecece; --theme-green:#b6b6b6;
   --theme-red-text:#e25c68; --theme-quiet-strength:37%
 }
+/* Miri Rosa is Noticas's own theme, not one of Omarchy's: blush pinks under plum text, with a rose accent. Its red
+   leans to orange so Delete stands apart from the accent. */
+[data-palette="miri-rosa"] {
+  --theme-accent:#ec4d8f; --theme-selection:#f6cadb; --theme-muted:#e4b3c7;
+  --theme-background:#fff5f9; --theme-dark-background:#fde8f0; --theme-lighter-background:#f9dbe7;
+  --theme-foreground:#5b2c4a;
+  --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
+  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%;
+  --theme-quiet-strength:59%
+}
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
 .theme-revealing::view-transition { pointer-events:none }

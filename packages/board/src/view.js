@@ -426,11 +426,6 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
-        <div id="sound-prompt" role="note" hidden>
-          <span id="sound-prompt-text">${t.soundPrompt}</span>
-          ${button('soundPrompt.on', t.soundPromptOn, null, '', 'aria-describedby="sound-prompt-text"')}
-          ${button('soundPrompt.off', t.soundPromptOff, null, '', 'aria-describedby="sound-prompt-text"')}
-        </div>
         <div id="release-notice" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
           ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
@@ -445,6 +440,17 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
+        </div>
+      </div>
+      <div id="sound-prompt" role="note" hidden>
+        ${icon('sound')}
+        <div class="sound-prompt-copy">
+          <strong id="sound-prompt-title">${t.soundPromptTitle}</strong>
+          <span id="sound-prompt-text">${t.soundPrompt}</span>
+        </div>
+        <div class="sound-prompt-actions">
+          ${button('soundPrompt.on', t.soundPromptOn, null, '', 'aria-describedby="sound-prompt-title sound-prompt-text"')}
+          ${button('soundPrompt.off', t.soundPromptOff, null, '', 'aria-describedby="sound-prompt-title sound-prompt-text"')}
         </div>
       </div>
       <div id="share-invite" role="note" hidden>

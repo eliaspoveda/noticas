@@ -1364,6 +1364,9 @@ dialog.pointer-over-sidebar { cursor:pointer }
 /* Quiet like each list's options button, so the lists lead; the shared button highlight shows on hover and the label
    brightens. */
 .board-add-list:focus-visible,.mouse-hover .board-add-list:hover { color:var(--ink) }
+/* The button stays as tall as a list's header so its label lines up with the titles, but its hover highlight is only
+   as tall as the list options button beside those titles. */
+.board-add-list::after { inset-block:12px }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
   border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
@@ -3194,6 +3197,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
     background:var(--surface)
   }
+  /* Its label and plus are as quiet as List options beside the name, so the tasks below lead the list; the card
+     keeps its colour, and hovering or focusing it lights the label in the highlight colour. */
+  .list-head>.task-add-button { color:var(--quiet-icon) }
+  .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--highlight) }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */

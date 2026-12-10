@@ -447,10 +447,11 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
       </div>
-      <div id="share-invite" class="banner banner-question banner-raised" role="note" hidden>
+      <div id="share-invite" class="banner banner-question banner-raised" role="note" tabindex="-1" hidden>
         <span id="share-invite-text"></span>
         ${button('shareInvite.accept', t.inviteAccept, null, 'banner-action', 'aria-describedby="share-invite-text"')}
         ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.show', t.inviteShow, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
       </div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

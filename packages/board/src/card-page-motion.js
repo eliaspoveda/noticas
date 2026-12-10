@@ -9,6 +9,11 @@ const MOVING = 'card-page';
 // Tidies up after the motion under way, if there is one, so it can't undo a newer one as it ends.
 /** @type {(() => void) | null} */
 let endMoving = null;
+// Settles once the page's motion under way has ended, or at once with none: what follows a page closing, such as a
+// deleted row swiping away with its sound, waits for it so the two are seen one after the other.
+/** @type {Promise<void>} */
+let settled = Promise.resolve();
+export const cardPageSettled = () => settled;
 
 // The parts that travel on their own: their names, then where each is on a card and on its page.
 const PARTS = [
@@ -118,5 +123,5 @@ export function moveCardPage(update, from, to, { closing, under }) {
     for (const [partName] of PARTS) root.style.removeProperty(`--${partName}-scale`);
   };
   endMoving = finish;
-  void transition.finished.then(finish, finish);
+  settled = transition.finished.then(finish, finish);
 }

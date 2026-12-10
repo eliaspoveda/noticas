@@ -143,8 +143,7 @@ function listNavigationHTML(lists) {
       aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
   ).join('');
   return `<nav class="list-navigation" aria-label="Lists">
-    <div class="list-tabs">${tabs}</div>
-    ${iconButton('list.add', t.addList, 'plus')}
+    <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
     ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
   </nav>`;
 }

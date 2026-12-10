@@ -32,3 +32,19 @@ test('the download page’s HTML lists the platforms and links to the Android re
   assert.doesNotMatch(copy, /<button/);
   assert.ok(inNoscript(withStaticPage(shell, 'download')).includes(t.download.comingSoon));
 });
+
+test('the server sends the page’s own policy, which allows only its own scripts and no framing', async () => {
+  const { contentSecurityPolicy } = await import('../assets.mjs');
+  const { authenticatedIndex } = await import('../auth-assets.mjs');
+  const html = authenticatedIndex(await readBoardIndex({ installable: true }), 'https://example.supabase.co');
+  const policy = contentSecurityPolicy(html);
+  const directives = Object.fromEntries(policy.split('; ').map(part => [part.split(' ')[0], part.split(' ').slice(1).join(' ')]));
+  assert.equal(directives['default-src'], "'self'");
+  assert.equal(directives['script-src'], "'self'");
+  assert.equal(directives['connect-src'], "'self' https://example.supabase.co");
+  assert.equal(directives['img-src'], "'self' data: blob:");
+  for (const none of ['frame-src', 'object-src', 'base-uri', 'form-action', 'frame-ancestors']) assert.equal(directives[none], "'none'", none);
+  assert.ok(html.includes(`content="${policy.replace("; frame-ancestors 'none'", '')}"`));
+  assert.throws(() => contentSecurityPolicy(html.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")), /only its own scripts/);
+  assert.throws(() => contentSecurityPolicy('<html></html>'), /only its own scripts/);
+});

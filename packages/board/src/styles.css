@@ -3790,6 +3790,19 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* The cards run the full width of the header, so the list reserves no gutter for a scroll bar. One shows, beside
    the cards, only once the notes outgrow the list. */
 .list[data-kind="notes"] .list-body { scrollbar-gutter:auto }
+/* On a desktop board, though, a note opens in place and can grow past the bottom of the list. A scroll bar showing
+   up then narrowed every card and wrapped the open note's text differently from its card, so a line's last word
+   jumped to the next line. There the list keeps its gutter, as a task list does, so the cards never change width;
+   its header ends where they do (list-scroll.js). */
+@media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
+  :root:not([data-platform="android"]) .list[data-kind="notes"] .list-body { scrollbar-gutter:stable }
+  /* Firefox draws its own scroll bar in padding that comes and goes with it; a notes list keeps that padding. */
+  @supports selector(::-moz-range-thumb) {
+    @media (any-hover:hover) and (forced-colors:none) {
+      :root:not([data-platform="android"]) .list[data-kind="notes"] .list-body { padding-inline-end:var(--list-scrollbar-width) }
+    }
+  }
+}
 .list[data-kind="notes"] .task-list { gap:var(--space-2) }
 .task.note {
   grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); background:var(--surface); cursor:pointer

@@ -120,8 +120,7 @@ export const copy = {
   releaseReady: 'A new version of Noticas is ready.', reload: 'Reload', dismissRelease: 'Dismiss new version notice',
   releaseDismissed: 'Dismissed. The new version opens the next time you open Noticas.',
   // The Android app, when the download page has a newer version than the one installed.
-  androidUpdateDownload: 'Download', androidUpdateDismissed: 'Dismissed. About names the new version until you install it.',
-  newVersion: 'New version',
+  androidUpdateDownload: 'Download', newVersion: 'New version', newVersionAvailable: 'new version available',
   whatsNew: "What's new", whatsNewNotice: 'Noticas has been updated.', whatsNewTag: 'New',
   dismissWhatsNew: "Dismiss what's new notice", whatsNewDismissed: "Dismissed. What's new is in Settings, About.",
   syncPausedReload: 'Sync is paused: another device saved your workspace with a newer Noticas. Reload to update. Your changes here are kept.',
@@ -451,7 +450,7 @@ const megabytes = bytes => {
 };
 
 export const phrases = {
-  androidUpdate: version => `Noticas ${version} is available.`,
+  androidUpdate: version => `Download Noticas ${version}`,
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,

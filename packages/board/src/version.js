@@ -2,6 +2,10 @@
 // patch, so a higher version always has a higher code; apps/android/app/build.gradle works it out the same way.
 const semver = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
+export const repository = 'eliaspoveda/noticas';
+/** Where GitHub serves a release's APK. @param {string} version */
+export const releaseUrl = version => `https://github.com/${repository}/releases/download/v${version}/noticas-${version}.apk`;
+
 /** @param {string} version @returns {number} */
 export function versionCode(version) {
   const parts = semver.exec(version);

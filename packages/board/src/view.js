@@ -8,6 +8,8 @@ import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
 import { prefersReducedMotion } from './motion.js';
+import { isAndroid } from './platform.js';
+import { downloadPage } from './android-update.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -22,6 +24,9 @@ export function button(action, label, glyph, className = '', attrs = '') {
 export const placeHTML = (category, list) => (category
   ? `<span class="place-category">${e(category)}</span><span class="place-separator" aria-hidden="true">/</span><span class="sr-only">, </span>${e(list)}`
   : e(list));
+
+// The Android app is updated from the download page, which opens in the browser.
+const androidDownloadHTML = attrs => `<a class="banner-action" href="${downloadPage}" data-android-download ${attrs}><span>${t.androidUpdateDownload}</span></a>`;
 
 export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
   const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
@@ -419,6 +424,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           <span></span>
           ${button('sync', t.reviewChanges, null, 'banner-action', 'aria-haspopup="dialog" hidden')}
           ${button('release.reload', t.reload, null, 'banner-action', 'hidden')}
+          ${isAndroid ? androidDownloadHTML('hidden') : ''}
         </div>
         <div id="recovery-reminder" class="banner" role="note" hidden>
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>
@@ -433,7 +439,8 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         </div>
         <div id="release-notice" class="banner" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
-          ${button('release.reload', t.reload, null, 'banner-action', 'aria-describedby="release-notice-text"')}
+          ${isAndroid ? androidDownloadHTML('aria-describedby="release-notice-text"')
+            : button('release.reload', t.reload, null, 'banner-action', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
         <div id="whats-new-notice" class="banner" role="note" hidden>

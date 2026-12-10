@@ -15,12 +15,13 @@ const stateLabels = { accepted: t.shareStateAccepted, invited: t.shareStateInvit
  * while they are being read; `owner` says whether this account owns the list.
  * `from` is who owns a list that is someone else's, `handedOver` whether it changed hands since this account got
  * it, and `askName` adds a field for this account's own name,
- * for an account that has none.
+ * for an account that has none. `notice` says what the last invite did, and `highlight` is the address it was for,
+ * whose row stands out so the person sees where it went.
  */
-export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false }) {
+export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false, notice = '', highlight = '' }) {
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
-    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
+    : people.length ? people.map(person => `<li class="share-person${highlight && person.email === highlight ? ' share-person-highlight' : ''}"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
         ${person.state === 'removing' ? '' : `<button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.name || person.email))}">${t.shareRemove}</button>`}</li>`).join('')
     : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
     </ul>`;
@@ -32,6 +33,7 @@ export function shareDialogHTML({ list, shared, owner, people, from, handedOver 
     </label>` : ''}`;
   const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : t.shareIntro)}</p>`}
     ${peopleList}${invite}
+    <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
     : `${shared ? `<button type="button" class="text-button danger-text share-delete" id="share-delete">${t.shareDeleteForEveryone}</button>` : ''}

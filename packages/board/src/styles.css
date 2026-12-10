@@ -4364,4 +4364,9 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-invite { display:grid; gap:var(--space-2); margin-bottom:var(--space-3) }
 .share-invite input { width:100% }
 .share-error { margin:var(--space-2) 0 0 }
+.share-notice { margin:var(--space-2) 0 0; font-weight:600 }
+.share-person-highlight { margin-inline:calc(-1 * var(--space-2)); padding-inline:var(--space-2); background:var(--hover-highlight) }
+@media(prefers-reduced-motion:no-preference) {
+  .share-person-highlight { animation:opened-blink 480ms steps(1,end) forwards }
+}
 .share-delete { margin-inline-end:auto }

@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { androidApk, readApk, withApk } from './apk.mjs';
 import { resolve, extname, join, sep, basename } from 'node:path';
-import { boardSource, coreSource, favicon, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { boardSource, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
 const preview = hosted || process.argv.includes('--dist');
@@ -15,6 +15,13 @@ if (authPreview) {
 }
 const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
 if (!preview) sharedFiles.set('noticas.apk', androidApk);
+// The design review pages, such as /themes.html, are served only from source, never from a build.
+if (!preview) {
+  for (const [file, source] of Object.entries(reviewPages)) {
+    sharedFiles.set(file, source);
+    rootFiles.push(file);
+  }
+}
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
   if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;

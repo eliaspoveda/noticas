@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 export const boardSource = fileURLToPath(new URL('./src', import.meta.url));
 export const coreSource = fileURLToPath(new URL('../core/src', import.meta.url));
 export const favicon = fileURLToPath(new URL('./favicon.svg', import.meta.url));
+// Pages for reviewing the design while working on Noticas. The dev server serves them; no build includes them.
+export const reviewPages = Object.fromEntries(['themes.html', 'themes.css', 'themes.js']
+  .map(file => [file, fileURLToPath(new URL(`./review/${file}`, import.meta.url))]));
 
 export async function readBoardIndex({ android = false, installable = false } = {}) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();

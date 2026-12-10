@@ -66,20 +66,8 @@
   --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
   --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace;
   --panel-radius:0;
-  --panel-shadow:0 0 0 2px var(--accent);
   --hover-highlight-transition:var(--duration-quick) ease;
   --scrollbar-thumb-size:3px;
-  /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
-     falls short on its own. */
-  --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
-  --focus-ring:2px solid var(--focus);
-  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
-  --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
-  --primary-fill:var(--accent-text);
-  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
-  --toast:var(--panel);
-  --toast-ink:var(--ink);
-  --toast-control:var(--muted);
   /* Easing: what arrives settles into place, what leaves speeds away, and what moves between two places eases at both
      ends. motion.js holds the same curves for animations run from JavaScript, and a test keeps the two in step. */
   --ease:cubic-bezier(.2,.8,.2,1); --ease-exit:cubic-bezier(.4,0,1,1); --ease-move:cubic-bezier(.4,0,.2,1);
@@ -171,7 +159,20 @@
   /* Notices take a tint of their colour behind the main text. */
   --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
   --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
-  --warning-ink:var(--theme-foreground)
+  --warning-ink:var(--theme-foreground);
+  /* What is built from the roles above sits here with them, so it follows a theme scoped to an element too. */
+  --panel-shadow:0 0 0 2px var(--accent);
+  /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
+     falls short on its own. */
+  --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
+  --focus-ring:2px solid var(--focus);
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 34%,transparent);
+  --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
+  --primary-fill:var(--accent-text);
+  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
+  --toast:var(--panel);
+  --toast-ink:var(--ink);
+  --toast-control:var(--muted)
 }
 /* Until the saved theme loads, the defaults' background and text follow the system. */
 :root:not([data-palette]) {
@@ -2776,7 +2777,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   max-width:min(560px,calc(100vw - 32px)); pointer-events:none
 }
 .toast {
-  --focus:var(--toast-ink);
+  --focus:var(--toast-ink); --focus-ring:2px solid var(--focus);
   background:var(--toast); color:var(--toast-ink); border:1px solid transparent; border-radius:0;
   padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4); display:flex; align-items:center; gap:var(--space-4); box-shadow:var(--panel-shadow);
   max-width:100%; min-width:0; pointer-events:auto; animation:rise-in var(--duration-slow) var(--ease)

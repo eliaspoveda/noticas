@@ -523,6 +523,9 @@ export const phrases = {
   sharedRemovedFrom: list => `“${list}” is no longer shared with you.`,
   sharedOwnerGone: list => `“${list}” is gone, because the person who shared it deleted their account.`,
   shareRemoveLabel: who => `Remove ${who}`,
+  shareAlready: (who, state) => state === 'accepted' ? `${who} is already on this list.`
+    : state === 'pending' ? `${who} is already invited. They are not on Noticas yet: once they sign up with this address, the list reaches them.`
+    : `${who} is already invited. The list reaches them once they accept.`,
   shareCancelScope: (email, list) => `The invite to “${list}” for ${email} will be cancelled. They are not told.`,
   shareRemoveScope: (who, list) => `${who} will lose access to “${list}”, and it will go from their board. They are told that it is no longer shared with them.`,
   listLeaveTitle: list => `Delete “${list}” for you?`,

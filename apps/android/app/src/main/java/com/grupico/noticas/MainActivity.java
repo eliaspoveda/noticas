@@ -80,13 +80,31 @@ public final class MainActivity extends Activity {
     // The backup, an account's whole image quota, and the zip's own records.
     private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
-    private static final Map<String, Integer> THEME_OVERLAYS = Map.of(
-            "catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte,
-            "rose-pine", R.style.ThemeOverlay_Noticas_RosePine,
-            "flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight,
-            "tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight,
-            "gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox,
-            "kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa);
+    private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
+            Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
+            Map.entry("rose-pine", R.style.ThemeOverlay_Noticas_RosePine),
+            Map.entry("flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight),
+            Map.entry("tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight),
+            Map.entry("gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox),
+            Map.entry("kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa),
+            Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
+            Map.entry("white", R.style.ThemeOverlay_Noticas_White),
+            Map.entry("anduril-bluechip", R.style.ThemeOverlay_Noticas_AndurilBluechip),
+            Map.entry("catppuccin", R.style.ThemeOverlay_Noticas_Catppuccin),
+            Map.entry("ethereal", R.style.ThemeOverlay_Noticas_Ethereal),
+            Map.entry("everforest", R.style.ThemeOverlay_Noticas_Everforest),
+            Map.entry("hackerman", R.style.ThemeOverlay_Noticas_Hackerman),
+            Map.entry("jade-horse", R.style.ThemeOverlay_Noticas_JadeHorse),
+            Map.entry("last-horizon", R.style.ThemeOverlay_Noticas_LastHorizon),
+            Map.entry("lumon", R.style.ThemeOverlay_Noticas_Lumon),
+            Map.entry("matte-black", R.style.ThemeOverlay_Noticas_MatteBlack),
+            Map.entry("miasma", R.style.ThemeOverlay_Noticas_Miasma),
+            Map.entry("nord", R.style.ThemeOverlay_Noticas_Nord),
+            Map.entry("retro-82", R.style.ThemeOverlay_Noticas_Retro82),
+            Map.entry("ristretto", R.style.ThemeOverlay_Noticas_Ristretto),
+            Map.entry("solitude", R.style.ThemeOverlay_Noticas_Solitude),
+            Map.entry("starship", R.style.ThemeOverlay_Noticas_Starship),
+            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack));
 
     // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
     // them quieter by as much as the volume rose, so they never play at full volume.

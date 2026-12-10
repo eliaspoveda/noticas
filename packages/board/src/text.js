@@ -143,6 +143,11 @@ export const copy = {
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',
+    lupine: 'Lupine', white: 'White', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin',
+    ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse',
+    'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
+    'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
+    vantablack: 'Vantablack',
   },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',

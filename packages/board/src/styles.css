@@ -93,7 +93,9 @@
 /* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
    colours come only from those roles, so adding a theme is copying its file. Where Omarchy's accent, red or green is too
    pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
-   --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. A theme's
+   --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. Where
+   Omarchy's red is not a red at all, as in its grey, green and blue themes, the readable version is a red, so Delete
+   and errors still read as a warning. A theme's
    name also scopes its colours to an element, which the theme picker uses to preview each one. */
 :root,[data-palette] {
   --paper:var(--theme-background);
@@ -223,6 +225,134 @@
   --theme-foreground:#dcd7ba;
   --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
   --theme-red-text:#ed6766; --theme-green-text:#83a277; --theme-quiet-strength:42%
+}
+[data-palette="lupine"] {
+  --theme-accent:#3264eb; --theme-selection:#d0d0d0; --theme-muted:#9e9e9e;
+  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#f5f5f5;
+  --theme-foreground:#212121;
+  --theme-red:#c900c4; --theme-yellow:#026fde; --theme-green:#4a2fd0;
+  --theme-accent-text:#164ee5; --theme-red-text:#b6202d; --theme-yellow-text:#fafafa; --theme-detail-strength:72%;
+  --theme-quiet-strength:53%
+}
+[data-palette="white"] {
+  --theme-accent:#6e6e6e; --theme-selection:#c0c0c0; --theme-muted:#808080;
+  --theme-background:#ffffff; --theme-dark-background:#f5f5f5; --theme-lighter-background:#c0c0c0;
+  --theme-foreground:#000000;
+  --theme-red:#2a2a2a; --theme-yellow:#4a4a4a; --theme-green:#3a3a3a;
+  --theme-accent-text:#616161; --theme-red-text:#ba212e; --theme-yellow-text:#ffffff; --theme-quiet-strength:45%
+}
+[data-palette="anduril-bluechip"] {
+  --theme-accent:#3d7bff; --theme-selection:#12254d; --theme-muted:#4d4f52;
+  --theme-background:#0a0b0c; --theme-dark-background:#060707; --theme-lighter-background:#1a1c1e;
+  --theme-foreground:#d6d4cd;
+  --theme-red:#d8414f; --theme-yellow:#ba9f80; --theme-green:#8fa67a;
+  --theme-accent-text:#407dff; --theme-red-text:#dc5663; --theme-quiet-strength:41%
+}
+[data-palette="catppuccin"] {
+  --theme-accent:#89b4fa; --theme-selection:#45475a; --theme-muted:#585b70;
+  --theme-background:#1e1e2e; --theme-dark-background:#161622; --theme-lighter-background:#313244;
+  --theme-foreground:#cdd6f4;
+  --theme-red:#f38ba8; --theme-yellow:#f9e2af; --theme-green:#a6e3a1;
+  --theme-quiet-strength:41%
+}
+[data-palette="ethereal"] {
+  --theme-accent:#7d82d9; --theme-selection:#252e56; --theme-muted:#6d7db6;
+  --theme-background:#060b1e; --theme-dark-background:#040816; --theme-lighter-background:#131a3a;
+  --theme-foreground:#ffcead;
+  --theme-red:#ed5b5a; --theme-yellow:#e9bb4f; --theme-green:#92a593;
+  --theme-quiet-strength:41%
+}
+[data-palette="everforest"] {
+  --theme-accent:#7fbbb3; --theme-selection:#3d484d; --theme-muted:#475258;
+  --theme-background:#2d353b; --theme-dark-background:#21272c; --theme-lighter-background:#343f44;
+  --theme-foreground:#d3c6aa;
+  --theme-red:#e67e80; --theme-yellow:#dbbc7f; --theme-green:#a7c080;
+  --theme-red-text:#e78284; --theme-detail-strength:73%; --theme-quiet-strength:50%
+}
+[data-palette="hackerman"] {
+  --theme-accent:#82fb9c; --theme-selection:#1f253a; --theme-muted:#2d3450;
+  --theme-background:#0b0c16; --theme-dark-background:#080910; --theme-lighter-background:#151828;
+  --theme-foreground:#ddf7ff;
+  --theme-red:#50f872; --theme-yellow:#50f7d4; --theme-green:#4fe88f;
+  --theme-red-text:#e25a66; --theme-quiet-strength:36%
+}
+[data-palette="jade-horse"] {
+  --theme-accent:#8bcbb1; --theme-selection:#2b5147; --theme-muted:#64887b;
+  --theme-background:#142620; --theme-dark-background:#0f1e19; --theme-lighter-background:#203b31;
+  --theme-foreground:#dfede5;
+  --theme-red:#d88d91; --theme-yellow:#c5cc91; --theme-green:#8bcbb1;
+  --theme-quiet-strength:37%
+}
+[data-palette="last-horizon"] {
+  --theme-accent:#b59790; --theme-selection:#584e51; --theme-muted:#584e51;
+  --theme-background:#0c0b0c; --theme-dark-background:#090809; --theme-lighter-background:#0c0b0c;
+  --theme-foreground:#fafcfb;
+  --theme-red:#c38b7b; --theme-yellow:#6b5e73; --theme-green:#87a9b0;
+  --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%
+}
+[data-palette="lumon"] {
+  --theme-accent:#8bc9eb; --theme-selection:#243d56; --theme-muted:#304860;
+  --theme-background:#16242d; --theme-dark-background:#101b21; --theme-lighter-background:#1b2d40;
+  --theme-foreground:#d6e2ee;
+  --theme-red:#4d86b0; --theme-yellow:#6fa4c9; --theme-green:#5e95bc;
+  --theme-red-text:#e6707a; --theme-green-text:#659abf; --theme-quiet-strength:39%
+}
+[data-palette="matte-black"] {
+  --theme-accent:#e68e0d; --theme-selection:#2a2a2a; --theme-muted:#333333;
+  --theme-background:#121212; --theme-dark-background:#0d0d0d; --theme-lighter-background:#1e1e1e;
+  --theme-foreground:#bebebe;
+  --theme-red:#d35f5f; --theme-yellow:#b91c1c; --theme-green:#ffc107;
+  --theme-red-text:#d46363; --theme-yellow-text:#ffffff; --theme-quiet-strength:46%
+}
+[data-palette="miasma"] {
+  --theme-accent:#78824b; --theme-selection:#383838; --theme-muted:#666666;
+  --theme-background:#222222; --theme-dark-background:#191919; --theme-lighter-background:#2c2c2c;
+  --theme-foreground:#c2c2b0;
+  --theme-red:#685742; --theme-yellow:#b36d43; --theme-green:#5f875f;
+  --theme-accent-text:#8b9757; --theme-red-text:#e56974; --theme-green-text:#719b71; --theme-yellow-text:#000000;
+  --theme-quiet-strength:47%
+}
+[data-palette="nord"] {
+  --theme-accent:#81a1c1; --theme-selection:#434c5e; --theme-muted:#4c566a;
+  --theme-background:#2e3440; --theme-dark-background:#222730; --theme-lighter-background:#3b4252;
+  --theme-foreground:#d8dee9;
+  --theme-red:#bf616a; --theme-yellow:#ebcb8b; --theme-green:#a3be8c;
+  --theme-accent-text:#88a6c4; --theme-red-text:#d39298; --theme-quiet-strength:43%
+}
+[data-palette="retro-82"] {
+  --theme-accent:#faa968; --theme-selection:#134e5a; --theme-muted:#2a6b78;
+  --theme-background:#05182e; --theme-dark-background:#031222; --theme-lighter-background:#0a2540;
+  --theme-foreground:#f6dcac;
+  --theme-red:#f85525; --theme-yellow:#e97b3c; --theme-green:#028391;
+  --theme-green-text:#029aaa; --theme-quiet-strength:39%
+}
+[data-palette="ristretto"] {
+  --theme-accent:#f38d70; --theme-selection:#403e41; --theme-muted:#72696a;
+  --theme-background:#2c2525; --theme-dark-background:#211b1b; --theme-lighter-background:#3d2f2a;
+  --theme-foreground:#e6d9db;
+  --theme-red:#fd6883; --theme-yellow:#f9cc6c; --theme-green:#adda78;
+  --theme-quiet-strength:41%
+}
+[data-palette="solitude"] {
+  --theme-accent:#798186; --theme-selection:#343d41; --theme-muted:#4b4e55;
+  --theme-background:#101315; --theme-dark-background:#0c0e10; --theme-lighter-background:#101315;
+  --theme-foreground:#cacccc;
+  --theme-red:#565d60; --theme-yellow:#d9dbdc; --theme-green:#9fa5a9;
+  --theme-accent-text:#81898d; --theme-red-text:#e25a66; --theme-quiet-strength:43%
+}
+[data-palette="starship"] {
+  --theme-accent:#ff9f0a; --theme-selection:#3a3a3c; --theme-muted:#8e8e93;
+  --theme-background:#1c1c1e; --theme-dark-background:#161618; --theme-lighter-background:#2c2c2e;
+  --theme-foreground:#f5f5f7;
+  --theme-red:#ff5f4a; --theme-yellow:#ffc27a; --theme-green:#ff9f0a;
+  --theme-quiet-strength:35%
+}
+[data-palette="vantablack"] {
+  --theme-accent:#8d8d8d; --theme-selection:#1a1a1a; --theme-muted:#7a7a7a;
+  --theme-background:#000000; --theme-dark-background:#090909; --theme-lighter-background:#1a1a1a;
+  --theme-foreground:#ffffff;
+  --theme-red:#a4a4a4; --theme-yellow:#cecece; --theme-green:#b6b6b6;
+  --theme-red-text:#e25c68; --theme-quiet-strength:37%
 }
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }

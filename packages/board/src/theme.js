@@ -4,8 +4,12 @@ import { prefersReducedMotion } from './motion.js';
 // As in Omarchy, each colour theme is either light or dark. The mode picks which of the two chosen themes shows:
 // Auto follows the system.
 export const colorThemes = {
-  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light'],
-  dark: ['tokyo-night', 'gruvbox', 'kanagawa'],
+  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white'],
+  dark: [
+    'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman',
+    'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord',
+    'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
+  ],
 };
 const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1' };
 const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night' };

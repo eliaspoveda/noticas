@@ -5159,6 +5159,14 @@ document.addEventListener('contextmenu', event => {
 // Double-clicking the desktop sidebar's empty space collapses or expands it, as dragging its edge does; its controls
 // keep their own double-clicks.
 document.addEventListener('dblclick', event => {
+  // Double-clicking a list's name on a board renames it, as Rename list in its menu does; a single click only drags it.
+  const listTitle = event.target.closest('.board .list-title-drag');
+  const listId = listTitle?.closest('[data-list]')?.dataset.list;
+  if (listId && !dragController?.isDragging() && !listTitle.closest('[data-unavailable]')) {
+    window.getSelection()?.removeAllRanges();
+    editListTitle(listId);
+    return;
+  }
   const sidebar = event.target.closest('.topbar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
   if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
@@ -5215,7 +5223,8 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
-    // A list's title only drags the list: renaming is in its menu (and F2), so a stray click can't open the name.
+    // A list's title only drags the list: renaming is in its menu, F2 and a double-click, so a stray click can't open
+    // the name.
     if (event.target.closest('.list-title-drag')) return;
     if (!event.target.closest('a, button, input, label, textarea')) {
       const card = event.target.closest('[data-task]');

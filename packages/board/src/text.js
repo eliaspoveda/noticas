@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', newShort: 'New', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
   addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
   listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
   kindChangeOneAtATime: 'Move tasks into a notes list, or notes into a task list, one at a time.',

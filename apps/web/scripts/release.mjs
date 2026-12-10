@@ -5,7 +5,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-const origin = 'https://noticas.grupico.com';
+const origin = 'https://noticas.org';
 const worker = { name: 'noticas', compatibilityDate: '2026-11-08' };
 
 function releaseOf(serviceWorker) {

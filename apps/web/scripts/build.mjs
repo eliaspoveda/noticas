@@ -9,7 +9,7 @@ const hosted = process.argv.includes('--hosted');
 const output = hosted ? 'dist-hosted' : 'dist';
 const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = process.env;
 // Where the hosted site is served, for the addresses search engines and link previews need in full.
-const siteOrigin = process.env.SITE_ORIGIN || 'https://noticas.grupico.com';
+const siteOrigin = process.env.SITE_ORIGIN || 'https://noticas.org';
 const description = 'A private, beautiful and fun board for tasks and notes. End-to-end encrypted, open source, and runs in the cloud or on your own server.';
 
 // What search engines and link previews read about a page: its address, title, and the card a shared link shows.

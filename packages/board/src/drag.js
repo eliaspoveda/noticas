@@ -465,7 +465,9 @@ function attachReorderDrag({
       active: true, travelled: true, carried: own ? null : carried, listBody: element.querySelector('.list-body'),
       hover: createCategoryHover(openCategory) };
     // After the last list, or before whatever an empty board shows.
-    drag.afterLast = original.length ? original.at(-1).nextElementSibling : listTabs ? null : board.firstElementChild;
+    // A phone's list tabs end with Add list.
+    drag.afterLast = original.length ? original.at(-1).nextElementSibling
+      : listTabs ? board.querySelector(':scope>[data-action="list.add"]') : board.firstElementChild;
     // A card from another category takes no room until the pointer comes down to the board.
     if (!own) {
       place(element, drag.afterLast);

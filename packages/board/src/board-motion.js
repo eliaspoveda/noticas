@@ -13,6 +13,9 @@ export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-clo
 export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
 export const taskDeleteGap = 160;
 export const taskDeleteSlide = { duration: 320, easing: ease };
+// Deleted from its open page on a phone, a task or note waits for the page to close and the list to be seen for a
+// moment before its row goes, so the two don't happen at once.
+export const taskDeleteAfterPage = 120;
 export const taskMoveTiming = { duration: 260, easing: easeMove, fill: 'both' };
 
 // A new subtask line grows in from nothing, so its editor gets taller smoothly instead of jumping. Its min-height is

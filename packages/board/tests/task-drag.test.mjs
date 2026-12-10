@@ -653,6 +653,22 @@ test('dragging a parent previews its children in both sections and restores reje
   } finally { f.cleanup(); }
 });
 
+test('a task whose only subtasks are completed can still be dropped as a subtask, but not one with an open subtask', () => {
+  for (const open of [false, true]) {
+    const f = fixture({ getChildIds: (listId, taskId) => taskId === 'a3' ? ['a2'] : [] });
+    try {
+      const [source] = f.board.lists;
+      if (!open) source.completed.insertBefore(f.elements.get('a2'), null);
+      else source.active.insertBefore(f.elements.get('a3'), f.elements.get('a2'));
+      f.lift('a3');
+      f.doc.emit('keydown', { key: 'ArrowRight', shiftKey: true });
+      assert.equal(f.elements.get('a3').lastElementChild.classList.contains('is-visible'), !open);
+      f.key('Enter');
+      assert.equal(f.commits.at(-1)?.[5] ?? null, open ? null : 'a1');
+    } finally { f.cleanup(); }
+  }
+});
+
 test('a dropped group keeps its slot highlighted and reveals all rows together after settling', async () => {
   const f = fixture({
     reduced: false,

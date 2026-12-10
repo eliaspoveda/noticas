@@ -22,7 +22,7 @@ function checkStarterWorkspace(workspace) {
     ['Tick this box once you’ve tried these', false, false],
     ['Drag a task to reorder it, or onto another list or category', true, false],
     ['Open a task to add details, a reminder or subtasks', true, false],
-    ['Delete these when you’re done, from a task’s ⋮ menu', true, false],
+    ['Delete these when you’re done', true, false],
   ]);
   for (const list of others) assert.deepEqual(list.tasks, []);
   assert.ok(validateState(workspace));
@@ -206,6 +206,21 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.ok(validateState(deleted));
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
+test('a title is one line: line breaks in task, subtask and note titles become spaces, and details keep theirs', () => {
+  let s = initialState();
+  const [tasks, , notes] = s.categories[0].lists;
+  s = act(s, { type: 'task.add', listId: tasks.id, id: 'trip', title: 'Pack\nfor trip', details: 'Bag\nShoes' });
+  const trip = () => s.categories[0].lists[0].tasks.find(task => task.id === 'trip');
+  assert.deepEqual([trip().title, trip().details], ['Pack for trip', 'Bag\nShoes']);
+  s = act(s, { type: 'task.edit', listId: tasks.id, taskId: 'trip', title: ' Pack \r\n\n  for the trip\n', details: '',
+    subtasks: [{ id: 'pass', title: 'Pass\nport' }] });
+  assert.equal(trip().title, 'Pack for the trip');
+  assert.equal(s.categories[0].lists[0].tasks.find(task => task.id === 'pass').title, 'Pass port');
+  s = act(s, { type: 'task.add', listId: notes.id, id: 'idea', title: 'Big\nidea', details: 'First\nSecond' });
+  const idea = s.categories[0].lists[2].tasks.find(note => note.id === 'idea');
+  assert.deepEqual([idea.title, idea.details], ['Big idea', 'First\nSecond']);
+});
+
 test('individual deletions can be undone out of order without changing the original task order', () => {
   const workspace = initialState();
   const [list] = workspace.categories[0].lists;
@@ -458,7 +473,7 @@ test('link parsing preserves literal content and only links website protocols', 
 test('links show a short label and keep the full address', () => {
   const url='https://uk.webuy.com/product-detail?id=840353927858&categoryName=PHONE-ACCESSORIES&position=2';
   const html=linkify(`Pixel case ${url}`);
-  assert.match(html,/>uk\.webuy\.com\/product-detail…<\/a>/);
+  assert.match(html,/<\/svg>u<\/span>k\.webuy\.com\/product-detail…<\/a>/);
   assert.ok(html.includes(`href="${url.replaceAll('&','&amp;')}"`));
   assert.equal(linkLabel(new URL('https://www.example.com/')),'example.com');
   assert.equal(linkLabel(new URL('https://example.com/a/b')),'example.com/a/b');
@@ -505,6 +520,33 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
   assert.deepEqual(tasks(workspace).filter(task => !task.done).map(task => task.id), ['other', parentId, 'child']);
   assert.deepEqual(completedTasks(tasks(workspace)).map(task => task.id), ['finished']);
   assert.equal(parents().get('child'), parentId);
+});
+
+test('a task whose subtasks are all completed becomes a subtask, and they go to its new parent', () => {
+  let workspace = blankStarter();
+  const listId = workspace.categories[0].lists[0].id;
+  const tasks = state => state.categories[0].lists[0].tasks;
+  workspace = act(workspace, { type: 'task.add', listId, id: 'repo', title: 'Make the repository public' });
+  workspace = act(workspace, { type: 'task.add', listId, id: 'launch', title: 'Launch' });
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'launch', id: 'site', title: 'Version the site' });
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'repo', id: 'audit', title: 'Audit the history' });
+  workspace = act(workspace, { type: 'task.toggle', listId, taskId: 'audit' });
+  const after = state => tasks(state).filter(task => task.id !== 'repo' && task.id !== 'audit').findIndex(task => task.id === 'site') + 1;
+  const nest = state => act(state, { type: 'task.move', listId, taskId: 'repo', toListId: listId, index: after(state), done: false,
+    parentId: 'launch', withSubtasks: true });
+
+  const nested = nest(workspace);
+  const { parents } = groupTasks(tasks(nested));
+  assert.equal(parents.get('repo'), 'launch');
+  assert.equal(tasks(nested).find(task => task.id === 'audit').parentId, 'launch');
+  assert.ok(validateState(structuredClone(nested)));
+
+  // An open subtask keeps a task at the top level, with its subtasks under it.
+  workspace = act(workspace, { type: 'task.subtask.add', listId, taskId: 'repo', id: 'flip', title: 'Flip the switch' });
+  const refused = nest(workspace);
+  assert.equal(groupTasks(tasks(refused)).parents.get('repo'), undefined);
+  assert.equal(groupTasks(tasks(refused)).parents.get('flip'), 'repo');
+  assert.equal(tasks(refused).find(task => task.id === 'audit').parentId, 'repo');
 });
 
 test('completing the last open subtask leaves its parent open, and reopening a subtask of a done parent reopens the parent', () => {

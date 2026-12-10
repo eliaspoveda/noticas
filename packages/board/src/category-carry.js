@@ -1,4 +1,5 @@
 import { createDragGhost, removeDragGhost } from './drag-input.js';
+import { ease, prefersReducedMotion } from './motion.js';
 
 // What a dragged task and a dragged list share when they travel between categories: which tab is under the
 // pointer, holding over it to open it, and the stack of selected items that travels with the dragged one.
@@ -7,7 +8,7 @@ import { createDragGhost, removeDragGhost } from './drag-input.js';
 export const CATEGORY_HOVER_DELAY = 500;
 // Each item stacked behind the dragged one sits this much further down and to the side.
 const STACK_STEP = 12;
-const STACK_EASING = 'cubic-bezier(.2,.8,.2,1)';
+const STACK_EASING = ease;
 
 // The category tab, or on phones the category icon, under the pointer, other than the open one.
 export function categoryTargetAt(x, y, surfaces) {
@@ -28,7 +29,7 @@ export const categoryIdOf = tab => tab.dataset.category ?? tab.dataset.id;
 // Once holding over a tab has opened its category, the tab blinks the drop highlight to say so.
 export function blinkCategory(id) {
   // Without motion, an opened category just opens.
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  if (prefersReducedMotion()) return;
   for (const tab of document.querySelectorAll('.category-tab, .category-bar-tab')) {
     if (categoryIdOf(tab) !== id) continue;
     tab.classList.remove('category-opened');

@@ -37,7 +37,7 @@ import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -71,9 +71,10 @@ import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { lookForRelease, onRelease, releaseReady, releasesWatched } from './release-update.js';
-import { createNoticeEntry } from './notice-entry.js';
+import { createBannerMotion, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
+import { ease } from './motion.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -575,7 +576,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
             ? { duration: Math.min(720, 520 + Math.abs(old.top - rect.top) * .35),
               delay: Math.min(72, index * 9), easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }
             : action.type === 'task.delete' ? taskDeleteSlide
-            : { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+            : { duration: 200, easing: ease }));
       }
       const currentTabs = animateListSlide && app.querySelector('.list-tabs');
       const fadedTabId = showExit ? action.listId : null;
@@ -735,8 +736,15 @@ function refreshLoading() {
   const text = app.querySelector('.board-loading');
   if (text && text.textContent !== status) text.textContent = status;
 }
-// Slides in the floating notice when a different one comes on screen.
-const noticesChanged = createNoticeEntry({ container: () => app.querySelector('#board-notices') });
+// Slides a banner in when it comes on screen and out once it goes, in its two places: the floating notices in the
+// corner, and an invite at the top of the board.
+const noticesChanged = createBannerMotion({
+  places: [
+    { banners: () => app.querySelector('#board-notices')?.children },
+    { banners: () => [app.querySelector('#share-invite')] },
+  ],
+  leave: (banner, live) => slideOut(banner, live, app),
+});
 function refreshStatus() {
   noticesChanged();
   refreshLoading();
@@ -747,7 +755,7 @@ function refreshStatus() {
   const canReload = message === STORAGE_CONFLICT;
   const detail = canReload ? t.unsavedTabChanges : message;
   const canRetry = Boolean(message) && !(sync?.readOnly ?? loaded?.readOnly);
-  for (const warning of document.querySelectorAll('.storage-warning')) {
+  for (const warning of document.querySelectorAll('.storage-warning:not(.banner-leaving)')) {
     const [copy, retry, reload] = warning.children;
     const [title, text] = copy.children;
     title.hidden = !canReload;
@@ -763,6 +771,7 @@ function refreshStatus() {
   refreshRecoveryReminder();
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
   refreshShareInvite();
+  refreshSoundPrompt();
   refreshReleaseNotice();
   refreshWhatsNewNotice();
   refreshNotificationPrompt();
@@ -785,13 +794,37 @@ function hideRecoveryReminder() {
   const focused = app.querySelector('#recovery-reminder')?.contains(document.activeElement);
   showingRecoveryReminder = false;
   refreshRecoveryReminder();
+  refreshSoundPrompt();
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
+const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
+// Sound is off until it is turned on, so a device with no choice yet asks, once. It waits for the recovery code
+// reminder to be checked, so it doesn't show for a moment and then give way to it. Without an account there is none.
+let recoveryReminderChecked = !sync;
+const showingSoundPrompt = () => recoveryReminderChecked && !showingRecoveryReminder && !showingShareInvite() && soundPromptDue();
+function refreshSoundPrompt() {
+  noticesChanged();
+  const prompt = app.querySelector('#sound-prompt');
+  const show = showingSoundPrompt();
+  if (prompt && prompt.hidden === show) prompt.hidden = !show;
+}
+// Either answer is kept, as the Settings switch keeps it, and the notices that waited behind the question come next.
+function answerSoundPrompt(on) {
+  const focused = app.querySelector('#sound-prompt')?.contains(document.activeElement);
+  setSoundsEnabled(on);
+  refreshSoundPrompt();
+  refreshReleaseNotice();
+  refreshWhatsNewNotice();
+  refreshNotificationPrompt();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
+  announce(on ? t.soundPromptOnDone : t.soundPromptOffDone);
+  // Turned on, it plays the Settings switch's click, so the person hears what they chose.
+  if (on) playSound('switchOn');
+}
 // A newer release this window can open. Paused sync says so itself, with the same Reload button.
 let releaseDismissed = false;
-const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
-const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && sync?.status.mode !== 'update';
+const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && sync?.status.mode !== 'update';
 function refreshReleaseNotice() {
   noticesChanged();
   const notice = app.querySelector('#release-notice');
@@ -809,7 +842,7 @@ function dismissReleaseNotice() {
 onRelease(refreshStatus);
 // After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
 let freshChanges = unseenChanges();
-const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice();
+const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice();
 function refreshWhatsNewNotice() {
   noticesChanged();
   const notice = app.querySelector('#whats-new-notice');
@@ -848,7 +881,7 @@ function refreshNotificationPrompt() {
   noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -899,7 +932,7 @@ function refreshSyncStatus() {
 // Phones choose categories from the bar at the bottom; Android tablets from the title picker; wider screens from tabs,
 // with New category below them.
 function categoryPickerTrigger() {
-  if (categoryBar?.shown()) return categoryBar.more;
+  if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(state.selectedId) : categoryBar.more;
   return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
 }
 function focusCategory(id = state.selectedId) {
@@ -1432,7 +1465,7 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   const withSubtasks = childIds.size > 0;
   const action = {
     type: 'task.move', categoryId: source.id, listId: sourceList.id, taskId: task.id, toCategoryId: target.id, toListId,
-    index: savedIndex, done, parentId: withSubtasks ? null : parentId, completedIndex: done ? index : undefined, withSubtasks,
+    index: savedIndex, done, parentId, completedIndex: done ? index : undefined, withSubtasks,
   };
   if (carried.batch?.length && changesKind([task.id, ...carried.batch], destination)) {
     rejectKindChange();
@@ -1559,12 +1592,11 @@ function findTaskIn(category, taskId) {
 }
 // Moves a task, with its subtasks, just before or after another task in the open category.
 // Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
-// The lists something in the given list can be moved to: the open category's first, then the others. One task or
+// The lists something in the given list can be moved to, in the workspace's order. One task or
 // note can go to a list of the other kind too, where it takes that list's form; several tasks at once stay among task
 // lists, as when they're dragged.
 function taskMoveGroups(fromListId, { anyKind = false } = {}) {
-  const home = current();
-  return [home, ...state.categories.filter(cat => cat !== home)].filter(Boolean)
+  return state.categories
     .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId && (anyKind || !isNotesList(list))) }))
     .filter(group => group.lists.length);
 }
@@ -1708,7 +1740,7 @@ function dropTaskBatch(primaryId) {
 }
 // The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
 // around them slide over instead of jumping.
-function slideTaskRows(listIds, change, timing = { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }) {
+function slideTaskRows(listIds, change, timing = { duration: 200, easing: ease }) {
   const selector = listIds.map(id => `[data-list="${CSS.escape(id)}"] :is([data-task],.completed-section)`).join(',');
   const key = el => el.dataset.task ?? `completed-${el.closest('[data-list]').dataset.list}`;
   const before = selector && !reduce.matches && new Map([...app.querySelectorAll(selector)]
@@ -1977,7 +2009,7 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
   const ids = state.categories.map(category => category.id);
   const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
   const slide = !isAndroid && !narrow.matches;
-  const timing = { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' };
+  const timing = { duration: 180, easing: ease };
   board.animate(slide
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
@@ -2144,7 +2176,8 @@ function showMenu(kind, id, trigger, point) {
   if (choosingCategory) {
     el.classList.add('category-picker-menu');
     const showSelection = !id && compactCategories() && !fromBar;
-    // The phone's bar hides the categories that don't fit behind its More; the sidebar shows every one.
+    // The phone's bar hides the categories that don't fit behind its More, whose menu holds only those and Manage
+    // categories; the sidebar shows every one.
     const hidden = fromBar ? categoryBar?.hiddenIds : null;
     const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
       && (id || hidden?.has(cat.id))));
@@ -2156,13 +2189,13 @@ function showMenu(kind, id, trigger, point) {
     }).join('');
     if (id) el.innerHTML = rows;
     else {
-      // New category and Manage categories stay in view at the menu's foot, nearest the bar's More, and only the
-      // categories scroll when there are more than the screen holds.
+      // The actions (Manage categories, and New category where it's offered) stay in view at the menu's foot, nearest
+      // the bar's More, and only the categories scroll when there are more than the screen holds.
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.classList.add('menu-with-pinned');
       el.innerHTML = (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '')
         + `<div class="menu-pinned" role="none">${rows ? divider : ''}`
-        + (showSelection || fromBar ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs) + '</div>';
       markOverdueMenuRows(el);
     }
@@ -2193,7 +2226,7 @@ function showMenu(kind, id, trigger, point) {
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {
-    // Lists in the open category come first; the others are grouped under their categories.
+    // Lists are grouped under their categories, in the workspace's order.
     const card = taskMenuCard(trigger);
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
@@ -2278,7 +2311,7 @@ function showMenu(kind, id, trigger, point) {
   menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
   if (!reduce.matches) {
     el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
-      duration: 165, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards',
+      duration: 165, easing: ease, fill: 'backwards',
     });
   }
   trigger.setAttribute('aria-expanded', 'true');
@@ -2680,7 +2713,7 @@ function animateArrival(element, { delay = 0, inert = false, from = { transform:
   if (inert) element.inert = true;
   const rest = Object.fromEntries(Object.keys(from).map(property => [property, property === 'transform' ? 'none' : getComputedStyle(element)[property]]));
   const arrival = element.animate([{ opacity: 0, ...from }, { opacity: 1, ...rest }],
-    { delay, duration: ARRIVAL_MS, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    { delay, duration: ARRIVAL_MS, easing: ease, fill: 'backwards' });
   const enable = () => { element.inert = false; };
   if (inert) arrival.finished.then(enable, enable);
 }
@@ -3114,7 +3147,7 @@ function removeEntity(kind, id, returnTo) {
     // The deleted tab fades and shrinks as the other tabs close the gap and the next category's board fades in,
     // all in step with the falling sound.
     fadeTab?.();
-    if (kind === 'category' && !reduce.matches) app.querySelector('#board')?.animate({ opacity: [.4, 1] }, { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    if (kind === 'category' && !reduce.matches) app.querySelector('#board')?.animate({ opacity: [.4, 1] }, { duration: 200, easing: ease });
     if (kind === 'category' && categoryManager.open) {
       const next = state.categories[index] || state.categories.at(-1);
       renderCategoryManager(next?.id, 'category.delete');
@@ -3185,6 +3218,11 @@ function settings(returnAction) {
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
+    // A choice made here answers the board's sound question too.
+    refreshSoundPrompt();
+    refreshReleaseNotice();
+    refreshWhatsNewNotice();
+    refreshNotificationPrompt();
     announce(target.checked ? t.soundsOn : t.soundsOff);
     // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
     if (target.checked) playSound('switchOn');
@@ -3893,9 +3931,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   };
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
-    // A task can be added or moved to a list in another category; its sheet lists the open category first.
-    listGroups: !pendingList ? [category, ...state.categories.filter(cat => cat !== category)]
-      .filter(cat => cat?.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
+    // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
+    listGroups: !pendingList ? state.categories
+      .filter(cat => cat.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
@@ -4250,9 +4288,9 @@ function openNoteScreen({ card, listId: newListId }) {
   let movedNotice = '';
   activeNote = showNoteScreen({
     listId,
-    // Every list, the open category's first.
-    listGroups: () => [current(), ...state.categories.filter(cat => cat !== current())]
-      .filter(cat => cat?.lists.length).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
+    // Every list, in the workspace's order.
+    listGroups: () => state.categories
+      .filter(cat => cat.lists.length).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
     move(destination) {
       const from = state.categories.find(cat => cat.id === categoryId);
       const source = from?.lists.find(item => item.id === listId);
@@ -4496,7 +4534,7 @@ let imageDropGap = null;
 let imageDropGapPlace = null;
 
 // The gap opens and closes at the pace cards make room for one being moved, so the list is never seen to jump.
-const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' };
+const IMAGE_DROP_GAP_MOTION = { duration: 160, easing: ease };
 function imageDropGapShape(gap) {
   const style = getComputedStyle(gap);
   const between = parseFloat(getComputedStyle(/** @type {Element} */ (gap.parentElement)).rowGap) || 0;
@@ -4854,7 +4892,7 @@ function askForNotifications() {
     if (permission === 'granted') reminderPush?.receiveReminders();
     if (permission !== 'denied') return;
     const message = 'Allow notifications for Noticas to get reminders.';
-    toasts.show({ message });
+    toasts.show({ message, wrap: true });
     announce(message);
   });
 }
@@ -5101,9 +5139,13 @@ function toggleSidebar() {
   collapseSidebar(!sidebarCollapsed());
 }
 attachSidebarResize({ onCollapse: collapseSidebar });
-// A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds.
+// A pick among Settings' choices, such as the hour format, ticks; its switches have their own sounds, and a theme
+// picked sounds from theme.js, with its reveal.
 document.addEventListener('change', event => {
-  if (event.target.matches?.('.settings-page input[type="radio"]')) playSound('choose');
+  const target = event.target;
+  if (target.matches?.('.settings-page input[type="radio"]') && !target.closest('#theme-picker, .theme-cards')) {
+    playSound('choose');
+  }
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
@@ -5302,6 +5344,8 @@ document.addEventListener('click', event => {
       hideNotificationPrompt();
       askForNotifications();
       break;
+    case 'soundPrompt.on': answerSoundPrompt(true); break;
+    case 'soundPrompt.off': answerSoundPrompt(false); break;
     case 'release.reload': reloadForRelease(); break;
     case 'release.dismiss': dismissReleaseNotice(); break;
     case 'whatsNew.open': showWhatsNew(target); break;
@@ -5788,10 +5832,12 @@ function refreshShareInvite() {
     banner.querySelector('[data-action="shareInvite.accept"]').textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
     banner.querySelector('[data-action="shareInvite.decline"]').textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
   }
+  noticesChanged();
   if (banner.hidden === show) {
     banner.hidden = !show;
-    noticesChanged();
+    refreshSoundPrompt();
     refreshReleaseNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   }
 }
@@ -6341,7 +6387,11 @@ if (sync) {
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
+    recoveryReminderChecked = true;
     refreshRecoveryReminder();
+    refreshSoundPrompt();
+    refreshReleaseNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   });
 }
@@ -6421,7 +6471,7 @@ android?.readyForShares(showSharedTask);
 if (!android && account.id && 'caches' in window && 'locks' in navigator) {
   const receiveShare = () => receiveWebShare(showSharedTask, () => {
     const message = 'Share unavailable. Share the text or link again to add it to Noticas.';
-    toasts.show({ message });
+    toasts.show({ message, wrap: true });
     announce(message);
   });
   window.addEventListener('hashchange', receiveShare);

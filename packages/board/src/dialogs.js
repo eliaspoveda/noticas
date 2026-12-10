@@ -1,5 +1,6 @@
 // Dialog helpers that need nothing from the board's state: sizing full-screen dialogs to the visible viewport,
 // closing a dialog from its backdrop, and the slide between account panels.
+import { easeExit } from './motion.js';
 
 export function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
@@ -14,13 +15,24 @@ export function positionFullScreenDialog(surface) {
   surface.toggleAttribute('data-short-viewport', viewport.height - keyboardLift < 320);
 }
 
+// What floats over a dialog from inside it, free of its edges: notices, so their Undo works over the modal; menus and the
+// backdrop that closes them; and confirmations, which are dialogs of their own (the Settings blade's reach past it).
+const FLOATING = '.toast-stack, .popover-menu, .popover-backdrop';
+
+/** Whether a press on `target` belongs to `surface` itself rather than to something floating over it from inside. */
+export function isOwnPress(surface, target) {
+  if (target?.closest?.(FLOATING)) return false;
+  const owner = target?.closest?.('dialog');
+  return !owner || owner === surface;
+}
+
 // Calls `dismiss` with the click when a press starts and ends on the backdrop of `surface`.
 export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
   let backdropPointer = null;
   let releasedOutside = false;
   function isOutside(event) {
-    // Notices float over the screen from inside the dialog, so their Undo works over the modal; they aren't backdrop.
-    if (event.target.closest?.('.toast-stack')) return false;
+    // A press on something floating over the dialog, even past its edges, is that thing's to handle.
+    if (!isOwnPress(surface, event.target)) return false;
     const { left, right, top, bottom } = surface.getBoundingClientRect();
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
   }
@@ -107,7 +119,7 @@ export function animateAccountPanelNavigation(dialog, direction, outgoing) {
     layer.querySelector('.compact-dialog-body').scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' });
     const exit = `${-slide}px 0`;
     const fade = layer.animate([
-      { opacity, translate: 'none', easing: 'cubic-bezier(.4,0,1,1)' },
+      { opacity, translate: 'none', easing: easeExit },
       { opacity: 0, translate: exit, offset: handoff },
       { opacity: 0, translate: exit },
     ], { ...timing, easing: 'linear', fill: 'forwards' });

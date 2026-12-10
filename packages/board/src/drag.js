@@ -4,6 +4,7 @@ import {
   liftStack, removeStack, returnStack,
 } from './category-carry.js';
 import { isAndroid } from './platform.js';
+import { ease } from './motion.js';
 
 export function attachListDrag(options) {
   return attachReorderDrag(options, 'list');
@@ -155,7 +156,7 @@ function attachReorderDrag({
       const now = el.getBoundingClientRect();
       const distance = column ? old.top - now.top : old.left - now.left;
       if (Math.abs(distance) > 1) {
-        shifts.set(el, el.animate([{ transform: `translate${column ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        shifts.set(el, el.animate([{ transform: `translate${column ? 'Y' : 'X'}(${distance}px)` }, { transform: 'none' }], { duration: 190, easing: ease }));
       }
     }
   }
@@ -464,7 +465,9 @@ function attachReorderDrag({
       active: true, travelled: true, carried: own ? null : carried, listBody: element.querySelector('.list-body'),
       hover: createCategoryHover(openCategory) };
     // After the last list, or before whatever an empty board shows.
-    drag.afterLast = original.length ? original.at(-1).nextElementSibling : listTabs ? null : board.firstElementChild;
+    // A phone's list tabs end with Add list.
+    drag.afterLast = original.length ? original.at(-1).nextElementSibling
+      : listTabs ? board.querySelector(':scope>[data-action="list.add"]') : board.firstElementChild;
     // A card from another category takes no room until the pointer comes down to the board.
     if (!own) {
       place(element, drag.afterLast);

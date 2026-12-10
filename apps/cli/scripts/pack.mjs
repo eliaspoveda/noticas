@@ -39,7 +39,7 @@ export async function assemble(output) {
     version: cli.version,
     description: 'Noticas from the command line and for AI agents: your end-to-end encrypted tasks and notes, as one more device.',
     license: cli.license,
-    homepage: 'https://noticas.grupico.com',
+    homepage: 'https://noticas.org',
     repository: { type: 'git', url: 'git+https://github.com/eliaspoveda/noticas.git', directory: 'apps/cli' },
     keywords: ['noticas', 'tasks', 'notes', 'cli', 'mcp', 'end-to-end-encryption'],
     type: 'module',

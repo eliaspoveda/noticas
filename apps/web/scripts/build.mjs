@@ -1,6 +1,6 @@
 import { mkdir, cp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
+import { contentSecurityPolicy, copyBoard, preloadModules, readBoardIndex, staticImports } from '../../../packages/board/assets.mjs';
 import { authenticatedIndex, copyAuthAssets, hostedAuthFields } from '../../../packages/board/auth-assets.mjs';
 import { isNewer, readRelease, withApk } from './apk.mjs';
 import { recoveryHTML } from '../../../packages/board/src/recovery.js';
@@ -142,7 +142,7 @@ ${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}<
   // X-Robots-Tag: noindex under /* keeps the hosted site out of search results until the public launch. Remove that
   // one then; the one under /releases/* stays, since only the home page itself should be listed.
   // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
+  await writeFile(`${output}/_headers`, `/*\n  Content-Security-Policy: ${contentSecurityPolicy(home)}\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
 } else {
   await writeFile(`${output}/index.html`, await readBoardIndex());
 }

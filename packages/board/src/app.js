@@ -20,6 +20,7 @@ import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './
 import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
+import { cardPageSettled } from './card-page-motion.js';
 import { animateAccountPanelNavigation, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createTaskSearch } from './task-search.js';
 import {
@@ -40,7 +41,7 @@ import { attachTaskDrag } from './task-drag.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
-  listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
+  listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
 import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField } from './note-motion.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
@@ -4010,13 +4011,14 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const movedList = !movedAway ? null : state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === activeListId);
       const moved = movedList?.tasks.find(item => item.id === taskId);
       if (restored && activeListId !== listId) revealTask(restored);
-      if (moved && action === 'delete') {
+      if (moved && action === 'delete') afterCardPage(() => {
         const banner = { message: p.deleted(moved.title), undoAction: 'undo', deletedId: taskId };
         if (dispatch({ type: 'task.delete', categoryId, listId: activeListId, taskId }, { message: banner.message, banner, focus: '.toast-undo' }) !== false) {
           pulse();
           playSound('delete');
         }
-      } else if (moved && action === 'toggle') {
+      });
+      else if (moved && action === 'toggle') {
         if (dispatch({ type: 'task.toggle', categoryId, listId: activeListId, taskId }, { message: moved.done ? t.taskReopened : t.taskCompleted })) {
           if (!moved.done) pulse('confirm');
           playSound(moved.done ? 'reopen' : 'complete');
@@ -4025,7 +4027,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         toasts.stage(conversion);
         toasts.reveal(conversion);
         announce(`${conversion.message} Undo is available.`);
-      } else if (action === 'delete') deleteTask(restored);
+      } else if (action === 'delete') afterCardPage(() => deleteTask(restored));
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
       else if (isNew) {
@@ -4333,7 +4335,7 @@ function openNoteScreen({ card, listId: newListId }) {
         toasts.reveal(conversion);
         announce(`${conversion.message} Undo is available.`);
       } else if (movedNotice) toasts.show({ message: movedNotice, timed: true, wrap: true });
-      if (remove) deleteTask(restored);
+      if (remove) afterCardPage(() => deleteTask(restored));
       else if (restored && !existing) {
         revealTask(restored);
         markAddedTasks([id], { saved: true });
@@ -4950,6 +4952,11 @@ function restoreReminder(banner) {
   playSound('undo');
 }
 
+// Runs what follows a task's or note's page closing, such as deleting it, once the page has gone and the list has
+// been in view for a moment, so the page closing and the row going are seen one after the other.
+function afterCardPage(then) {
+  void cardPageSettled().then(() => (reduce.matches ? then() : setTimeout(then, taskDeleteAfterPage)));
+}
 // Deletes the selected tasks and notes, each with its subtasks, fading them out together, with one Undo.
 function deleteTasks(taskIds) {
   const items = taskIds.map(locateTask).filter(Boolean);

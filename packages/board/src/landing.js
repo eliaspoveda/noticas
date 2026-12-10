@@ -4,12 +4,12 @@ import { CLEARED_LENGTH, CLEARED_PAUSE, playDemoSound, wakeDemoSounds } from './
 import { ease, easeMove, prefersReducedMotion } from './motion.js';
 
 // Returning visitors look for Sign in in the top corner, beside the way to the apps; the page itself invites newcomers
-// to create an account.
-export const landingHeaderHTML = () => `<header class="landing-header">
+// to create an account. The copy the build writes for pages without scripts leaves Sign in out, as it needs them.
+export const landingHeaderHTML = ({ signIn = true } = {}) => `<header class="landing-header">
   <p class="signin-brand"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</p>
   <nav class="landing-nav">
     <a class="landing-get-app" href="./download">${icon('download')}${t.getTheApp}</a>
-    <button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>
+    ${signIn ? `<button type="button" class="text-button landing-sign-in" data-landing="sign-in">${t.signIn}</button>` : ''}
   </nav>
 </header>`;
 

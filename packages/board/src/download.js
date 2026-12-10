@@ -29,9 +29,10 @@ function action(id, apk) {
 }
 
 /**
- * @param {{ signedIn: boolean, apk?: { url: string, version: string } | null }} options
+ * @param {{ signedIn: boolean, apk?: { url: string, version: string } | null, signIn?: boolean }} options Without
+ *   signIn, as in the copy the build writes for visitors without scripts, the header has no Sign in.
  */
-export function downloadPageHTML({ signedIn, apk = androidRelease() }) {
+export function downloadPageHTML({ signedIn, apk = androidRelease(), signIn = true }) {
   const row = ({ id, icon: mark }) => `<li class="download-platform">
       <h3>${icon(mark)}${t.download.platforms[id]}</h3>
       <div class="download-actions">${action(id, apk)}</div>
@@ -43,7 +44,7 @@ export function downloadPageHTML({ signedIn, apk = androidRelease() }) {
   return `<header class="landing-header">
     <a class="signin-brand" href="./" aria-label="${t.noticasHome}"><img src="./favicon.svg#brand" alt="" width="28" height="28"> Noticas</a>
     ${signedIn ? `<a class="text-button landing-sign-in" href="./">${t.download.openNoticas}</a>`
-      : `<button type="button" class="text-button landing-sign-in" data-download-sign-in>${t.signIn}</button>`}
+      : signIn ? `<button type="button" class="text-button landing-sign-in" data-download-sign-in>${t.signIn}</button>` : ''}
   </header>
   <div class="download-page">
     <h1 tabindex="-1">${t.download.title}</h1>

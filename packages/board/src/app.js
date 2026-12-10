@@ -2140,7 +2140,8 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
   const { element, backdrop, trigger, collapsedTransform } = menu;
   menu = null;
   backdrop.remove();
-  trigger.setAttribute('aria-expanded', 'false');
+  // A Completed heading already says whether its section is open, so it isn't marked for its menu.
+  if (!trigger.matches('summary')) trigger.setAttribute('aria-expanded', 'false');
   taskMenuCard(trigger)?.classList.remove('task-menu-open');
   element.inert = true;
   if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -2160,6 +2161,14 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
     exit.finished.then(remove, remove);
   } else element.remove();
   releaseOverlayHistory();
+}
+// Deleting a list's completed tasks is for a tasks list that can be read, and in a shared list only its owner.
+function canDeleteCompleted(list) {
+  return !isNotesList(list) && !list.unavailable && (!isSharedList(list) || list.shared.owner === account.id);
+}
+function deleteCompletedButton(list, attrs) {
+  return button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
+    `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`);
 }
 function showMenu(kind, id, trigger, point) {
   const fromTab = trigger.matches('.category-tab');
@@ -2243,6 +2252,11 @@ function showMenu(kind, id, trigger, point) {
       ? `${index ? divider : ''}<div class="menu-section-label task-move-category" role="presentation">${categoryIconHTML(category)}<span>${e(category.name)}</span></div>
         <div role="group" aria-label="${e(category.name)}">${lists.map(list => choice(category, list)).join('')}</div>`
       : lists.map(list => choice(category, list)).join(''))).join('');
+  } else if (kind === 'completed') {
+    // A right-click on a list's Completed heading offers what is done with those tasks.
+    const list = current()?.lists.find(list => list.id === id);
+    el.setAttribute('aria-label', trigger.textContent.trim());
+    el.innerHTML = list ? deleteCompletedButton(list, `role="menuitem" data-id="${id}"`) : '';
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
@@ -2266,10 +2280,7 @@ function showMenu(kind, id, trigger, point) {
     // owner is asked which: for themself, which passes the list to someone else on it, or for everyone, which
     // the Share page offers too.
     const sharedList = isSharedList(list);
-    const ownsList = !sharedList || list.shared.owner === account.id;
-    const deleteCompleted = list && !isNotesList(list) && ownsList && !list.unavailable
-      ? button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
-        `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`) : '';
+    const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
@@ -2318,7 +2329,7 @@ function showMenu(kind, id, trigger, point) {
       duration: 165, easing: ease, fill: 'backwards',
     });
   }
-  trigger.setAttribute('aria-expanded', 'true');
+  if (!trigger.matches('summary')) trigger.setAttribute('aria-expanded', 'true');
   taskMenuCard(trigger)?.classList.add('task-menu-open');
   el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
@@ -5093,7 +5104,7 @@ function undo(banner) {
   else if (focus) focus.focus({ preventScroll: compactCategories() && deleted.kind === 'list' });
 }
 // A right-click opens the menu of what was clicked, as its three-dot button does: a category or list tab, a list's
-// header, or a task or note. Links, fields and selected text keep the browser's own menu, for copying.
+// header, or a task or note. A list's Completed heading offers Delete completed tasks. Links, fields and selected text keep the browser's own menu, for copying.
 function contextMenuTarget(target) {
   const tab = target.closest('.category-tab');
   if (tab) return { kind: 'category', id: tab.dataset.id, trigger: tab };
@@ -5104,6 +5115,9 @@ function contextMenuTarget(target) {
     listButton.dataset.id = listTab.dataset.id;
     return { kind: 'list', id: listTab.dataset.id, trigger: listButton };
   }
+  const completed = target.closest('.completed-toggle');
+  const completedList = completed && current()?.lists.find(list => list.id === completed.closest('[data-list]')?.dataset.list);
+  if (completed) return completedList && canDeleteCompleted(completedList) ? { kind: 'completed', id: completedList.id, trigger: completed } : null;
   const head = target.closest('.list-head');
   const headButton = head?.querySelector('[data-action="list.menu"]');
   if (headButton) return { kind: 'list', id: headButton.dataset.id, trigger: headButton };

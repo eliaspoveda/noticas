@@ -2,6 +2,7 @@ import { uid } from './core.js';
 import { keyboardFocus } from './focus.js';
 import { copy as t, escapeHTML as e } from './text.js';
 import { button, iconButton } from './view.js';
+import { ease } from './motion.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
@@ -15,7 +16,9 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   const notificationHome = notification.parentElement;
   const toastElements = new Map();
   const toastLimit = 3;
-  const undoToastDuration = 3_000;
+  // Undo needs time to read what happened, decide and reach the button; a confirmation only needs reading.
+  const undoToastDuration = 6_000;
+  const timedToastDuration = 3_000;
   let toast = null;
   let undoToasts = [];
 
@@ -109,7 +112,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       }
       const position = notification.children[index];
       if (element !== position) notification.insertBefore(element, position || null);
-      // Confirmations marked timed leave on the same timer as undo toasts.
+      // Confirmations marked timed leave on a timer too, a shorter one than undo toasts'.
       if (entering && (entry.undoAction || entry.timed)) startUndoToastTimer(entry, element);
     }
     const slides = [];
@@ -123,7 +126,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
       const shift = previous.top - bounds.top;
       if (shift) {
         const slide = element.animate({ transform: [`translateY(${shift}px)`, 'none'] }, {
-          duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)',
+          duration: 240, easing: ease,
         });
         slide.id = 'toast-slide';
       }
@@ -142,7 +145,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function startUndoToastTimer(entry, element) {
     const events = new AbortController();
     const options = { signal: events.signal };
-    let remaining = entry.timeRemaining ?? undoToastDuration;
+    let remaining = entry.timeRemaining ?? (entry.undoAction ? undoToastDuration : timedToastDuration);
     let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
     let timeout, startedAt;
 

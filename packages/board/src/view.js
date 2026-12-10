@@ -7,6 +7,7 @@ import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
+import { prefersReducedMotion } from './motion.js';
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
@@ -35,12 +36,12 @@ export function reorderHandleHTML(name, className, helpId, disabled = false) {
 export const workspaceLimitHTML = '<p class="danger-text" data-workspace-limit role="alert" hidden></p>';
 
 export function storageWarningHTML(id) {
-  return `<div id="${id}" class="storage-warning" hidden>
+  return `<div id="${id}" class="storage-warning banner-warning" hidden>
     <div class="storage-warning-copy" role="alert">
       <strong hidden>${t.workspaceUpdatedInAnotherTab}</strong>
       <span id="${id}-detail"></span>
     </div>
-    ${button('retry', t.retrySave, null, 'text-button', 'hidden')}
+    ${button('retry', t.retrySave, null, 'banner-action', 'hidden')}
     ${button('workspace.reload', t.reloadWorkspace, null, 'primary-button', `aria-describedby="${id}-detail" hidden`)}
   </div>`;
 }
@@ -113,7 +114,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
         <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newShort}</span></span></button>
+          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
@@ -122,7 +123,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
 }
 
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. category-bar.js
-// hides the categories that don't fit behind More, which also adds and manages them.
+// hides the categories that don't fit behind More, which leads to Manage categories too and shows only when needed.
 function categoryBarHTML({ categories }, cat, loading = false) {
   // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
   const tabs = categories.map(category => `<button type="button" class="category-bar-tab" data-action="category.select"
@@ -142,8 +143,7 @@ function listNavigationHTML(lists) {
       aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
   ).join('');
   return `<nav class="list-navigation" aria-label="Lists">
-    <div class="list-tabs">${tabs}</div>
-    ${iconButton('list.add', t.addList, 'plus')}
+    <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
     ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
   </nav>`;
 }
@@ -191,7 +191,7 @@ export function showTaskTitleRequired(input, announce) {
   if (!row?.animate) return;
   const circle = input.closest('.task')?.querySelector(':scope > .task-check');
   const parts = circle ? [row, circle] : [row];
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = prefersReducedMotion();
   const fadeDuration = 240;
   const holdDuration = 4000;
   const duration = holdDuration + 2 * fadeDuration;
@@ -298,9 +298,17 @@ export function taskSubtaskPromptHTML() {
   </div>`;
 }
 
+// A task edited in place lists its completed subtasks above the field for new ones, as its page does on phones;
+// on the board they show only in Completed.
 export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
-  <div class="task task-subtask-editor"><div class="task-text task-subtask-inputs"></div></div>
+  <div class="task task-subtask-editor"><div class="task-done-subtasks" hidden></div><div class="task-text task-subtask-inputs"></div></div>
 </div></div>`;
+
+export function inlineDoneSubtaskHTML(task) {
+  return `<div class="task-subtask-prompt task-done-subtask" data-done-subtask="${task.id}">
+    ${taskCheckHTML(task)}<span class="task-field">${e(task.title)}</span>
+  </div>`;
+}
 
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
@@ -407,36 +415,42 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
   return `<div id="category-panel" class="category-panel" ${panelAttrs}>
       <div id="board-notices">
         ${storageWarningHTML('storage-warning')}
-        <div id="sync-notice" hidden>
+        <div id="sync-notice" class="banner banner-warning" hidden>
           <span></span>
-          ${button('sync', t.reviewChanges, null, '', 'aria-haspopup="dialog" hidden')}
-          ${button('release.reload', t.reload, null, '', 'hidden')}
+          ${button('sync', t.reviewChanges, null, 'banner-action', 'aria-haspopup="dialog" hidden')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'hidden')}
         </div>
-        <div id="recovery-reminder" role="note" hidden>
+        <div id="recovery-reminder" class="banner" role="note" hidden>
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>
-          ${button('recoveryReminder.create', t.recoveryReminderAction, null, '', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
+          ${button('recoveryReminder.create', t.recoveryReminderAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
-        <div id="release-notice" role="note" hidden>
+        <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
+          ${icon('sound')}
+          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt}</span>
+          ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+          ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
+        </div>
+        <div id="release-notice" class="banner" role="note" hidden>
           <span id="release-notice-text">${t.releaseReady}</span>
-          ${button('release.reload', t.reload, null, '', 'aria-describedby="release-notice-text"')}
+          ${button('release.reload', t.reload, null, 'banner-action', 'aria-describedby="release-notice-text"')}
           ${iconButton('release.dismiss', t.dismissRelease, 'close', 'aria-describedby="release-notice-text"')}
         </div>
-        <div id="whats-new-notice" role="note" hidden>
+        <div id="whats-new-notice" class="banner" role="note" hidden>
           <span id="whats-new-notice-text">${t.whatsNewNotice}</span>
-          ${button('whatsNew.open', t.whatsNew, null, '', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
+          ${button('whatsNew.open', t.whatsNew, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="whats-new-notice-text"')}
           ${iconButton('whatsNew.dismiss', t.dismissWhatsNew, 'close', 'aria-describedby="whats-new-notice-text"')}
         </div>
-        <div id="notification-prompt" role="note" hidden>
+        <div id="notification-prompt" class="banner" role="note" hidden>
           <span id="notification-prompt-text">${t.notificationPrompt}</span>
-          ${button('notificationPrompt.enable', t.notificationPromptAction, null, '', 'aria-describedby="notification-prompt-text"')}
+          ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
       </div>
-      <div id="share-invite" role="note" hidden>
+      <div id="share-invite" class="banner banner-question banner-raised" role="note" hidden>
         <span id="share-invite-text"></span>
-        ${button('shareInvite.accept', t.inviteAccept, null, '', 'aria-describedby="share-invite-text"')}
-        ${button('shareInvite.decline', t.inviteDecline, null, '', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.accept', t.inviteAccept, null, 'banner-action', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
       </div>
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"

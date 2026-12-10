@@ -159,7 +159,8 @@ export function execute(state, argv, context = {}) {
     if (parent) {
       if (!others.includes(parent)) throw new CommandError('A subtask goes under a task in the list it is moving to.');
       if (parent.done || grouped.has(parent.id)) throw new CommandError('Subtasks go under an open task that is not a subtask itself.');
-      if (children.length) throw new CommandError('A task with subtasks cannot become a subtask. Move its subtasks out first.');
+      // Its completed subtasks, if that is all it has, go to the new parent.
+      if (children.some(child => !child.done)) throw new CommandError('A task with open subtasks cannot become a subtask. Move them out first.');
       if (anchor && grouped.get(anchor.id) !== parent.id) throw new CommandError(`--${where} takes one of that task’s subtasks.`);
       const start = others.indexOf(parent) + 1;
       let end = start;

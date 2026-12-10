@@ -3,7 +3,7 @@
 //
 // Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
 // parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
-import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, transition, uid } from './model.js';
+import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, oneLine, transition, uid } from './model.js';
 import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
 import { isZip, readZip } from './backup-archive.js';
@@ -62,7 +62,7 @@ function reminderOf(task) {
 }
 
 function taskFields(task) {
-  let title = clean(task.title).replace(/\s*\n\s*/g, ' ');
+  let title = oneLine(clean(task.title));
   let details = clean(task.notes);
   if (!title && details) {
     const [first, ...rest] = details.split('\n');

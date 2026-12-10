@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { androidApk, readApk, withApk } from './apk.mjs';
+import { readRelease, withApk } from './apk.mjs';
 import { resolve, extname, join, sep, basename } from 'node:path';
-import { boardSource, coreSource, favicon, readBoardIndex } from '../../../packages/board/assets.mjs';
+import { boardSource, contentSecurityPolicy, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
 const preview = hosted || process.argv.includes('--dist');
@@ -13,8 +13,14 @@ if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'] : []), 'noticas.apk'];
-if (!preview) sharedFiles.set('noticas.apk', androidApk);
+const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'android.json'] : [])];
+// The design review pages, such as /themes.html, are served only from source, never from a build.
+if (!preview) {
+  for (const [file, source] of Object.entries(reviewPages)) {
+    sharedFiles.set(file, source);
+    rootFiles.push(file);
+  }
+}
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
   if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;
@@ -25,7 +31,7 @@ async function sourceFile(relative) {
   return undefined;
 }
 const port = Number(process.env.PORT || 4173);
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 http.createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -37,13 +43,16 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset && !(hosted && /^icons\/[\w-]+\.png$/.test(relative)))) {
       res.writeHead(404); res.end('Not found'); return;
     }
+    // Every file goes out with the policy the hosted site sends, as its _headers file does.
+    const index = preview ? await readFile(join(root, 'index.html'), 'utf8') : authPreview
+      ? withApk(authenticatedIndex(await readBoardIndex(), authPreview.supabaseUrl), await readRelease())
+      : await readBoardIndex();
     let body;
-    if (!preview && relative === 'index.html') {
-      body = await readBoardIndex();
-      if (authPreview) body = withApk(authenticatedIndex(body, authPreview.supabaseUrl), await readApk());
-    } else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
+    if (!preview && relative === 'index.html') body = index;
+    else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': contentSecurityPolicy(index), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     res.end(body);
   } catch { res.writeHead(404); res.end('Not found'); }
 }).listen(port, '127.0.0.1', () => console.log(`Noticas is ready at http://127.0.0.1:${port} (${root})`));

@@ -1,4 +1,5 @@
 import { pauseMouseHover } from './mouse-hover.js';
+import { ease } from './motion.js';
 
 // Own the temporary listeners and timers for a gesture. The controllers own
 // placement, preview, and the decision to commit a drop.
@@ -185,7 +186,7 @@ export function liftedDragTransform(left, top, offsetX, offsetY) {
   return `translate3d(${left}px, ${top}px, 0) translate(calc(${offsetX}px * (1 - ${scale})), calc(${offsetY}px * (1 - ${scale}))) scale(${scale})`;
 }
 
-export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = 'cubic-bezier(.2,.8,.2,1)', hold = 0) {
+export function settleDragGhost(ghost, rect, reducedMotion, settle, easing = ease, hold = 0) {
   if (reducedMotion()) return settle();
   const transform = getComputedStyle(ghost).transform;
   ghost.classList.add('drag-ghost-settling');

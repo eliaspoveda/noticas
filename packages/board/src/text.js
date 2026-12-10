@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', newShort: 'New', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
   addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
   listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
   kindChangeOneAtATime: 'Move tasks into a notes list, or notes into a task list, one at a time.',
@@ -143,11 +143,22 @@ export const copy = {
   colorThemes: {
     'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
     'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',
+    lupine: 'Lupine', white: 'White', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin',
+    ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse',
+    'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
+    'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
+    vantablack: 'Vantablack', 'miri-rosa': 'Miri Rosa',
   },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',
   soundsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  // Asked once on each device, since sound is off until the person turns it on.
+  soundPromptTitle: 'Play sound effects?',
+  soundPrompt: 'Short sounds as you add, complete and move tasks. You can change this anytime in Settings.',
+  soundPromptOn: 'Turn on', soundPromptOff: 'Keep off',
+  soundPromptOnDone: 'Sound effects on. You can turn them off in Settings.',
+  soundPromptOffDone: 'Sound effects stay off. You can turn them on in Settings.',
   haptics: 'Haptic feedback',
   back: 'Back', close: 'Close',
   recoveryCopies: 'Recovery copies',
@@ -285,6 +296,7 @@ export const copy = {
   landingPoints: ['Encrypted', 'Open source', 'Cloud or self-hosted'],
   // The download page at /download.
   getTheApp: 'Get the app',
+  needsJavaScript: 'Noticas needs JavaScript. Turn it on in your browser to sign in or create an account.',
   download: {
     title: 'Get Noticas',
     openNoticas: 'Open Noticas',
@@ -321,9 +333,9 @@ export const copy = {
   accountNotesLocked: 'Your notes are still locked. Choose Forgot password? and use a recovery code or a device that can open your notes.',
   accountKeyStorageFailed: 'Noticas couldn’t save your encryption key on this device. Check that app or site storage is available and try again.',
   recoveryCode: 'Recovery code',
-  shareList: 'Share list…', sharing: 'Sharing…', shareTitle: 'Share list', shareButton: 'Share', shareInvite: 'Invite',
+  shareList: 'Share list…', sharing: 'Sharing…', shareButton: 'Share', shareInvite: 'Invite',
   shareEmailLabel: 'Their email address', shareEmailPlaceholder: 'name@example.com',
-  shareAddressesNote: 'People on a shared list see each other’s email addresses.',
+  shareIntro: 'You can both see and change everything in it.',
   shareMoreIntro: 'Everyone on this list can see and change everything in it.',
   sharePeople: 'People on this list', shareLoadingPeople: 'Loading…', shareNobodyYet: 'Nobody else yet.',
   shareStateAccepted: 'On the list', shareStateInvited: 'Invited', shareStateMissing: 'Not on the list', shareStateRemoving: 'Being removed…', shareStatePending: 'Invited, not on Noticas yet',
@@ -480,7 +492,7 @@ export const phrases = {
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
   deleteScope: (kind, lists, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the list and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,
   deleted: name => `“${name}” deleted.`,
-  shareIntro: list => `Share “${list}” with someone. They can see and change everything in it, and it stays in sync for both of you. Someone who is not on Noticas yet gets the list once they sign up with the address you enter.`,
+  shareTitle: list => `Share “${list}”`,
   shareTitleShared: list => `Sharing “${list}”`,
   // Someone else, where it matters who they are: the name they chose, with the address that was checked.
   person: (name, email) => name && email ? `${name} (${email})` : name || email,
@@ -632,9 +644,11 @@ function* findLinks(value) {
   }
 }
 
+// In running text the icon is tied to the address's first character, so a line never breaks between them.
 const linkHTML = (parsed, url, className = '') => {
   const label = linkLabel(parsed);
-  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}${escapeHTML(label)}</a>`;
+  const [first = ''] = label;
+  return `<a${className ? ` class="${className}"` : ''} href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(label)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${className ? icon('link') + escapeHTML(label) : `<span class="link-start">${icon('link')}${escapeHTML(first)}</span>${escapeHTML(label.slice(first.length))}`}</a>`;
 };
 
 export function linkify(value) {

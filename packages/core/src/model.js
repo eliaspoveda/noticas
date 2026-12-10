@@ -623,7 +623,7 @@ export function initialState(owner) {
     ...[
       task('Drag a task to reorder it, or onto another list or category'),
       task('Open a task to add details, a reminder or subtasks'),
-      task('Delete these when you’re done, from a task’s ⋮ menu'),
+      task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
     ].map(lesson => ({ ...lesson, parentId: tour.id })),
   ];
   const categories = [
@@ -644,16 +644,19 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+// A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
+// the next time it is saved.
+export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 // A note needs a title, some text or an image.
 const noteValue = ({ title = '', details = '' }, hasImage = false) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if ((!title && !details && !hasImage) || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Write a note of up to 10,000 characters, with a title of up to 1,024.');
   return { title, details };
 };
 const withImages = images => images.length ? { images } : {};
 const taskValue = ({ title, details = '' }) => {
-  title = String(title ?? '').trim();
+  title = oneLine(String(title ?? '')).trim();
   details = String(details).trim();
   if (!title || title.length > TITLE_LIMIT || details.length > 10000) throw new Error('Add a title (up to 1,024 characters) and details (up to 10,000 characters).');
   return { title, details };
@@ -971,6 +974,13 @@ export function transition(current, action, report) {
       }
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
+        // Tasks nest one level deep. An open task whose subtasks are all completed looks like any other task on the
+        // board, so it can still become a subtask, and its completed subtasks go to its new parent.
+        if (action.parentId && action.parentId !== item.id && !item.done && subtasks.every(task => task.done)) {
+          item.parentId = action.parentId;
+          if (groupTasks(destination.tasks).parents.has(item.id)) for (const task of subtasks) task.parentId = action.parentId;
+          else delete item.parentId;
+        }
         break;
       }
       move(list.tasks, item, action.index, destination.tasks);

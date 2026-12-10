@@ -270,10 +270,10 @@ test('an invite that waited for an account goes on waiting when finishing it fai
     assert.deepEqual(saved(hers).shared.members.map(member => [member.id, Boolean(member.pending)]), [['invite:sam@example.com', true]]);
     assert.equal(server.tables.noticas_shared_lists.length, 1, 'the list is still shared');
   }
-  // The next look finishes it.
+  // The next look finishes it. The grant finishes in the background of a check.
   clock += 61_000;
-  await hers.round();
-  await hers.round();
+  const finished = () => server.tables.noticas_list_invites.length === 0;
+  for (let count = 0; count < 10 && !finished(); count++) await hers.round(1);
   assert.deepEqual(saved(hers).shared.members.map(member => [member.id, member.pending]), [[sam.id, undefined]]);
   assert.deepEqual(server.tables.noticas_list_invites, []);
 });

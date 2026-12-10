@@ -1,6 +1,6 @@
 name: Deploy
 
-# Every push to main that changes the hosted app is released to noticas.grupico.com.
+# Every push to main that changes the hosted app is released to noticas.org.
 # Supabase migrations and edge functions are still deployed by hand.
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: production
-      url: https://noticas.grupico.com
+      url: https://noticas.org
     env:
       CF_SEND_TELEMETRY: 'false'
       CF: ${{ github.workspace }}/apps/web/node_modules/.bin/cf

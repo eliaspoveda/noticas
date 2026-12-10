@@ -3,7 +3,7 @@
 import { TITLE_LIMIT, groupTasks, parentForNewSubtasks, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
-  taskHTML, taskFieldHTML, inlineSubtasksHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
+  taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
   watchUntitledDraftUnload,
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
@@ -460,9 +460,11 @@ export function createInlineEditing({
       if (!reduce.matches) {
         subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       }
+      showDoneSubtasks(subtaskEditor.querySelector('.task-done-subtasks'),
+        editingSubtask || task.done ? [] : findList().tasks.filter(child => child.parentId === subtaskParentId && child.done));
       if (subtaskAnchor !== card) {
         // Existing subtasks have their own controls between these two editor fields.
-        const firstSubtaskInput = subtaskEditor.querySelector('textarea');
+        const firstSubtaskInput = subtaskEditor.querySelector('.task-done-subtasks:not([hidden]) input, textarea');
         for (const [from, to, backward] of [[detailsInput, firstSubtaskInput, false], [firstSubtaskInput, detailsInput, true]]) {
           from.addEventListener('keydown', event => {
             if (event.key !== 'Tab' || event.shiftKey !== backward) return;
@@ -470,6 +472,32 @@ export function createInlineEditing({
             to.focus();
           }, { signal: events.signal });
         }
+      }
+    }
+    // A task's completed subtasks show in its edit, ticked; unticking one saves the edit and puts the subtask back
+    // under its task, as unticking it in Completed does.
+    function showDoneSubtasks(group, subtasks) {
+      group.innerHTML = subtasks.map(inlineDoneSubtaskHTML).join('');
+      group.hidden = !subtasks.length;
+      for (const row of group.children) {
+        const check = row.querySelector('input');
+        const subtaskId = row.dataset.doneSubtask;
+        events.addControl(row);
+        events.addControl(check);
+        check.addEventListener('change', () => {
+          if (!dispatch({ type: 'task.toggle', categoryId, listId, taskId: subtaskId },
+            { focus: `[data-task="${subtaskId}"] input`, message: t.taskReopened })) check.checked = true;
+        }, { signal: events.signal });
+        check.addEventListener('keydown', event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          finish({ escape: true });
+        }, { signal: events.signal });
+        check.addEventListener('blur', () => setTimeout(() => {
+          const focused = document.activeElement;
+          if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+        }, 0), { signal: events.signal });
       }
     }
     let editScope = card;

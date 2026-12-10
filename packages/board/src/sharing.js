@@ -29,16 +29,15 @@ export function shareDialogHTML({ list, shared, owner, people, from, handedOver 
     </label>
     ${askName ? `<label class="share-invite"><span>${t.shareYourName}</span>
       <input id="share-own-name" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="${ACCOUNT_NAME_LIMIT}">
-    </label>` : ''}
-    <p class="dialog-description">${t.shareAddressesNote}</p>`;
-  const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : p.shareIntro(list.name))}</p>`}
+    </label>` : ''}`;
+  const body = `${shared && !owner ? `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p>` : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : t.shareIntro)}</p>`}
     ${peopleList}${invite}
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
     : `${shared ? `<button type="button" class="text-button danger-text share-delete" id="share-delete">${t.shareDeleteForEveryone}</button>` : ''}
       ${button('dialog.close', shared ? t.done : t.cancel, null, 'secondary-button')}
       <button type="submit" class="primary-button" id="share-submit">${shared ? t.shareInvite : t.shareButton}</button>`;
-  return compactDialogHTML(shared ? p.shareTitleShared(list.name) : t.shareTitle, body, actions, { form: !(shared && !owner) });
+  return compactDialogHTML(shared ? p.shareTitleShared(list.name) : p.shareTitle(list.name), body, actions, { form: !(shared && !owner) });
 }
 
 /** Asks before a shared list is deleted for everyone on it. */

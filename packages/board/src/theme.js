@@ -1,10 +1,16 @@
 import { copy as t } from './text.js';
+import { prefersReducedMotion } from './motion.js';
+import { playSound } from './sounds.js';
 
-// As in Omarchy, each colour theme is either light or dark. The mode picks which of the two chosen themes shows:
-// Auto follows the system.
+// The colour themes are Omarchy's, plus Miri Rosa, which is Noticas's own. As in Omarchy, each is either light or
+// dark. The mode picks which of the two chosen themes shows: Auto follows the system.
 export const colorThemes = {
-  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light'],
-  dark: ['tokyo-night', 'gruvbox', 'kanagawa'],
+  light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],
+  dark: [
+    'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman',
+    'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord',
+    'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
+  ],
 };
 const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1' };
 const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night' };
@@ -12,6 +18,7 @@ let choice = { ...defaults };
 let system;
 let storage;
 let reveal;
+let stopRevealSound = () => {};
 let pendingSelection;
 let pendingChoice;
 
@@ -30,6 +37,32 @@ function shownTheme({ mode, light, dark }) {
 export function themeAppearance() {
   const background = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
   return { dark: isDark(choice.mode), background, palette: shownTheme(choice) };
+}
+
+// How light a colour looks, as CIE lightness from 0 for black to 100 for white, or null for one it can't read.
+function lightness(color) {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return null;
+  const full = hex.length === 3 ? [...hex].map(digit => digit + digit).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map(at => {
+    const channel = parseInt(full.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 216 / 24389 ? 116 * Math.cbrt(luminance) - 16 : luminance * 24389 / 27;
+}
+
+/**
+ * Whether a change of background goes lighter, darker or stays level, for the sound of the reveal. Every dark theme's
+ * background lies within about 20 of black and every light one's within about 10 of white, so a change between two
+ * of a kind is level.
+ * @returns {'lighter' | 'darker' | 'level'}
+ */
+export function revealDirection(fromBackground, toBackground) {
+  const from = lightness(fromBackground);
+  const to = lightness(toBackground);
+  if (from === null || to === null || Math.abs(to - from) < 30) return 'level';
+  return to > from ? 'lighter' : 'darker';
 }
 
 function applyAppearance(next) {
@@ -56,8 +89,11 @@ function restoreAppearance() {
   });
 }
 
-// Applies a choice and saves it. A square grows from the chosen option to reveal the new colours,
-// unless the theme on screen stays the same or motion is reduced. Choices made while a reveal runs are kept together.
+// Applies a choice and saves it. A square grows from the chosen option to reveal the new colours, heard as a brush of
+// air that moves with it. A theme picked for the mode not showing changes nothing on screen and makes no sound. Where
+// motion is reduced, or the browser can't reveal, the new colours show at once and the choice ticks, as Settings'
+// other choices do. Choices made while a reveal
+// runs are kept together, and the reveal cut short stops its sound.
 function select(field, value, origin, onSave) {
   const wanted = pendingChoice ?? { ...choice };
   wanted[field] = value;
@@ -75,9 +111,11 @@ function select(field, value, origin, onSave) {
   };
   pendingSelection = apply;
   pendingChoice = wanted;
+  stopRevealSound();
   reveal?.skipTransition();
   const unchanged = shownTheme(wanted) === shownTheme(choice);
-  if (unchanged || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (unchanged || !document.startViewTransition || prefersReducedMotion()) {
+    if (!unchanged) playSound('choose');
     apply();
     return;
   }
@@ -92,12 +130,18 @@ function select(field, value, origin, onSave) {
   root.style.setProperty('--theme-reveal-y', `${y}px`);
   root.style.setProperty('--theme-reveal-radius', `${radius}px`);
   root.classList.add('theme-revealing');
+  const fromBackground = themeAppearance().background;
   const transition = document.startViewTransition(apply);
   reveal = transition;
-  void transition.ready.catch(() => {});
+  // The square starts growing once the new colours are on the page, and the sound starts with it.
+  void transition.ready.then(() => {
+    if (reveal !== transition) return;
+    stopRevealSound = playSound('themeReveal', 0, revealDirection(fromBackground, themeAppearance().background));
+  }, () => {});
   const finish = () => {
     if (reveal !== transition) return;
     reveal = null;
+    stopRevealSound = () => {};
     root.classList.remove('theme-revealing');
     root.style.removeProperty('--theme-reveal-x');
     root.style.removeProperty('--theme-reveal-y');

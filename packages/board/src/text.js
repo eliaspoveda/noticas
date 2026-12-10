@@ -147,7 +147,7 @@ export const copy = {
     ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse',
     'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
     'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
-    vantablack: 'Vantablack',
+    vantablack: 'Vantablack', 'miri-rosa': 'Miri Rosa',
   },
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',

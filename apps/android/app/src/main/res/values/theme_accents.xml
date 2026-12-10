@@ -75,4 +75,7 @@
     <style name="ThemeOverlay.Noticas.Vantablack" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#8D8D8D</item>
     </style>
+    <style name="ThemeOverlay.Noticas.MiriRosa" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#BA1459</item>
+    </style>
 </resources>

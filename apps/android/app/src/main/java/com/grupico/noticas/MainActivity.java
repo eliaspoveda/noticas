@@ -104,7 +104,8 @@ public final class MainActivity extends Activity {
             Map.entry("ristretto", R.style.ThemeOverlay_Noticas_Ristretto),
             Map.entry("solitude", R.style.ThemeOverlay_Noticas_Solitude),
             Map.entry("starship", R.style.ThemeOverlay_Noticas_Starship),
-            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack));
+            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
+            Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
 
     // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
     // them quieter by as much as the volume rose, so they never play at full volume.

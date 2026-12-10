@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
   addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
-  listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
+  listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', createList: 'Create list', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
   kindChangeOneAtATime: 'Move tasks into a notes list, or notes into a task list, one at a time.',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',

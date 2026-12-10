@@ -2871,16 +2871,29 @@ function editListTitle(listId, { added = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
+// The choice sits beside a Create list button, so it is clear how to finish naming the list without knowing that Enter
+// or clicking away does it. `picker` is that row; leaving it and the name finishes too.
 function newListKindPicker(list, events, finish) {
-  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<fieldset class="list-kind-picker new-list-kind">
+  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<div class="new-list-setup"><fieldset class="list-kind-picker new-list-kind">
     <legend class="sr-only">${t.listKind}</legend>
     <div class="theme-picker">
       ${[['tasks', t.listKindTasks], ['notes', t.listKindNotes]].map(([kind, label]) => `<label class="theme-option week-start-option">
         <input class="sr-only" type="radio" name="new-list-kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
       </label>`).join('')}
     </div>
-  </fieldset>`);
-  const picker = list.querySelector('.new-list-kind');
+  </fieldset><button type="button" class="primary-button new-list-create">${t.createList}</button></div>`);
+  const picker = list.querySelector('.new-list-setup');
+  const create = picker.querySelector('.new-list-create');
+  events.addControl(create);
+  create.addEventListener('click', () => finish({ submit: true }), { signal: events.signal });
+  create.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    finish({ escape: true });
+  }, { signal: events.signal });
+  create.addEventListener('blur', event => {
+    if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
+  }, { signal: events.signal });
   // Pressing an option or moving focus to it keeps the name being edited.
   events.addControl(picker);
   for (const radio of picker.querySelectorAll('input')) {

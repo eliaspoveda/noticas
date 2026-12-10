@@ -37,7 +37,7 @@ import { focusQuietly, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -764,6 +764,7 @@ function refreshStatus() {
   refreshRecoveryReminder();
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
   refreshShareInvite();
+  refreshSoundPrompt();
   refreshReleaseNotice();
   refreshWhatsNewNotice();
   refreshNotificationPrompt();
@@ -786,13 +787,37 @@ function hideRecoveryReminder() {
   const focused = app.querySelector('#recovery-reminder')?.contains(document.activeElement);
   showingRecoveryReminder = false;
   refreshRecoveryReminder();
+  refreshSoundPrompt();
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
+const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
+// Sound is off until it is turned on, so a device with no choice yet asks, once. It waits for the recovery code
+// reminder to be checked, so it doesn't show for a moment and then give way to it. Without an account there is none.
+let recoveryReminderChecked = !sync;
+const showingSoundPrompt = () => recoveryReminderChecked && !showingRecoveryReminder && !showingShareInvite() && soundPromptDue();
+function refreshSoundPrompt() {
+  noticesChanged();
+  const prompt = app.querySelector('#sound-prompt');
+  const show = showingSoundPrompt();
+  if (prompt && prompt.hidden === show) prompt.hidden = !show;
+}
+// Either answer is kept, as the Settings switch keeps it, and the notices that waited behind the question come next.
+function answerSoundPrompt(on) {
+  const focused = app.querySelector('#sound-prompt')?.contains(document.activeElement);
+  setSoundsEnabled(on);
+  refreshSoundPrompt();
+  refreshReleaseNotice();
+  refreshWhatsNewNotice();
+  refreshNotificationPrompt();
+  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
+  announce(on ? t.soundPromptOnDone : t.soundPromptOffDone);
+  // Turned on, it plays the Settings switch's click, so the person hears what they chose.
+  if (on) playSound('switchOn');
+}
 // A newer release this window can open. Paused sync says so itself, with the same Reload button.
 let releaseDismissed = false;
-const showingShareInvite = () => shareOffers.length > 0 && !showingRecoveryReminder;
-const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && sync?.status.mode !== 'update';
+const showingReleaseNotice = () => releaseReady() && !releaseDismissed && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && sync?.status.mode !== 'update';
 function refreshReleaseNotice() {
   noticesChanged();
   const notice = app.querySelector('#release-notice');
@@ -810,7 +835,7 @@ function dismissReleaseNotice() {
 onRelease(refreshStatus);
 // After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
 let freshChanges = unseenChanges();
-const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice();
+const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice();
 function refreshWhatsNewNotice() {
   noticesChanged();
   const notice = app.querySelector('#whats-new-notice');
@@ -849,7 +874,7 @@ function refreshNotificationPrompt() {
   noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingReleaseNotice() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -3181,6 +3206,11 @@ function settings(returnAction) {
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
+    // A choice made here answers the board's sound question too.
+    refreshSoundPrompt();
+    refreshReleaseNotice();
+    refreshWhatsNewNotice();
+    refreshNotificationPrompt();
     announce(target.checked ? t.soundsOn : t.soundsOff);
     // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
     if (target.checked) playSound('switchOn');
@@ -5298,6 +5328,8 @@ document.addEventListener('click', event => {
       hideNotificationPrompt();
       askForNotifications();
       break;
+    case 'soundPrompt.on': answerSoundPrompt(true); break;
+    case 'soundPrompt.off': answerSoundPrompt(false); break;
     case 'release.reload': reloadForRelease(); break;
     case 'release.dismiss': dismissReleaseNotice(); break;
     case 'whatsNew.open': showWhatsNew(target); break;
@@ -5787,7 +5819,9 @@ function refreshShareInvite() {
   if (banner.hidden === show) {
     banner.hidden = !show;
     noticesChanged();
+    refreshSoundPrompt();
     refreshReleaseNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   }
 }
@@ -6337,7 +6371,11 @@ if (sync) {
   setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
+    recoveryReminderChecked = true;
     refreshRecoveryReminder();
+    refreshSoundPrompt();
+    refreshReleaseNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   });
 }

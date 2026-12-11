@@ -22,13 +22,13 @@ test('Recently deleted names each deletion, where it was and how much it held, n
   state = act(state, { type: 'list.delete', categoryId: category.id, listId: category.lists[1].id });
   const [task, deletedList] = state.trash;
   assert.deepEqual(trashEntryDetails(state, task), {
-    kind: t.trashTask, name: 'Buy milk', where: 'Personal › To do · 1 subtask', blocked: '',
+    kind: t.trashTask, name: 'Buy milk', where: 'Personal › Tasks · 1 subtask', blocked: '',
   });
   assert.deepEqual(trashEntryDetails(state, deletedList), {
-    kind: t.trashList, name: 'Shopping', where: 'Personal · 0 tasks', blocked: '',
+    kind: t.trashList, name: 'Shopping List', where: 'Personal · 0 tasks', blocked: '',
   });
   const html = trashHTML(state);
-  assert.ok(html.indexOf('Shopping') < html.indexOf('Buy milk'));
+  assert.ok(html.indexOf('Shopping List') < html.indexOf('Buy milk'));
 });
 
 test('a deletion whose list is deleted too waits for that list to come back', () => {
@@ -36,7 +36,7 @@ test('a deletion whose list is deleted too waits for that list to come back', ()
   state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
   state = act(state, { type: 'list.delete', categoryId: category.id, listId: list.id });
   const task = state.trash[0];
-  assert.equal(trashEntryDetails(state, task).blocked, 'Restore “To do” first');
+  assert.equal(trashEntryDetails(state, task).blocked, 'Restore “Tasks” first');
   assert.match(trashHTML(state), /data-id="task-1"[^>]*disabled/);
   state = act(state, { type: 'undo', deletedId: list.id });
   assert.equal(trashEntryDetails(state, state.trash[0]).blocked, '');

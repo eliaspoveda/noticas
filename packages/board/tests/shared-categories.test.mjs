@@ -1075,7 +1075,6 @@ test('an entry the server has no list for is taken out once a device has watched
   his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: 'sams', id: 'important', title: 'Important' });
   await his.round();
   his.sync.stop(); his.shared.stop();
-  sam.client.rpc = rpc;
   assert.equal((await entryIds(server, categoryId, pat)).length, 3, 'the entry is in the content');
   assert.equal(rowIds(server, categoryId).length, 2, 'and the server has no list for it');
   // Pat's device sees it, and leaves it for now: the device adding it may be about to finish.
@@ -1087,6 +1086,7 @@ test('an entry the server has no list for is taken out once a device has watched
   for (let turn = 0; turn < 2; turn++) await hers.round();
   assert.equal((await entryIds(server, categoryId, pat)).length, 2, 'taken out, so it no longer counts toward the 30');
   // Sam's device starts again and finishes: the list is noted again and comes in.
+  sam.client.rpc = rpc;
   const again = await device(t, server, sam, { store: his.store, storage: his.storage });
   for (let turn = 0; turn < 3; turn++) { await again.round(); await hers.round(); }
   assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Sams']);

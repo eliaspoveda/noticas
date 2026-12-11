@@ -3201,6 +3201,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   :root:not([data-platform="android"]).mouse-hover
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
+  /* The list being carried keeps it lit, as the handle still in hand, until it lands. */
+  :root:not([data-platform="android"]) .list.drag-ghost .list-head::before { opacity:1 }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }

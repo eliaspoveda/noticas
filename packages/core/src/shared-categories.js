@@ -31,6 +31,8 @@ const ASK_AGAIN = 60_000;
 const RETRY = 30_000;
 // How often the owner's record of a category is checked against the grants it signed.
 const RECORD_AGAIN = 5 * 60_000;
+// How long a device watches a list without its entry, or an entry without its list, before it tidies it away.
+const STRAY_AFTER = 5 * 60_000;
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const inviteId = address => `invite:${address}`;
 const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
@@ -406,6 +408,48 @@ export function createSharedCategories(env) {
   // nowhere.
   const agree = categoryId => commit(categoryId, content => settled(content, entries.get(categoryId)?.rows ?? new Map())).then(() => true, () => false);
 
+  /** When this device first saw each list of a category without its counterpart, by `<category>:<list>`. */
+  const stray = new Map();
+  // What a list that was being added, or one the server has removed, leaves behind. An entry of the content that
+  // the server has no list for is taken out by anyone's device, and a list on the server that the content doesn't
+  // name is deleted by the owner's device: each only after this device itself has watched it so for five minutes,
+  // whatever time another device wrote on it, so a wrong clock can't take out what is seconds old.
+  function tidy(categoryId) {
+    const entry = entries.get(categoryId);
+    if (!entry?.content || !entry.rows) return;
+    const named = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
+    // The lists this device is adding right now are its own to finish.
+    const mine = new Set([...adding.keys()].map(listId => arriving.get(`${categoryId}:${listId}`)));
+    const unmatched = new Set([...[...named].filter(id => !entry.rows.has(id)), ...[...entry.rows.keys()].filter(id => !named.has(id))].filter(id => !mine.has(id)));
+    for (const name of [...stray.keys()]) if (name.startsWith(`${categoryId}:`) && !unmatched.has(name.slice(categoryId.length + 1))) stray.delete(name);
+    const due = [];
+    for (const id of unmatched) {
+      const name = `${categoryId}:${id}`;
+      if (!stray.has(name)) stray.set(name, now());
+      else if (now() - stray.get(name) >= STRAY_AFTER) due.push(id);
+    }
+    const gone = due.filter(id => named.has(id));
+    if (gone.length) {
+      void commit(categoryId, content => {
+        const rows = entries.get(categoryId)?.rows;
+        const out = each => gone.includes(each.id) && Boolean(rows) && !rows.has(each.id);
+        return content.lists.some(out) || content.deleted.some(out)
+          ? { ...content, lists: content.lists.filter(each => !out(each)), deleted: content.deleted.filter(each => !out(each)) } : content;
+      }).catch(() => {});
+    }
+    if (entry.role !== 'owner' || !env.finishes) return;
+    for (const id of due.filter(each => !named.has(each))) void removeStray(categoryId, id).catch(() => {});
+  }
+  // Deletes a list on the server that the category's content doesn't name, after one more look: nobody holds its key.
+  async function removeStray(categoryId, sharedId) {
+    if (!await refresh(categoryId, { round: {} })) return;
+    const entry = entries.get(categoryId);
+    if (!entry?.content || !entry.rows?.has(sharedId) || [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId)) return;
+    await ask(client.rpc('noticas_delete_category_list', { p_list_id: sharedId }));
+    await purgeList(categoryId, sharedId);
+    stray.delete(`${categoryId}:${sharedId}`);
+  }
+
   // Everything this device does for a category after reading it: a delete or restore that stopped halfway, lists of
   // the person's own waiting to come in, lists still under an older key, and the owner's duties.
   function afterRefresh(categoryId) {
@@ -416,6 +460,7 @@ export function createSharedCategories(env) {
     if (entry.content && entry.rows && keysSettled(entry.content, entry) !== entry.content) {
       void commit(categoryId, content => keysSettled(content, entries.get(categoryId) ?? entry)).catch(() => {});
     }
+    tidy(categoryId);
     // A list is brought in with its pictures, so only by a device that holds them: the command line leaves it to
     // the apps, as it does the sharing of a list.
     if (env.finishes) for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
@@ -653,17 +698,23 @@ export function createSharedCategories(env) {
       const entry = entryOf(categoryId);
       /** @type {any} */
       let seeded = null;
+      // The key, written into the content before the list exists anywhere else. An entry that was taken out
+      // while this device was still putting the list on the server comes back with the key the list was made
+      // with, which this device kept; a list on the server whose key nobody has waits for the owner's device to
+      // delete it, and is added afresh then.
+      const fresh = await exportListKey((await newListKey()).key);
+      const note = current => {
+        if ([...current.lists, ...current.deleted].some(each => each.id === sharedId)) return current;
+        if (current.lists.length >= SHARED_CATEGORY_LIMITS.lists) throw env.error('category-lists-full');
+        const row = entry.rows?.get(sharedId);
+        const kept = entry.kept.get(sharedId);
+        if (row && kept?.epoch !== row.epoch) throw env.error('not-ready');
+        return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: row ? { [kept.epoch]: kept.key } : { [entry.epoch]: fresh } }] };
+      };
       try {
-        // The key, written into the content before the list exists anywhere else.
         const known = entry.content && [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId);
-        if (!known) {
-          const fresh = await exportListKey((await newListKey()).key);
-          await commit(categoryId, current => {
-            if ([...current.lists, ...current.deleted].some(each => each.id === sharedId)) return current;
-            if (current.lists.length >= SHARED_CATEGORY_LIMITS.lists) throw env.error('category-lists-full');
-            return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: { [entry.epoch]: fresh } }] };
-          });
-        } else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
+        if (!known) await commit(categoryId, note);
+        else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
         if (!entry.rows?.has(sharedId)) {
           const key = await listKey(categoryId, sharedId, entry.epoch);
           if (!key) throw env.error('not-ready');
@@ -676,6 +727,8 @@ export function createSharedCategories(env) {
           entry.rows?.set(sharedId, { epoch: entry.epoch, revision, deleted_at: null });
           // The key this device made the list with is the first it keeps for it.
           keyOpened(categoryId, sharedId, entry.epoch, key.key, revision);
+          // The content is looked at once more, in case the entry was taken out meanwhile.
+          await commit(categoryId, note);
         }
       } catch (/** @type {any} */ error) {
         if (error?.code !== 'category-lists-full') throw error;

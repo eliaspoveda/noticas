@@ -1,5 +1,4 @@
-// The two notices about an invite that was accepted before the list could reach the person: the function that
-// sends them. What the apps ask for is in shared-lists-invites.test.mjs, what a browser shows in
+// The notices about a shared list that reach someone while Noticas is closed: the function that sends them. What the apps ask for is in shared-lists-invites.test.mjs, what a browser shows in
 // service-worker.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,11 +75,11 @@ test('a notice that neither a browser nor the email provider takes is given back
   }
 });
 
-test('the notice email can’t carry markup, and only the three notices are known', () => {
+test('the notice email can’t carry markup, and only the four notices are known', () => {
   const { html, text } = noticeMessage('ready', '"<b>pat</b>"@example.com', site);
   assert.ok(!html.includes('<b>pat</b>') && html.includes('&lt;b&gt;pat&lt;/b&gt;'));
   assert.ok(text.includes('"<b>pat</b>"@example.com'));
-  assert.deepEqual(['accepted', 'ready', 'asked', 'owned', 'removed', undefined, 1].map(isNoticeKind), [true, true, true, false, false, false, false]);
+  assert.deepEqual(['accepted', 'ready', 'asked', 'invited', 'owned', 'removed', undefined, 1].map(isNoticeKind), [true, true, true, true, false, false, false, false]);
   assert.ok(!noticePush('ready', notice).includes('pat@example.com'), 'the push says who the other person is, not whose browser it is');
 });
 
@@ -96,4 +95,24 @@ test('the notice of a request to take over a list says who asks, that it is open
   assert.ok(mail.text.includes('Open Noticas to answer. The request is open for 7 days.'));
   assert.ok(!mail.text.includes(listId) && !mail.html.includes(listId));
   assert.deepEqual(JSON.parse(noticePush('asked', notice, 'Sam Lee')), { v: 1, kind: 'share', notice: 'asked', owner: 'pat-id', from: 'sam@example.com', name: 'Sam Lee' });
+});
+
+test('an invite to someone with an account goes as a push only, and is not tried again when no browser can take it', async () => {
+  const invited = { ...request, kind: 'invited', userId: 'pat-id', callerName: 'Sam Lee' };
+  const pushed = [];
+  let store = fakeStore(notice, [browser('phone')]);
+  assert.deepEqual(await sendShareNotice(store, { push: async (_, message) => { pushed.push(JSON.parse(message)); return 201; }, deliver: noMail }, invited, site), { sent: 'push' });
+  assert.deepEqual(pushed, [{ v: 1, kind: 'share', notice: 'invited', owner: 'pat-id', from: 'sam@example.com', name: 'Sam Lee' }]);
+  // No browser, only browsers that unsubscribed, or no web push at all: nobody to tell, now or later, and no email.
+  for (const [subscriptions, push] of [[[], async () => 201], [[browser('gone')], async () => 410], [[browser('phone')], null]]) {
+    store = fakeStore(notice, subscriptions);
+    assert.deepEqual(await sendShareNotice(store, { push, deliver: noMail }, invited, site), { sent: false });
+    assert.deepEqual(store.calls.released, []);
+  }
+  // A browser that failed for a passing reason may take it later, so the notice is given back.
+  for (const push of [async () => 500, async () => { throw new Error('offline'); }]) {
+    store = fakeStore(notice, [browser('phone')]);
+    await assert.rejects(sendShareNotice(store, { push, deliver: noMail }, invited, site));
+    assert.deepEqual(store.calls.released, [invited]);
+  }
 });

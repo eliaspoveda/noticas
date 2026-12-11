@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { importVapidKeys, sendPush } from '../send-reminders/web-push.ts';
 import { type Deliver, inviteAddress, isListId, sendInviteEmail, type Store } from './invite-email.ts';
-import { isNoticeKind, type NoticeStore, type Push, sendShareNotice } from './share-notice.ts';
+import { goesByEmail, isNoticeKind, type NoticeStore, type Push, sendShareNotice } from './share-notice.ts';
 
 // The owner's app calls POST, signed in, after it invites an address that has no account: { listId, email }.
 // The apps also call it, signed in, for the notices of share-notice.ts: { listId, notice: 'accepted' } from
 // the person who said yes, and { listId, notice: 'ready', userId } from the owner whose device made the grant,
-// and { listId, notice: 'asked', userId } from an owner whose device just asked that person to take the list over.
+// and { listId, notice: 'asked', userId } from an owner whose device just asked that person to take the list over,
+// and { listId, notice: 'invited', userId } from an owner whose device just made a grant for someone with an account.
 // A stop link calls POST with ?stop=<token> and no sign-in: from the page that asks first, or from a mail
 // program's own unsubscribe button.
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -116,7 +117,8 @@ Deno.serve(async request => {
     if (!isListId(body.listId) || !isNoticeKind(body.notice) || (userId !== null && !isListId(userId))) {
       return Response.json({ error: 'Invalid notice' }, { status: 400, headers });
     }
-    if (!resendKey || !sender || !site) return Response.json({ error: 'Notices are not set up' }, { status: 503, headers });
+    // `invited` goes only as a push, so it needs no email provider.
+    if (goesByEmail(body.notice) && (!resendKey || !sender || !site)) return Response.json({ error: 'Notices are not set up' }, { status: 503, headers });
     try {
       const keys = await vapid;
       const push: Push | null = keys ? (subscription, message) => sendPush(subscription, message, keys, { ttl: 86400, urgency: 'normal' }) : null;

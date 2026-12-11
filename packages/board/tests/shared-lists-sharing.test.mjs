@@ -87,6 +87,28 @@ test('someone with an account is invited, sees who shared what, accepts, and bot
   assert.equal(server.tables.noticas_list_members.filter(row => row.list_id === id).length, 2);
 });
 
+test('someone with an account who is invited is told by a push to their browsers: once, and once an hour for the same owner', async t => {
+  const { server, sam, hers, category } = await people(t);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const id = await hers.shared.share('groceries');
+  await hers.shared.invite(id, 'sam@example.com');
+  await settle();
+  assert.deepEqual(server.mail.pushes, [{ kind: 'invited', to: 'sam@example.com', from: 'pat@example.com' }]);
+  assert.deepEqual(server.mail.notices, [], 'it never goes by email');
+  // The owner's app asks after every grant, and the server tells him once.
+  assert.deepEqual(server.calls.filter(call => call.invoke).map(call => [call.body.notice, call.body.userId]), [['invited', sam.id]]);
+  await hers.shared.invite(id, 'sam@example.com');
+  await settle();
+  assert.equal(server.mail.pushes.length, 1);
+  // A second list within the hour is asked about too, and is not a second push.
+  hers.act({ type: 'list.add', categoryId: category, name: 'Books', id: 'books' });
+  await hers.round();
+  await hers.shared.share('books', { email: 'sam@example.com' });
+  await settle();
+  assert.equal(server.calls.filter(call => call.body?.notice === 'invited').length, 2);
+  assert.equal(server.mail.pushes.length, 1);
+});
+
 test('an invite can be declined, and then nothing of the list reaches that account', async t => {
   const { server, hers, his } = await people(t);
   const id = await hers.shared.share('groceries');

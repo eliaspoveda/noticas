@@ -1272,3 +1272,98 @@ test('an invite that fails leaves every list where it was and no shared category
   assert.deepEqual([home.sharedCategoryId, home.sharing], [undefined, undefined]);
   assert.deepEqual(hers.titles('Groceries'), ['Milk']);
 });
+
+// ---- An owner's lost pointer to a shared category ----
+
+// The owner's workspace loses its pointer to the category, as a workspace that went wrong would.
+function losePointer(target) {
+  assert.ok(target.shared.edit(workspace => ({ ...workspace, categories: workspace.categories.filter(category => !category.sharedCategoryId) })));
+  target.board = target.shared.board();
+}
+
+test('a shared category whose pointer the owner’s workspace lost comes back to the board with its lists and people, and can be managed again', async t => {
+  let clock = Date.now();
+  const setup = await shared(t, { now: () => clock, extra: ['tom@example.com'] });
+  const { server, pat, sam, hers, his, categoryId, accounts } = setup;
+  // An invite to an address that has no account waits too.
+  assert.equal(await hers.shared.inviteToCategory(categoryId, 'lee@example.com'), 'pending');
+  await hers.round();
+  losePointer(hers);
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal(sharedCategory(hers), undefined);
+  assert.equal(server.tables.noticas_shared_categories.length, 1, 'the category is still on the server, for Sam');
+
+  // A category made a moment ago may be one that another of her devices is still sharing: it is left alone.
+  clock += 61_000;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal(sharedCategory(hers), undefined);
+
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  const back = sharedCategory(hers);
+  assert.ok(back, 'the category is back on her board');
+  assert.deepEqual([back.name, back.sharedCategoryId], ['Home', categoryId]);
+  assert.deepEqual(names(back), ['Groceries', 'Chores']);
+  assert.deepEqual(hers.titles('Groceries'), ['Milk']);
+  const pin = hers.sync.workspace.categories.find(category => category.sharedCategoryId === categoryId).sharedCategory;
+  assert.deepEqual([pin.owner, pin.signingKey, pin.epoch], [pat.id, pat.keys.signingPublicKey, 1]);
+  // The people are the ones whose grants she signed, with the keys those grants were made for.
+  assert.deepEqual(pin.members.map(member => [member.id, member.email, member.publicKey]), [[sam.id, 'sam@example.com', sam.keys.publicKey]]);
+  // The waiting invite is named by nothing she signed, so it is cancelled rather than trusted, and she is told.
+  assert.deepEqual(server.tables.noticas_category_invites.filter(row => row.category_id === categoryId), []);
+  assert.deepEqual(hers.notices.filter(notice => notice.kind === 'category-restored').map(notice => [notice.name, notice.cancelled]), [['Home', ['lee@example.com']]]);
+  const { phrases } = await import('../src/text.js');
+  assert.match(phrases.sharedCategoryRestored('Home', ['lee@example.com']), /Home.*had gone missing.*lee@example\.com/);
+  assert.ok(validateState(hers.sync.workspace));
+  assert.equal(server.tables.noticas_shared_categories.length, 1);
+  assert.equal(server.tables.noticas_shared_lists.length, 2);
+
+  // She owns it as before: a change of hers reaches Sam, she can invite someone, and remove someone.
+  hers.act({ type: 'task.add', categoryId: back.id, listId: hers.list('Chores').id, id: 'bins', title: 'Bins' });
+  for (let turn = 0; turn < 2; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(his.titles('Chores'), ['Bins', 'Dishes']);
+  const toms = await join(t, setup, accounts[2]);
+  assert.deepEqual(names(toms.category('Home')), ['Groceries', 'Chores']);
+  await hers.shared.removeFromCategory(categoryId, sam.id);
+  for (let turn = 0; turn < 3; turn++) { await hers.round(); await his.round(); }
+  assert.equal(server.tables.noticas_shared_categories[0].epoch, 2);
+  assert.equal(sharedCategory(his), undefined);
+});
+
+test('a shared category that is being deleted on the server, or made by another device, is not put back on the board', async t => {
+  let clock = Date.now();
+  const { server, pat, hers, categoryId } = await shared(t, { now: () => clock });
+  // Her workspace holds the category as her own, with the note that the shared one is still to be deleted.
+  const rpc = pat.client.rpc.bind(pat.client);
+  pat.client.rpc = (name, args) => name === 'noticas_delete_shared_category' ? Promise.reject(new TypeError('Failed to fetch')) : rpc(name, args);
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace,
+    categories: workspace.categories.map(({ sharedCategoryId, sharedCategory, ...category }) => sharedCategoryId
+      ? { ...category, lists: [], sharing: { id: sharedCategoryId, hold: true, at: clock } } : category),
+  })));
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  assert.equal(hers.sync.workspace.categories.some(category => category.sharedCategoryId), false);
+  assert.equal(server.tables.noticas_shared_categories.length, 1);
+  pat.client.rpc = rpc;
+  clock += 61_000;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  assert.equal(server.tables.noticas_shared_categories.length, 0, 'it is deleted once the server is reached');
+  assert.equal(hers.sync.workspace.categories.some(category => category.sharedCategoryId === categoryId), false);
+});
+
+test('a device that leaves the owner’s duties to the apps does not put a lost category back', async t => {
+  let clock = Date.now();
+  const server = sharedListsServer();
+  const [pat] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const hers = await device(t, server, pat, { now: () => clock, lists: { rotates: false } });
+  hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  losePointer(hers);
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  assert.equal(sharedCategory(hers), undefined);
+});

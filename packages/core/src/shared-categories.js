@@ -634,14 +634,80 @@ export function createSharedCategories(env) {
     }
   }
 
-  // A category this account is in that its workspace doesn't hold, after the person said yes before the owner's
-  // device gave them the key, comes onto the board by itself.
+  // A category this account is in that its workspace doesn't hold comes onto the board by itself: one of someone
+  // else's, after the person said yes before the owner's device gave them the key, and one of this account's own
+  // whose pointer the workspace lost.
   async function rebuild() {
-    const { data, error } = await client.from('noticas_category_members').select('category_id,role,accepted_at').eq('user_id', owner);
+    const { data, error } = await client.from('noticas_category_members').select('category_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner);
     if (error) return;
     for (const row of data ?? []) {
-      if (!row.accepted_at || row.role === 'owner' || busy.has(row.category_id) || categoryOf(sync.workspace, row.category_id)) continue;
-      await putOnBoard(row.category_id).catch(() => {});
+      if (!row.accepted_at || busy.has(row.category_id) || categoryOf(sync.workspace, row.category_id)) continue;
+      if (row.role === 'owner') await rebuildPointer(row).catch(() => {});
+      else await putOnBoard(row.category_id).catch(() => {});
+    }
+  }
+  // Whether the workspace says what became of a shared category it doesn't point to: one still to be deleted on
+  // the server, or one that was being made for a category of the person's own.
+  const accountedFor = (workspace, categoryId) => unsharingIn(workspace).has(categoryId)
+    || workspace.categories.some(category => !isSharedCategory(category) && beingShared(category)?.id === categoryId);
+  /**
+   * A category this account owns that its workspace no longer points to, while it is still on the server for the
+   * people in it: the pointer was lost. Without it the owner can't see the category, change who is in it or delete
+   * it, and it counts toward the ones they may own. Once the workspace is as the cloud has it and the category has
+   * been there a while, so that one another of the owner's devices is sharing has had time to arrive, the pointer
+   * is made again: from the owner's own grant, which its own signing key signed, and with the people whose
+   * grants it signed (provenPeople). Invites still waiting are named by nothing the owner signed, so they are
+   * cancelled rather than trusted, and the owner, who is told, can invite those people again. The category goes at
+   * the end of the board, and its lists come in as they do for anyone in it. A board that has no room for another
+   * category waits until it has.
+   * @param {{ category_id: string, epoch: number, wrapped_key: string, signature: string, accepted_at: string }} grant
+   */
+  async function rebuildPointer(grant) {
+    const categoryId = grant.category_id;
+    const since = new Date(grant.accepted_at).getTime();
+    const waits = () => !env.rotates || stopped || !sync.inStep || busy.has(categoryId) || categoryOf(sync.workspace, categoryId)
+      || accountedFor(sync.workspace, categoryId) || sync.workspace.categories.length >= MAX_CATEGORIES;
+    if (waits() || !(now() - since >= ABANDONED)) return;
+    busy.add(categoryId);
+    try {
+      const [row, keys] = await Promise.all([fetchRow(categoryId), accountKeys()]);
+      if (!row || row.owner_id !== owner || row.epoch !== grant.epoch) return;
+      const opened = await openCategoryGrant({
+        privateKey: keys.privateKey, categoryId, ownerId: owner, ownerSigningKey: keys.signingPublicKey, recipientId: owner,
+        recipientPublicKey: keys.publicKey, epoch: grant.epoch, role: 'owner', wrappedKey: grant.wrapped_key, signature: grant.signature,
+      });
+      const { content, generation } = await decryptSharedCategory(opened.key, { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
+      const read = readSharedCategory(content);
+      const members = await provenPeople(categoryId, row.epoch, new Set());
+      const rows = await fetchRows(categoryId);
+      busy.delete(categoryId);
+      if (waits()) return;
+      busy.add(categoryId);
+      const icon = isCategoryIcon(read.icon) ? read.icon : undefined;
+      // `joined` says someone has been in it, so one that nobody else is in any more is taken back as the
+      // owner's own, lists and all.
+      const pin = { owner, signingKey: keys.signingPublicKey, epoch: row.epoch, members, joined: true };
+      const entry = entryOf(categoryId);
+      Object.assign(entry, { content: read, revision: row.revision, generation, epoch: row.epoch, key: opened.key, role: 'owner', rows, status: 'ready' });
+      if (!edit(workspace => categoryOf(workspace, categoryId) || accountedFor(workspace, categoryId) || workspace.categories.length >= MAX_CATEGORIES ? workspace : {
+        ...workspace,
+        categories: [...workspace.categories, { id: uid(), name: read.name.slice(0, 100), ...(icon ? { icon } : {}), lists: [], sharedCategoryId: categoryId, sharedCategory: pin }],
+      }) || !categoryOf(sync.workspace, categoryId)) {
+        entries.delete(categoryId);
+        return;
+      }
+      persist(categoryId);
+      const waiting = await ask(client.from('noticas_category_invites').select('email').eq('category_id', categoryId)).catch(() => []);
+      const cancelled = [];
+      for (const invite of waiting ?? []) {
+        if (await ask(client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: invite.email })).then(() => true, () => false)) cancelled.push(invite.email);
+      }
+      busy.delete(categoryId);
+      reconcile(categoryId);
+      say({ kind: 'category-restored', categoryId, name: read.name.slice(0, 100), cancelled });
+    } finally {
+      busy.delete(categoryId);
+      tell();
     }
   }
 

@@ -1048,3 +1048,114 @@ test('once a list has been saved again under the new key, its earlier key is tak
   assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
   assert.deepEqual(his.titles('Groceries'), ['Milk']);
 });
+
+// ---- S40: what a list that was being added leaves behind ----
+
+const FIVE_MINUTES = 5 * 60_000 + 1000;
+// Saves the category's content from an account, changed by `change`.
+async function saveContent(server, categoryId, owner, account, change) {
+  const { content, generation, row, key } = await onServer(server, categoryId, owner, account);
+  const revision = uid();
+  const { error } = await account.client.rpc('noticas_save_shared_category', {
+    p_id: categoryId, p_expected_revision: row.revision, p_new_revision: revision, p_epoch: row.epoch,
+    p_ciphertext: await encryptSharedCategory(key, { categoryId, revision, generation: generation + 1, epoch: row.epoch }, change(content)),
+  });
+  assert.equal(error, null);
+}
+const entryIds = async (server, categoryId, pat) => (await onServer(server, categoryId, pat, pat)).content.lists.map(each => each.id);
+const rowIds = (server, categoryId) => server.tables.noticas_shared_lists.filter(row => row.category_id === categoryId).map(row => row.id);
+
+test('an entry the server has no list for is taken out once a device has watched it for five minutes, and the list still comes in later', async t => {
+  let clock = Date.now();
+  const { server, pat, sam, hers, his, categoryId } = await shared(t, { now: () => clock });
+  // Sam's device notes a new list in the category and stops before the list is on the server.
+  const rpc = sam.client.rpc.bind(sam.client);
+  sam.client.rpc = (name, args) => name === 'noticas_create_category_list' ? Promise.reject(new TypeError('Failed to fetch')) : rpc(name, args);
+  his.act({ type: 'list.add', categoryId: his.category('Home').id, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: 'sams', id: 'important', title: 'Important' });
+  await his.round();
+  his.sync.stop(); his.shared.stop();
+  sam.client.rpc = rpc;
+  assert.equal((await entryIds(server, categoryId, pat)).length, 3, 'the entry is in the content');
+  assert.equal(rowIds(server, categoryId).length, 2, 'and the server has no list for it');
+  // Pat's device sees it, and leaves it for now: the device adding it may be about to finish.
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  clock += 60_000;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal((await entryIds(server, categoryId, pat)).length, 3);
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal((await entryIds(server, categoryId, pat)).length, 2, 'taken out, so it no longer counts toward the 30');
+  // Sam's device starts again and finishes: the list is noted again and comes in.
+  const again = await device(t, server, sam, { store: his.store, storage: his.storage });
+  for (let turn = 0; turn < 3; turn++) { await again.round(); await hers.round(); }
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Sams']);
+  assert.deepEqual(hers.titles('Sams'), ['Important']);
+  assert.deepEqual(await entryIds(server, categoryId, pat), rowIds(server, categoryId));
+});
+
+test('a list whose entry was taken out while it was being put on the server is noted again by the device that adds it', async t => {
+  const { server, pat, sam, hers, his, categoryId } = await shared(t);
+  const rpc = sam.client.rpc.bind(sam.client);
+  let once = true;
+  sam.client.rpc = async (name, args) => {
+    if (name === 'noticas_create_category_list' && once) {
+      once = false;
+      // Another device takes the entry out just before the list reaches the server.
+      await saveContent(server, categoryId, pat, pat, content => ({ ...content, lists: content.lists.filter(each => each.id !== args.p_list_id) }));
+    }
+    return rpc(name, args);
+  };
+  his.act({ type: 'list.add', categoryId: his.category('Home').id, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: 'sams', id: 'important', title: 'Important' });
+  for (let turn = 0; turn < 3; turn++) { await his.round(); await hers.round(); }
+  assert.deepEqual(await entryIds(server, categoryId, pat), rowIds(server, categoryId), 'the content names the list');
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores', 'Sams']);
+  assert.deepEqual(hers.titles('Sams'), ['Important']);
+});
+
+test('a list on the server that the content doesn’t name is deleted by the owner’s device after five minutes, and by nobody else’s', async t => {
+  let clock = Date.now();
+  let his_clock = Date.now();
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all(['pat@example.com', 'sam@example.com'].map(address => server.account(address)));
+  const [hers, his] = await Promise.all([device(t, server, pat, { now: () => clock }), device(t, server, sam, { now: () => his_clock })]);
+  hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  await his.shared.acceptCategory((await his.shared.categoryOffers())[0]);
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  // A list in the category that nothing names.
+  const stray = uid();
+  server.tables.noticas_shared_lists.push({ ...server.tables.noticas_shared_lists.find(row => row.category_id === categoryId), id: stray, revision: uid() });
+  his_clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  his_clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  assert.ok(rowIds(server, categoryId).includes(stray), 'someone who doesn’t own the category leaves it');
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  clock += 60_000;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.ok(rowIds(server, categoryId).includes(stray), 'the owner’s device waits five minutes');
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+  assert.deepEqual(rowIds(server, categoryId), await entryIds(server, categoryId, pat), 'then it is gone');
+  assert.deepEqual(names(hers.category('Home')), ['Groceries']);
+});
+
+test('a deleted list the server no longer keeps is taken out of the category’s deleted lists', async t => {
+  let clock = Date.now();
+  const { server, pat, hers, his, categoryId } = await shared(t, { now: () => clock });
+  const chores = hers.list('Chores');
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: chores.id });
+  for (let turn = 0; turn < 2; turn++) { await hers.round(); await his.round(); }
+  assert.equal((await onServer(server, categoryId, pat, pat)).content.deleted.length, 1);
+  // The daily job removes it after 30 days.
+  server.tables.noticas_shared_lists.splice(server.tables.noticas_shared_lists.findIndex(row => row.id === chores.sharedId), 1);
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal((await onServer(server, categoryId, pat, pat)).content.deleted.length, 0);
+});

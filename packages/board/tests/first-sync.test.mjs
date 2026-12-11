@@ -25,7 +25,7 @@ test('an account’s starter workspace has the same IDs on every device, and oth
   const other = initialState('c0ffee00-1111-4222-8333-444455556667');
   assert.equal(new Set([...ids(first), ...ids(other)]).size, 14);
   // Its starter tasks too, so one device's ticking or deleting one is the same task on the others.
-  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 24);
+  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 26);
   // A workspace kept on one device only has new IDs each time.
   assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 14);
   // The IDs are part of what devices on different versions agree on, so they are pinned here.

@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blankStarter, exampleWorkspace } from './fixtures.mjs';
 import {
-  emptyState, initialState, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, initialState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
-function checkStarterWorkspace(workspace) {
+function checkStarterWorkspace(workspace, owner) {
   const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, l.kind ?? 'tasks'])]);
   assert.deepEqual(shape, [
     ['Personal', 'home', [['To do', 'tasks'], ['Shopping', 'tasks'], ['Notes', 'notes']]],
@@ -15,8 +15,8 @@ function checkStarterWorkspace(workspace) {
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
   // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
-  // ticks them in a run and clears the list. Personal's other lists start empty.
-  const [lessons, ...others] = workspace.categories[0].lists;
+  // ticks them in a run and clears the list. Shopping starts empty, and Notes holds one note with a picture.
+  const [lessons, shopping, notes] = workspace.categories[0].lists;
   const { parents } = groupTasks(lessons.tasks);
   assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
     ['Tick this box once you’ve tried these', false, false],
@@ -24,7 +24,11 @@ function checkStarterWorkspace(workspace) {
     ['Open a task to add details, a reminder or subtasks', true, false],
     ['Delete these when you’re done', true, false],
   ]);
-  for (const list of others) assert.deepEqual(list.tasks, []);
+  assert.deepEqual(shopping.tasks, []);
+  assert.deepEqual(notes.tasks.map(note => [note.title, note.images?.length]), [['Flowers for the balcony', 1]]);
+  // The picture ships with the apps, so its reference is the same on every device of the account.
+  assert.deepEqual(notes.tasks[0].images[0], starterImage(owner));
+  assert.equal(workspace.version, 2);
   // Work shows a category in use: a few tasks, one with steps, and notes beside them, none of them done.
   const [workTasks, workNotes] = workspace.categories[1].lists;
   const work = groupTasks(workTasks.tasks);
@@ -81,7 +85,7 @@ test('signed-in workspaces seed only when both local and cloud copies are absent
         assert.deepEqual(applied, []);
         assert.equal(storage.getItem(key), before);
       } else {
-        checkStarterWorkspace(sync.workspace);
+        checkStarterWorkspace(sync.workspace, owner);
         assert.deepEqual(applied, [sync.workspace]);
         assert.deepEqual(JSON.parse(storage.getItem(key)), { workspace: sync.workspace, revision: null, generation: 0, pending: null, sent: null });
       }
@@ -808,12 +812,13 @@ test('a list sorted by reminder shows the soonest first, then tasks without one 
   assert.equal(sorted.categories[0].lists[0].sortOrder, 'reminder');
   assert.ok(isSortedList(sorted.categories[0].lists[0]));
   assert.ok(!isSortedList(other));
-  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update.
-  assert.equal(state.version, 1);
+  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update. The starter
+  // workspace's picture makes it version 2.
+  assert.equal(state.version, 2);
   assert.equal(sorted.version, 5);
   assert.ok(validateState(sorted));
   assert.equal(parseBackup(serializeBackup(sorted)).categories[0].lists[0].sortOrder, 'reminder');
-  assert.equal(act(sorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 1);
+  assert.equal(act(sorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 2);
 
   // Notes have no reminders: a notes list isn't sorted by them, and a list that becomes one goes back to its own order.
   const notes = state.categories[0].lists[2];

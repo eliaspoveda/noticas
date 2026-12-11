@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
-  base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, followSessionTime, fromBase64url, isSharedList,
+  base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, followSessionTime, fromBase64url, isSharedCategory, isSharedList,
   normalizeAccountEmail, pendingReminders, reminderSchedule, restoredWorkspace, stampVersion, trustSavedSession, validateState,
 } from '../../../packages/core/src/core.js';
 import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
@@ -129,15 +129,18 @@ const MAX_LISTS_PER_CATEGORY = 30;
 // What the database answers when an account may not change a shared list (insufficient privilege).
 const NOT_ALLOWED = '42501';
 const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList));
-const withoutSharedLists = workspace => !pointersOf(workspace).length ? workspace : {
+// A shared category is left out whole, as its lists are, and goes back where it stood.
+const withoutSharedLists = workspace => !pointersOf(workspace).length && !workspace.categories.some(isSharedCategory) ? workspace : {
   ...workspace,
-  categories: workspace.categories.map(category => !category.lists.some(isSharedList) ? category
+  categories: workspace.categories.filter(category => !isSharedCategory(category)).map(category => !category.lists.some(isSharedList) ? category
     : { ...category, lists: category.lists.filter(list => !isSharedList(list)) }),
 };
 function withSharedLists(next, current) {
-  const holders = current.categories.filter(category => category.lists.some(isSharedList));
-  if (!holders.length) return next;
+  const holders = current.categories.filter(category => !isSharedCategory(category) && category.lists.some(isSharedList));
+  const sharedCategories = current.categories.flatMap((category, index) => isSharedCategory(category) ? [{ category, index }] : []);
+  if (!holders.length && !sharedCategories.length) return next;
   const categories = next.categories.map(category => ({ ...category, lists: [...category.lists] }));
+  for (const { category, index } of sharedCategories) categories.splice(Math.min(index, categories.length), 0, category);
   for (const holder of holders) {
     const category = categories.find(each => each.id === holder.id);
     if (!category) {
@@ -357,7 +360,8 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
      * list is its own.
      * @param {any} list
      */
-    about: list => ({ role: shared.role(list.sharedId), mine: list.shared?.owner === account.id }),
+    about: entry => entry.sharedCategoryId ? { role: shared.categoryRole(entry.sharedCategoryId), mine: entry.sharedCategory?.owner === account.id }
+      : { role: shared.role(entry.sharedId), mine: entry.shared?.owner === account.id },
     get hasWorkspace() { return sync.hasWorkspace; },
     /**
      * Saves a changed workspace and uploads it. Returns 'synced', 'offline' when it is saved here and will upload

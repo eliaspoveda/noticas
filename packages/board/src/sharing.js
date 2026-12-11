@@ -241,3 +241,46 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
   const actions = `${forEveryone}${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}${move}${forMe}`;
   return compactDialogHTML(p.deleteTitle('category', category.name), body, actions);
 }
+
+/**
+ * The Share category page: sharing a category of the person's own, inviting someone to one they own and seeing who
+ * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them.
+ */
+export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '' }) {
+  const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
+      ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
+    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
+        <button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.name || person.email))}">${t.shareRemove}</button></li>`).join('')
+    : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
+    </ul>`;
+  const invite = shared && !owner ? '' : `<label class="share-invite"><span>${t.shareEmailLabel}</span>
+      <input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">
+    </label>`;
+  const body = `<p class="dialog-description">${e(shared && !owner ? p.shareCategoryOwnedBy(from || 'Someone') : shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro)}</p>
+    ${peopleList}${invite}
+    <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
+    <p role="alert" class="danger-text share-error" hidden></p>`;
+  const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
+    : `${button('dialog.close', shared ? t.done : t.cancel, null, 'secondary-button')}
+      <button type="submit" class="primary-button" id="share-submit">${shared ? t.shareInvite : t.shareButton}</button>`;
+  return compactDialogHTML(shared ? p.shareCategoryTitleShared(category.name) : p.shareCategoryTitle(category.name), body, actions, { form: !(shared && !owner) });
+}
+
+/** Asks before a shared category leaves the board: Delete for me, or for its owner Delete for everyone. */
+export function categoryLeaveHTML(category, owner) {
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
+    <button type="button" class="danger-button" id="confirm-category-leave">${owner ? t.categoryDeleteEveryoneConfirm : t.categoryLeaveConfirm}</button>`;
+  return compactDialogHTML(owner ? p.categoryDeleteEveryoneTitle(category.name) : p.categoryLeaveTitle(category.name),
+    `<p class="dialog-description">${e(owner ? p.categoryDeleteEveryoneScope(category.name) : p.categoryLeaveScope(category.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+}
+
+/** The lists deleted in a shared category, each with Restore, and for its owner Delete forever. `lists` null while read. */
+export function categoryDeletedHTML(category, lists, owner) {
+  const rows = lists === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
+    : lists.length ? lists.map(list => `<li class="share-person"><span>${e(list.name)}</span>
+        <button type="button" class="text-button" data-restore-list="${e(list.id)}">${t.categoryRestore}</button>
+        ${owner ? `<button type="button" class="text-button danger-text" data-purge-list="${e(list.id)}">${t.categoryPurge}</button>` : ''}</li>`).join('')
+    : `<li class="share-person"><small>${t.categoryDeletedNone}</small></li>`;
+  return compactDialogHTML(p.categoryDeletedTitle(category.name), `<ul class="share-people">${rows}</ul><p role="alert" class="danger-text share-error" hidden></p>`,
+    button('dialog.close', t.done, null, 'primary-button', 'autofocus'));
+}

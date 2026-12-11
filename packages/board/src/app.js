@@ -2,12 +2,12 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
-  createSharedLists, deviceKey, isSharedList, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
+  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryHandOverScope, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryLeaveHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
@@ -1049,12 +1049,50 @@ function updateListArrivalHighlights() {
   }
 }
 
+// A list moving into or out of a shared category is not a move Undo can take back: one of this person's own
+// becomes a copy everyone in the category has, and one leaving is copied to them and deleted there for everyone.
+// Says whether it was such a move.
+function sharedCategoryMove(listIds, source, destination, index = undefined) {
+  if (!shared || source.id === destination.id || (!isSharedCategory(source) && !isSharedCategory(destination))) return false;
+  pendingListBatch = null;
+  const lists = listIds.map(id => source.lists.find(list => list.id === id)).filter(Boolean);
+  if (isSharedCategory(destination)) {
+    if (lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' })), true;
+    let at = index ?? destination.lists.length;
+    for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
+    renderApp();
+    const message = lists.length === 1 ? p.movedIntoSharedCategory(lists[0].name, destination.name) : p.movedIntoSharedCategory('', destination.name, lists.length);
+    toasts.show({ message, wrap: true, timed: true });
+    announce(message);
+    return true;
+  }
+  void (async () => {
+    let at = index;
+    for (const list of lists) {
+      try {
+        await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+        if (at !== undefined) at++;
+      } catch (error) {
+        showActionError(sharingError(error));
+        break;
+      }
+      sharedBehind = true;
+      takeSharedLists();
+      renderApp();
+      const message = p.movedOutOfSharedCategory(list.name, source.name);
+      toasts.show({ message, wrap: true, timed: true });
+      announce(message);
+    }
+  })();
+  return true;
+}
 function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCategoryId = state.selectedId) {
   const sourceOf = () => state.categories.find(cat => cat.id === fromCategoryId);
   const source = sourceOf();
   const destination = state.categories.find(cat => cat.id === toCategoryId);
   const index = source?.lists.findIndex(list => list.id === listId) ?? -1;
   if (!destination || source?.id === destination.id || index < 0) return;
+  if (sharedCategoryMove(batch.length ? pendingListBatch?.primaryId === listId ? pendingListBatch.order : [listId, ...batch] : [listId], source, destination)) return;
   // Selected lists go along in their order on the board, and one Undo brings them all back.
   const ids = batch.length ? pendingListBatch?.primaryId === listId ? pendingListBatch.order : [listId, ...batch] : [listId];
   pendingListBatch = null;
@@ -1115,6 +1153,7 @@ function dropListFromCategory(carried, index) {
   if (!sourceOf() || !target || carried.categoryId === target.id) return null;
   const ids = (pendingListBatch?.primaryId === carried.listId ? pendingListBatch.order : [carried.listId, ...(carried.batch ?? [])])
     .filter(id => sourceOf().lists.some(list => list.id === id));
+  if (sharedCategoryMove(ids, sourceOf(), target, index)) return null;
   pendingListBatch = null;
   if (!ids.length) return null;
   const names = new Map(sourceOf().lists.map(list => [list.id, list.name]));
@@ -2307,21 +2346,28 @@ function showMenu(kind, id, trigger, point) {
     // keeps that behind its pencil, which shows only on hover.
     const manage = kind === 'category' ? button('category.manage', t.manageCategories, null, '',
       'role="menuitem" aria-haspopup="dialog"') : '';
+    // A category is shared from its own menu, and a shared one keeps its deleted lists for anyone in it to restore.
+    const menuCategory = kind === 'category' ? state.categories.find(each => each.id === id) : null;
+    const shareCategory = menuCategory && shared && account.id
+      ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, null, '', `${attrs} aria-haspopup="dialog"`)
+        + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
+      : '';
     // A shared list is not one person's to turn into another kind, and only its owner deletes its completed tasks
     // for good. Someone it was shared with deletes it for themself alone, which takes them off the list. Its
     // owner is asked which: for themself, which passes the list to someone else on it, or for everyone, which
     // the Share page offers too.
-    const sharedList = isSharedList(list);
+    // A list in a shared category is deleted for everyone in it, and is shared with the category, not on its own.
+    const sharedList = isSharedList(list) && !inSharedCategory(list);
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
-      + manage
-      + (list && shared && !list.unavailable
+      + manage + shareCategory
+      + (list && shared && !list.unavailable && !inSharedCategory(list)
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
-      + (list && !sharedList ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
+      + (list && !isSharedList(list) ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
         `${attrs} data-kind="${isNotesList(list) ? 'tasks' : 'notes'}"`) : '')
       + sortOptions
       + (deletes ? divider + deletes : '');
@@ -3247,6 +3293,26 @@ function removeEntity(kind, id, returnTo) {
     } else if (kind === 'category') focusCategory();
     else settingsTrigger()?.focus({ preventScroll: true });
   };
+  // A shared category leaves through Delete for me, or for its owner Delete for everyone.
+  if (kind === 'category' && shared && isSharedCategory(cat)) return confirmLeaveCategory(cat.id, returnTo);
+  // A list in a shared category goes for everyone in it, and waits in the category's Recently deleted lists.
+  if (list && inSharedCategory(list)) {
+    const deleteForAll = () => {
+      if (dialog.open) closeDialog(true);
+      const message = p.categoryListDeleted(list.name, cat.name);
+      if (!dispatch({ type: 'list.delete', categoryId: cat.id, listId: list.id }, { message })) return;
+      pulse();
+      playSound('listDelete');
+      settingsTrigger()?.focus({ preventScroll: true });
+    };
+    if (list.tasks.length === 0) return deleteForAll();
+    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+      <button type="button" class="danger-button" id="confirm-delete">${t.shareDeleteConfirm}</button>`;
+    openDialog(compactDialogHTML(p.deleteTitle('list', list.name), `<p class="dialog-description">${e(p.categoryListDeleted(list.name, cat.name))}</p>`, actions), returnTo);
+    dialog.querySelector('[data-action="dialog.close"]').focus();
+    dialog.querySelector('#confirm-delete').onclick = deleteForAll;
+    return;
+  }
   // A shared list can't go to the trash with its category: what happens to each is asked first.
   // Without them, the model's refusal says why.
   if (kind === 'category' && shared && cat.lists.some(isSharedList)) return confirmDeleteSharedCategory(cat.id, returnTo, doRemove);
@@ -5345,6 +5411,8 @@ document.addEventListener('click', event => {
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.share': showShare(id); break;
+    case 'category.share': closeMenu(); showShareCategory(id); break;
+    case 'category.deleted-lists': closeMenu(); showCategoryDeleted(id); break;
     case 'list.leave': confirmLeaveList(id); break;
     case 'shared.review':
       toasts.dismiss(toasts.forTarget(target));
@@ -5821,6 +5889,16 @@ function sharedListNotice(notice) {
     // The copy can go back on the board from the page this opens.
     action = { name: 'shared.show-copies', label: t.recoveryShow };
   }
+  // What happened to a shared category.
+  const categoryMessage = notice.kind === 'category-gone' ? p.categoryGone(notice.name, notice.reason)
+    : notice.kind === 'category-added' ? p.categoryAdded(notice.name)
+    : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
+    : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
+  if (categoryMessage) {
+    toasts.show({ message: categoryMessage, wrap: true, kept: true, inCategoryManager: categoryManager.open });
+    announce(categoryMessage);
+    return;
+  }
   // Why a list that was shared with this person went: the server's note of it, when there is one.
   const went = { list_deleted: p.sharedDeletedByOwner, removed: p.sharedRemovedFrom, owner_deleted: p.sharedOwnerGone }[notice.reason];
   const message = notice.kind === 'gone' ? (went ? went(notice.name) : notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
@@ -5958,6 +6036,11 @@ async function checkShareInvites(force = false) {
   // was waiting like that and can be read now goes into the open category.
   const chosen = shareInviteCategories();
   try { shareOffers = (await shared.invites(state.selectedId, sharedId => chosen[sharedId]?.categoryId)).filter(offer => !offer.waiting); } catch { return; }
+  // Invites to shared categories wait in the same banner, after the lists'.
+  try {
+    const categories = (await shared.categoryOffers()).filter(offer => !offer.waiting);
+    shareOffers = [...shareOffers, ...categories.map(offer => ({ sharedId: `category:${offer.categoryId}`, category: offer, from: offer.from, name: '' }))];
+  } catch { /* Asked again with the next look. */ }
   // A choice is kept until its list is on the board, or for two months for a list that never comes.
   const onBoard = new Set(state.categories.flatMap(cat => cat.lists.map(list => list.sharedId)).filter(Boolean));
   const kept = Object.fromEntries(Object.entries(chosen).filter(([sharedId, { at }]) => !onBoard.has(sharedId) && Date.now() - at < 60 * 86400000));
@@ -5983,7 +6066,7 @@ function saveShareInviteCategories(/** @type {Record<string, { categoryId: strin
 function acceptShareInvite(/** @type {HTMLElement} */ trigger) {
   const [offer] = shareOffers;
   if (!offer || shareOfferBusy) return;
-  if (offer.handover || state.categories.length < 2) return void answerShareInvite(true);
+  if (offer.handover || offer.category || state.categories.length < 2) return void answerShareInvite(true);
   showMenu('share-accept', null, trigger);
 }
 function refreshShareInvite() {
@@ -6012,14 +6095,14 @@ function refreshShareInvite() {
     banner.dataset.mode = `offer:${offer.sharedId}`;
     // Saying yes or no to someone is where it matters who they are: their name comes with their address.
     const from = p.person(offer.fromName, offer.from);
-    const text = offer.handover ? p.invitedTakeOver(from, offer.name)
+    const text = offer.category ? p.invitedCategory(from) : offer.handover ? p.invitedTakeOver(from, offer.name)
       : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
     banner.querySelector('#share-invite-text').textContent = shareOffers.length > 1 ? `${text} ${p.invitesWaiting(shareOffers.length - 1)}` : text;
     acceptButton.hidden = false;
     declineButton.hidden = false;
     showButton.hidden = true;
     acceptButton.textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
-    if (!offer.handover && state.categories.length > 1) acceptButton.setAttribute('aria-haspopup', 'menu');
+    if (!offer.handover && !offer.category && state.categories.length > 1) acceptButton.setAttribute('aria-haspopup', 'menu');
     else acceptButton.removeAttribute('aria-haspopup');
     declineButton.textContent = offer.handover ? t.inviteNoThanks : t.inviteDecline;
   }
@@ -6084,6 +6167,25 @@ async function answerShareInvite(accept, categoryId = state.selectedId ?? state.
   const [offer] = shareOffers;
   if (!offer || shareOfferBusy) return;
   shareOfferBusy = true;
+  if (offer.category) {
+    try {
+      const answer = accept ? await shared.acceptCategory(offer.category) : await shared.declineCategory(offer.category);
+      shareOffers = shareOffers.filter(each => each !== offer);
+      const added = accept && answer === 'added' ? state.categories.find(cat => cat.sharedCategoryId === offer.category.categoryId) : null;
+      const message = !accept ? t.inviteDeclined : added ? p.categoryAccepted(added.name) : t.categoryInviteAcceptedEarly;
+      shareAnswer = { message, sharedId: null, accepted: accept };
+      holdShareAnswer();
+      announce(message);
+    } catch (error) {
+      showActionError(sharingError(error));
+      if (error?.code === 'closed') shareOffers = shareOffers.filter(each => each !== offer);
+    } finally {
+      shareOfferBusy = false;
+      refreshShareInvite();
+      void checkShareInvites(true);
+    }
+    return;
+  }
   try {
     const answer = accept ? await shared.accept(offer, categoryId) : await shared.decline(offer);
     if (accept && offer.unnamed && categoryId) saveShareInviteCategories({ ...shareInviteCategories(), [offer.sharedId]: { categoryId, at: Date.now() } });
@@ -6157,6 +6259,143 @@ function startSharing() {
   if (!shared) return;
   void accountKeys().catch(() => { /* Tried again when sharing needs them. */ });
   void checkShareInvites(true);
+}
+// The Share category page: sharing a category of the person's own with its lists, inviting someone to one they
+// own and taking people out of it, and for a category shared with them, who shared it.
+function showShareCategory(categoryId) {
+  const find = () => state.categories.find(each => each.id === categoryId);
+  if (!find() || !shared) return;
+  const returnTo = menu?.trigger;
+  let people = null;
+  let notice = '';
+  let from = '';
+  const sharedId = () => find()?.sharedCategoryId ?? null;
+  const owner = () => !sharedId() || find()?.sharedCategory?.owner === account.id;
+  function draw(error = '', email = '') {
+    const category = find();
+    if (!category) return void closeDialog(true);
+    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice }), returnTo);
+    const alert = dialog.querySelector('[role="alert"]');
+    if (alert && error) { alert.hidden = false; alert.textContent = error; }
+    const input = dialog.querySelector('#share-email');
+    if (input) { input.value = email; input.focus({ preventScroll: true }); }
+    const form = dialog.querySelector('form');
+    if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value); };
+    for (const control of dialog.querySelectorAll('[data-remove-person]')) {
+      control.onclick = () => void removePerson(people.find(person => person.id === control.dataset.removePerson));
+    }
+  }
+  async function loadPeople() {
+    if (!sharedId()) return;
+    try {
+      const found = await shared.categoryPeople(sharedId());
+      if (owner()) people = found;
+      else from = p.person(found[0]?.name, found[0]?.email);
+    } catch { people = []; }
+    if (dialog.open && dialog.querySelector('.share-invite, #share-email, .share-people, .dialog-description')) draw();
+  }
+  async function invite(address) {
+    const submit = dialog.querySelector('#share-submit');
+    if (!address.trim() || submit?.disabled) return;
+    if (submit) submit.disabled = true;
+    try {
+      const answer = sharedId() ? await shared.inviteToCategory(sharedId(), address) : (await shared.shareCategory(categoryId, { email: address }), undefined);
+      notice = answer === 'pending' ? p.shareAlready(address.trim(), 'pending') : `${t.shareInvite}: ${address.trim()}`;
+      people = null;
+      draw();
+      void loadPeople();
+    } catch (error) {
+      draw(sharingError(error), address);
+    }
+  }
+  async function removePerson(person) {
+    if (!person) return;
+    try {
+      await shared.removeFromCategory(sharedId(), person.id);
+      people = null;
+      if (!sharedId()) notice = t.shareRemovedLast;
+      draw();
+      void loadPeople();
+    } catch (error) {
+      draw(sharingError(error));
+    }
+  }
+  draw();
+  void loadPeople();
+}
+// Delete for me, or for the category's owner Delete for everyone, which leaves the category in their Recently
+// deleted as a category of their own.
+function confirmLeaveCategory(categoryId, returnTo) {
+  const category = state.categories.find(each => each.id === categoryId);
+  if (!category || !shared) return;
+  const owner = category.sharedCategory?.owner === account.id;
+  openDialog(categoryLeaveHTML(category, owner), returnTo);
+  const confirm = dialog.querySelector('#confirm-category-leave');
+  confirm.onclick = async () => {
+    if (confirm.disabled) return;
+    confirm.disabled = true;
+    try {
+      if (owner) {
+        const id = await shared.deleteCategoryForEveryone(category.sharedCategoryId);
+        sharedBehind = true;
+        takeSharedLists();
+        closeDialog(true);
+        renderApp();
+        // The category is the owner's own now, and goes to their Recently deleted like any other.
+        if (state.categories.some(each => each.id === id)) {
+          const message = p.deleted(category.name);
+          dispatch({ type: 'category.delete', categoryId: id }, { message, banner: { message, undoAction: 'undo', deletedId: id } });
+        }
+      } else {
+        await shared.leaveCategory(category.sharedCategoryId);
+        sharedBehind = true;
+        takeSharedLists();
+        closeDialog(true);
+        renderApp();
+        confirmChange(t.categoryLeft);
+      }
+    } catch (error) {
+      confirm.disabled = false;
+      const alert = dialog.querySelector('[role="alert"]');
+      alert.hidden = false;
+      alert.textContent = sharingError(error);
+    }
+  };
+}
+// The lists deleted in a shared category in the last 30 days: anyone in it restores one, and its owner deletes
+// one forever.
+function showCategoryDeleted(categoryId) {
+  const find = () => state.categories.find(each => each.id === categoryId);
+  const category = find();
+  if (!category?.sharedCategoryId || !shared) return;
+  const returnTo = menu?.trigger;
+  const owner = category.sharedCategory.owner === account.id;
+  let lists = null;
+  const draw = (error = '') => {
+    openDialog(categoryDeletedHTML(find() ?? category, lists, owner), returnTo);
+    const alert = dialog.querySelector('[role="alert"]');
+    if (error) { alert.hidden = false; alert.textContent = error; }
+    for (const control of dialog.querySelectorAll('[data-restore-list], [data-purge-list]')) {
+      control.onclick = async () => {
+        const id = control.dataset.restoreList ?? control.dataset.purgeList;
+        const name = lists.find(each => each.id === id)?.name ?? '';
+        control.disabled = true;
+        try {
+          if (control.dataset.restoreList) await shared.restoreCategoryList(category.sharedCategoryId, id);
+          else await shared.purgeCategoryList(category.sharedCategoryId, id);
+          lists = lists.filter(each => each.id !== id);
+          draw();
+          announce(control.dataset.restoreList ? p.categoryRestored(name) : p.categoryPurged(name));
+        } catch (failure) {
+          draw(sharingError(failure));
+        }
+      };
+    }
+  };
+  draw();
+  void shared.deletedCategoryLists(category.sharedCategoryId).then(found => { lists = found; }, () => { lists = []; }).then(() => {
+    if (dialog.open && dialog.querySelector('.share-people')) draw();
+  });
 }
 // The Share list page: sharing a list of the person's own, inviting someone to one they own, and for a list
 // shared with them, who shared it.

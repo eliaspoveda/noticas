@@ -8,7 +8,10 @@
 //
 // What is pinned for a list, its owner, the owner's signing key and the epoch floor, is this module's to keep:
 // a board is never trusted to carry it, so a board drawn before the floor was raised can't lower it again.
-import { emptyState, fillSharedList, fitWorkspaceLimits, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState } from './model.js';
+import {
+  emptyState, fillSharedList, fitWorkspaceLimits, inSharedCategory, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState,
+} from './model.js';
+import { createSharedCategories, isCategoryRecord } from './shared-categories.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import {
   decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant, openListHandover, verifyListGrant,
@@ -136,13 +139,14 @@ const idsOfEntry = entry => entry.kind === 'category' ? [entry.entity.id, ...ent
  * what one of the person's devices is doing on the server, and a copy must never do it again.
  */
 export function ownWorkspace(workspace) {
-  const noted = workspace.categories.some(category => category.lists.some(list => isSharedList(list) || list.sharing))
+  const noted = workspace.categories.some(category => isSharedCategory(category) || category.lists.some(list => isSharedList(list) || list.sharing))
     || workspace.trash.some(entry => entry.shared || holdsNote(entry));
   if (!noted) return workspace;
   const own = category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list)).map(withoutNote) });
   return stampVersion({
     ...workspace,
-    categories: workspace.categories.map(own),
+    // A shared category is everyone's in it, not part of a backup of the person's own.
+    categories: workspace.categories.filter(category => !isSharedCategory(category)).map(own),
     trash: workspace.trash.filter(entry => !entry.shared).map(entry => entry.kind === 'list' ? { ...entry, entity: withoutNote(entry.entity) }
       : entry.kind === 'category' ? { ...entry, entity: own(entry.entity) } : entry),
   });
@@ -158,10 +162,13 @@ export function ownWorkspace(workspace) {
  */
 export function restoredWorkspace(backup, current) {
   const restored = ownWorkspace(backup);
-  const staying = current.categories.map(category => ({ category, lists: category.lists.flatMap((list, index) => isSharedList(list) || list.sharing ? [{ list, index }] : []) }))
+  // A shared category stays whole, where it is: restoring a backup leaves it as it is.
+  const sharedCategories = current.categories.flatMap((category, index) => isSharedCategory(category) ? [{ category, index }] : []);
+  const staying = current.categories.filter(category => !isSharedCategory(category))
+    .map(category => ({ category, lists: category.lists.flatMap((list, index) => isSharedList(list) || list.sharing ? [{ list, index }] : []) }))
     .filter(({ lists }) => lists.length);
   const kept = current.trash.filter(entry => entry.shared || holdsNote(entry));
-  if (!staying.length && !kept.length) return restored;
+  if (!staying.length && !kept.length && !sharedCategories.length) return restored;
   const taken = new Set([...staying.flatMap(({ lists }) => lists.flatMap(({ list }) => isSharedList(list) ? [list.id] : idsOfList(list))),
     ...kept.filter(entry => !entry.shared).flatMap(idsOfEntry)]);
   // A list of the backup's that shares an ID with one that stays gets new ones, and so do the deletions from it.
@@ -180,10 +187,15 @@ export function restoredWorkspace(backup, current) {
     };
   };
   const categories = restored.categories.map(category => ({ ...category, lists: category.lists.map(fresh) }));
-  if (!categories.length) categories.push({ id: staying[0]?.category.id ?? uid(), name: staying[0]?.category.name ?? 'Lists', lists: [] });
+  if (!categories.length && staying.length) categories.push({ id: staying[0]?.category.id ?? uid(), name: staying[0]?.category.name ?? 'Lists', lists: [] });
   for (const { category, lists } of staying) {
     const into = categories.find(each => each.id === category.id) ?? categories[0];
     for (const { list, index } of lists) into.lists.splice(Math.min(index, into.lists.length), 0, list);
+  }
+  for (const { category, index } of sharedCategories) {
+    const at = categories.findIndex(each => each.id === category.id);
+    if (at >= 0) categories.splice(at, 1);
+    categories.splice(Math.min(index, categories.length), 0, category);
   }
   const trash = [...restored.trash.filter(entry => !idsOfEntry(entry).some(id => taken.has(id)))
     .map(entry => entry.kind === 'task' && moved.has(entry.listId) ? { ...entry, listId: moved.get(entry.listId) } : entry), ...kept]
@@ -532,6 +544,16 @@ export function createSharedLists({
   let lastBoard = null;
   let telling = false;
   let stopped = false;
+  // The shared categories on the board (shared-categories.js). Their check runs before the lists': a list in one
+  // takes its key from the category.
+  const categories = createSharedCategories({
+    sync, client, owner, store, accountKeys, now, images, rotates,
+    edit: change => edit(change), tell: () => tell(), say: message => say(message),
+    listEntry: sharedId => lists.get(sharedId), openList: sharedId => open(sharedId),
+    carry: (sharedId, started, items) => carry(sharedId, started, items),
+    contentOf: list => contentOf(list), ownReminders, error: (code, cause) => new SharedListError(code, cause),
+  });
+  sync.attach(categories.container);
 
   function tell() {
     if (telling || stopped) return;
@@ -689,8 +711,12 @@ export function createSharedLists({
     // Whether the list is this account's own is noted while its pointer still says so: it decides what is kept
     // of the list when it goes.
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
+    // A list in a shared category takes its key from the category, and the category does for it what a list's own
+    // people, key and handovers would need.
+    const categoryId = holderOf(sync.workspace, sharedId)?.shared?.category ?? null;
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
+      category: categoryId ? { epoch: () => categories.epoch(categoryId), key: epoch => categories.listKey(categoryId, sharedId, epoch) } : null,
       pins: () => pins(sharedId),
       repin: (pin, members) => repin(sharedId, pin, members),
       heads: async context => {
@@ -700,6 +726,7 @@ export function createSharedLists({
         entry.due = Boolean(rows.get(sharedId)?.rotation_due);
         entry.epoch = rows.get(sharedId)?.epoch;
         const round = context?.round;
+        if (categoryId) return rows;
         queueMicrotask(() => {
           considerRecord(sharedId); considerRotation(sharedId); considerInvites(sharedId); considerHandover(sharedId, round);
           // A list found gone that is still on the board, as while the workspace can't be taken in, is tried again.
@@ -713,7 +740,7 @@ export function createSharedLists({
       canUpload: () => canUploadList(sharedId),
       changed: () => {
         if (lists.get(sharedId) !== entry) return;
-        if (entry.container.status.mode === 'gone') void gone(sharedId);
+        if (entry.container.status.mode === 'gone' && !categoryId) void gone(sharedId);
         // Only what changes the board is passed on: an upload that finished changes nothing the app shows.
         const reason = unavailable(entry);
         if (reason !== entry.reason) tell();
@@ -804,6 +831,7 @@ export function createSharedLists({
       if (stopped) return;
       const stored = await store.get(id).catch(() => null);
       if (!stored) continue;
+      if (isCategoryRecord(id)) continue;
       if (id.startsWith(COPY)) {
         if (typeof stored.record?.copy?.backup === 'string') copies.set(id, { id, ...stored.record.copy });
         continue;
@@ -1098,7 +1126,8 @@ export function createSharedLists({
   async function gone(sharedId) {
     const entry = lists.get(sharedId);
     const pointer = pointerOf(sync.workspace, sharedId);
-    if (!leaves || !entry || !pointer || held.has(sharedId) || awaited.has(sharedId) || leaving.has(sharedId)) return;
+    // A list in a shared category leaves the board as the category's content says.
+    if (!leaves || !entry || !pointer || inSharedCategory(pointer) || held.has(sharedId) || awaited.has(sharedId) || leaving.has(sharedId)) return;
     leaving.add(sharedId);
     entry.tried = now();
     try {
@@ -1331,9 +1360,15 @@ export function createSharedLists({
     // The pointers are this module's: what is pinned comes from the workspace as it stands, and a pointer the
     // workspace no longer holds is not put back by a board drawn before it went.
     const current = sync.workspace;
-    const workspace = stampVersion({
+    // What is pinned for a shared category is this module's too.
+    const pinned = category => {
+      if (!isSharedCategory(category)) return category;
+      const was = current.categories.find(each => each.sharedCategoryId === category.sharedCategoryId);
+      return was ? { ...category, sharedCategory: was.sharedCategory } : category;
+    };
+    const drawn = stampVersion({
       ...split,
-      categories: split.categories.map(category => !category.lists.some(isSharedList) ? category : {
+      categories: split.categories.map(pinned).map(category => !category.lists.some(isSharedList) ? category : {
         ...category,
         lists: category.lists.flatMap(list => {
           if (!isSharedList(list)) return [list];
@@ -1349,6 +1384,9 @@ export function createSharedLists({
         }),
       }),
     });
+    // What the board changed in a shared category goes to the category's content and the server as well.
+    const fixed = categories.saved(current, drawn);
+    const workspace = fixed === drawn ? drawn : stampVersion(fixed);
     const moves = movesIn(current, workspace, contents);
     if (moves.length) sync.writeNote('moves', [...readMoves(), ...moves]);
     let behind = false;
@@ -2734,6 +2772,17 @@ export function createSharedLists({
     /** The recovery copies of shared lists that are kept in the record store, shaped like the sync engine's. */
     recoveries: () => [...copies.values()],
     removeRecovery: removeCopy,
-    stop() { stopped = true; },
+    /** Shared categories (shared-categories.js), by the category's shared ID except `shareCategory`. */
+    shareCategory: categories.share, inviteToCategory: categories.invite, categoryPeople: categories.people,
+    removeFromCategory: categories.remove, rotateCategory: categories.rotate, categoryOffers: categories.offers,
+    acceptCategory: categories.accept, declineCategory: categories.decline, leaveCategory: categories.leave,
+    deleteCategoryForEveryone: categories.deleteForEveryone, takeBackCategory: categories.takeBack,
+    moveOutOfCategory: categories.moveOut, restoreCategoryList: categories.restoreList, purgeCategoryList: categories.purgeList, deletedCategoryLists: categories.deletedLists,
+    categoryRole: categories.role, categoryStatus: categories.status,
+    stop() {
+      stopped = true;
+      categories.stop();
+      sync.detach?.(categories.container.id);
+    },
   };
 }

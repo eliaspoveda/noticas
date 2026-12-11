@@ -432,7 +432,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         </div>
         <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
           ${icon('sound')}
-          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt}</span>
+          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt} <span class="banner-line">${t.soundPromptLater}</span></span>
           ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
           ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
         </div>
@@ -507,12 +507,12 @@ export function recentSearchesHTML(queries) {
 }
 
 export function compactDialogHTML(title, body, actions, {
-  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false,
+  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, closeAction = 'dialog.close',
 } = {}) {
   const tag = form ? 'form' : 'div';
   const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
   const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
-  const close = headerClose ? iconButton('dialog.close', t.close, 'close', 'data-dialog-control="close"', null) : '';
+  const close = headerClose ? iconButton(closeAction, t.close, 'close', 'data-dialog-control="close"', null) : '';
   return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
     ${back || close ? `<div class="compact-dialog-heading">${back}${heading}${close}</div>` : heading}
     <div class="compact-dialog-body">${body}</div>

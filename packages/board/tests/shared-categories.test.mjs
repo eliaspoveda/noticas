@@ -1367,3 +1367,40 @@ test('a device that leaves the owner’s duties to the apps does not put a lost 
   for (let turn = 0; turn < 4; turn++) await hers.round();
   assert.equal(sharedCategory(hers), undefined);
 });
+
+test('a lost shared category that a full board has no room for is said once, by name, and comes back when there is room', async t => {
+  let clock = Date.now();
+  const { server, hers, categoryId } = await shared(t, { now: () => clock });
+  losePointer(hers);
+  for (let index = hers.board.categories.length; index < 25; index++) hers.act({ type: 'category.add', name: `Category ${index}`, id: `category-${index}` });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.equal(hers.board.categories.length, 25);
+  const blocked = () => hers.notices.filter(notice => notice.kind === 'category-restore-blocked');
+
+  // Not while the category may still be one another of her devices is sharing.
+  clock += 61_000;
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.deepEqual(blocked(), []);
+
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+  assert.equal(sharedCategory(hers), undefined, 'the board has no room for it');
+  assert.deepEqual(blocked().map(notice => [notice.categoryId, notice.name]), [[categoryId, 'Home']]);
+  // Said once, however often the device looks again.
+  for (let look = 0; look < 3; look++) {
+    clock += 61_000;
+    for (let turn = 0; turn < 2; turn++) await hers.round();
+  }
+  assert.equal(blocked().length, 1);
+  assert.equal(server.tables.noticas_shared_categories.length, 1, 'nothing on the server changed');
+  const { phrases } = await import('../src/text.js');
+  assert.match(phrases.sharedCategoryRestoreBlocked('Home'), /“Home”.*gone missing.*25 categories.*Delete/);
+
+  // With room, it comes back as it does otherwise.
+  hers.act({ type: 'category.delete', categoryId: 'category-24' });
+  clock += 61_000;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores']);
+  assert.equal(hers.notices.filter(notice => notice.kind === 'category-restored').length, 1);
+  assert.equal(blocked().length, 1);
+});

@@ -646,6 +646,8 @@ export function createSharedCategories(env) {
       else await putOnBoard(row.category_id).catch(() => {});
     }
   }
+  /** The lost categories this device has said it has no room on the board for. */
+  const toldNoRoom = new Set();
   // Whether the workspace says what became of a shared category it doesn't point to: one still to be deleted on
   // the server, or one that was being made for a category of the person's own.
   const accountedFor = (workspace, categoryId) => unsharingIn(workspace).has(categoryId)
@@ -659,15 +661,16 @@ export function createSharedCategories(env) {
    * grants it signed (provenPeople). Invites still waiting are named by nothing the owner signed, so they are
    * cancelled rather than trusted, and the owner, who is told, can invite those people again. The category goes at
    * the end of the board, and its lists come in as they do for anyone in it. A board that has no room for another
-   * category waits until it has.
+   * category waits until it has, and the owner is told once, by the category's name, that making room brings it back.
    * @param {{ category_id: string, epoch: number, wrapped_key: string, signature: string, accepted_at: string }} grant
    */
   async function rebuildPointer(grant) {
     const categoryId = grant.category_id;
     const since = new Date(grant.accepted_at).getTime();
+    const full = () => sync.workspace.categories.length >= MAX_CATEGORIES;
     const waits = () => !env.rotates || stopped || !sync.inStep || busy.has(categoryId) || categoryOf(sync.workspace, categoryId)
-      || accountedFor(sync.workspace, categoryId) || sync.workspace.categories.length >= MAX_CATEGORIES;
-    if (waits() || !(now() - since >= ABANDONED)) return;
+      || accountedFor(sync.workspace, categoryId);
+    if (waits() || !(now() - since >= ABANDONED) || (full() && toldNoRoom.has(categoryId))) return;
     busy.add(categoryId);
     try {
       const [row, keys] = await Promise.all([fetchRow(categoryId), accountKeys()]);
@@ -678,10 +681,16 @@ export function createSharedCategories(env) {
       });
       const { content, generation } = await decryptSharedCategory(opened.key, { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
       const read = readSharedCategory(content);
+      if (full()) {
+        // Without this the owner would have a category they can't see and no way to know why.
+        if (!toldNoRoom.has(categoryId)) say({ kind: 'category-restore-blocked', categoryId, name: read.name.slice(0, 100) });
+        toldNoRoom.add(categoryId);
+        return;
+      }
       const members = await provenPeople(categoryId, row.epoch, new Set());
       const rows = await fetchRows(categoryId);
       busy.delete(categoryId);
-      if (waits()) return;
+      if (waits() || full()) return;
       busy.add(categoryId);
       const icon = isCategoryIcon(read.icon) ? read.icon : undefined;
       // `joined` says someone has been in it, so one that nobody else is in any more is taken back as the
@@ -703,6 +712,7 @@ export function createSharedCategories(env) {
         if (await ask(client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: invite.email })).then(() => true, () => false)) cancelled.push(invite.email);
       }
       busy.delete(categoryId);
+      toldNoRoom.delete(categoryId);
       reconcile(categoryId);
       say({ kind: 'category-restored', categoryId, name: read.name.slice(0, 100), cancelled });
     } finally {

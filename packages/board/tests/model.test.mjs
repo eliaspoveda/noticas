@@ -10,24 +10,36 @@ const memory = () => { const data = new Map(); return { getItem: k => data.get(k
 function checkStarterWorkspace(workspace, owner) {
   const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, l.kind ?? 'tasks'])]);
   assert.deepEqual(shape, [
-    ['Personal', 'home', [['To do', 'tasks'], ['Shopping', 'tasks'], ['Notes', 'notes']]],
+    ['Personal', 'home', [['Tasks', 'tasks'], ['Shopping List', 'tasks'], ['Notes', 'notes']]],
     ['Work', 'briefcase', [['Tasks', 'tasks'], ['Notes', 'notes']]],
+    ['Trip', 'plane', [['Packing', 'tasks'], ['To book', 'tasks'], ['Notes', 'notes']]],
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
   // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
-  // ticks them in a run and clears the list. Shopping starts empty, and Notes holds one note with a picture.
+  // ticks them in a run and clears the list. Shopping List shows a list in use, and Notes holds two notes, one with a
+  // picture.
   const [lessons, shopping, notes] = workspace.categories[0].lists;
   const { parents } = groupTasks(lessons.tasks);
   assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
-    ['Tick this box once you’ve tried these', false, false],
-    ['Drag a task to reorder it, or onto another list or category', true, false],
-    ['Open a task to add details, a reminder or subtasks', true, false],
+    ['Tick this task to mark it as completed', false, false],
+    ['Drag and drop any list or task to reorder it', true, false],
+    ['Add reminders or images to any task or note', true, false],
     ['Delete these when you’re done', true, false],
   ]);
-  assert.deepEqual(shopping.tasks, []);
-  assert.deepEqual(notes.tasks.map(note => [note.title, note.images?.length]), [['Flowers for the balcony', 1]]);
+  const groceries = groupTasks(shopping.tasks);
+  assert.deepEqual(shopping.tasks.map(task => [task.title, groceries.parents.has(task.id), task.done]), [
+    ['Cake', false, false],
+    ...['Flour', 'Sugar', 'Milk', 'Eggs', 'Chocolate'].map(title => [title, true, false]),
+    ['Bread', false, false],
+    ['Beer', false, false],
+    ['Pizzas', false, false],
+  ]);
+  assert.deepEqual(notes.tasks.map(note => [note.title, note.details, note.images?.length]), [
+    ['Sherlock Holmes address', '221B Baker Street, London', undefined],
+    ['Grandma’s favourite flowers', 'Michaelmas daisy', 1],
+  ]);
   // The picture ships with the apps, so its reference is the same on every device of the account.
-  assert.deepEqual(notes.tasks[0].images[0], starterImage(owner));
+  assert.deepEqual(notes.tasks[1].images[0], starterImage(owner));
   assert.equal(workspace.version, 2);
   // Work shows a category in use: a few tasks, one with steps, and notes beside them, none of them done.
   const [workTasks, workNotes] = workspace.categories[1].lists;
@@ -43,6 +55,18 @@ function checkStarterWorkspace(workspace, owner) {
   assert.deepEqual(workNotes.tasks.map(note => note.title), ['Kickoff with the design team', 'Visitor Wi-Fi']);
   // Notes without times, so every device of the account starts the same ones.
   for (const note of workNotes.tasks) assert.equal(note.created ?? note.edited, undefined);
+  // Trip's lists are the kind that are used up, and its notes hold details to look up on the way. Nothing has a
+  // reminder, which would need a date.
+  const [packing, booking, tripNotes] = workspace.categories[2].lists;
+  const packed = groupTasks(packing.tasks);
+  assert.deepEqual(packing.tasks.map(task => [task.title, packed.parents.has(task.id), task.done]), [
+    ['Toiletries', false, false],
+    ...['Toothbrush', 'Sunscreen', 'Shampoo'].map(title => [title, true, false]),
+    ...['Passport', 'Phone charger', 'Travel adapter'].map(title => [title, false, false]),
+  ]);
+  assert.deepEqual(booking.tasks.map(task => task.title), ['Flights', 'Hotel', 'Airport transfer']);
+  assert.deepEqual(tripNotes.tasks.map(note => note.title), ['Flight details', 'Hotel Miramar']);
+  for (const item of workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks))) assert.equal(item.reminder, undefined);
   assert.ok(validateState(workspace));
 }
 

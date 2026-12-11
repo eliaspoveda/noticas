@@ -20,14 +20,14 @@ test('an account’s starter workspace has the same IDs on every device, and oth
   const [first, second] = [initialState(owner), initialState(owner)];
   assert.deepEqual(first, second);
   assert.ok(validateState(first));
-  assert.equal(new Set(ids(first)).size, 7);
+  assert.equal(new Set(ids(first)).size, 11);
   for (const id of ids(first)) assert.match(id, uuid);
   const other = initialState('c0ffee00-1111-4222-8333-444455556667');
-  assert.equal(new Set([...ids(first), ...ids(other)]).size, 14);
+  assert.equal(new Set([...ids(first), ...ids(other)]).size, 22);
   // Its starter tasks too, so one device's ticking or deleting one is the same task on the others.
-  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 26);
+  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 70);
   // A workspace kept on one device only has new IDs each time.
-  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 14);
+  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 22);
   // The IDs are part of what devices on different versions agree on, so they are pinned here.
   assert.deepEqual(ids(first).slice(0, 2), ['9caf1600-6db2-4cc2-a265-9b09edb860b6', '7f487ea1-9732-4f8f-9d61-f08fb84f7881']);
 });
@@ -109,7 +109,7 @@ test('two devices that each start before the cloud has a workspace end with one,
   await synced(first);
   assert.equal(first.conflict, null);
   assert.deepEqual(titles(first.workspace), ['From the first device', 'From the second device']);
-  assert.deepEqual(first.workspace.categories.map(category => category.name), ['Personal', 'Work']);
+  assert.deepEqual(first.workspace.categories.map(category => category.name), ['Personal', 'Work', 'Trip']);
   // The starter tasks are there once each, less the one the first device deleted.
   assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).filter(task => task.id !== lesson.id).map(task => task.id));
   assert.deepEqual(first.recoveries(), []);

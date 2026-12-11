@@ -53,7 +53,7 @@ export async function device(t, server, account, { storage = memoryStorage(), st
       if (!shared.save(self.board)) throw new Error(sync.error || 'not saved');
     },
     list: name => self.board.categories.flatMap(category => category.lists).find(list => list.name === name),
-    titles: name => withoutLessons(self.list(name).tasks).map(item => item.title),
+    titles: name => withoutLessons(self.list(name).tasks, account.id).map(item => item.title),
     category: name => self.board.categories.find(category => category.name === name),
   });
   await sync.start();

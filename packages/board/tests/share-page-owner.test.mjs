@@ -52,3 +52,9 @@ test('inviting someone already on the list says where they stand', async () => {
   assert.equal(p.shareAlready('sam@example.com', 'invited'), 'sam@example.com is already invited. The list reaches them once they accept.');
   assert.match(p.shareAlready('kim@example.com', 'pending'), /^kim@example.com is already invited. They are not on Noticas yet/);
 });
+
+test('an invite says how many more are waiting after it', async () => {
+  const { phrases: p } = await import('../src/text.js');
+  assert.equal(p.invitesWaiting(1), '1 more invite after this one.');
+  assert.equal(p.invitesWaiting(3), '3 more invites after this one.');
+});

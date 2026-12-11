@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "install:phone": "node scripts/install-phone.mjs",
     "test": "node --test ../../packages/board/tests/*.test.mjs tests/*.test.mjs"
   },
   "dependencies": {

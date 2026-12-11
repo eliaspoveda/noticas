@@ -2728,6 +2728,35 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
 /* On phones the list grows with the dialog, which can take the whole screen, and scrolls only once that's full. */
 #category-manager[data-category-positioned] .managed-categories { flex:0 1 auto; min-height:0; max-height:none }
+/* As a dialog the manager shows its title alone and closes with Done; filling a phone's screen it has a close button at
+   its head, as Settings does. */
+#category-manager:not([data-full-screen]) .compact-dialog-heading { display:block; padding:0 }
+#category-manager:not([data-full-screen]) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
+#category-manager:not([data-full-screen]) [data-dialog-control="close"],
+#category-manager[data-full-screen] .dialog-actions>[data-action="category.manage-close"] { display:none }
+/* On phones it's a screen of its own, like Settings: the whole viewport, sliding in from the edge and back out. */
+#category-manager[data-category-positioned][data-full-screen] {
+  --compact-dialog-height:var(--category-dialog-height);
+  inset:var(--category-dialog-top) 0 auto; width:100%; height:var(--category-dialog-height); max-width:none; max-height:none;
+  margin:0; border:0; border-radius:0; box-shadow:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+:root[data-platform="android"] #category-manager[data-full-screen] { padding:0 0 var(--safe-area-bottom) }
+#category-manager[data-full-screen]::backdrop { background:transparent }
+#category-manager[data-full-screen]>.compact-dialog { height:100%; max-height:100% }
+#category-manager[data-full-screen] .compact-dialog-heading { padding-inline-start:var(--space-5) }
+#category-manager[data-full-screen] .compact-dialog-body { flex:auto; padding-inline:var(--space-5) }
+#category-manager[data-full-screen] .dialog-actions { padding-inline:var(--space-5) }
+/* Covering the add button and the category bar, it shows its notices just above its own foot instead. */
+:root body #category-manager[data-full-screen] .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
+#category-manager[data-full-screen][open] { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
+#category-manager[data-full-screen][open].category-manager-closing {
+  animation:none; translate:100% 0; transition:translate var(--duration-medium) var(--ease-exit)
+}
+@media (prefers-reduced-motion:reduce) {
+  #category-manager[data-full-screen][open] { animation:fade-in var(--duration-fast) var(--ease) }
+  #category-manager[data-full-screen][open].category-manager-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
+}
 #editor[open]:has([data-category-name-editor]) {
   --category-dialog-bottom:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height));
   animation:fade-in var(--duration-medium) ease-out

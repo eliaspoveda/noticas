@@ -269,12 +269,17 @@ for (const element of [dialog, categoryManager]) {
 }
 const toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,
+  managerFocus: () => managerCloseButton(),
 });
 // A notice shown in a dialog comes back to the bottom of the screen when the dialog closes.
 document.addEventListener('close', event => {
   if (event.target instanceof HTMLDialogElement && event.target !== categoryManager) toasts.render();
 }, true);
-const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories);
+const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories, () => narrow.matches);
+const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
+// Done at the manager's foot, or the close button at its head where it fills the screen.
+const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"]')]
+  .find(button => button.checkVisibility());
 const taskScreen = document.querySelector('#task-screen');
 const noteScreen = document.querySelector('#note-screen');
 // The open note editor, if any.
@@ -1244,7 +1249,7 @@ function undoListMove(banner) {
 
   function showRestoredList() {
     const board = app.querySelector('#board');
-    const focus = categoryManager.open ? categoryManager.querySelector('[data-action="category.manage-close"]') : board;
+    const focus = categoryManager.open ? managerCloseButton() : board;
     focus.focus({ preventScroll: true });
     const restored = board.querySelector(`[data-list="${list.id}"]`);
     if (!restored) return;
@@ -2437,26 +2442,48 @@ function renderCategoryManager(focusId, action) {
   if (action) {
     const row = list?.querySelector(`[data-managed-category="${focusId}"]`);
     const control = row?.querySelector(`[data-action="${action}"]`)
-      || categoryManager.querySelector('[data-action="category.manage-close"]');
+      || managerCloseButton();
     control.focus();
   }
 }
 function manageCategories() {
   closeMenu();
+  categoryDialogPosition.prepare();
   categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
     ${storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
     <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
   button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"')
-    + button('category.manage-close', t.done, null, 'primary-button'), { wide: true, titleId: 'category-manager-title' });
+    + button('category.manage-close', t.done, null, 'primary-button'),
+  { wide: true, titleId: 'category-manager-title', headerClose: true, closeAction: 'category.manage-close' });
   renderCategoryManager();
   refreshStatus();
-  categoryDialogPosition.prepare();
   categoryManager.showModal();
+  if (fullScreenManager()) playSound('bladeOpen');
   toasts.render();
   categoryManager.querySelector('#category-manager-title').focus();
   trackOverlayHistory();
+}
+// Where the manager fills the screen it slides away, as Settings does, unless `animate` is false, as when Back in the
+// browser has already gone.
+function closeCategoryManager({ animate = true } = {}) {
+  if (!categoryManager.open || categoryManager.classList.contains('category-manager-closing')) return;
+  categoryManagerDrag?.cancel();
+  const fullScreen = fullScreenManager();
+  if (fullScreen) playSound('bladeClose');
+  if (!fullScreen || !animate) return categoryManager.close();
+  categoryManager.classList.add('category-manager-closing');
+  categoryManager.firstElementChild.inert = true;
+  const finish = () => {
+    if (categoryManager.classList.contains('category-manager-closing')) categoryManager.close();
+  };
+  // The slide is a transition: wait for it to start before collecting it.
+  requestAnimationFrame(() => {
+    const motion = categoryManager.getAnimations();
+    if (motion.length) Promise.all(motion.map(animation => animation.finished)).then(finish, finish);
+    else finish();
+  });
 }
 function openListReorder(trigger) {
   const lists = current()?.lists;
@@ -2503,7 +2530,8 @@ function openDialog(content, returnTo, direction, { accountPanel = false } = {})
   taskSearch.close(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
-  if (categoryManager.open && categoryManager.contains(dialogReturn)) categoryManager.close();
+  // A dialog asked from the manager opens over it where it fills the screen, and elsewhere in its place.
+  if (categoryManager.open && categoryManager.contains(dialogReturn) && !fullScreenManager()) categoryManager.close();
   dialog.classList.remove('dialog-closing');
   const navigating = Boolean(accountPanel && direction && dialog.open);
   // Start from the visible bounds if the user reverses direction mid-transition.
@@ -2567,10 +2595,11 @@ function closeDialog(force = false) {
   dialog.classList.remove('dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
   delete dialog.dataset.categoryTrigger;
   dialogDirty = () => false;
-  if (categoryManager.contains(returnTo)) {
+  if (categoryManager.contains(returnTo) && !categoryManager.open) {
+    categoryDialogPosition.prepare();
     categoryManager.showModal();
-    toasts.render();
   }
+  if (categoryManager.contains(returnTo)) toasts.render();
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
   else document.querySelector('#main')?.focus({ preventScroll: true });
 }
@@ -4574,7 +4603,7 @@ function restoreScreenFromHistory() {
     if (activeNote) activeNote.close();
     else if (dialog.open) {
       if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) closeDialog();
-    } else if (categoryManager.open) categoryManager.close();
+    } else if (categoryManager.open) closeCategoryManager({ animate: false });
   }
   restoreTaskScreen();
   if (hasBoardOverlay()) trackOverlayHistory();
@@ -5247,7 +5276,7 @@ function undo(banner) {
   playSound('undo');
   if (categoryManager.open) {
     if (deleted.kind === 'category') renderCategoryManager(deleted.entity.id, 'category.rename');
-    else categoryManager.querySelector('[data-action="category.manage-close"]').focus();
+    else managerCloseButton()?.focus();
     return;
   }
   const restored = deleted.kind === 'task' && document.querySelector(`[data-task="${deleted.entity.id}"]`);
@@ -5403,7 +5432,7 @@ document.addEventListener('click', event => {
       categoryNameDialog(null, target);
       break;
     case 'category.manage': manageCategories(); break;
-    case 'category.manage-close': categoryManager.close(); break;
+    case 'category.manage-close': closeCategoryManager(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true, step: true }); break;
@@ -5697,7 +5726,11 @@ dialog.addEventListener('pointermove', event => {
 dialog.addEventListener('pointerleave', () => markSidebarPointer(null));
 dialog.addEventListener('close', () => markSidebarPointer(null));
 dismissOnBackdrop(dialog, dismissDialogFromBackdrop, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
-dismissOnBackdrop(categoryManager, () => categoryManager.close());
+dismissOnBackdrop(categoryManager, () => closeCategoryManager());
+categoryManager.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeCategoryManager();
+});
 dismissOnBackdrop(noteScreen, () => activeNote?.close(), () => true);
 searchScreen.addEventListener('cancel', event => {
   event.preventDefault();
@@ -5709,6 +5742,7 @@ dialog.addEventListener('cancel', event => {
 });
 categoryManager.addEventListener('close', () => {
   if (categoryManager.open) return;
+  categoryManager.classList.remove('category-manager-closing');
   toasts.render();
   if (categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();
@@ -6926,7 +6960,7 @@ if (android) window.noticasBack = () => {
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (dialog.open) {
     if (!goBackInDialog()) dismissDialog();
-  } else if (categoryManager.open) categoryManager.close();
+  } else if (categoryManager.open) closeCategoryManager();
   else if (menu) closeMenu();
   else if (activeNote) activeNote.close();
   else if (activeTaskScreen) activeTaskScreen.back();

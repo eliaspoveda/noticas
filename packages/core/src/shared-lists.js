@@ -11,7 +11,7 @@
 import {
   emptyState, fillSharedList, fitWorkspaceLimits, inSharedCategory, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState,
 } from './model.js';
-import { createSharedCategories, isCategoryRecord } from './shared-categories.js';
+import { createSharedCategories, isCategoryRecord, unsharingIn } from './shared-categories.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import {
   decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant, openListHandover, verifyListGrant,
@@ -126,8 +126,9 @@ export function listFromCopy(raw) {
 // A list without a note that it is being shared or that its shared list is still to be deleted.
 const withoutNote = list => list.sharing && !isSharedList(list) ? (({ sharing, ...rest }) => rest)(list) : list;
 // Whether a deletion in the trash holds a list deleted for everyone whose shared list may still be on the server.
+// A category deleted for everyone carries its own note until its shared category is deleted (shared-categories.js).
 const holdsNote = entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
-  .some(list => list.sharing && !isSharedList(list));
+  .some(list => list.sharing && !isSharedList(list)) || (entry.kind === 'category' && Boolean(entry.entity.sharing));
 // Every ID a list or a deletion uses.
 const idsOfList = list => [list.id, ...list.tasks.map(item => item.id)];
 const idsOfEntry = entry => entry.kind === 'category' ? [entry.entity.id, ...entry.entity.lists.flatMap(idsOfList)]
@@ -139,10 +140,10 @@ const idsOfEntry = entry => entry.kind === 'category' ? [entry.entity.id, ...ent
  * what one of the person's devices is doing on the server, and a copy must never do it again.
  */
 export function ownWorkspace(workspace) {
-  const noted = workspace.categories.some(category => isSharedCategory(category) || category.lists.some(list => isSharedList(list) || list.sharing))
+  const noted = workspace.categories.some(category => isSharedCategory(category) || category.sharing || category.lists.some(list => isSharedList(list) || list.sharing))
     || workspace.trash.some(entry => entry.shared || holdsNote(entry));
   if (!noted) return workspace;
-  const own = category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list)).map(withoutNote) });
+  const own = ({ sharing: _, ...category }) => ({ ...category, lists: category.lists.filter(list => !isSharedList(list)).map(withoutNote) });
   return stampVersion({
     ...workspace,
     // A shared category is everyone's in it, not part of a backup of the person's own.
@@ -162,9 +163,11 @@ export function ownWorkspace(workspace) {
  */
 export function restoredWorkspace(backup, current) {
   const restored = ownWorkspace(backup);
-  // A shared category stays whole, where it is: restoring a backup leaves it as it is.
-  const sharedCategories = current.categories.flatMap((category, index) => isSharedCategory(category) ? [{ category, index }] : []);
-  const staying = current.categories.filter(category => !isSharedCategory(category))
+  // A shared category stays whole, where it is: restoring a backup leaves it as it is. So does a category that was
+  // one a moment ago and whose shared category is still to be deleted, which no backup holds as it is now.
+  const whole = category => isSharedCategory(category) || unsharingIn({ categories: [category] }).size > 0;
+  const sharedCategories = current.categories.flatMap((category, index) => whole(category) ? [{ category, index }] : []);
+  const staying = current.categories.filter(category => !whole(category))
     .map(category => ({ category, lists: category.lists.flatMap((list, index) => isSharedList(list) || list.sharing ? [{ list, index }] : []) }))
     .filter(({ lists }) => lists.length);
   const kept = current.trash.filter(entry => entry.shared || holdsNote(entry));
@@ -547,7 +550,7 @@ export function createSharedLists({
   // The shared categories on the board (shared-categories.js). Their check runs before the lists': a list in one
   // takes its key from the category.
   const categories = createSharedCategories({
-    sync, client, owner, store, accountKeys, now, images, rotates,
+    sync, client, owner, store, accountKeys, now, images, rotates, finishes: finishesSharing, listOfOwn,
     edit: change => edit(change), tell: () => tell(), say: message => say(message),
     listEntry: sharedId => lists.get(sharedId), openList: sharedId => open(sharedId),
     carry: (sharedId, started, items) => carry(sharedId, started, items),
@@ -2790,7 +2793,8 @@ export function createSharedLists({
     shareCategory: categories.share, inviteToCategory: categories.invite, categoryPeople: categories.people,
     removeFromCategory: categories.remove, rotateCategory: categories.rotate, categoryOffers: categories.offers,
     acceptCategory: categories.accept, declineCategory: categories.decline, leaveCategory: categories.leave,
-    deleteCategoryForEveryone: categories.deleteForEveryone, takeBackCategory: categories.takeBack,
+    deleteCategoryForEveryone: categories.deleteForEveryone, categoryDeletePlan: categories.deletePlan, takeBackCategory: categories.takeBack,
+    categoryRoom: categories.room,
     moveOutOfCategory: categories.moveOut, restoreCategoryList: categories.restoreList, purgeCategoryList: categories.purgeList, deletedCategoryLists: categories.deletedLists,
     categoryRole: categories.role, categoryStatus: categories.status,
     stop() {

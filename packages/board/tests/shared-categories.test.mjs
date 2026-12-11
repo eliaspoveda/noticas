@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  markdownFiles, mergeSharedCategory, newSharedCategory, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
+  markdownFiles, mergeSharedCategory, newSharedCategory, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, task } from './shared-lists-devices.mjs';
@@ -9,23 +9,24 @@ import { device, task } from './shared-lists-devices.mjs';
 const rejectsWith = (promise, code) => assert.rejects(promise, error => error instanceof SharedListError && error.code === code);
 const names = category => category.lists.map(list => list.name);
 
-// Pat, with a category of her own holding two lists, and Sam.
-async function people(t) {
+// Pat, with a category of her own holding two lists, and Sam. `extra` are more accounts, and `now` is Pat's clock.
+async function people(t, { extra = [], now = Date.now } = {}) {
   const server = sharedListsServer();
-  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
-  const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam)]);
+  const accounts = await Promise.all(['pat@example.com', 'sam@example.com', ...extra].map(address => server.account(address)));
+  const [pat, sam] = accounts;
+  const [hers, his] = await Promise.all([device(t, server, pat, { now }), device(t, server, sam)]);
   hers.act({ type: 'category.add', name: 'Home', id: 'home' });
   hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
   hers.act({ type: 'task.add', categoryId: 'home', listId: 'groceries', id: 'milk', title: 'Milk' });
   hers.act({ type: 'list.add', categoryId: 'home', name: 'Chores', id: 'chores' });
   hers.act({ type: 'task.add', categoryId: 'home', listId: 'chores', id: 'dishes', title: 'Dishes' });
   await hers.round();
-  return { server, pat, sam, hers, his };
+  return { server, pat, sam, hers, his, accounts };
 }
 
 // Pat shares Home with Sam, and Sam accepts it.
-async function shared(t) {
-  const setup = await people(t);
+async function shared(t, options) {
+  const setup = await people(t, options);
   const { hers, his } = setup;
   const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
   await hers.round();
@@ -35,6 +36,23 @@ async function shared(t) {
   await his.round();
   return { ...setup, categoryId };
 }
+
+// Adds a list to Pat's shared Home with `count` tasks, each with `details`, and waits until it is in the category.
+async function addBigList(hers, name, id, count, details = '') {
+  hers.act({ type: 'list.add', categoryId: 'home', name, id });
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace,
+    categories: workspace.categories.map(category => category.id !== 'home' ? category : {
+      ...category, lists: category.lists.map(list => list.id !== id ? list
+        : { ...list, tasks: Array.from({ length: count }, (_, index) => ({ id: `${id}-${index}`, title: `Task ${index}`, details, done: false })) }),
+    }),
+  })));
+  await hers.round();
+  await hers.round();
+  assert.ok(hers.list(name).sharedId, `${name} is in the category`);
+}
+const sharedCategory = each => each.board.categories.find(category => category.sharedCategoryId);
+const deletedLists = each => each.sync.workspace.trash.filter(entry => entry.kind === 'list').map(entry => entry.entity.name);
 
 test('a shared category\'s content keeps the later of a delete and a restore, every key, and the saved order', () => {
   const base = newSharedCategory({ name: 'Home' }, 1);
@@ -170,15 +188,18 @@ test('Delete for me takes someone out, and the owner gets the category back once
   assert.equal(server.tables.noticas_shared_lists.length, 0);
 });
 
-test('Delete for everyone gives the owner the lists back as her own and tells the others', async t => {
+test('Delete for everyone puts the category into the owner\'s Recently deleted as her own and tells the others', async t => {
   const { server, hers, his, categoryId } = await shared(t);
   await rejectsWith(his.shared.deleteCategoryForEveryone(categoryId), 'not-owner');
   await rejectsWith(hers.shared.leaveCategory(categoryId), 'not-owner');
   const id = await hers.shared.deleteCategoryForEveryone(categoryId);
   assert.equal(id, 'home');
+  assert.equal(hers.category('Home'), undefined);
+  assert.equal(server.tables.noticas_shared_lists.length, 0);
+  hers.act({ type: 'undo', deletedId: 'home' });
   assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores']);
   assert.deepEqual(hers.titles('Chores'), ['Dishes']);
-  assert.equal(server.tables.noticas_shared_lists.length, 0);
+  assert.ok(hers.category('Home').lists.every(list => !list.sharedId));
   await his.round();
   assert.equal(his.category('Home'), undefined);
   assert.ok(his.notices.some(notice => notice.kind === 'category-gone' && notice.reason === 'category_deleted'));
@@ -231,4 +252,163 @@ test('a list of one\'s own moves into a shared category as a copy, and one movin
   await his.round();
   assert.deepEqual(names(his.category('Home')), ['Groceries', 'Books']);
   assert.deepEqual((await his.shared.deletedCategoryLists(categoryId)).map(list => list.name), ['Chores']);
+});
+
+// ---- Review of 11 December 2026, S27 to S42 ----
+
+// S27
+test('a category too large to come back stays shared with nobody, and comes back once there is room', async t => {
+  let clock = Date.now();
+  const { server, hers, his, categoryId } = await shared(t, { now: () => clock });
+  // Five more lists of 450 open tasks: more than the 2,000 a workspace holds.
+  for (let n = 0; n < 5; n++) await addBigList(hers, `Big ${n}`, `big${n}`, 450);
+  await his.shared.leaveCategory(categoryId);
+  for (let i = 0; i < 4; i++) await hers.round();
+  // Nothing was deleted: the category is still shared, with every list, on the server and on the board.
+  assert.equal(server.tables.noticas_shared_categories.length, 1);
+  assert.equal(server.tables.noticas_shared_lists.length, 7);
+  assert.equal(sharedCategory(hers)?.lists.length, 7);
+  assert.equal(hers.titles('Big 4').length, 450);
+  const room = hers.shared.categoryRoom(categoryId);
+  assert.equal(room?.reason, 'tasks');
+  assert.ok(room.over >= 252, 'it says by how much');
+  assert.equal(hers.notices.filter(notice => notice.kind === 'category-no-room').length, 1);
+  // She deletes a list from it. It then fits, and comes back with the deleted list in Recently deleted.
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: hers.list('Big 4').id });
+  await hers.round();
+  clock += 61_000;
+  for (let i = 0; i < 4; i++) await hers.round();
+  const home = hers.category('Home');
+  assert.equal(home.sharedCategoryId, undefined);
+  assert.deepEqual(names(home), ['Groceries', 'Chores', 'Big 0', 'Big 1', 'Big 2', 'Big 3']);
+  assert.ok(home.lists.every(list => !list.sharedId));
+  assert.equal(hers.titles('Big 3').length, 450);
+  assert.deepEqual(deletedLists(hers), ['Big 4']);
+  assert.equal(hers.sync.workspace.trash.find(entry => entry.entity.name === 'Big 4').entity.tasks.length, 450);
+  assert.equal(server.tables.noticas_shared_categories.length, 0);
+  assert.equal(server.tables.noticas_shared_lists.length, 0);
+  // The note that the shared category was still to be deleted is gone with it.
+  assert.equal(home.sharing, undefined);
+  assert.equal(hers.shared.categoryRoom(categoryId), null);
+  assert.ok(validateState(hers.sync.workspace));
+  // The deleted list comes back into the category from Recently deleted, once there is room for it.
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: hers.list('Big 3').id });
+  hers.act({ type: 'undo', deletedId: hers.sync.workspace.trash.find(entry => entry.entity.name === 'Big 4').entity.id });
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Big 0', 'Big 1', 'Big 2', 'Big 4']);
+});
+
+// S27
+test('Delete for everyone keeps what Recently deleted has room for, says which lists it has not, and is never refused', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  // Four lists of about 300 KiB: together more than a workspace's 1 MiB.
+  for (let n = 0; n < 4; n++) await addBigList(hers, `Big ${n}`, `big${n}`, 30, 'x'.repeat(10_000));
+  const plan = await hers.shared.categoryDeletePlan(categoryId);
+  assert.deepEqual(plan.kept.map(list => list.name), ['Groceries', 'Chores', 'Big 0', 'Big 1', 'Big 2']);
+  assert.deepEqual(plan.lost.map(list => list.name), ['Big 3']);
+  // Without the person's word that those lists may go, nothing is deleted.
+  await rejectsWith(hers.shared.deleteCategoryForEveryone(categoryId), 'will-lose');
+  assert.equal(server.tables.noticas_shared_lists.length, 6);
+  assert.equal(sharedCategory(hers)?.lists.length, 6);
+  const id = await hers.shared.deleteCategoryForEveryone(categoryId, { losing: plan.lost.map(list => list.id) });
+  assert.equal(id, 'home');
+  assert.equal(hers.category('Home'), undefined);
+  const entry = hers.sync.workspace.trash.find(each => each.kind === 'category' && each.entity.id === 'home');
+  assert.deepEqual(names(entry.entity), ['Groceries', 'Chores', 'Big 0', 'Big 1', 'Big 2']);
+  assert.equal(entry.entity.lists[2].tasks.length, 30);
+  assert.equal(entry.entity.sharedCategoryId, undefined);
+  assert.equal(entry.entity.sharing, undefined, 'the shared category is deleted, so its note is gone');
+  assert.equal(server.tables.noticas_shared_categories.length, 0);
+  assert.equal(server.tables.noticas_shared_lists.length, 0);
+  assert.ok(validateState(hers.sync.workspace));
+  // It comes back from Recently deleted as a category of her own.
+  hers.act({ type: 'undo', deletedId: 'home' });
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Big 0', 'Big 1', 'Big 2']);
+  assert.deepEqual(hers.titles('Groceries'), ['Milk']);
+  await his.round();
+  assert.ok(his.notices.some(notice => notice.kind === 'category-gone' && notice.reason === 'category_deleted'));
+});
+
+// S27
+test('a Delete for everyone whose answer is lost, or that stops before the server, is finished later and loses nothing', async t => {
+  let clock = Date.now();
+  const { server, pat, hers, categoryId } = await shared(t, { now: () => clock });
+  const rpc = pat.client.rpc.bind(pat.client);
+  // The server is not reached: the category is put back as it was, and the person is told.
+  pat.client.rpc = (name, args) => name === 'noticas_delete_shared_category' ? Promise.reject(new TypeError('Failed to fetch')) : rpc(name, args);
+  await rejectsWith(hers.shared.deleteCategoryForEveryone(categoryId), 'offline');
+  assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores']);
+  assert.equal(server.tables.noticas_shared_lists.length, 2);
+  assert.ok(validateState(hers.sync.workspace));
+  // The server deletes it and the answer is lost. Whether it is gone can't be asked either.
+  const from = pat.client.from.bind(pat.client);
+  pat.client.rpc = async (name, args) => {
+    const answer = await rpc(name, args);
+    if (name !== 'noticas_delete_shared_category') return answer;
+    pat.client.from = () => { throw new TypeError('Failed to fetch'); };
+    throw new TypeError('Failed to fetch');
+  };
+  await hers.shared.deleteCategoryForEveryone(categoryId);
+  pat.client.rpc = rpc;
+  pat.client.from = from;
+  const entry = () => hers.sync.workspace.trash.find(each => each.kind === 'category' && each.entity.id === 'home');
+  assert.deepEqual(names(entry().entity), ['Groceries', 'Chores']);
+  assert.deepEqual(entry().entity.lists[0].tasks.map(item => item.title), ['Milk']);
+  assert.equal(entry().entity.sharing?.id, categoryId, 'the workspace notes that the shared category may still be there');
+  // A backup never holds the note, so restoring one deletes nothing on the server.
+  assert.equal(ownWorkspace(hers.sync.workspace).trash.find(each => each.kind === 'category').entity.sharing, undefined);
+  clock += 31_000;
+  for (let i = 0; i < 3; i++) await hers.round();
+  assert.equal(entry().entity.sharing, undefined);
+  assert.equal(server.tables.noticas_shared_categories.length, 0);
+});
+
+// S27
+test('a category whose delete on the server never happened is deleted there by the owner\'s other device', async t => {
+  const { server, pat, hers, categoryId } = await shared(t);
+  const second = await device(t, server, pat);
+  await second.round();
+  const rpc = pat.client.rpc.bind(pat.client);
+  const from = pat.client.from.bind(pat.client);
+  // The first device saves the category into Recently deleted and can't reach the server for the delete.
+  pat.client.rpc = (name, args) => {
+    if (name !== 'noticas_delete_shared_category') return rpc(name, args);
+    pat.client.from = () => { throw new TypeError('Failed to fetch'); };
+    return Promise.reject(new TypeError('Failed to fetch'));
+  };
+  await hers.shared.deleteCategoryForEveryone(categoryId);
+  // Its workspace goes up, and then it stops for good.
+  pat.client.from = from;
+  await hers.round();
+  hers.sync.stop();
+  hers.shared.stop();
+  pat.client.rpc = rpc;
+  assert.equal(server.tables.noticas_shared_categories.length, 1);
+  for (let i = 0; i < 4; i++) await second.round();
+  assert.equal(server.tables.noticas_shared_categories.length, 0);
+  assert.equal(server.tables.noticas_shared_lists.length, 0);
+  const entry = second.sync.workspace.trash.find(each => each.kind === 'category' && each.entity.id === 'home');
+  assert.deepEqual(names(entry.entity), ['Groceries', 'Chores']);
+  assert.equal(entry.entity.sharing, undefined);
+  assert.equal(second.category('Home'), undefined);
+});
+
+// S27
+test('the confirmation names the lists Recently deleted has no room for, and the Share page says why a category can\'t come back', async () => {
+  const { categoryLeaveHTML, shareCategoryDialogHTML } = await import('../src/sharing.js');
+  const category = { id: 'home', name: 'Home', lists: [] };
+  // While the lists are being measured, the delete can't be confirmed.
+  assert.match(categoryLeaveHTML(category, true, null), /id="confirm-category-leave" disabled/);
+  const fits = categoryLeaveHTML(category, true, { kept: [{ name: 'Groceries' }], lost: [] });
+  assert.doesNotMatch(fits, /disabled|category-delete-room/);
+  const tight = categoryLeaveHTML(category, true, { kept: [{ name: 'Groceries' }, { name: 'Chores' }], lost: [{ name: 'Big <3>' }] });
+  assert.match(tight, /Your Recently deleted has room for 2 of its lists, not for all of them\. “Big &lt;3&gt;” will be gone for good\./);
+  assert.match(categoryLeaveHTML(category, true, { kept: [], lost: [{ name: 'A' }, { name: 'B' }] }), /has no room for its lists\. These will be gone for good: “A”, “B”\./);
+  // Someone leaving is asked nothing about room.
+  assert.doesNotMatch(categoryLeaveHTML(category, false), /disabled|category-delete-room/);
+  const page = room => shareCategoryDialogHTML({ category, shared: true, owner: true, people: [], room });
+  assert.match(page({ reason: 'tasks', over: 252 }), /can’t become your own again yet: you would have 252 more open tasks and notes than the 2,000 Noticas holds/);
+  assert.match(page({ reason: 'size', over: 300_000 }), /Noticas would be 293 KB too full/);
+  assert.doesNotMatch(page(null), /share-category-room/);
+  // While someone is still in it, there is nothing to say.
+  assert.doesNotMatch(shareCategoryDialogHTML({ category, shared: true, owner: true, people: [{ id: 'a', email: 'sam@example.com', state: 'accepted' }], room: { reason: 'tasks', over: 1 } }), /share-category-room/);
 });

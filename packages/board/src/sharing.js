@@ -244,9 +244,10 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
 
 /**
  * The Share category page: sharing a category of the person's own, inviting someone to one they own and seeing who
- * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them.
+ * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them. `room` says
+ * why a category nobody else is in could not become its owner's own again, `{ reason, over }`.
  */
-export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '' }) {
+export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null }) {
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
     : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
@@ -257,7 +258,7 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
       <input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">
     </label>`;
   const body = `<p class="dialog-description">${e(shared && !owner ? p.shareCategoryOwnedBy(from || 'Someone') : shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro)}</p>
-    ${peopleList}${invite}
+    ${peopleList}${shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : ''}${invite}
     <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
@@ -266,12 +267,18 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
   return compactDialogHTML(shared ? p.shareCategoryTitleShared(category.name) : p.shareCategoryTitle(category.name), body, actions, { form: !(shared && !owner) });
 }
 
-/** Asks before a shared category leaves the board: Delete for me, or for its owner Delete for everyone. */
-export function categoryLeaveHTML(category, owner) {
+/**
+ * Asks before a shared category leaves the board: Delete for me, or for its owner Delete for everyone. For the
+ * owner, `plan` says which lists their Recently deleted has room for (`kept`) and which would be gone for good
+ * (`lost`), each `{ name }`; null while that is read, when the delete can't be confirmed yet.
+ */
+export function categoryLeaveHTML(category, owner, plan = undefined) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
-    <button type="button" class="danger-button" id="confirm-category-leave">${owner ? t.categoryDeleteEveryoneConfirm : t.categoryLeaveConfirm}</button>`;
+    <button type="button" class="danger-button" id="confirm-category-leave"${owner && plan === null ? ' disabled' : ''}>${owner ? t.categoryDeleteEveryoneConfirm : t.categoryLeaveConfirm}</button>`;
+  const room = !owner ? '' : plan === null ? `<p class="dialog-description" id="category-delete-room">${t.categoryDeleteEveryoneChecking}</p>`
+    : plan?.lost.length ? `<p class="dialog-description danger-text" id="category-delete-room">${e(p.categoryDeleteEveryoneLost(plan.kept.map(list => list.name), plan.lost.map(list => list.name)))}</p>` : '';
   return compactDialogHTML(owner ? p.categoryDeleteEveryoneTitle(category.name) : p.categoryLeaveTitle(category.name),
-    `<p class="dialog-description">${e(owner ? p.categoryDeleteEveryoneScope(category.name) : p.categoryLeaveScope(category.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+    `<p class="dialog-description">${e(owner ? p.categoryDeleteEveryoneScope(category.name) : p.categoryLeaveScope(category.name))}</p>${room}<p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
 /** The lists deleted in a shared category, each with Restore, and for its owner Delete forever. `lists` null while read. */

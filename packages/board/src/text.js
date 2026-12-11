@@ -430,6 +430,9 @@ export const copy = {
     'not-saved': 'Couldn’t save the change on this device.',
     unsent: 'Your latest changes haven’t reached this list yet. Try again once you’re online.',
     'unsent-stuck': 'Your latest changes to this list can’t be sent. Delete it again to leave without them.',
+    'categories-full': 'You already have 25 categories, which is as many as Noticas holds. Delete one, then accept the invite again.',
+    'category-unsent': 'Your latest changes haven’t reached this category yet. Try again once you’re online.',
+    'category-unsent-stuck': 'Your latest changes in this category can’t be sent. Choose Delete for me again to leave without them.',
     failed: 'Sharing didn’t work. Try again.',
   },
   recoveryReminder: 'Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.',
@@ -543,8 +546,8 @@ export const phrases = {
     : reason === 'pictures' ? 'your storage has no room for its pictures. Delete some pictures or lists, or delete the category.'
     : 'it doesn’t fit beside your own lists. Delete lists from it, or delete the category.'}`,
   // A list of the person's own that was on its way into a shared category which filled up first.
-  categoryListAside: (category, list, to) => `“${category}” already holds 30 lists, so “${list}” wasn’t shared. ${
-    to ? `It is in “${to}” now.` : 'It is in Recently deleted, where you can restore it once the category has room.'}`,
+  categoryListAside: (category, list, to, left = false) => `${left ? `“${list}” had not been shared in “${category}” when you left it, so it is still yours.` : `“${category}” already holds 30 lists, so “${list}” wasn’t shared.`} ${
+    to ? `It is in “${to}” now.` : left ? 'It is in Recently deleted.' : 'It is in Recently deleted, where you can restore it once the category has room.'}`,
   // Delete for everyone when Recently deleted has no room for every list: which ones would be gone for good.
   categoryDeleteEveryoneLost: (kept, lost) => `${kept.length ? `Your Recently deleted has room for ${kept.length === 1 ? 'one of its lists' : `${kept.length} of its lists`}, not for all of them.` : 'Your Recently deleted has no room for its lists.'} ${
     lost.length === 1 ? `“${lost[0]}” will be gone for good.` : `These will be gone for good: ${lost.map(name => `“${name}”`).join(', ')}.`}`,

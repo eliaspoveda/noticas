@@ -126,7 +126,7 @@ export function sharedCategoriesOnce(workspace, at = Date.now()) {
 
 /**
  * @param {{
- *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number,
+ *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number, online?: () => boolean,
  *   images: any, edit: (change: (workspace: any) => any) => boolean, tell: () => void, say: (message: any) => void,
  *   listEntry: (sharedId: string) => any, openList: (sharedId: string) => any, carry: (sharedId: string, started: any[], items: any[]) => void,
  *   contentOf: (list: any) => any, ownReminders: (tasks: any[]) => Record<string, any>, error: (code: string, cause?: any) => Error,
@@ -1052,6 +1052,9 @@ export function createSharedCategories(env) {
 
   /** Says yes to an invite to a category. Resolves 'added' once it is on the board, and 'waiting' until the owner's device gives the key. */
   async function accept(offer) {
+    // A board that has no room for another category is found out before the server is told yes, so the invite
+    // stays open and the person is told why.
+    if (!categoryOf(sync.workspace, offer.categoryId) && sync.workspace.categories.length >= MAX_CATEGORIES) throw env.error('categories-full');
     await ask(client.rpc('noticas_respond_to_category_invite', { p_category_id: offer.categoryId, p_accept: true }));
     const { data } = await client.from('noticas_category_members').select('category_id').eq('category_id', offer.categoryId).eq('user_id', owner).maybeSingle()
       .then(answer => answer, () => ({ data: null }));
@@ -1068,7 +1071,7 @@ export function createSharedCategories(env) {
   // every later grant is checked against them.
   async function putOnBoard(categoryId) {
     if (categoryOf(sync.workspace, categoryId) || busy.has(categoryId)) return;
-    if (sync.workspace.categories.length >= MAX_CATEGORIES) throw env.error('no-room');
+    if (sync.workspace.categories.length >= MAX_CATEGORIES) throw env.error('categories-full');
     busy.add(categoryId);
     try {
       const row = await fetchRow(categoryId);
@@ -1097,15 +1100,51 @@ export function createSharedCategories(env) {
 
   // ---- Leaving and deleting ----
 
-  /** Delete for me: takes this account out of a category shared with it. */
-  async function leave(categoryId) {
+  /**
+   * Delete for me: takes this account out of a category shared with it. What this device changed goes to the
+   * category first, since nothing of it is kept once the person has left: a change to one of its lists, a rename
+   * or a new order, and a list of the person's own on its way in. While that can't be sent for want of a
+   * connection, they stay in the category. When it can't be sent otherwise, as when the server refuses it, they
+   * are told, and can then leave without it (`dropUnsent`).
+   */
+  async function leave(categoryId, { dropUnsent = false } = {}) {
     const pin = pinsOf(categoryId);
     if (!pin) return;
     if (pin.owner === owner) throw env.error('not-owner');
+    const lists = () => categoryOf(sync.workspace, categoryId)?.lists ?? [];
+    const unsent = () => committing.has(categoryId)
+      || lists().some(list => !isSharedList(list) || env.listEntry(list.sharedId)?.container.hasPendingChanges);
+    for (let round = 0; round < 3 && unsent(); round++) {
+      await committing.get(categoryId)?.catch(() => {});
+      for (const list of lists()) {
+        if (!isSharedList(list)) await addList(categoryId, list.id).catch(() => {});
+        else if (env.listEntry(list.sharedId)?.container.hasPendingChanges) await env.listEntry(list.sharedId).container.check({ round: {} }).catch(() => {});
+      }
+    }
+    if (unsent() && env.online && !env.online()) throw env.error('category-unsent');
+    if (unsent() && !dropUnsent) throw env.error('category-unsent-stuck');
     busy.add(categoryId);
     try {
       await ask(client.rpc('noticas_leave_category', { p_category_id: categoryId }));
-      edit(workspace => ({ ...workspace, categories: workspace.categories.filter(each => each.sharedCategoryId !== categoryId) }));
+      // A list of the person's own that never got into the category is theirs still: it goes to a category of
+      // their own, or to Recently deleted when none has room, and they are told where.
+      const name = categoryOf(sync.workspace, categoryId)?.name ?? '';
+      const kept = new Map();
+      edit(workspace => {
+        kept.clear();
+        const own = (categoryOf(workspace, categoryId)?.lists ?? []).filter(list => !isSharedList(list));
+        let next = { ...workspace, categories: workspace.categories.filter(each => each.sharedCategoryId !== categoryId) };
+        for (const list of own) {
+          const home = next.categories.find(each => !isSharedCategory(each) && each.lists.length < MAX_LISTS_PER_CATEGORY);
+          const beside = home ?? next.categories.find(each => !isSharedCategory(each)) ?? next.categories[0];
+          if (!beside) continue;
+          kept.set(list.name, home?.name ?? null);
+          next = home ? { ...next, categories: next.categories.map(each => each === home ? { ...each, lists: [...each.lists, list] } : each) }
+            : { ...next, trash: [...next.trash, { kind: 'list', entity: list, index: beside.lists.length, categoryId: beside.id, deleted: now() }] };
+        }
+        return next;
+      });
+      for (const [list, to] of kept) say({ kind: 'category-list-aside', categoryId, name, list, to, left: true });
       entries.delete(categoryId);
       void store.remove(RECORD + categoryId).catch(() => {});
     } finally {

@@ -7,7 +7,7 @@ import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, task } from './shared-lists-devices.mjs';
 import { accountSharedCategories, accountSharedLists, ownedUnseen } from '../src/category-delete.js';
 import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
-import { accountDeleteSharedHTML } from '../src/sharing.js';
+import { accountDeleteSharedHTML, sharingError } from '../src/sharing.js';
 
 const rejectsWith = (promise, code) => assert.rejects(promise, error => error instanceof SharedListError && error.code === code);
 const names = category => category.lists.map(list => list.name);
@@ -807,4 +807,87 @@ test('the Delete account screen counts a shared category once, not each of its l
   assert.deepEqual(paragraphs(accountDeleteSharedHTML({ stake, categories: theirs, heirs: new Map(), requests: new Map() })), [
     'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.',
   ]);
+});
+
+// ---- S38: Delete for me waits until what the device changed has been sent ----
+
+const inCategory = (server, categoryId) => server.tables.noticas_category_members.filter(row => row.category_id === categoryId).length;
+
+test('Delete for me waits for the device’s unsent changes, and leaves once they have reached the category', async t => {
+  let connected = true;
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all(['pat@example.com', 'sam@example.com'].map(address => server.account(address)));
+  const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam, { online: () => connected })]);
+  hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
+  await hers.round();
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  await his.shared.acceptCategory((await his.shared.categoryOffers())[0]);
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  // Offline, Sam adds a task to a list and a list of his own to the category.
+  connected = false;
+  server.failure = () => ({ message: 'Failed to fetch' });
+  const home = his.category('Home').id;
+  his.act({ type: 'task.add', categoryId: home, listId: his.list('Groceries').id, id: 'bread', title: 'Bread' });
+  his.act({ type: 'list.add', categoryId: home, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: home, listId: 'sams', id: 'important', title: 'Important' });
+  await rejectsWith(his.shared.leaveCategory(categoryId), 'category-unsent');
+  assert.ok(his.category('Home'), 'he stays in the category');
+  assert.equal(inCategory(server, categoryId), 2);
+  connected = true;
+  server.failure = null;
+  await his.shared.leaveCategory(categoryId);
+  assert.equal(his.category('Home'), undefined);
+  assert.equal(inCategory(server, categoryId), 1);
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Sams']);
+  assert.deepEqual(hers.titles('Groceries'), ['Bread']);
+  assert.deepEqual(hers.titles('Sams'), ['Important'], 'what he changed reached the category before he left');
+});
+
+test('someone whose change the server keeps refusing is told so, and can then leave the category without it', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: his.list('Groceries').id, id: 'bread', title: 'Bread' });
+  // A list of his own that the category never takes in is unsent too.
+  his.act({ type: 'list.add', categoryId: his.category('Home').id, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: 'sams', id: 'important', title: 'Important' });
+  server.failure = call => ['noticas_save_shared_list', 'noticas_save_shared_category'].includes(call.rpc) ? { message: 'refused', code: 'P0001' } : null;
+  await rejectsWith(his.shared.leaveCategory(categoryId), 'category-unsent-stuck');
+  assert.ok(his.category('Home'));
+  assert.equal(inCategory(server, categoryId), 2);
+  await his.shared.leaveCategory(categoryId, { dropUnsent: true });
+  assert.equal(his.category('Home'), undefined);
+  assert.equal(inCategory(server, categoryId), 1);
+  // The list that never became the category's is his still, in a category of his own, and he is told.
+  const kept = his.board.categories.find(category => category.lists.some(list => list.id === 'sams'));
+  assert.ok(kept && !kept.sharedCategoryId);
+  assert.deepEqual(his.titles('Sams'), ['Important']);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-list-aside').map(({ list, to, left }) => [list, to, left]), [['Sams', kept.name, true]]);
+  assert.equal(validateState(his.sync.workspace), true);
+  server.failure = null;
+  await hers.round();
+  assert.deepEqual(hers.titles('Groceries'), ['Milk']);
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores']);
+});
+
+// ---- S37: accepting a category with no room for another category ----
+
+test('with 25 categories on the board an invite is not accepted, the reason is the right one, and it can be accepted once there is room', async t => {
+  const { server, sam, hers, his } = await people(t);
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  for (let index = his.board.categories.length; index < 25; index++) his.act({ type: 'category.add', name: `Category ${index}`, id: `category-${index}` });
+  await his.round();
+  const [offer] = await his.shared.categoryOffers();
+  await rejectsWith(his.shared.acceptCategory(offer), 'categories-full');
+  const row = () => server.tables.noticas_category_members.find(each => each.category_id === categoryId && each.user_id === sam.id);
+  assert.equal(row().accepted_at ?? null, null, 'the server was not told yes');
+  assert.equal((await his.shared.categoryOffers()).length, 1, 'the invite still waits');
+  assert.match(sharingError({ code: 'categories-full' }), /25 categories/);
+  his.act({ type: 'category.delete', categoryId: 'category-24' });
+  assert.equal(await his.shared.acceptCategory(offer), 'added');
+  assert.ok(row().accepted_at);
+  await his.round();
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
 });

@@ -5896,7 +5896,7 @@ function sharedListNotice(notice) {
     : notice.kind === 'category-added' ? p.categoryAdded(notice.name)
     : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
     : notice.kind === 'category-no-room' ? p.categoryNoRoom(notice.name, notice.reason, notice.over)
-    : notice.kind === 'category-list-aside' ? p.categoryListAside(notice.name, notice.list, notice.to)
+    : notice.kind === 'category-list-aside' ? p.categoryListAside(notice.name, notice.list, notice.to, notice.left)
     : notice.kind === 'category-list-restored' ? p.movedIntoSharedCategory(notice.list, notice.name)
     : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
   if (categoryMessage) {
@@ -6338,6 +6338,8 @@ function confirmLeaveCategory(categoryId, returnTo) {
   const owner = category.sharedCategory?.owner === account.id;
   /** What Delete for everyone would keep: null while it is read, and for someone leaving, not needed. */
   let plan = owner ? null : undefined;
+  // Once told that their latest changes can't be sent, the person leaves without them when they confirm again.
+  let dropUnsent = false;
   const here = () => dialog.open && Boolean(dialog.querySelector('#confirm-category-leave'));
   function draw(error = '') {
     openDialog(categoryLeaveHTML(category, owner, plan), returnTo);
@@ -6358,7 +6360,7 @@ function confirmLeaveCategory(categoryId, returnTo) {
           toasts.show({ message, timed: true, wrap: true });
           announce(message);
         } else {
-          await shared.leaveCategory(category.sharedCategoryId);
+          await shared.leaveCategory(category.sharedCategoryId, { dropUnsent });
           sharedBehind = true;
           takeSharedLists();
           closeDialog(true);
@@ -6369,6 +6371,7 @@ function confirmLeaveCategory(categoryId, returnTo) {
         if (!here()) return;
         // Another list would go than the ones shown: nothing was deleted, and the page shows what stands now.
         if (error?.code === 'will-lose' && error.cause?.lost) plan = { kept: error.cause.kept, lost: error.cause.lost };
+        if (error?.code === 'category-unsent-stuck') dropUnsent = true;
         draw(sharingError(error));
       }
     };

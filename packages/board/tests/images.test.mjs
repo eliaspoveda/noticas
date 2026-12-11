@@ -439,7 +439,7 @@ test('a device with no copy of the starter picture shows the app’s own, and up
   });
   const bundled = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
   let reads = 0;
-  const mine = starterImage('a'), theirs = starterImage('someone-else'), other = newImage(775, 1164);
+  const mine = starterImage('a'), theirs = starterImage('someone-else'), other = newImage(600, 901);
   const note = (id, images) => ({ id, title: '', details: '', done: false, images });
   const board = {
     categories: [{ id: 'c', name: 'Home', lists: [

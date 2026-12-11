@@ -46,7 +46,7 @@ test('an account with no shared lists sees nothing new, signed in or starting ov
   const lees = await device(t, server, lee);
   lees.act({ type: 'list.add', categoryId: lees.board.categories[0].id, name: 'Mine', id: 'mine' });
   assert.deepEqual(accountSharedLists(lees.board, lee.id), { owned: [], joined: [] });
-  assert.deepEqual(await sharedListsAtStake(lee.client), { owned: 0, people: 0, joined: 0 });
+  assert.deepEqual(await sharedListsAtStake(lee.client), { owned: 0, people: 0, joined: 0, categories: 0, categoryPeople: 0, joinedCategories: 0 });
   assert.equal(startOverWarningHTML({ owned: 0, people: 0, joined: 0 }), '');
 });
 
@@ -59,9 +59,9 @@ test('the screen counts the lists an owner shares and the lists of others they a
   assert.deepEqual([names(his_.owned), names(his_.joined)], [['Trip'], ['Groceries', 'Books']]);
 
   // Starting over, with nothing unlocked, the server counts for the signed-in account alone.
-  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 3, people: 2, joined: 1 });
-  assert.deepEqual(await sharedListsAtStake(sam.client), { owned: 1, people: 1, joined: 2 });
-  assert.deepEqual(await sharedListsAtStake(kim.client), { owned: 0, people: 0, joined: 2 });
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 3, people: 2, joined: 1, categories: 0, categoryPeople: 0, joinedCategories: 0 });
+  assert.deepEqual(await sharedListsAtStake(sam.client), { owned: 1, people: 1, joined: 2, categories: 0, categoryPeople: 0, joinedCategories: 0 });
+  assert.deepEqual(await sharedListsAtStake(kim.client), { owned: 0, people: 0, joined: 2, categories: 0, categoryPeople: 0, joinedCategories: 0 });
   assert.deepEqual(text(startOverWarningHTML(await sharedListsAtStake(pat.client))), [
     'The 3 lists you share will be deleted for everyone on them: 2 people, who keep no copy.',
     'Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then ask from Delete account in Settings.',
@@ -72,7 +72,7 @@ test('the screen counts the lists an owner shares and the lists of others they a
   // When the server can't say, the screen still says what happens to shared lists.
   const broken = { rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) };
   assert.equal(await sharedListsAtStake(broken), null);
-  assert.deepEqual(text(startOverWarningHTML(null)), ['Any lists you share with others will be deleted for everyone on them, and you will be taken off the lists others share with you.']);
+  assert.deepEqual(text(startOverWarningHTML(null)), ['Any lists and categories you share with others will be deleted for everyone on them, and you will be taken off those others share with you.']);
 });
 
 test('an owner asks someone to take a list over before the account goes; what they took is not deleted with it', async t => {
@@ -82,7 +82,7 @@ test('an owner asks someone to take a list over before the account goes; what th
   await hers.shared.askToTakeOver(ids.groceries, heir.id);
   await hers.shared.askToTakeOver(ids.books, heir.id);
   // Until he says yes, both are hers and go with her account.
-  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 3, people: 2, joined: 1 });
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 3, people: 2, joined: 1, categories: 0, categoryPeople: 0, joinedCategories: 0 });
   const offers = (await his.shared.invites()).filter(offer => offer.handover);
   assert.deepEqual(offers.map(offer => offer.name).sort(), ['Books', 'Groceries']);
   await his.shared.accept(offers.find(offer => offer.name === 'Groceries'));
@@ -91,7 +91,7 @@ test('an owner asks someone to take a list over before the account goes; what th
   assert.equal(hers.list('Groceries'), undefined);
   assert.deepEqual(names(accountSharedLists(hers.board, pat.id).owned), ['Books', 'Party']);
   // What is left for the deletion to take, as the server counts it now: Kim never answered Party.
-  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 2, people: 2, joined: 1 });
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 2, people: 2, joined: 1, categories: 0, categoryPeople: 0, joinedCategories: 0 });
   await his.round();
   assert.equal(his.list('Groceries').shared.owner, sam.id);
 });

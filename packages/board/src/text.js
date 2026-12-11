@@ -367,7 +367,7 @@ export const copy = {
   accountDeleteUnread: 'This device can’t open it right now, so nobody can be asked to take it over.',
   accountDeleteHandOverLoading: 'Checking who can take it over…',
   startOverNoPassOn: 'Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then ask from Delete account in Settings.',
-  startOverUnknown: 'Any lists you share with others will be deleted for everyone on them, and you will be taken off the lists others share with you.',
+  startOverUnknown: 'Any lists and categories you share with others will be deleted for everyone on them, and you will be taken off those others share with you.',
   // Deleting a category that holds shared lists: what happens to each of them is chosen first.
   categoryDeleteSharedIntro: 'Shared lists don’t come back with Undo, so first choose what happens to each one.',
   categoryDeleteConfirm: 'Delete category', categoryDeleteMove: 'Move to', categoryDeleteForMe: 'Delete for me', categoryDeleteHandOver: 'Hand it over', categoryDeleteForEveryone: 'Delete for everyone',
@@ -612,6 +612,13 @@ export const phrases = {
   accountDeleteHeld: (list, who) => `${who} said yes to taking over “${list}”, and it passes to them in a moment. Try again then, so that it isn’t deleted with your account.`,
   startOverOwned: (lists, people) => `${lists === 1 ? 'The list you share' : `The ${lists} lists you share`} will be deleted${!people ? '.'
     : ` for everyone on ${lists === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person' : `${people} people`}, who keep no copy.`}`,
+  startOverOwnedCategories: (categories, people) => `${categories === 1 ? 'The category you share' : `The ${categories} categories you share`} will be deleted with ${categories === 1 ? 'its' : 'their'} lists${!people ? '.'
+    : ` for everyone in ${categories === 1 ? 'it' : 'them'}: ${people === 1 ? '1 person, who keeps no copy' : `${people} people, who keep no copy`}.`}`,
+  startOverJoinedCategories: n => n === 1 ? 'You will be taken out of the category someone else shares with you.' : `You will be taken out of the ${n} categories other people share with you.`,
+  accountDeleteOwnedCategories: names => names.length === 1 ? `The category “${names[0]}” that you share with others will be deleted for everyone in it, with its lists. A category can’t be handed over.`
+    : `The ${names.length} categories you share with others (${names.map(name => `“${name}”`).join(', ')}) will be deleted for everyone in them, with their lists. A category can’t be handed over.`,
+  accountDeleteJoinedCategories: n => n === 1 ? 'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.'
+    : `You will be taken out of the ${n} categories other people share with you. Everyone else in them keeps them.`,
   startOverJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you.' : `You will be taken off the ${n} lists other people share with you.`,
   categoryDeleteOwnScope: (lists, tasks) => `Its ${phrases.listCount(lists)} and ${phrases.taskCount(tasks)} are deleted with it, and Undo brings them back.`,
   categoryDeleteHandOverScope: (who, category) => `It moves to “${category}”, and ${who}, who has been on it longest, is asked to take it over. It stays yours until they say yes.`,

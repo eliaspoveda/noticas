@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = 'apps/cli/bin/noticas.js';
 // Read at run time rather than imported.
-const alsoNeeded = ['apps/cli/package.json'];
+const alsoNeeded = ['apps/cli/package.json', 'packages/core/src/starter-daisies.jpg'];
 const imported = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(['"])(\.{1,2}\/[^'"]+)\1/gm;
 
 /** Every file the command line loads, found by following its imports. */

@@ -44,6 +44,8 @@ Requires Node.js 22+, JDK 17 and Android SDK Platform 36. From `apps/android`, r
 
 APKs land in `app/build/outputs/apk/`. `Local` builds use the debug key and are for development only.
 
+To put the latest app on a phone over USB, run `npm run install:phone` from `apps/android`. It builds the hosted site with the production values above (or with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` if you set them), builds `assemblePersonalRelease`, and installs it with the SDK's `adb`. Because that build is signed with the release key, it updates an app installed from the download page. It needs the release key (see [Signing](#signing)); with more than one device connected, set `ANDROID_SERIAL` to choose one.
+
 ### Signing
 
 - **Download-page APKs**: `./gradlew :app:assemblePersonalRelease`, signed with the release key.

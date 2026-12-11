@@ -1,8 +1,8 @@
 // The images of the open workspace on this device: adding one, showing one, uploading what was added here and
 // clearing away what nothing refers to any more. The files themselves are described in core's images.js.
 import {
-  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, newImage, parseBackup, sortImageFiles,
-  UNREFERENCED_IMAGE_MS,
+  boardImages, decryptImage, encryptImage, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, ImageQuotaError, isStarterImage, newImage, parseBackup,
+  sortImageFiles, STARTER_IMAGE_FILE, UNREFERENCED_IMAGE_MS,
 } from './core.js';
 import { createImageStore } from './image-store.js';
 import { shrinkImage } from './image-shrink.js';
@@ -11,6 +11,13 @@ import { shrinkImage } from './image-shrink.js';
 const RETRY_MS = 30_000;
 // The server's files are compared with the workspace once a day on each device.
 const COLLECT_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** The starter workspace's picture, which ships with the app beside the core modules. @returns {Promise<ArrayBuffer>} */
+async function bundledStarterImage() {
+  const response = await fetch(new URL(`./${STARTER_IMAGE_FILE}`, import.meta.url));
+  if (!response.ok) throw new Error('The starter picture could not be read.');
+  return response.arrayBuffer();
+}
 
 /**
  * The pictures the recovery copies on a device refer to, each with the folder it was in: the account's own, or the
@@ -39,7 +46,7 @@ export function recoveryImages(recoveries) {
  *   listFiles?: ((sharedId: string) => ReturnType<typeof import('./core.js').createImageFiles>) | null,
  *   online?: () => boolean, full?: (shared: boolean) => void, nearlyFull?: (used: number) => void, storage?: Storage | null,
  *   waitingChanged?: () => void, kept?: () => Map<string, { image: import('./core.js').ImageRef, folders: string[] }>,
- *   store?: ReturnType<typeof createImageStore>,
+ *   store?: ReturnType<typeof createImageStore>, starterBytes?: () => Promise<ArrayBuffer>,
  * }} options
  * `files` is the account's storage on the server; without it images stay on this device. `listFiles` gives the
  * folder of a shared list, where the pictures of its items are kept; `workspace` is the board, shared lists
@@ -48,11 +55,12 @@ export function recoveryImages(recoveries) {
  * account past IMAGE_NEARLY_FULL_BYTES, and again only after it has dropped below. `waitingChanged` runs when the
  * number of pictures waiting to be uploaded changes. `kept` gives the pictures that copies kept on this device
  * refer to though the board no longer does, as a recovery copy's, each with the folders it was in: see
- * recoveryImages. `store` is where this device keeps pictures, its own unless a test brings one.
+ * recoveryImages. `store` is where this device keeps pictures, its own unless a test brings one. `starterBytes`
+ * reads the starter workspace's picture, the app's own copy unless a test brings one.
  */
 export function createImageLibrary({
   owner, files = null, listFiles = null, workspace, online = () => navigator.onLine, full = () => {}, nearlyFull = () => {}, storage = null,
-  waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner),
+  waitingChanged = () => {}, kept = () => new Map(), store = createImageStore(owner), starterBytes = bundledStarterImage,
 }) {
   /** The folders of shared lists, by list ID. @type {Map<string, ReturnType<typeof import('./core.js').createImageFiles>>} */
   const folders = new Map();
@@ -141,6 +149,21 @@ export function createImageLibrary({
   }
   const writeCopies = copies => write(copiesKey, copies.length ? JSON.stringify(copies) : null);
 
+  /** @type {Promise<ArrayBuffer> | null} */
+  let starter = null;
+  /**
+   * Keeps the app's own copy of the starter picture on this device, for a board that refers to it where no copy
+   * could be found. It waits to be uploaded while the account's own lists hold it; one that only a shared list
+   * holds is left to the list's folder, which the people who can edit the list fill when they move it there.
+   * @param {import('./core.js').ImageRef} image @param {string[]} folders
+   */
+  async function keepStarter(image, folders) {
+    const reading = starter ??= starterBytes().catch(error => { starter = null; throw error; });
+    const bytes = await reading;
+    await store.put(image.id, bytes.slice(0), folders.includes('')).catch(() => { /* Shown all the same. */ });
+    return bytes.slice(0);
+  }
+
   // The encrypted file of an image, from this device's copy or from a folder that holds it.
   async function encrypted(image, sources) {
     const kept = await store.get(image.id).catch(() => undefined);
@@ -149,6 +172,7 @@ export function createImageLibrary({
       const file = await filesOf(folder)?.download(image.id);
       if (file) return file;
     }
+    if (isStarterImage(image)) return encryptImage(image, await keepStarter(image, onBoard().get(image.id)?.folders ?? []));
     return null;
   }
 
@@ -189,7 +213,13 @@ export function createImageLibrary({
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return remember(image.id, kept.bytes);
     const file = await download(image);
-    if (!file) return null;
+    if (!file) {
+      if (!isStarterImage(image)) return null;
+      const folders = onBoard().get(image.id)?.folders ?? [];
+      const bytes = await keepStarter(image, folders);
+      if (folders.includes('')) void upload();
+      return remember(image.id, bytes);
+    }
     const bytes = await decryptImage(image, file);
     await store.put(image.id, bytes.buffer, false).catch(() => { /* It still shows; it is fetched again next time. */ });
     return remember(image.id, bytes);
@@ -237,6 +267,12 @@ export function createImageLibrary({
       do {
         again = false;
         const referenced = onBoard();
+        // The starter picture is the app's own: a device that has no copy of it keeps one, to upload where the
+        // account's own lists hold it. The server takes it as done when another device uploaded it first.
+        const kept = new Set((await store.list()).map(entry => entry.id));
+        for (const [id, { image, folders }] of referenced) {
+          if (!kept.has(id) && folders.includes('') && isStarterImage(image)) await keepStarter(image, folders).catch(() => {});
+        }
         const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id));
         // A copy is only owed while the board still has the image in that folder.
         const copies = readCopies().filter(copy => referenced.get(copy.id)?.folders.includes(copy.folder));

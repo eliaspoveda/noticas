@@ -271,7 +271,7 @@ test('removing the only person on a list makes it the owner’s own list again, 
   assert.equal(mine.tasks.some(item => 'at' in item), false);
   assert.equal(hers.sync.workspace.categories[0].lists.findIndex(list => list.id === 'groceries'), where);
   assert.ok(validateState(hers.sync.workspace));
-  assert.equal(hers.sync.workspace.version, 1);
+  assert.equal(hers.sync.workspace.version, 2);
   await hers.round();
   assert.deepEqual([hers.list('Groceries').sharedId, hers.titles('Groceries')], [undefined, ['bread', 'eggs']]);
   assert.deepEqual([hers.notices, hers.sync.recoveries(), hers.shared.recoveries(), await hers.store.ids()], [[], [], [], []]);

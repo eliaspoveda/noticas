@@ -42,10 +42,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
       ownedCategories: 5, joinedCategories: 25, categoryPeople: 10, categoryLists: 30, categoryDeleted: 30 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
-     * and `down` for a function that can't be reached.
+     * the invites to people with an account told by push, which go by push only, and `down` for a function that
+     * can't be reached.
      */
     mail: {
-      sent: [], stopped: new Set(), notices: [], down: false,
+      sent: [], stopped: new Set(), notices: [], pushes: [], down: false,
       /** What the stop link of an email to `email` does. */
       stop(email) { server.mail.stopped.add(inviteMailbox(email)); },
     },
@@ -770,6 +771,19 @@ export function sharedListsServer({ now = Date.now } = {}) {
           if (recent) return { data: { sent: false }, error: null };
           server.mail.notices.push({ kind: 'ready', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
           return { data: { sent: 'email' }, error: null };
+        }
+        // The invite_notices migration: for an unanswered grant on a list the caller owns, once, and once an hour
+        // between the same two people. A push only, never an email.
+        if (body.notice === 'invited') {
+          const row = member(body.listId, body.userId);
+          if (list(body.listId)?.owner_id !== caller || !row || row.role === 'owner' || row.accepted_at || !(row.expires_at > now()) || row.invited_told_at) {
+            return { data: { sent: false }, error: null };
+          }
+          const recent = tables.noticas_list_members.some(each => each.user_id === body.userId && list(each.list_id)?.owner_id === caller && each.invited_told_at > now() - 60 * 60 * 1000);
+          row.invited_told_at = now();
+          if (recent) return { data: { sent: false }, error: null };
+          server.mail.pushes.push({ kind: 'invited', to: emailOf(body.userId), from: emailOf(caller), ...(nameOf(caller) ? { name: nameOf(caller) } : {}) });
+          return { data: { sent: 'push' }, error: null };
         }
         // The handover_consent migration: for an open request the caller made in the last hour, to the person it
         // names, once, and once an hour between the same two people, counted apart from the requests.

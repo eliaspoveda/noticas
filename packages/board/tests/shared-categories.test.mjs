@@ -37,6 +37,17 @@ async function shared(t, options) {
   return { ...setup, categoryId };
 }
 
+// Someone else joins the category on a device of their own.
+async function join(t, { server, hers, categoryId }, account) {
+  const theirs = await device(t, server, account);
+  await hers.shared.inviteToCategory(categoryId, account.email);
+  const [offer] = await theirs.shared.categoryOffers();
+  assert.equal(await theirs.shared.acceptCategory(offer), 'added');
+  await theirs.round();
+  await hers.round();
+  return theirs;
+}
+
 // Adds a list to Pat's shared Home with `count` tasks, each with `details`, and waits until it is in the category.
 async function addBigList(hers, name, id, count, details = '') {
   hers.act({ type: 'list.add', categoryId: 'home', name, id });
@@ -50,6 +61,22 @@ async function addBigList(hers, name, id, count, details = '') {
   await hers.round();
   await hers.round();
   assert.ok(hers.list(name).sharedId, `${name} is in the category`);
+}
+// Runs `then` once, right after the account's next read of a row of `table` has come back.
+function afterNextRead(account, table, then) {
+  const from = account.client.from.bind(account.client);
+  account.client.from = name => {
+    const query = from(name);
+    if (name !== table) return query;
+    account.client.from = from;
+    const single = query.maybeSingle.bind(query);
+    query.maybeSingle = async () => {
+      const answer = await single();
+      await then();
+      return answer;
+    };
+    return query;
+  };
 }
 const sharedCategory = each => each.board.categories.find(category => category.sharedCategoryId);
 const deletedLists = each => each.sync.workspace.trash.filter(entry => entry.kind === 'list').map(entry => entry.entity.name);
@@ -411,4 +438,67 @@ test('the confirmation names the lists Recently deleted has no room for, and the
   assert.doesNotMatch(page(null), /share-category-room/);
   // While someone is still in it, there is nothing to say.
   assert.doesNotMatch(shareCategoryDialogHTML({ category, shared: true, owner: true, people: [{ id: 'a', email: 'sam@example.com', state: 'accepted' }], room: { reason: 'tasks', over: 1 } }), /share-category-room/);
+});
+
+// S28
+test('a second change of key right after the first leaves every list readable', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com', 'ann@example.com'] });
+  const { server, pat, sam, hers, his, categoryId, accounts: [, , tom, ann] } = setup;
+  await join(t, setup, tom);
+  const anns = await join(t, setup, ann);
+  await his.round();
+  await anns.round();
+  const rpc = pat.client.rpc.bind(pat.client);
+  let rotations = 0;
+  pat.client.rpc = async (name, args) => {
+    // Pat's own device is slow to save the lists again under the second key,
+    if (name === 'noticas_save_shared_list') return { data: null, error: { message: 'timeout' } };
+    // and Ann's saves them under it just before the third key arrives.
+    if (name === 'noticas_rotate_category_key' && ++rotations === 2) await anns.round();
+    return rpc(name, args);
+  };
+  await hers.shared.removeFromCategory(categoryId, tom.id);
+  await hers.shared.removeFromCategory(categoryId, sam.id);
+  pat.client.rpc = rpc;
+  const rows = () => server.tables.noticas_shared_lists.filter(row => row.category_id === categoryId);
+  assert.equal(server.tables.noticas_shared_categories[0].epoch, 3);
+  assert.deepEqual(rows().map(row => row.epoch), [2, 2], 'the lists were saved under the second key meanwhile');
+  // A device that opens the category now reads both lists, whose rows are under a key the content still holds.
+  const second = await device(t, server, pat);
+  for (let i = 0; i < 3; i++) await second.round();
+  assert.deepEqual(sharedCategory(second).lists.map(list => [list.name, list.unavailable ?? null]), [['Groceries', null], ['Chores', null]]);
+  assert.deepEqual(second.titles('Groceries'), ['Milk']);
+  assert.deepEqual(second.titles('Chores'), ['Dishes']);
+  // The lists are then saved again under the third key, and everyone left goes on changing them.
+  for (let i = 0; i < 3; i++) { await second.round(); await anns.round(); }
+  assert.deepEqual(rows().map(row => row.epoch), [3, 3]);
+  anns.act({ type: 'task.add', categoryId: sharedCategory(anns).id, listId: anns.list('Groceries').id, title: 'Bread' });
+  for (let i = 0; i < 2; i++) { await anns.round(); await second.round(); }
+  assert.deepEqual(second.titles('Groceries').sort(), ['Bread', 'Milk']);
+});
+
+// S28
+test('a change of key takes in what someone saved while it was being made', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com'] });
+  const { server, pat, hers, his, categoryId, accounts: [, , tom] } = setup;
+  await join(t, setup, tom);
+  await his.round();
+  // Sam adds a list after Pat's device has read the category for the change of key, and before the change lands.
+  afterNextRead(pat, 'noticas_shared_categories', async () => {
+    const home = sharedCategory(his).id;
+    his.act({ type: 'list.add', categoryId: home, name: 'Garden', id: 'garden' });
+    his.act({ type: 'task.add', categoryId: home, listId: 'garden', title: 'Water the roses' });
+    await his.round();
+    await his.round();
+  });
+  await hers.shared.removeFromCategory(categoryId, tom.id);
+  assert.equal(server.tables.noticas_shared_categories[0].epoch, 2);
+  for (let i = 0; i < 3; i++) { await hers.round(); await his.round(); }
+  assert.deepEqual(names(sharedCategory(his)), ['Groceries', 'Chores', 'Garden']);
+  assert.deepEqual(his.titles('Garden'), ['Water the roses']);
+  assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores', 'Garden']);
+  assert.deepEqual(hers.titles('Garden'), ['Water the roses']);
+  const second = await device(t, server, pat);
+  for (let i = 0; i < 3; i++) await second.round();
+  assert.deepEqual(second.titles('Garden'), ['Water the roses']);
 });

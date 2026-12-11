@@ -5,7 +5,7 @@ import {
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
-import { LISTS_PER_CATEGORY, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
+import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryLeaveHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -3631,7 +3631,9 @@ function confirmDeleteAccount() {
   // The shared lists the account takes with it. An account with none sees the screen as it always was.
   if (shared) takeSharedLists();
   const stake = shared ? accountSharedLists(state, account.id) : { owned: [], joined: [] };
-  const sharing = stake.owned.length > 0 || stake.joined.length > 0;
+  // Its shared categories are said once each, with their lists.
+  const categories = shared ? accountSharedCategories(state, account.id) : { owned: [], joined: [] };
+  const sharing = stake.owned.length > 0 || stake.joined.length > 0 || categories.owned.length > 0 || categories.joined.length > 0;
   /**
    * For each list the account owns, by shared list ID: who would be asked to take it over, as on the category
    * screen, and the request that waits, if any. Deleting the account deletes every list nobody has taken over yet,
@@ -3666,7 +3668,7 @@ function confirmDeleteAccount() {
   function drawShared() {
     if (!block?.isConnected) return;
     stake.owned = stake.owned.filter(entry => shared.pins(entry.list.sharedId));
-    block.innerHTML = accountDeleteSharedHTML({ stake, heirs, requests, failure });
+    block.innerHTML = accountDeleteSharedHTML({ stake, categories, heirs, requests, failure });
   }
   function load(entry) {
     const { sharedId } = entry.list;
@@ -5895,6 +5897,7 @@ function sharedListNotice(notice) {
     : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
     : notice.kind === 'category-no-room' ? p.categoryNoRoom(notice.name, notice.reason, notice.over)
     : notice.kind === 'category-list-aside' ? p.categoryListAside(notice.name, notice.list, notice.to)
+    : notice.kind === 'category-list-restored' ? p.movedIntoSharedCategory(notice.list, notice.name)
     : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
   if (categoryMessage) {
     toasts.show({ message: categoryMessage, wrap: true, kept: true, inCategoryManager: categoryManager.open });

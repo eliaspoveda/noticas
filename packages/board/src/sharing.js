@@ -172,13 +172,16 @@ function sharedListFieldsHTML(entries, { picks, heirs, failure = null }) {
  * deletes every list nobody has taken over yet. `stake` is category-delete.js's `accountSharedLists`; `heirs`
  * the person each list would be asked of, by shared list ID, as categoryHandOverScope takes it; `requests` the
  * account's open request for each, as core's `handoverRequest` gives it; `failure` which list couldn't be asked
- * about, by its ID, and why (`message`).
+ * about, by its ID, and why (`message`). `categories` is `accountSharedCategories`: a shared category is said once,
+ * with its lists, and none of its lists is asked about, since a category doesn't change hands.
  */
-export function accountDeleteSharedHTML({ stake, heirs, requests, failure = null }) {
+export function accountDeleteSharedHTML({ stake, categories = { owned: [], joined: [] }, heirs, requests, failure = null }) {
   const { owned, joined } = stake;
   const summary = [
     owned.length ? p.accountDeleteOwned(owned.length) : '',
     joined.length ? p.accountDeleteJoined(joined.length) : '',
+    categories.owned.length ? p.accountDeleteOwnedCategories(categories.owned.map(category => category.name)) : '',
+    categories.joined.length ? p.accountDeleteJoinedCategories(categories.joined.length) : '',
   ].filter(Boolean).map(line => `<p class="dialog-description">${e(line)}</p>`).join('');
   const fields = owned.map(({ list, readable }) => {
     const heir = heirs.get(list.sharedId);

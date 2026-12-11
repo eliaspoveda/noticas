@@ -76,6 +76,54 @@ async function categoryListId(categoryId, listId) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// A workspace in which lists of the person's own that their shared category has no room for are out of it: each
+// in the first category of their own with room, or else in Recently deleted, deleted at `at`. `to` says where each
+// went, by the list's ID: the category's name, or null for Recently deleted.
+function setAsideIn(workspace, categoryId, lists, at) {
+  const shared = () => workspace.categories.find(category => category.sharedCategoryId === categoryId);
+  const to = new Map();
+  workspace = { ...workspace, categories: workspace.categories.map(category => category !== shared() ? category : { ...category, lists: category.lists.filter(list => !lists.includes(list)) }) };
+  for (const list of lists) {
+    const home = workspace.categories.find(each => !isSharedCategory(each) && each.lists.length < MAX_LISTS_PER_CATEGORY);
+    to.set(list.id, home?.name ?? null);
+    if (home) workspace = { ...workspace, categories: workspace.categories.map(each => each === home ? { ...each, lists: [...each.lists, list] } : each) };
+    else workspace = { ...workspace, trash: [...workspace.trash, { kind: 'list', entity: list, index: shared().lists.length, categoryId: shared().id, deleted: at }] };
+  }
+  return { workspace, to };
+}
+
+/**
+ * A category accepted on two devices of one account at once is in the workspace twice once their workspaces meet,
+ * each device having made a pointer of its own. The first stays. It takes the lists of the person's own that the
+ * other was given, which come into the category from there, and what was deleted from the other is restored into
+ * it. Returns the same workspace when no shared category is in it twice.
+ */
+export function sharedCategoriesOnce(workspace, at = Date.now()) {
+  const held = workspace.categories.filter(isSharedCategory);
+  const first = new Map();
+  for (const category of held) if (!first.has(category.sharedCategoryId)) first.set(category.sharedCategoryId, category);
+  const again = held.filter(category => first.get(category.sharedCategoryId) !== category);
+  if (!again.length) return workspace;
+  const kept = id => first.get(again.find(category => category.id === id)?.sharedCategoryId)?.id ?? id;
+  let next = {
+    ...workspace,
+    categories: workspace.categories.filter(category => !again.includes(category)).map(category => first.get(category.sharedCategoryId) !== category ? category : {
+      ...category,
+      lists: [...category.lists, ...again.filter(each => each.sharedCategoryId === category.sharedCategoryId).flatMap(each => each.lists.filter(list => !isSharedList(list)))],
+    }),
+    trash: workspace.trash.map(entry => entry.categoryId && kept(entry.categoryId) !== entry.categoryId ? { ...entry, categoryId: kept(entry.categoryId) } : entry),
+    ...(workspace.selectedId && kept(workspace.selectedId) !== workspace.selectedId ? { selectedId: kept(workspace.selectedId) } : {}),
+  };
+  // A category holds thirty lists: what the two held together beyond that is set aside, as any list is that finds
+  // its category full.
+  for (const category of next.categories.filter(isSharedCategory)) {
+    if (category.lists.length > MAX_LISTS_PER_CATEGORY) {
+      next = setAsideIn(next, category.sharedCategoryId, category.lists.filter(list => !isSharedList(list)).slice(MAX_LISTS_PER_CATEGORY - category.lists.length), at).workspace;
+    }
+  }
+  return next;
+}
+
 /**
  * @param {{
  *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number,
@@ -286,23 +334,7 @@ export function createSharedCategories(env) {
     if (saved && aside.length) toldAside(categoryId, aside);
   }
 
-  // A workspace in which lists of the person's own that their shared category has no room for are out of it: each
-  // in the first category of their own with room, or else in Recently deleted. `to` says where each went, by the
-  // list's ID: the category's name, or null for Recently deleted.
-  function setAside(workspace, categoryId, lists) {
-    const to = new Map();
-    let next = changeCategory(workspace, categoryId, category => ({ ...category, lists: category.lists.filter(list => !lists.includes(list)) }));
-    for (const list of lists) {
-      const home = next.categories.find(each => !isSharedCategory(each) && each.lists.length < MAX_LISTS_PER_CATEGORY);
-      to.set(list.id, home?.name ?? null);
-      if (home) next = { ...next, categories: next.categories.map(each => each === home ? { ...each, lists: [...each.lists, list] } : each) };
-      else {
-        const from = categoryOf(next, categoryId);
-        next = { ...next, trash: [...next.trash, { kind: 'list', entity: list, index: from.lists.length, categoryId: from.id, deleted: now() }] };
-      }
-    }
-    return { workspace: next, to };
-  }
+  const setAside = (workspace, categoryId, lists) => setAsideIn(workspace, categoryId, lists, now());
   function toldAside(categoryId, lists) {
     const category = categoryOf(sync.workspace, categoryId);
     for (const list of lists) {
@@ -477,6 +509,12 @@ export function createSharedCategories(env) {
       if (!now_) {
         workspace = { ...workspace, categories: [...workspace.categories, was] };
         continue;
+      }
+      // A list that came back from Recently deleted into a category shared since it was deleted is everyone's from
+      // now on, which the person is told as they are for a move.
+      for (const list of now_.lists) {
+        if (isSharedList(list) || was.lists.some(each => each.id === list.id)) continue;
+        if (before.trash.some(deleted => deleted.kind === 'list' && deleted.entity.id === list.id)) say({ kind: 'category-list-restored', categoryId, name: now_.name, list: list.name });
       }
       const entry = entries.get(categoryId);
       if (!entry?.content || busy.has(categoryId)) continue;

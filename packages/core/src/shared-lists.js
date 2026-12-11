@@ -11,7 +11,7 @@
 import {
   emptyState, fillSharedList, fitWorkspaceLimits, inSharedCategory, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid, validateState,
 } from './model.js';
-import { createSharedCategories, isCategoryRecord, unsharingIn } from './shared-categories.js';
+import { createSharedCategories, isCategoryRecord, sharedCategoriesOnce, unsharingIn } from './shared-categories.js';
 import { mergeSharedList, readSharedList, sharedListFits, stampSharedList } from './shared-list.js';
 import {
   decryptSharedList, encryptSharedList, makeListGrant, makeListHandover, newListKey, openListGrant, openListHandover, verifyListGrant,
@@ -1226,11 +1226,13 @@ export function createSharedLists({
    * trash. A workspace without shared lists is its own board.
    */
   function board(workspace = sync.workspace) {
-    // A list accepted on two devices at once has two pointers once their workspaces meet. The first stays.
+    // A list or a category accepted on two devices at once is there twice once their workspaces meet. The first
+    // stays.
     const seen = new Set();
-    if (pointersOf(workspace).some(({ list }) => seen.has(list.sharedId) || !seen.add(list.sharedId))) {
+    const folded = sharedCategoriesOnce(workspace, now());
+    if (folded !== workspace || pointersOf(workspace).some(({ list }) => seen.has(list.sharedId) || !seen.add(list.sharedId))) {
       seen.clear();
-      const once = { ...workspace, categories: workspace.categories.map(category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list) || (!seen.has(list.sharedId) && seen.add(list.sharedId))) })) };
+      const once = { ...folded, categories: folded.categories.map(category => ({ ...category, lists: category.lists.filter(list => !isSharedList(list) || (!seen.has(list.sharedId) && seen.add(list.sharedId))) })) };
       if (workspace === sync.workspace) edit(() => once);
       workspace = once;
     }
@@ -2283,7 +2285,8 @@ export function createSharedLists({
    * @returns {Promise<string[]>}
    */
   async function ownedLists() {
-    const rows = await ask(client.from('noticas_shared_lists').select('id').eq('owner_id', owner));
+    // A list in a shared category goes with its category, which doesn't change hands.
+    const rows = await ask(client.from('noticas_shared_lists').select('id').eq('owner_id', owner).is('category_id', null));
     return (rows ?? []).map(row => row.id);
   }
 

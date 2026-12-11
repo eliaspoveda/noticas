@@ -3,7 +3,7 @@
 // to each shared list in it, and those answers are carried out first. The category itself is then deleted as any
 // other, and Undo brings it back with its own lists only. The screen that asks is app.js's; this works out what it
 // offers and carries out the answers, with nothing of the page, so the tests can drive it.
-import { isSharedList, SharedListError } from './core.js';
+import { isSharedCategory, isSharedList, SharedListError } from './core.js';
 
 /** How many lists a category holds, as model.js allows. */
 export const LISTS_PER_CATEGORY = 30;
@@ -129,9 +129,20 @@ export async function clearSharedLists({ board, act, shared, categoryId, picks, 
  * Delete account screen stays as it was.
  */
 export function accountSharedLists(board, accountId) {
-  const lists = board.categories.flatMap(category => category.lists.filter(isSharedList));
+  // A list in a shared category is shared with the category, and counted with it.
+  const lists = board.categories.flatMap(category => isSharedCategory(category) ? [] : category.lists.filter(isSharedList));
   const owned = lists.filter(list => list.shared?.owner === accountId).map(list => ({ list, readable: !list.unavailable }));
   return { owned, joined: lists.filter(list => list.shared?.owner !== accountId) };
+}
+
+/**
+ * The shared categories deleting an account takes with it, from the board: `owned`, the categories the account
+ * shares with others, which are deleted for everyone with their lists, since a category doesn't change hands; and
+ * `joined`, the categories of other people's it will be taken out of.
+ */
+export function accountSharedCategories(board, accountId) {
+  const categories = board.categories.filter(isSharedCategory);
+  return { owned: categories.filter(category => category.sharedCategory.owner === accountId), joined: categories.filter(category => category.sharedCategory.owner !== accountId) };
 }
 
 /**

@@ -5,6 +5,9 @@ import {
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, task } from './shared-lists-devices.mjs';
+import { accountSharedCategories, accountSharedLists, ownedUnseen } from '../src/category-delete.js';
+import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
+import { accountDeleteSharedHTML } from '../src/sharing.js';
 
 const rejectsWith = (promise, code) => assert.rejects(promise, error => error instanceof SharedListError && error.code === code);
 const names = category => category.lists.map(list => list.name);
@@ -704,4 +707,104 @@ test('someone the record lost is never taken out because their key can’t be as
   await rejectsWith(hers.shared.removeFromCategory(categoryId, tom.id), 'record-behind');
   assert.deepEqual(membersOf(hers), ['tom@example.com']);
   assert.equal(server.tables.noticas_shared_categories.find(row => row.id === categoryId).epoch, 1);
+});
+
+// ---- S33: one account's two devices each putting the category on the board ----
+
+test('a category that two devices of one account each put on the board is there once', async t => {
+  const { server, sam, hers, his } = await people(t);
+  let clock = Date.now();
+  const second = await device(t, server, sam, { now: () => clock });
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  const [offer] = await his.shared.categoryOffers();
+  assert.equal(await his.shared.acceptCategory(offer), 'added');
+  // Sam's other device looks at the server before the first one's workspace has arrived there.
+  clock += 61_000;
+  await second.round(1);
+  const holds = () => second.sync.workspace.categories.some(category => category.sharedCategoryId === categoryId);
+  for (let tick = 0; tick < 100 && !holds(); tick++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.ok(holds(), 'the second device put it on its board too');
+  // On it, Sam puts a list of his own into the category he sees.
+  const mine = second.sync.workspace.categories.find(category => category.sharedCategoryId === categoryId).id;
+  second.act({ type: 'list.add', categoryId: mine, name: 'Sams', id: 'sams' });
+  second.act({ type: 'task.add', categoryId: mine, listId: 'sams', id: 'important', title: 'Important' });
+  for (let turn = 0; turn < 4; turn++) { await his.round(); await second.round(); await hers.round(); }
+  for (const each of [his, second]) {
+    const found = each.sync.workspace.categories.filter(category => category.sharedCategoryId === categoryId);
+    assert.equal(found.length, 1, 'one category in the workspace');
+    assert.equal(validateState(each.sync.workspace), true);
+    assert.deepEqual(each.board.categories.filter(category => category.name === 'Home').map(names), [['Groceries', 'Chores', 'Sams']]);
+    assert.deepEqual(each.titles('Sams'), ['Important']);
+  }
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores', 'Sams']);
+});
+
+// ---- S34: a list restored from Recently deleted into a category shared since ----
+
+test('a list restored into a category that was shared since it was deleted is said to be shared now', async t => {
+  const { hers, his } = await people(t);
+  hers.act({ type: 'category.add', name: 'Own', id: 'own' });
+  hers.act({ type: 'list.add', categoryId: 'own', name: 'Errands', id: 'errands' });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Diary', id: 'diary' });
+  hers.act({ type: 'task.add', categoryId: 'home', listId: 'diary', id: 'entry', title: 'Entry' });
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: 'diary' });
+  await hers.round();
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  const [offer] = await his.shared.categoryOffers();
+  await his.shared.acceptCategory(offer);
+  await his.round();
+  const said = () => hers.notices.filter(notice => notice.kind === 'category-list-restored').map(({ categoryId: id, name, list }) => [id, name, list]);
+  hers.act({ type: 'undo', deletedId: 'diary' });
+  assert.deepEqual(said(), [[categoryId, 'Home', 'Diary']]);
+  for (let turn = 0; turn < 3; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores', 'Diary']);
+  // A move says so in the app itself, and a new list needs no telling: neither is said again here.
+  hers.act({ type: 'list.move', listId: 'errands', categoryId: 'own', toCategoryId: 'home' });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'New', id: 'new' });
+  await hers.round();
+  assert.equal(said().length, 1);
+});
+
+// ---- S35: what deleting an account says about shared categories ----
+
+const paragraphs = html => [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map(match => match[1]);
+
+test('starting over counts the shared categories an account owns and is in', async t => {
+  const { pat, sam } = await shared(t);
+  assert.deepEqual(await sharedListsAtStake(pat.client), { owned: 0, people: 0, joined: 0, categories: 1, categoryPeople: 1, joinedCategories: 0 });
+  assert.deepEqual(await sharedListsAtStake(sam.client), { owned: 0, people: 0, joined: 0, categories: 0, categoryPeople: 0, joinedCategories: 1 });
+  assert.deepEqual(paragraphs(startOverWarningHTML(await sharedListsAtStake(pat.client))), [
+    'The category you share will be deleted with its lists for everyone in it: 1 person, who keeps no copy.',
+  ]);
+  assert.deepEqual(paragraphs(startOverWarningHTML(await sharedListsAtStake(sam.client))), [
+    'You will be taken out of the category someone else shares with you.',
+  ]);
+  assert.deepEqual(paragraphs(startOverWarningHTML({ owned: 0, people: 0, joined: 0, categories: 3, categoryPeople: 0, joinedCategories: 2 })), [
+    'The 3 categories you share will be deleted with their lists.',
+    'You will be taken out of the 2 categories other people share with you.',
+  ]);
+});
+
+test('the Delete account screen counts a shared category once, not each of its lists as a shared list', async t => {
+  const { pat, sam, hers, his, categoryId } = await shared(t);
+  // One of its lists is deleted, and waits on the server as the owner's.
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: hers.list('Chores').id });
+  for (let turn = 0; turn < 2; turn++) { await hers.round(); await his.round(); }
+  const stake = accountSharedLists(hers.board, pat.id);
+  assert.deepEqual(stake, { owned: [], joined: [] });
+  assert.deepEqual(accountSharedLists(his.board, sam.id), { owned: [], joined: [] });
+  const mine = accountSharedCategories(hers.board, pat.id);
+  assert.deepEqual([mine.owned.map(category => category.sharedCategoryId), mine.joined], [[categoryId], []]);
+  const theirs = accountSharedCategories(his.board, sam.id);
+  assert.deepEqual([theirs.owned, theirs.joined.map(category => category.name)], [[], ['Home']]);
+  // The lists of a category, deleted ones included, are not lists the screen missed.
+  assert.deepEqual(await ownedUnseen({ shared: hers.shared, stake, board: hers.board }), { handed: [], offBoard: [] });
+  assert.deepEqual(paragraphs(accountDeleteSharedHTML({ stake, categories: mine, heirs: new Map(), requests: new Map() })), [
+    'The category “Home” that you share with others will be deleted for everyone in it, with its lists. A category can’t be handed over.',
+  ]);
+  assert.deepEqual(paragraphs(accountDeleteSharedHTML({ stake, categories: theirs, heirs: new Map(), requests: new Map() })), [
+    'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.',
+  ]);
 });

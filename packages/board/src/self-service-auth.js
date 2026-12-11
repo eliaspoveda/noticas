@@ -47,7 +47,8 @@ export function forgetPendingCode() {
 // such as a build that shipped a placeholder key. None of these say anything about the person's email or password.
 /**
  * What deleting the account takes from the lists it shares, as the server counts it for the account that is
- * signed in: `owned` lists deleted for everyone, the `people` on them, and the lists of others it is `joined` to.
+ * signed in: `owned` lists deleted for everyone, the `people` on them, and the lists of others it is `joined` to;
+ * and the same for shared categories, as `categories`, `categoryPeople` and `joinedCategories`.
  * Null when the server couldn't say. "Delete account and start over" runs with nothing unlocked, so it can't read
  * the lists themselves.
  */
@@ -57,7 +58,10 @@ export async function sharedListsAtStake(client) {
     const row = Array.isArray(data) ? data[0] : data;
     if (error || !row) return null;
     const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
-    return { owned: count(row.owned_lists), people: count(row.owned_people), joined: count(row.joined_lists) };
+    return {
+      owned: count(row.owned_lists), people: count(row.owned_people), joined: count(row.joined_lists),
+      categories: count(row.owned_categories), categoryPeople: count(row.category_people), joinedCategories: count(row.joined_categories),
+    };
   } catch { return null; }
 }
 
@@ -72,6 +76,8 @@ export function startOverWarningHTML(stake) {
     stake.owned ? phrases.startOverOwned(stake.owned, stake.people) : '',
     stake.owned && stake.people ? t.startOverNoPassOn : '',
     stake.joined ? phrases.startOverJoined(stake.joined) : '',
+    stake.categories ? phrases.startOverOwnedCategories(stake.categories, stake.categoryPeople ?? 0) : '',
+    stake.joinedCategories ? phrases.startOverJoinedCategories(stake.joinedCategories) : '',
   ].filter(Boolean);
   return lines.map(line => `<p class="signin-hint danger-text">${e(line)}</p>`).join('');
 }

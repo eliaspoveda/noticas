@@ -1454,3 +1454,58 @@ test('the pages for a shared category speak of the category, and say what will h
   assert.match(page, /Not in the category/);
   assert.doesNotMatch(page, /on the list|on this list/i);
 });
+
+// ---- A new list waits for its name before it goes into a shared category ----
+
+test('a new list that is being named stays out of a shared category, and one left without a name leaves nothing behind', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  const before = rowIds(server, categoryId).length;
+  // On a board, Add list makes the list at once and names it in place.
+  hers.shared.holdNewList('l9');
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'New list', id: 'l9' });
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  assert.equal(rowIds(server, categoryId).length, before, 'the server hears nothing of a list that has no name yet');
+  assert.deepEqual(names(sharedCategory(his)), ['Groceries', 'Chores']);
+  assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores', 'New list'], 'it is on her own board meanwhile');
+
+  // Left without a name, it is discarded as in a category that is not shared.
+  hers.act({ type: 'list.discard', categoryId: 'home', listId: 'l9' });
+  hers.shared.releaseNewList('l9');
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  assert.equal(rowIds(server, categoryId).length, before);
+  assert.deepEqual(await deletedNames(his, categoryId), [], 'nothing waits in Recently deleted lists');
+  assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores']);
+});
+
+test('a new list goes into a shared category once it is named, as the kind of list that was chosen while naming it', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  const before = rowIds(server, categoryId).length;
+  hers.shared.holdNewList('l9');
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'New list', id: 'l9' });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  hers.act({ type: 'list.rename', categoryId: 'home', listId: 'l9', name: 'Ideas' });
+  hers.act({ type: 'list.kind', categoryId: 'home', listId: 'l9', kind: 'notes' });
+  hers.shared.releaseNewList('l9');
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  assert.equal(rowIds(server, categoryId).length, before + 1);
+  const arrived = sharedCategory(his).lists.find(list => list.name === 'Ideas');
+  assert.ok(arrived?.sharedId, 'the others get it under its name, never as New list');
+  assert.equal(arrived.kind, 'notes');
+});
+
+test('a new list that nobody finished naming goes into the shared category after five minutes', async t => {
+  let clock = Date.now();
+  const { server, hers, categoryId } = await shared(t, { now: () => clock });
+  const before = rowIds(server, categoryId).length;
+  hers.shared.holdNewList('l9');
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'New list', id: 'l9' });
+  clock += 61_000;
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+  assert.equal(rowIds(server, categoryId).length, before);
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 4; turn++) await hers.round();
+  assert.equal(rowIds(server, categoryId).length, before + 1, 'a hold that is never let go does not keep a list out for good');
+});

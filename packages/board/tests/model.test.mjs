@@ -11,12 +11,12 @@ function checkStarterWorkspace(workspace) {
   const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, l.kind ?? 'tasks'])]);
   assert.deepEqual(shape, [
     ['Personal', 'home', [['To do', 'tasks'], ['Shopping', 'tasks'], ['Notes', 'notes']]],
-    ['Work', 'briefcase', [['To do', 'tasks']]],
+    ['Work', 'briefcase', [['Tasks', 'tasks'], ['Notes', 'notes']]],
   ]);
   assert.equal(workspace.selectedId, workspace.categories[0].id);
   // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
-  // ticks them in a run and clears the list. The rest start empty.
-  const [lessons, ...others] = workspace.categories.flatMap(c => c.lists);
+  // ticks them in a run and clears the list. Personal's other lists start empty.
+  const [lessons, ...others] = workspace.categories[0].lists;
   const { parents } = groupTasks(lessons.tasks);
   assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
     ['Tick this box once you’ve tried these', false, false],
@@ -25,6 +25,20 @@ function checkStarterWorkspace(workspace) {
     ['Delete these when you’re done', true, false],
   ]);
   for (const list of others) assert.deepEqual(list.tasks, []);
+  // Work shows a category in use: a few tasks, one with steps, and notes beside them, none of them done.
+  const [workTasks, workNotes] = workspace.categories[1].lists;
+  const work = groupTasks(workTasks.tasks);
+  assert.deepEqual(workTasks.tasks.map(task => [task.title, work.parents.has(task.id), task.done]), [
+    ['Prepare the quarterly review', false, false],
+    ['Gather this quarter’s numbers', true, false],
+    ['Draft the slides', true, false],
+    ['Book a meeting room', true, false],
+    ['Reply to Sam about the budget', false, false],
+    ['Order a new laptop charger', false, false],
+  ]);
+  assert.deepEqual(workNotes.tasks.map(note => note.title), ['Kickoff with the design team', 'Visitor Wi-Fi']);
+  // Notes without times, so every device of the account starts the same ones.
+  for (const note of workNotes.tasks) assert.equal(note.created ?? note.edited, undefined);
   assert.ok(validateState(workspace));
 }
 

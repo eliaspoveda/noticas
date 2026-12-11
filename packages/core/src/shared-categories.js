@@ -21,7 +21,7 @@ import { mergeSharedCategory, newSharedCategory, readSharedCategory, SHARED_CATE
 import { readSharedList, sharedListFits } from './shared-list.js';
 import {
   decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList, exportListKey, importListKey, makeCategoryGrant,
-  newListKey, openCategoryGrant,
+  newListKey, openCategoryGrant, verifyCategoryGrant,
 } from './shared-list-crypto.js';
 import { MAX_WORKSPACE_BYTES } from './workspace-backup.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
@@ -29,6 +29,8 @@ import { isAccountPublicKey } from './workspace-crypto.js';
 const RECORD = 'category.';
 const ASK_AGAIN = 60_000;
 const RETRY = 30_000;
+// How often the owner's record of a category is checked against the grants it signed.
+const RECORD_AGAIN = 5 * 60_000;
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const inviteId = address => `invite:${address}`;
 const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
@@ -354,6 +356,11 @@ export function createSharedCategories(env) {
     for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
     for (const [listId, row] of entry.rows ?? []) if (row.epoch < entry.epoch) saveAgain(categoryId, listId);
     if (entry.role !== 'owner' || !env.rotates) return;
+    // Every few minutes, the owner's record takes back anyone it lost.
+    if (now() - (entry.recorded ?? -Infinity) >= RECORD_AGAIN) {
+      entry.recorded = now();
+      void completeRecord(categoryId).catch(() => {});
+    }
     // Someone went: the category is taken back when nobody else is left in it, and gets a new key otherwise.
     const due = entry.due && now() - (entry.rotated ?? -Infinity) > RETRY;
     if (!due && now() - (entry.asked ?? -Infinity) <= ASK_AGAIN) return;
@@ -838,6 +845,67 @@ export function createSharedCategories(env) {
     await rotate(categoryId, [memberId]);
   }
 
+  /**
+   * The people this account gave a category it owns to at `epoch`, as the grants on the server prove them: a grant
+   * counts only when this account's own signing key signed it, over the public key it names, so the server can put
+   * nobody into the owner's record. The key and address come from the owner's other records when those know the
+   * person, and otherwise from the server, whose key is then checked by the signature and whose address only
+   * labels the person. People in `known` are left out.
+   */
+  async function provenPeople(categoryId, epoch, known) {
+    const rows = await ask(client.from('noticas_category_members').select('user_id,epoch,role,wrapped_key,signature').eq('category_id', categoryId)) ?? [];
+    const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
+    if (!others.length) return [];
+    const [found, keys] = await Promise.all([ask(client.rpc('noticas_category_people_keys', { p_category_id: categoryId })), accountKeys()]);
+    const pinned = sync.workspace.categories
+      .flatMap(category => [...category.sharedCategory?.members ?? [], ...category.lists.flatMap(list => list.shared?.members ?? [])])
+      .filter(member => !member.pending);
+    const people = [];
+    for (const row of others) {
+      const before = pinned.find(member => member.id === row.user_id);
+      const told = (found ?? []).find(each => each.user_id === row.user_id);
+      const publicKey = before?.publicKey ?? told?.public_key;
+      const email = before?.email ?? (typeof told?.email === 'string' ? told.email.trim().toLowerCase() : '');
+      if (!isAccountPublicKey(publicKey) || !email) continue;
+      try {
+        await verifyCategoryGrant({
+          ownerSigningKey: keys.signingPublicKey, categoryId, ownerId: owner, recipientId: row.user_id, recipientPublicKey: publicKey,
+          epoch, role: row.role, wrappedKey: row.wrapped_key, signature: row.signature,
+        });
+      } catch { continue; }
+      people.push({ id: row.user_id, email, publicKey });
+    }
+    return people;
+  }
+
+  /**
+   * Puts back into the owner's record of a category anyone its grants prove this account gave the category's
+   * current key to, whom the record doesn't name: the record lost them, as when the workspace came back from a
+   * copy made before they were added. Another of the owner's devices puts someone into the record before it gives
+   * them a grant, so only a device whose workspace is as the cloud has it does this. Resolves with whether anyone
+   * was put back.
+   */
+  async function completeRecord(categoryId) {
+    const entry = entries.get(categoryId);
+    const pin = pinsOf(categoryId);
+    // Only grants of the key version this device has pinned count: one the owner signed for an older version may
+    // be for someone removed since.
+    if (!entry?.epoch || !pin || pin.owner !== owner || !sync.inStep || entry.epoch !== pin.epoch) return false;
+    const named = new Set((pin.members ?? []).filter(member => !member.pending).map(member => member.id));
+    const people = await provenPeople(categoryId, pin.epoch, named);
+    if (!people.length || !sync.inStep || entries.get(categoryId) !== entry) return false;
+    const current = pinsOf(categoryId)?.members ?? [];
+    const missing = people.filter(person => !current.some(member => !member.pending && member.id === person.id));
+    if (!missing.length) return false;
+    // An address that was waiting for an account is the person who has one now.
+    const saved = edit(workspace => changePins(workspace, categoryId, ({ members = [], ...pins }) => ({
+      ...pins, joined: true,
+      members: [...members.filter(member => !missing.some(person => person.id === member.id || (member.pending && person.email === member.email))), ...missing],
+    })));
+    if (saved) tell();
+    return saved;
+  }
+
   /** Changes of key under way, one after another for each category. @type {Map<string, Promise<void>>} */
   const rotating = new Map();
   /**
@@ -864,13 +932,19 @@ export function createSharedCategories(env) {
       const epoch = current + 1;
       const { key } = await newListKey(epoch);
       const rows = await ask(client.from('noticas_category_members').select('user_id').eq('category_id', categoryId)) ?? [];
-      const record = pinsOf(categoryId)?.members ?? [];
-      const people = await ask(client.rpc('noticas_category_people_keys', { p_category_id: categoryId })).catch(() => []) ?? [];
+      // The owner's record decides who gets the new key, never the server's rows: a grant goes only to someone in
+      // the record, to the public key saved there. Someone on the server's list whom the record doesn't know is
+      // put back when the owner's own signature gave them the current key; anyone else was added by another of the
+      // owner's devices a moment ago, or by the server, and the change waits. Nobody is taken out over it.
+      const record = (pinsOf(categoryId)?.members ?? []).filter(member => !member.pending && isAccountPublicKey(member.publicKey));
+      const staying = rows.map(row => row.user_id).filter(id => id !== owner && !removed.includes(id));
+      if (staying.some(id => !record.some(member => member.id === id))) {
+        if (await completeRecord(categoryId).catch(() => false)) continue;
+        throw env.error('record-behind');
+      }
       const grants = [];
-      for (const { user_id: id } of rows) {
-        if (removed.includes(id)) continue;
-        const publicKey = id === owner ? keys.publicKey : record.find(each => each.id === id)?.publicKey ?? people.find(each => each.user_id === id)?.public_key;
-        if (!isAccountPublicKey(publicKey)) { removed = [...removed, id]; continue; }
+      for (const id of [owner, ...staying]) {
+        const publicKey = id === owner ? keys.publicKey : record.find(member => member.id === id).publicKey;
         const role = id === owner ? 'owner' : 'editor';
         const made = await makeCategoryGrant({
           categoryKey: key, categoryId, epoch, ownerId: owner, signingKey: keys.signingKey, recipientId: id, recipientPublicKey: publicKey, role,

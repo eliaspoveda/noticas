@@ -5895,6 +5895,8 @@ function sharedListNotice(notice) {
   const categoryMessage = notice.kind === 'category-gone' ? p.categoryGone(notice.name, notice.reason)
     : notice.kind === 'category-added' ? p.categoryAdded(notice.name)
     : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
+    // A category this person shares that their workspace had lost the pointer to is back on the board.
+    : notice.kind === 'category-restored' ? p.sharedCategoryRestored(notice.name, notice.cancelled)
     : notice.kind === 'category-no-room' ? p.categoryNoRoom(notice.name, notice.reason, notice.over)
     : notice.kind === 'category-list-aside' ? p.categoryListAside(notice.name, notice.list, notice.to, notice.left)
     : notice.kind === 'category-list-restored' ? p.movedIntoSharedCategory(notice.list, notice.name)

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import {
-  decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, mergeSharedCategory, newListKey, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, uid, validateState,
+  decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, newListKey, openCategoryGrant, ownWorkspace, restoredWorkspace, SHARED_CATEGORY_MOVE, SHARED_CATEGORY_MOVE_OUT, SharedListError, transition, uid, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage, task } from './shared-lists-devices.mjs';
@@ -85,24 +85,25 @@ function afterNextRead(account, table, then) {
 const sharedCategory = each => each.board.categories.find(category => category.sharedCategoryId);
 const deletedLists = each => each.sync.workspace.trash.filter(entry => entry.kind === 'list').map(entry => entry.entity.name);
 
-test('a shared category\'s content keeps the later of a delete and a restore, every key, and the saved order', () => {
-  const base = newSharedCategory({ name: 'Home' }, 1);
-  const a = 'aaaaaaaa-0000-4000-8000-000000000001', b = 'aaaaaaaa-0000-4000-8000-000000000002', c = 'aaaaaaaa-0000-4000-8000-000000000003';
-  const key = letter => letter.repeat(43);
-  const start = { ...base, lists: [{ id: a, at: 1, keys: { 1: key('a') } }, { id: b, at: 1, keys: { 1: key('b') } }] };
-  // One device deletes A and renames; the other adds C and reorders.
-  const device = stampSharedCategory(start, { ...start, name: 'House', lists: [start.lists[1]], deleted: [start.lists[0]] }, 5);
-  const cloud = stampSharedCategory(start, { ...start, lists: [start.lists[1], start.lists[0], { id: c, at: 0, keys: { 1: key('c') } }] }, 3);
-  const merged = mergeSharedCategory(start, readSharedCategory(device), readSharedCategory(cloud));
-  assert.equal(merged.name, 'House');
-  assert.deepEqual(merged.lists.map(each => each.id), [b, c]);
-  assert.deepEqual(merged.deleted.map(each => each.id), [a]);
-  // A restore later than the delete stands.
-  const restored = stampSharedCategory(merged, { ...merged, lists: [...merged.lists, merged.deleted[0]], deleted: [] }, 9);
-  assert.deepEqual(mergeSharedCategory(merged, readSharedCategory(restored), merged).lists.map(each => each.id), [b, c, a]);
-  // Keys are never replaced for a list and epoch.
-  const other = { ...cloud, lists: cloud.lists.map(each => each.id === b ? { ...each, keys: { 1: key('z'), 2: key('y') } } : each) };
-  assert.deepEqual(mergeSharedCategory(null, readSharedCategory(device), readSharedCategory(other)).lists.find(each => each.id === b).keys, { 2: key('y'), 1: key('z') });
+test('a plain move says why a list can’t go into a shared category, and why one can’t leave it that way', async t => {
+  const { hers } = await shared(t);
+  hers.act({ type: 'category.add', name: 'Own', id: 'own' });
+  const home = hers.category('Home');
+  // Out of the category: the app leaves a copy through its own step, never through a plain move.
+  assert.throws(() => transition(hers.board, { type: 'list.move', categoryId: home.id, listId: home.lists[0].id, toCategoryId: 'own', index: 0 }),
+    { message: SHARED_CATEGORY_MOVE_OUT });
+  assert.match(SHARED_CATEGORY_MOVE_OUT, /in a shared category/);
+  assert.doesNotMatch(SHARED_CATEGORY_MOVE_OUT, /shared on its own/);
+  // Into it, a list shared on its own: the sentence that was already there.
+  assert.match(SHARED_CATEGORY_MOVE, /shared on its own can’t move into a shared category/);
+  assert.notEqual(SHARED_CATEGORY_MOVE_OUT, SHARED_CATEGORY_MOVE);
+});
+
+test('the content of a shared category has no merge of two devices’ copies: a device takes the server’s whole', async () => {
+  const core = await import('../src/core.js');
+  assert.equal('mergeSharedCategory' in core, false);
+  const source = await readFile(new URL('../../core/src/shared-category.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /Keys are never replaced/);
 });
 
 test('a category is shared with its lists, and the person invited sees it all once they accept', async t => {

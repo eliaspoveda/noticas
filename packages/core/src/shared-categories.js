@@ -17,7 +17,7 @@
 // Category content is saved straight to the server, never queued: a change that the server refuses or that can't
 // be sent is undone on the board by the next look at the content.
 import { fitWorkspaceLimits, isSharedCategory, isSharedList, OPEN_ITEM_LIMIT, stampVersion, uid, validateState, workspaceFill } from './model.js';
-import { mergeSharedCategory, newSharedCategory, readSharedCategory, SHARED_CATEGORY_LIMITS, stampSharedCategory } from './shared-category.js';
+import { newSharedCategory, readSharedCategory, SHARED_CATEGORY_LIMITS, stampSharedCategory } from './shared-category.js';
 import { readSharedList, sharedListFits } from './shared-list.js';
 import {
   decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList, exportListKey, importListKey, makeCategoryGrant,
@@ -1775,7 +1775,6 @@ export function createSharedCategories(env) {
     role: categoryId => entries.get(categoryId)?.role ?? (pinsOf(categoryId)?.owner === owner ? 'owner' : null),
     /** Whether the category can be shown: 'ready', 'stored', 'loading' or 'unavailable'. */
     status: categoryId => entries.get(categoryId)?.status ?? 'loading',
-    merge: mergeSharedCategory,
     stop() { stopped = true; },
   };
 }

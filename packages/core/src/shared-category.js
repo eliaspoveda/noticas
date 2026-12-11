@@ -8,6 +8,11 @@
 // until it is saved again under that one, the key of the epoch it was last saved under. `at` on a list is when it
 // was added or restored, and on a deleted list when it was deleted, so of a delete and a restore the later stands.
 // The list's own name and tasks are in the list, not here.
+//
+// Two devices' copies of the content are never merged. A device changes the content by reading the server's,
+// changing that and saving it against the revision it read, and starts over when someone else saved first. The
+// keys, which are other people's input as everything here is, are guarded on each device instead: it keeps the
+// last key that opened each list and puts it back (shared-categories.js).
 const MAX_LISTS = 30;
 const MAX_DELETED = 30;
 // A list keeps the keys of at most this many epochs: the current one and the one it was last saved under, and one
@@ -85,43 +90,6 @@ export function stampSharedCategory(previous, next, now = Date.now()) {
     ...next, at,
     lists: next.lists.map(entry => stamp(entry, true)),
     deleted: next.deleted.map(entry => stamp(entry, false)),
-  };
-}
-
-// Keys are never replaced: the first seen for a list and epoch stays.
-function mergeKeys(...sets) {
-  const keys = {};
-  for (const set of sets) for (const [epoch, key] of Object.entries(set ?? {})) keys[epoch] ??= key;
-  return readKeys(keys);
-}
-
-/**
- * Merges two devices' content from the one they both started from. The newer name and icon win; the saved order
- * of the lists stays, with lists added on this device after it; both sides' new lists are kept; of a delete and a
- * restore the later stands; a list both sides knew that one side removed for good is gone. Without a base (`null`)
- * nothing is taken as removed for good.
- */
-export function mergeSharedCategory(base, device, cloud) {
-  const newer = field => device.at[field] > cloud.at[field] ? device : cloud;
-  const ids = [...new Set([...cloud.lists, ...device.lists, ...cloud.deleted, ...device.deleted].map(entry => entry.id))];
-  const states = new Map();
-  for (const id of ids) {
-    const mine = entryOf(device, id), theirs = entryOf(cloud, id);
-    // Purged: known to both before, and one side no longer has it at all.
-    if (base && entryOf(base, id) && (!mine || !theirs)) continue;
-    const pick = !theirs || (mine && mine.at > theirs.at) ? { entry: mine, live: isLive(device, id) } : { entry: theirs, live: isLive(cloud, id) };
-    states.set(id, { ...pick, keys: mergeKeys(theirs?.keys, mine?.keys) });
-  }
-  const order = [...cloud.lists.map(entry => entry.id), ...device.lists.map(entry => entry.id)];
-  const live = [...new Set(order)].filter(id => states.get(id)?.live);
-  const deleted = ids.filter(id => states.has(id) && !states.get(id).live);
-  const entry = id => ({ id, at: states.get(id).entry.at, keys: states.get(id).keys });
-  return {
-    version: SHARED_CATEGORY_VERSION,
-    name: newer('name').name, icon: newer('icon').icon,
-    at: { name: Math.max(device.at.name, cloud.at.name), icon: Math.max(device.at.icon, cloud.at.icon) },
-    lists: live.slice(0, MAX_LISTS).map(entry),
-    deleted: deleted.sort((a, b) => states.get(b).entry.at - states.get(a).entry.at).slice(0, MAX_DELETED).map(entry),
   };
 }
 

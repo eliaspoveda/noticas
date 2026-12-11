@@ -279,6 +279,7 @@ export const isSharedCategory = category => typeof category?.sharedCategoryId ==
 /** Whether a list is in a shared category, as the pointer of a list in one says. */
 export const inSharedCategory = list => isSharedList(list) && typeof list.shared?.category === 'string';
 export const SHARED_CATEGORY_MOVE = 'A list shared on its own can’t move into a shared category. Remove the people on it first.';
+export const SHARED_CATEGORY_MOVE_OUT = 'A list in a shared category is shared with everyone in it, so it can’t simply move to another category. Moving it out in the Noticas app leaves you a copy and deletes it for everyone in the category.';
 /** The newest shape of a shared list's contents this Noticas reads. */
 export const SHARED_LIST_VERSION = 1;
 export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right now.';
@@ -870,7 +871,7 @@ export function transition(current, action, report) {
       // (shared-categories.js). One shared on its own can't, and one leaves a shared category only as a copy, which
       // moveOutOfCategory makes.
       if (destination !== category && isSharedCategory(destination) && isSharedList(list)) throw new Error(SHARED_CATEGORY_MOVE);
-      if (destination !== category && isSharedCategory(category)) throw new Error(SHARED_CATEGORY_MOVE);
+      if (destination !== category && isSharedCategory(category)) throw new Error(SHARED_CATEGORY_MOVE_OUT);
       move(category.lists, list, action.index, destination.lists);
       if (action.selectDestination) state.selectedId = destination.id;
       if (destination !== category) {

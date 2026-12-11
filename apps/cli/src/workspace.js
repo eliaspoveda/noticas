@@ -14,6 +14,8 @@ const UNAVAILABLE = 'This shared list isn’t available on this computer right n
  * @param {string | undefined} id the list's ID as commands show it
  */
 export const sharedListRef = id => id ? `the shared list ${id}` : 'a shared list';
+/** A shared category as the command line's own sentences name it: by its ID, for the same reason. */
+export const sharedCategoryRef = id => id ? `the shared category ${id}` : 'a shared category';
 const capital = text => text[0].toUpperCase() + text.slice(1);
 
 /**
@@ -34,6 +36,10 @@ export function sharedListNotes(notices, id) {
     else if (notice.kind === 'emptied') notes.push(`Many items were removed from ${list} at once.`);
     else if (notice.kind === 'lost') failed ??= `The change to ${list} couldn’t be combined with what other people changed at the same moment, so it was not made. Run the command again.`;
     else if (notice.kind === 'gone') failed ??= `${capital(list)} is no longer shared with you, so the change was not made.`;
+    // The one thing the engine does with a shared category here beyond holding it: a list of the person's own that
+    // was waiting in a category that has since filled up can't stay there. No command changes a shared category
+    // itself (checkSharedCategories), so no other category notice arises from one.
+    else if (notice.kind === 'category-list-aside') notes.push(`A shared category is full, so a list of yours that was waiting to go into it is now in ${notice.to ? 'another category of yours' : 'the trash'}.`);
   }
   return { notes, failed };
 }

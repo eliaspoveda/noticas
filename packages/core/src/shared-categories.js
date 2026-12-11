@@ -97,6 +97,8 @@ export function createSharedCategories(env) {
   const busy = new Set();
   /** Lists being added to a category, by the workspace list's ID. */
   const adding = new Map();
+  /** The ID each list of the person's own that is coming into a category has there, by `<category>:<workspace list>`. */
+  const arriving = new Map();
   /** When each list was last saved again under its category's newer epoch, by `<list>:<epoch>`. */
   const resaved = new Map();
   let offersAsked = -Infinity;
@@ -251,27 +253,61 @@ export function createSharedCategories(env) {
 
   // The workspace's category as the content has it: its name and icon, and a pointer for every list the content
   // holds whose row is on the server and not deleted, in the content's order. Lists of the person's own on their
-  // way into the category stay after them.
+  // way into the category stay after them, each standing for its own copy there until it becomes the pointer. A
+  // category holds thirty lists: one of the person's own that it has no room for is moved aside, never dropped.
   function reconcile(categoryId) {
     const entry = entries.get(categoryId);
     if (!entry?.content || !entry.rows) return;
-    edit(workspace => {
+    let aside = [];
+    const saved = edit(workspace => {
+      aside = [];
       const category = categoryOf(workspace, categoryId);
       if (!category) return workspace;
       const pin = category.sharedCategory;
       const pointers = new Map(category.lists.filter(isSharedList).map(list => [list.sharedId, list]));
-      const live = entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at);
       const own = category.lists.filter(list => !isSharedList(list));
+      const coming = new Set(own.map(list => arriving.get(`${categoryId}:${list.id}`)).filter(Boolean));
+      const live = entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at && (pointers.has(each.id) || !coming.has(each.id)));
+      const room = Math.max(0, MAX_LISTS_PER_CATEGORY - live.length);
+      aside = own.slice(room);
       const lists = [...live.map(each => pointers.get(each.id) ?? {
         id: uid(), name: env.listEntry(each.id)?.container.content?.name ?? 'List', tasks: [], sharedId: each.id,
         shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
-      }), ...own].slice(0, MAX_LISTS_PER_CATEGORY);
+      }), ...own.slice(0, room)];
       const name = entry.content.name.slice(0, 100);
       const icon = isCategoryIcon(entry.content.icon) ? entry.content.icon : undefined;
       const { icon: _, ...rest } = category;
       const next = { ...rest, name, ...(icon ? { icon } : {}), lists };
-      return same(next, category) ? workspace : changeCategory(workspace, categoryId, () => next);
+      const changed = same(next, category) ? workspace : changeCategory(workspace, categoryId, () => next);
+      return aside.length ? setAside(changed, categoryId, aside).workspace : changed;
     });
+    if (saved && aside.length) toldAside(categoryId, aside);
+  }
+
+  // A workspace in which lists of the person's own that their shared category has no room for are out of it: each
+  // in the first category of their own with room, or else in Recently deleted. `to` says where each went, by the
+  // list's ID: the category's name, or null for Recently deleted.
+  function setAside(workspace, categoryId, lists) {
+    const to = new Map();
+    let next = changeCategory(workspace, categoryId, category => ({ ...category, lists: category.lists.filter(list => !lists.includes(list)) }));
+    for (const list of lists) {
+      const home = next.categories.find(each => !isSharedCategory(each) && each.lists.length < MAX_LISTS_PER_CATEGORY);
+      to.set(list.id, home?.name ?? null);
+      if (home) next = { ...next, categories: next.categories.map(each => each === home ? { ...each, lists: [...each.lists, list] } : each) };
+      else {
+        const from = categoryOf(next, categoryId);
+        next = { ...next, trash: [...next.trash, { kind: 'list', entity: list, index: from.lists.length, categoryId: from.id, deleted: now() }] };
+      }
+    }
+    return { workspace: next, to };
+  }
+  function toldAside(categoryId, lists) {
+    const category = categoryOf(sync.workspace, categoryId);
+    for (const list of lists) {
+      const home = sync.workspace.categories.find(each => each.lists.some(peer => peer.id === list.id));
+      say({ kind: 'category-list-aside', categoryId, name: category?.name ?? '', list: list.name, to: home?.name ?? null });
+    }
+    tell();
   }
 
   // The category is gone for this account: deleted, or this account taken out of it. It leaves the board, and the
@@ -462,29 +498,43 @@ export function createSharedCategories(env) {
       const content = env.contentOf(list);
       if (!sharedListFits(content)) throw env.error('too-large');
       const sharedId = await categoryListId(categoryId, listId);
+      arriving.set(`${categoryId}:${listId}`, sharedId);
       const entry = entryOf(categoryId);
-      // The key, written into the content before the list exists anywhere else.
-      const known = entry.content && [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId);
-      if (!known) {
-        const fresh = await exportListKey((await newListKey()).key);
-        await commit(categoryId, current => {
-          if ([...current.lists, ...current.deleted].some(each => each.id === sharedId)) return current;
-          if (current.lists.length >= SHARED_CATEGORY_LIMITS.lists) throw env.error('category-lists-full');
-          return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: { [entry.epoch]: fresh } }] };
-        });
-      } else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
       /** @type {any} */
       let seeded = null;
-      if (!entry.rows?.has(sharedId)) {
-        const key = await listKey(categoryId, sharedId, entry.epoch);
-        if (!key) throw env.error('not-ready');
-        const revision = uid();
-        await ask(client.rpc('noticas_create_category_list', {
-          p_category_id: categoryId, p_list_id: sharedId, p_revision: revision, p_epoch: entry.epoch,
-          p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
-        }));
-        seeded = { content, revision, generation: 1 };
-        entry.rows?.set(sharedId, { epoch: entry.epoch, deleted_at: null });
+      try {
+        // The key, written into the content before the list exists anywhere else.
+        const known = entry.content && [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId);
+        if (!known) {
+          const fresh = await exportListKey((await newListKey()).key);
+          await commit(categoryId, current => {
+            if ([...current.lists, ...current.deleted].some(each => each.id === sharedId)) return current;
+            if (current.lists.length >= SHARED_CATEGORY_LIMITS.lists) throw env.error('category-lists-full');
+            return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: { [entry.epoch]: fresh } }] };
+          });
+        } else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
+        if (!entry.rows?.has(sharedId)) {
+          const key = await listKey(categoryId, sharedId, entry.epoch);
+          if (!key) throw env.error('not-ready');
+          const revision = uid();
+          await ask(client.rpc('noticas_create_category_list', {
+            p_category_id: categoryId, p_list_id: sharedId, p_revision: revision, p_epoch: entry.epoch,
+            p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
+          }));
+          seeded = { content, revision, generation: 1 };
+          entry.rows?.set(sharedId, { epoch: entry.epoch, deleted_at: null });
+        }
+      } catch (/** @type {any} */ error) {
+        if (error?.code !== 'category-lists-full') throw error;
+        // The category is full: the entry made for the list is taken out again, and the list stays the person's
+        // own, outside the category, which they are told.
+        await commit(categoryId, current => entries.get(categoryId)?.rows?.has(sharedId) ? current
+          : { ...current, lists: current.lists.filter(each => each.id !== sharedId) }).catch(() => {});
+        const still = find();
+        let moved = false;
+        if (still) moved = edit(workspace => setAside(workspace, categoryId, (categoryOf(workspace, categoryId)?.lists ?? []).filter(each => each.id === listId && !isSharedList(each))).workspace);
+        if (still && moved) toldAside(categoryId, [still]);
+        return null;
       }
       if (images) await images.copy(list.tasks, sharedId);
       const current = find();

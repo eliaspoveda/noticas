@@ -502,3 +502,58 @@ test('a change of key takes in what someone saved while it was being made', asyn
   for (let i = 0; i < 3; i++) await second.round();
   assert.deepEqual(second.titles('Garden'), ['Water the roses']);
 });
+
+// Pat fills Home up to `count` lists, and Sam sees them all.
+async function fill({ hers, his }, count) {
+  for (let n = 3; n <= count; n++) hers.act({ type: 'list.add', categoryId: 'home', name: `L${n}`, id: `l${n}` });
+  for (let i = 0; i < 4; i++) await hers.round();
+  for (let i = 0; i < 3; i++) await his.round();
+  assert.equal(sharedCategory(his).lists.filter(list => list.sharedId).length, count);
+}
+
+// S29
+test('a list that finds the category full is kept as a list of the person\'s own, and they are told', async t => {
+  const setup = await shared(t);
+  const { server, hers, his, categoryId } = setup;
+  await fill(setup, 29);
+  // Pat adds the thirtieth and it reaches the server. Sam, who has not looked yet, adds one with a task in it.
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Hers', id: 'hers30' });
+  for (let i = 0; i < 3; i++) await hers.round();
+  const home = sharedCategory(his).id;
+  his.act({ type: 'list.add', categoryId: home, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: home, listId: 'sams', id: 'important', title: 'Important' });
+  for (let i = 0; i < 4; i++) await his.round();
+  // The category has its thirty lists, and Sam's is a list of his own in a category of his own.
+  assert.equal(sharedCategory(his).lists.length, 30);
+  assert.ok(sharedCategory(his).lists.every(list => list.sharedId));
+  const kept = his.board.categories.find(category => category.lists.some(list => list.id === 'sams'));
+  assert.ok(kept && !kept.sharedCategoryId, 'the list is in a category of his own');
+  assert.equal(his.list('Sams').sharedId, undefined);
+  assert.deepEqual(his.titles('Sams'), ['Important']);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-list-aside').map(({ list, to }) => [list, to]), [['Sams', kept.name]]);
+  assert.ok(validateState(his.sync.workspace));
+  // Nothing of it is left in the category, on the server or in its content.
+  assert.equal(server.tables.noticas_shared_lists.filter(row => row.category_id === categoryId).length, 30);
+  await hers.round();
+  assert.equal(sharedCategory(hers).lists.length, 30);
+});
+
+// S29
+test('with no category of their own to take it, the list that finds the category full goes to Recently deleted', async t => {
+  const setup = await shared(t);
+  const { hers, his } = setup;
+  await fill(setup, 29);
+  // Sam keeps nothing but the shared category on his board.
+  for (const category of his.board.categories.filter(each => !each.sharedCategoryId)) his.act({ type: 'category.delete', categoryId: category.id });
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Hers', id: 'hers30' });
+  for (let i = 0; i < 3; i++) await hers.round();
+  const home = sharedCategory(his).id;
+  his.act({ type: 'list.add', categoryId: home, name: 'Sams', id: 'sams' });
+  his.act({ type: 'task.add', categoryId: home, listId: 'sams', id: 'important', title: 'Important' });
+  for (let i = 0; i < 4; i++) await his.round();
+  assert.equal(sharedCategory(his).lists.length, 30);
+  const entry = his.sync.workspace.trash.find(each => each.kind === 'list' && each.entity.id === 'sams');
+  assert.deepEqual(entry?.entity.tasks.map(item => item.title), ['Important']);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-list-aside').map(({ list, to }) => [list, to]), [['Sams', null]]);
+  assert.ok(validateState(his.sync.workspace));
+});

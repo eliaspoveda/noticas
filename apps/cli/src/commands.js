@@ -7,7 +7,7 @@ import {
 import { CATEGORY_ICONS, suggestCategoryIcon } from '../../../packages/board/src/category-icons.js';
 import { CommandError } from './account.js';
 import {
-  describeCategory, describeItem, describeList, describeShared, describeTrash, pick, records, SHARED_NOTE, sharedListRef, shortIds, visibleCategories, visibleTrash,
+  describeCategory, describeItem, describeList, describeShared, describeTrash, pick, records, SHARED_NOTE, sharedCategoryRef, sharedListRef, shortIds, visibleCategories, visibleTrash,
 } from './workspace.js';
 
 const text = { type: /** @type {const} */ ('string') };
@@ -183,7 +183,10 @@ export function execute(state, argv, context = {}) {
     get state() { return next; },
     scope, context, id: () => shortIds(next), about: context.about, refer: list => sharedListRef(shortIds(next)(list.id)),
   });
-  if (next !== state) checkSharedLists(state, next, context.about, list => sharedListRef(shortIds(state)(list.id)));
+  if (next !== state) {
+    checkSharedLists(state, next, context.about, list => sharedListRef(shortIds(state)(list.id)));
+    checkSharedCategories(state, next, category => sharedCategoryRef(shortIds(state)(category.id)));
+  }
   return { state: next, output, changed: next !== state };
 }
 
@@ -193,6 +196,7 @@ const UNAVAILABLE_CHANGE = 'That shared list isn’t available on this computer 
 const capital = text => text[0].toUpperCase() + text.slice(1);
 const sharedKind = (list, refer) => `${capital(refer(list))} is shared with other people, so it stays a ${isNotesList(list) ? 'notes' : 'tasks'} list.`;
 const onlyInApp = (list, refer) => `${capital(refer(list))} is shared with other people, so it can only be deleted or left in the Noticas app.`;
+const onlyItems = (category, refer) => `${capital(refer(category))} is shared with other people, so here only the tasks and notes in its lists can be changed. Rename it, and add, rename, move or reorder its lists, in the Noticas app.`;
 const sharedListsOf = state => new Map(state.categories.flatMap(category => category.lists).filter(isSharedList).map(list => [list.sharedId, list]));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -223,6 +227,22 @@ function checkSharedLists(before, after, about, refer) {
       if (about?.(list).role === 'viewer') throw new CommandError(`${capital(refer(list))} was shared with you to view only, so its tasks and notes can’t be changed. Your own reminders on its tasks can.`);
       if (from?.kind !== to?.kind) throw new CommandError(sharedKind(list, refer));
     }
+  }
+}
+
+/**
+ * In a shared category the command line changes tasks and notes in its lists, and nothing else: the category's
+ * name and icon, which lists it holds, their names and their order are everyone's, and changing them stays in the
+ * apps, which bring a list in with its pictures and say what the server refused. So a command that would rename
+ * the category, or add, rename, move or reorder its lists, or move a list in or out, is refused, whichever
+ * command it is. Where the category stands on the person's own board is theirs.
+ */
+function checkSharedCategories(before, after, refer) {
+  const shape = category => category && { name: category.name, icon: category.icon ?? null, lists: category.lists.map(list => [list.id, list.name]) };
+  for (const category of before.categories) {
+    if (!isSharedCategory(category)) continue;
+    const next = after.categories.find(each => each.sharedCategoryId === category.sharedCategoryId);
+    if (!same(shape(category), shape(next))) throw new CommandError(onlyItems(category, refer));
   }
 }
 
@@ -314,10 +334,10 @@ const commands = {
   },
   'category delete': {
     usage: 'category delete <id>', least: 1,
-    run({ positionals, category, address, deleted }) {
+    run({ positionals, category, address, deleted, id }) {
       const record = category(positionals[0]);
       if (isSharedCategory(record.category)) {
-        throw new CommandError(`“${record.category.name}” is shared with other people, so it can’t be deleted here. Delete it in the Noticas app, for you or for everyone.`);
+        throw new CommandError(`${capital(sharedCategoryRef(id()(record.category.id)))} is shared with other people, so it can’t be deleted here. Delete it in the Noticas app, for you or for everyone.`);
       }
       if (record.category.lists.some(isSharedList)) {
         throw new CommandError(`“${record.category.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category first, or delete the category in the Noticas app, which asks what happens to each shared list.`);
@@ -355,12 +375,15 @@ const commands = {
   },
   'list move': {
     usage: 'list move <id> [--category <id>] [--before <id> | --after <id> | --first | --last]', least: 1, options: { category: text, ...place },
-    run({ values, positionals, list, category, address, apply }) {
+    run({ values, positionals, list, category, address, apply, id }) {
       const record = list(positionals[0]);
       const where = chosenPlace(values);
       if (!where && values.category === undefined) throw new CommandError('Say where: --category <id>, --before <id>, --after <id>, --first or --last.');
       const anchor = where === 'before' || where === 'after' ? list(values[where]) : null;
       const destination = values.category !== undefined ? category(values.category).category : anchor?.category ?? record.category;
+      // Which lists a shared category holds, and in what order, is changed in the apps (checkSharedCategories).
+      const shared = [record.category, destination].find(isSharedCategory);
+      if (shared) throw new CommandError(onlyItems(shared, each => sharedCategoryRef(id()(each.id))));
       if (anchor && (anchor.list === record.list || anchor.category !== destination)) throw new CommandError(`--${where} takes another list in the category it is moving to.`);
       const others = destination.lists.filter(entry => entry !== record.list);
       apply({ type: 'list.move', ...address(record), toCategoryId: destination.id, index: indexAmong(others, where ?? 'last', anchor?.list) });

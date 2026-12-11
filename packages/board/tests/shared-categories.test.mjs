@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import {
-  decryptSharedCategory, markdownFiles, mergeSharedCategory, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
+  decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, mergeSharedCategory, newListKey, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, uid, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, task } from './shared-lists-devices.mjs';
@@ -978,4 +978,73 @@ test('a device that can show no notice and holds no pictures leaves a gone categ
   for (let turn = 0; turn < 2; turn++) await his.round();
   assert.equal(his.category('Home'), undefined);
   assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-gone').map(notice => notice.reason), ['removed']);
+});
+
+// ---- S32: keys are other people's input too ----
+
+// The category as the server holds it, opened with an account's grant: its content, and what a save of it needs.
+async function onServer(server, categoryId, owner, account) {
+  const row = server.tables.noticas_shared_categories.find(each => each.id === categoryId);
+  const grant = server.tables.noticas_category_members.find(each => each.category_id === categoryId && each.user_id === account.id);
+  const opened = await openCategoryGrant({
+    privateKey: account.keys.privateKey, categoryId, ownerId: owner.id, ownerSigningKey: owner.keys.signingPublicKey, recipientId: account.id,
+    recipientPublicKey: account.keys.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key, signature: grant.signature,
+  });
+  const { content, generation } = await decryptSharedCategory(opened.key, { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
+  return { content, generation, row, key: opened.key };
+}
+// Someone in the category saves its content with another key for every list.
+async function saveOtherKeys(server, categoryId, owner, account) {
+  const { content, generation, row, key } = await onServer(server, categoryId, owner, account);
+  const other = await exportListKey((await newListKey()).key);
+  const bad = { ...content, lists: content.lists.map(each => ({ ...each, keys: Object.fromEntries(Object.keys(each.keys).map(epoch => [epoch, other])) })) };
+  const revision = uid();
+  const { error } = await account.client.rpc('noticas_save_shared_category', {
+    p_id: categoryId, p_expected_revision: row.revision, p_new_revision: revision, p_epoch: row.epoch,
+    p_ciphertext: await encryptSharedCategory(key, { categoryId, revision, generation: generation + 1, epoch: row.epoch }, bad),
+  });
+  assert.equal(error, null);
+  return content;
+}
+const keysOf = content => content.lists.map(each => each.keys);
+const shown = device => sharedCategory(device).lists.map(list => [list.name, list.unavailable ?? 'ok', list.tasks.length]);
+
+test('a save of the category with other keys for its lists is put right by a device that had opened them', async t => {
+  const { server, pat, sam, hers, his, categoryId } = await shared(t);
+  const good = await saveOtherKeys(server, categoryId, pat, sam);
+  for (let turn = 0; turn < 3; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(keysOf((await onServer(server, categoryId, pat, pat)).content), keysOf(good), 'the keys that open the lists are back');
+  // So a device that opens the category for the first time afterwards reads every list.
+  const second = await device(t, server, pat);
+  for (let turn = 0; turn < 3; turn++) await second.round();
+  assert.deepEqual(shown(second), [['Groceries', 'ok', 1], ['Chores', 'ok', 1]]);
+});
+
+test('a device that had opened the lists reads them after a restart though the category gives other keys, and puts its own back', async t => {
+  const { server, pat, sam, hers, his, categoryId } = await shared(t);
+  for (const each of [hers, his]) { each.sync.stop(); each.shared.stop(); }
+  const good = await saveOtherKeys(server, categoryId, pat, sam);
+  // The same device, started again with what it stored.
+  const again = await device(t, server, pat, { store: hers.store, storage: hers.storage });
+  for (let turn = 0; turn < 3; turn++) await again.round();
+  assert.deepEqual(shown(again), [['Groceries', 'ok', 1], ['Chores', 'ok', 1]]);
+  again.act({ type: 'task.add', categoryId: 'home', listId: again.list('Groceries').id, id: 'eggs', title: 'Eggs' });
+  for (let turn = 0; turn < 3; turn++) await again.round();
+  assert.deepEqual(keysOf((await onServer(server, categoryId, pat, pat)).content), keysOf(good));
+  const second = await device(t, server, sam);
+  for (let turn = 0; turn < 3; turn++) await second.round();
+  assert.deepEqual(shown(second), [['Groceries', 'ok', 2], ['Chores', 'ok', 1]]);
+});
+
+test('once a list has been saved again under the new key, its earlier key is taken out of the category', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com'] });
+  const { server, pat, hers, his, categoryId, accounts } = setup;
+  const tom = accounts[2];
+  await join(t, setup, tom);
+  await hers.shared.removeFromCategory(categoryId, tom.id);
+  for (let turn = 0; turn < 4; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(server.tables.noticas_shared_lists.filter(row => row.category_id === categoryId).map(row => row.epoch), [2, 2]);
+  assert.deepEqual(keysOf((await onServer(server, categoryId, pat, pat)).content).map(keys => Object.keys(keys)), [['2'], ['2']]);
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+  assert.deepEqual(his.titles('Groceries'), ['Milk']);
 });

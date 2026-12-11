@@ -31,7 +31,8 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  *   raiseFloor: (epoch: number) => void,
  *   noteRole?: (role: string) => void,
  *   now?: () => number,
- *   category?: { epoch: () => number | null, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null> } | null,
+ *   category?: { epoch: () => number | null, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null>,
+ *     other?: (epoch: number) => Promise<{ key: CryptoKey, role: string } | null>, opened?: (epoch: number, key: CryptoKey, revision: string) => void } | null,
  * } & Record<string, any>} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
  * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
@@ -141,9 +142,20 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       if (error) throw error;
       const grant = granted;
       if (!row || row.epoch !== head.epoch || !grant || grant.epoch !== head.epoch) return null;
-      const { list, generation } = await decryptSharedList(grant.key,
-        { listId: id, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, category ? 1 : pins()?.epoch ?? 1);
-      return { content: readSharedList(list, now()), generation };
+      const sealed = { listId: id, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext };
+      let opened;
+      try {
+        opened = await decryptSharedList(grant.key, sealed, category ? 1 : pins()?.epoch ?? 1);
+      } catch (error) {
+        // The key a category's content gives is what someone in it saved, so a device goes by the key it last
+        // opened the list with. When that one doesn't open the list as it stands now, the content's is tried.
+        const other = await category?.other?.(row.epoch);
+        if (!other || other.key === grant.key) throw error;
+        try { opened = await decryptSharedList(other.key, sealed, 1); } catch { throw error; }
+        granted = { ...grant, key: other.key };
+      }
+      category?.opened?.(row.epoch, /** @type {any} */ (granted).key, row.revision);
+      return { content: readSharedList(opened.list, now()), generation: opened.generation };
     },
     async save({ expected, revision, generation, content }, head, context) {
       const grant = granted;
@@ -158,7 +170,9 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       });
       if (error) throw error;
       // The function answers with the row as it stands when someone else saved in between.
-      return !(Array.isArray(data) ? data.length : data);
+      const taken = !(Array.isArray(data) ? data.length : data);
+      if (taken) category?.opened?.(epoch, key, revision);
+      return taken;
     },
   };
 

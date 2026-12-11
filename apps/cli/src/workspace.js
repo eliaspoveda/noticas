@@ -1,5 +1,5 @@
 // Reading a workspace for the command line: finding things by ID and describing them as plain data.
-import { isNotesList, isSharedList, itemName, sortOrderOf, sortedTaskGroups } from '../../../packages/core/src/core.js';
+import { inSharedCategory, isNotesList, isSharedCategory, isSharedList, itemName, sortOrderOf, sortedTaskGroups } from '../../../packages/core/src/core.js';
 import { CommandError } from './account.js';
 
 const SHORT_ID = 8;
@@ -46,6 +46,8 @@ export function sharedListNotes(notices, id) {
  */
 export function describeShared(list, about) {
   if (!isSharedList(list)) return {};
+  // A list in a shared category is shared as the category is: everyone in it can change it.
+  if (inSharedCategory(list)) return { shared: { inSharedCategory: true } };
   const { role, mine } = about?.(list) ?? { role: null, mine: false };
   const owner = mine ? 'you' : list.shared?.email;
   return { shared: { ...(owner && { owner }), ...(role === 'viewer' && { viewOnly: true }) } };
@@ -190,6 +192,8 @@ export function describeList(list, id, { completed = false, brief = false, about
 export function describeCategory(category, id, options) {
   return {
     id: id(category.id), name: category.name, ...(category.icon && { icon: category.icon }),
+    // A shared category's lists are shared with everyone in it, who can add, rename and delete them.
+    ...(isSharedCategory(category) && { shared: { ...(options?.about?.(category).mine && { owner: 'you' }) } }),
     lists: category.lists.map(list => describeList(list, id, options)),
   };
 }

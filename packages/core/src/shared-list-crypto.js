@@ -13,6 +13,9 @@ import {
 
 // The owner holds a grant too, signed by itself, so each of its devices gets the list key the way a member's does.
 const LIST_ROLES = Object.freeze(['owner', 'editor', 'viewer']);
+// Everyone the owner invites to a shared category can edit it.
+const CATEGORY_ROLES = Object.freeze(['owner', 'editor']);
+const rolesOf = kind => kind === 'category' ? CATEGORY_ROLES : LIST_ROLES;
 // The database keeps the epoch as an integer.
 export const MAX_LIST_EPOCH = 2_147_483_647;
 
@@ -69,11 +72,11 @@ export async function newListKey(epoch = 1) {
   return { key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, listKeyUsages), epoch };
 }
 
-function listParameters(iv, { listId, revision, generation, epoch }) {
+function listParameters(iv, { listId, revision, generation, epoch }, kind = 'list') {
   if (!isId(listId) || !isId(revision) || !isGeneration(generation) || !isEpoch(epoch)) throw new Error('Invalid shared list.');
   return {
     name: 'AES-GCM', iv,
-    additionalData: encoder.encode(`noticas.shared-list.v1:${listId}:${revision}:${generation}:${epoch}`),
+    additionalData: encoder.encode(`noticas.shared-${kind}.v1:${listId}:${revision}:${generation}:${epoch}`),
   };
 }
 
@@ -131,15 +134,15 @@ const signaturePattern = /^v1\.([\w-]{86})$/;
 const signing = { name: 'ECDSA', hash: 'SHA-256' };
 
 // What a grant says. A role of owner belongs to the owner's own grant and to no other.
-function isGrantSubject({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }) {
+function isGrantSubject({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }, kind = 'list') {
   return isId(listId) && isEpoch(epoch) && isId(ownerId) && isId(recipientId) && isAccountPublicKey(recipientPublicKey)
-    && LIST_ROLES.includes(role) && (role === 'owner') === (recipientId === ownerId);
+    && rolesOf(kind).includes(role) && (role === 'owner') === (recipientId === ownerId);
 }
 
 // The key that wraps the list key for one person: the secret the one-time key and theirs agree on, bound to the
 // list, the epoch and the person, so a wrapped key opens only as the grant it was made for.
-const wrappingContext = ({ listId, epoch, recipientId, recipientPublicKey }, ephemeralKey) =>
-  `noticas.list-grant.v1:${listId}:${epoch}:${recipientId}:${recipientPublicKey}:v1.${ephemeralKey}`;
+const wrappingContext = ({ listId, epoch, recipientId, recipientPublicKey }, ephemeralKey, kind = 'list') =>
+  `noticas.${kind}-grant.v1:${listId}:${epoch}:${recipientId}:${recipientPublicKey}:v1.${ephemeralKey}`;
 
 async function wrappingKey(privateKey, publicKey, context, usage) {
   const secret = await crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
@@ -155,30 +158,30 @@ async function wrappingKey(privateKey, publicKey, context, usage) {
 
 // What the owner signs: everything the grant says and the wrapped key itself, which holds the one-time public key.
 // The first line names the format and its version, so the signature can't be taken for one over anything else.
-const signedGrant = ({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }, wrappedKey) => encoder.encode([
-  'noticas.list-grant.signature.v1', listId, epoch, ownerId, recipientId, recipientPublicKey, role, wrappedKey,
+const signedGrant = ({ listId, epoch, ownerId, recipientId, recipientPublicKey, role }, wrappedKey, kind = 'list') => encoder.encode([
+  `noticas.${kind}-grant.signature.v1`, listId, epoch, ownerId, recipientId, recipientPublicKey, role, wrappedKey,
 ].join('\n'));
 
 /**
  * Gives someone a list's key: wraps it for their public key and signs the grant as the list's owner.
  * @param {{
  *   listKey: CryptoKey, listId: string, epoch: number, ownerId: string, signingKey: CryptoKey,
- *   recipientId: string, recipientPublicKey: string, role: string,
+ *   recipientId: string, recipientPublicKey: string, role: string, kind?: string,
  * }} grant `signingKey` is the owner's private signing key, and `recipientPublicKey` the public key as the
  *   recipient's account stores it
  * @returns {Promise<{ wrappedKey: string, signature: string }>}
  */
-export async function makeListGrant({ listKey, signingKey, ...subject }) {
-  if (!isGrantSubject(subject)) throw new Error('Invalid shared list grant.');
+export async function makeListGrant({ listKey, signingKey, kind = 'list', ...subject }) {
+  if (!isGrantSubject(subject, kind)) throw new Error('Invalid shared list grant.');
   const recipientKey = await importAccountPublicKey(subject.recipientPublicKey);
   const ephemeral = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const ephemeralKey = base64url(new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey)));
-  const context = wrappingContext(subject, ephemeralKey);
+  const context = wrappingContext(subject, ephemeralKey, kind);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const wrapped = await crypto.subtle.wrapKey('raw', listKey, await wrappingKey(ephemeral.privateKey, recipientKey, context, 'wrapKey'),
     { name: 'AES-GCM', iv, additionalData: encoder.encode(context) });
   const wrappedKey = `v1.${ephemeralKey}.${base64url(iv)}.${base64url(new Uint8Array(wrapped))}`;
-  const signature = await crypto.subtle.sign(signing, signingKey, signedGrant(subject, wrappedKey));
+  const signature = await crypto.subtle.sign(signing, signingKey, signedGrant(subject, wrappedKey, kind));
   return { wrappedKey, signature: `v1.${base64url(new Uint8Array(signature))}` };
 }
 
@@ -189,17 +192,17 @@ export async function makeListGrant({ listKey, signingKey, ...subject }) {
  * reported as an old key of the owner's.
  * @param {{
  *   listId: string, ownerId: string, ownerSigningKey: string, recipientId: string, recipientPublicKey: string,
- *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number,
+ *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number, kind?: string,
  * }} grant `ownerId` and `ownerSigningKey` are the ones pinned for the list, not ones the server names now
  */
-export async function verifyListGrant({ ownerSigningKey, wrappedKey, signature, epochFloor = 1, ...subject }) {
+export async function verifyListGrant({ ownerSigningKey, wrappedKey, signature, epochFloor = 1, kind = 'list', ...subject }) {
   if (!isEpoch(epochFloor)) throw new Error('Invalid shared list epoch.');
   const signed = typeof signature === 'string' && signaturePattern.exec(signature);
-  if (!isGrantSubject(subject) || !signed || typeof wrappedKey !== 'string' || !wrappedKeyPattern.test(wrappedKey)) {
+  if (!isGrantSubject(subject, kind) || !signed || typeof wrappedKey !== 'string' || !wrappedKeyPattern.test(wrappedKey)) {
     throw new ListGrantError();
   }
   const key = await importSigningPublicKey(ownerSigningKey);
-  if (!await crypto.subtle.verify(signing, key, fromBase64url(signed[1]), signedGrant(subject, wrappedKey))) {
+  if (!await crypto.subtle.verify(signing, key, fromBase64url(signed[1]), signedGrant(subject, wrappedKey, kind))) {
     throw new ListGrantError();
   }
   if (subject.epoch < epochFloor) throw new StaleListEpochError();
@@ -210,20 +213,20 @@ export async function verifyListGrant({ ownerSigningKey, wrappedKey, signature, 
  * the list key can be exported, which wrapping it for someone else needs.
  * @param {{
  *   listId: string, ownerId: string, ownerSigningKey: string, recipientId: string, recipientPublicKey: string,
- *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number, privateKey: CryptoKey,
+ *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number, privateKey: CryptoKey, kind?: string,
  * }} grant
  * @returns {Promise<{ key: CryptoKey, epoch: number, role: string }>}
  */
 export async function openListGrant({ privateKey, ...grant }) {
   await verifyListGrant(grant);
   const [, ephemeralKey, iv, wrapped] = /** @type {RegExpExecArray} */ (wrappedKeyPattern.exec(grant.wrappedKey));
-  const context = wrappingContext(grant, ephemeralKey);
+  const context = wrappingContext(grant, ephemeralKey, grant.kind ?? 'list');
   let key;
   try {
     const ephemeral = await crypto.subtle.importKey('raw', fromBase64url(ephemeralKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
     key = await crypto.subtle.unwrapKey('raw', fromBase64url(wrapped), await wrappingKey(privateKey, ephemeral, context, 'unwrapKey'),
       { name: 'AES-GCM', iv: fromBase64url(iv), additionalData: encoder.encode(context) },
-      'AES-GCM', grant.role === 'owner', listKeyUsages);
+      'AES-GCM', grant.role === 'owner' || grant.kind === 'category', listKeyUsages);
   } catch {
     // The owner signed it, but it doesn't open: it was wrapped for another key than this account's.
     throw new ListGrantError('This shared list key could not be opened.');
@@ -288,4 +291,78 @@ export async function openListHandover({ payload, signature, listId, fromOwner, 
   try { handover = JSON.parse(payload); } catch { throw new ListGrantError(); }
   if (!isHandover(handover) || handover.list !== listId || handover.from !== fromOwner) throw new ListGrantError();
   return { epoch: handover.epoch, to: handover.to, signingKey: handover.signingKey, members: handover.members };
+}
+
+// A shared category's content is small: its name, icon, the order of its lists and their keys.
+export const MAX_SHARED_CATEGORY_BYTES = 64 * 1024;
+export const SHARED_CATEGORY_SIZE_ERROR = 'This shared category is full.';
+
+/**
+ * A category's grant: its key wrapped for one person and signed by its owner, as a list's grant, under context
+ * words of its own, so a category's grant can never be taken for a list's or the other way round. Everyone in a
+ * category can edit it, and every editor can export the category key: adding a list writes its key into the
+ * category's content, which anyone who can edit does.
+ * @param {{ categoryKey: CryptoKey, categoryId: string, epoch: number, ownerId: string, signingKey: CryptoKey,
+ *   recipientId: string, recipientPublicKey: string, role: string }} grant
+ */
+export function makeCategoryGrant({ categoryKey, categoryId, ...grant }) {
+  return makeListGrant({ ...grant, listKey: categoryKey, listId: categoryId, kind: 'category' });
+}
+
+/**
+ * @param {{ categoryId: string, ownerId: string, ownerSigningKey: string, recipientId: string, recipientPublicKey: string,
+ *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number, privateKey: CryptoKey }} grant
+ */
+export function openCategoryGrant({ categoryId, ...grant }) {
+  return openListGrant({ ...grant, listId: categoryId, kind: 'category' });
+}
+
+/**
+ * Encrypts a shared category's content, bound to its ID, revision, generation and epoch.
+ * @param {CryptoKey} key @param {{ categoryId: string, revision: string, generation: number, epoch: number }} version @param {unknown} content
+ */
+export async function encryptSharedCategory(key, { categoryId, revision, generation, epoch }, content) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const parameters = listParameters(iv, { listId: categoryId, revision, generation, epoch }, 'category');
+  const text = JSON.stringify(content);
+  if (text === undefined) throw new Error('Invalid shared category.');
+  const plaintext = encoder.encode(text);
+  if (plaintext.byteLength > MAX_SHARED_CATEGORY_BYTES) throw new WorkspaceLimitError(SHARED_CATEGORY_SIZE_ERROR, { code: 'shared-size' });
+  const ciphertext = await crypto.subtle.encrypt(parameters, key, plaintext);
+  return `v2.${generation}.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
+}
+
+/** Opens a shared category's row, as decryptSharedList opens a list's. */
+export async function decryptSharedCategory(key, { categoryId, revision, epoch, ciphertext }, epochFloor = 1) {
+  if (!isEpoch(epoch) || !isEpoch(epochFloor)) throw new Error('Invalid shared category epoch.');
+  if (epoch < epochFloor) throw new StaleListEpochError();
+  if (typeof ciphertext !== 'string' || ciphertext.length > 2 * MAX_SHARED_CATEGORY_BYTES) throw new Error('Unrecognized encrypted shared category.');
+  const [version, generationText, iv, payload, extra] = ciphertext.split('.');
+  const envelope = /^v([1-9]\d{0,8})$/.exec(version);
+  if (envelope && isNewerVersion(Number(envelope[1]), ENVELOPE_VERSION)) throw new NewerWorkspaceError();
+  if (version !== 'v2' || !/^[1-9]\d{0,14}$/.test(generationText ?? '') || iv?.length !== 16 || !payload || extra !== undefined) {
+    throw new Error('Unrecognized encrypted shared category.');
+  }
+  const generation = Number(generationText);
+  const plaintext = await crypto.subtle.decrypt(
+    listParameters(fromBase64url(iv), { listId: categoryId, revision, generation, epoch }, 'category'), key, fromBase64url(payload));
+  let content;
+  try { content = JSON.parse(decoder.decode(plaintext)); }
+  catch { throw new InvalidSharedListError(); }
+  return { content, generation };
+}
+
+/** A list key as a shared category's content keeps it. */
+export async function exportListKey(key) {
+  return base64url(new Uint8Array(await crypto.subtle.exportKey('raw', key)));
+}
+
+/** A list key from a shared category's content. Null for anything that isn't one. */
+export async function importListKey(text) {
+  if (typeof text !== 'string' || !/^[\w-]{43}$/.test(text)) return null;
+  try {
+    return await crypto.subtle.importKey('raw', fromBase64url(text), 'AES-GCM', true, listKeyUsages);
+  } catch {
+    return null;
+  }
 }

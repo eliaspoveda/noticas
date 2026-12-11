@@ -2,7 +2,7 @@
 // same transitions the app uses, so a change made here is one the app could have made.
 import { parseArgs } from 'node:util';
 import {
-  groupTasks, isNotesList, isReminderDate, isSharedList, searchTasks, SHARED_LIST_UNAVAILABLE, SORT_ORDERS, splitBoard, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
+  groupTasks, isNotesList, isReminderDate, isSharedCategory, isSharedList, searchTasks, SHARED_LIST_UNAVAILABLE, SORT_ORDERS, splitBoard, taskChildren, transition, TRASH_DAYS, TRASH_LIMIT, uid,
 } from '../../../packages/core/src/core.js';
 import { CATEGORY_ICONS, suggestCategoryIcon } from '../../../packages/board/src/category-icons.js';
 import { CommandError } from './account.js';
@@ -316,6 +316,9 @@ const commands = {
     usage: 'category delete <id>', least: 1,
     run({ positionals, category, address, deleted }) {
       const record = category(positionals[0]);
+      if (isSharedCategory(record.category)) {
+        throw new CommandError(`“${record.category.name}” is shared with other people, so it can’t be deleted here. Delete it in the Noticas app, for you or for everyone.`);
+      }
       if (record.category.lists.some(isSharedList)) {
         throw new CommandError(`“${record.category.name}” holds a list you share with other people, so it can’t be deleted here. Move the shared list to another category first, or delete the category in the Noticas app, which asks what happens to each shared list.`);
       }

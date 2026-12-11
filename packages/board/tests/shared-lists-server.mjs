@@ -26,7 +26,9 @@ export function inviteMailbox(email) {
 export function sharedListsServer({ now = Date.now } = {}) {
   /** @type {Map<string, any>} */
   const users = new Map();
-  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [], noticas_list_handover_requests: [] };
+  const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [], noticas_list_handover_requests: [],
+    // The shared_categories migration.
+    noticas_shared_categories: [], noticas_category_members: [], noticas_category_invites: [], noticas_category_notices: [] };
   /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
   const files = new Map();
   /** Every request, for tests that count them. */
@@ -36,7 +38,8 @@ export function sharedListsServer({ now = Date.now } = {}) {
     /** Set to a function of a request that returns an error to answer it with. */
     failure: null,
     schedules: new Map(),
-    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000, generationStep: 1000, handoverDays: 7 },
+    limits: { owned: 20, people: 10, joined: 50, imageBytes: 104857600, imageFiles: 2000, generationStep: 1000, handoverDays: 7,
+      ownedCategories: 5, joinedCategories: 25, categoryPeople: 10, categoryLists: 30, categoryDeleted: 30 },
     /**
      * The invite emails sent, the addresses that asked for none, the notices sent to people with an account,
      * and `down` for a function that can't be reached.
@@ -52,14 +55,49 @@ export function sharedListsServer({ now = Date.now } = {}) {
 
   const list = id => tables.noticas_shared_lists.find(row => row.id === id);
   const member = (listId, userId) => tables.noticas_list_members.find(row => row.list_id === listId && row.user_id === userId);
+  const category = id => tables.noticas_shared_categories.find(row => row.id === id);
+  const categoryMember = (categoryId, userId) => tables.noticas_category_members.find(row => row.category_id === categoryId && row.user_id === userId);
+  const isCategoryMember = (categoryId, caller) => {
+    const row = categoryMember(categoryId, caller);
+    return Boolean(row && (row.accepted_at || row.expires_at > now()));
+  };
+  const isCategoryEditor = (categoryId, caller) => Boolean(categoryMember(categoryId, caller)?.accepted_at);
+  // Someone in a list's shared category is on the list.
   const isMember = (listId, caller) => {
     const row = member(listId, caller);
-    return Boolean(row && (row.accepted_at || row.expires_at > now()));
+    const categoryId = list(listId)?.category_id;
+    return Boolean(row && (row.accepted_at || row.expires_at > now())) || Boolean(categoryId && isCategoryMember(categoryId, caller));
   };
   const isEditor = (listId, caller) => {
     const row = member(listId, caller);
-    return Boolean(row && ['owner', 'editor'].includes(row.role) && row.accepted_at);
+    const categoryId = list(listId)?.category_id;
+    return Boolean(row && ['owner', 'editor'].includes(row.role) && row.accepted_at) || Boolean(categoryId && isCategoryEditor(categoryId, caller));
   };
+  const idTaken = id => users.has(id) || Boolean(list(id)) || Boolean(category(id));
+  const inCategory = listId => Boolean(list(listId)?.category_id);
+  const THROUGH_CATEGORY = refusal('22023', 'This list is shared through its category');
+  const NOT_ALLOWED_CATEGORY = refusal('42501', 'Not allowed to change this category');
+  const categoryNotice = (userId, categoryId, reason) => {
+    tables.noticas_category_notices = tables.noticas_category_notices.filter(row => !(row.user_id === userId && row.category_id === categoryId));
+    tables.noticas_category_notices.push({ user_id: userId, category_id: categoryId, reason });
+  };
+  const removeCategoryMember = (row, caller) => {
+    tables.noticas_category_members.splice(tables.noticas_category_members.indexOf(row), 1);
+    const shared = category(row.category_id);
+    if (shared) shared.rotation_due = true;
+    if (shared && row.accepted_at && row.role !== 'owner' && caller !== row.user_id && users.has(row.user_id)) categoryNotice(row.user_id, row.category_id, 'removed');
+  };
+  const dropCategory = (id, reason) => {
+    const saved = category(id);
+    for (const row of tables.noticas_category_members) {
+      if (row.category_id === id && row.user_id !== saved.owner_id && row.accepted_at && users.has(row.user_id)) categoryNotice(row.user_id, id, reason);
+    }
+    tables.noticas_shared_categories = tables.noticas_shared_categories.filter(row => row.id !== id);
+    tables.noticas_category_members = tables.noticas_category_members.filter(row => row.category_id !== id);
+    tables.noticas_category_invites = tables.noticas_category_invites.filter(row => row.category_id !== id);
+    tables.noticas_shared_lists = tables.noticas_shared_lists.filter(row => row.category_id !== id);
+  };
+  const categoryLists = (id, deleted) => tables.noticas_shared_lists.filter(row => row.category_id === id && Boolean(row.deleted_at) === deleted);
   const emailOf = id => users.get(id)?.email;
   // What an account wrote as its name, as noticas_account_name hands it out: only one that fits the rules.
   const nameOf = id => accountName(users.get(id)?.name) || null;
@@ -94,6 +132,10 @@ export function sharedListsServer({ now = Date.now } = {}) {
     // The handover_readers migration: only the handovers made since this account was given the list.
     noticas_list_handovers: (row, caller) => isMember(row.list_id, caller) && member(row.list_id, caller).joined_at <= row.created_at,
     noticas_list_handover_requests: (row, caller) => row.from_owner === caller || row.to_user === caller,
+    noticas_shared_categories: (row, caller) => isCategoryMember(row.id, caller),
+    noticas_category_members: (row, caller) => row.user_id === caller || category(row.category_id)?.owner_id === caller,
+    noticas_category_invites: (row, caller) => category(row.category_id)?.owner_id === caller || row.accepted_by === caller || row.email === emailOf(caller),
+    noticas_category_notices: (row, caller) => row.user_id === caller,
   };
   // The bytes of images an account keeps: its own folder and the folders of the lists it owns.
   const imageBytesOf = account => {
@@ -140,19 +182,25 @@ export function sharedListsServer({ now = Date.now } = {}) {
     // The account_shared_lists migration: what deleting the caller's account takes from the lists it shares.
     noticas_account_shared_lists(caller) {
       if (!caller) return [];
-      const owned = tables.noticas_shared_lists.filter(row => row.owner_id === caller).map(row => row.id);
+      const owned = tables.noticas_shared_lists.filter(row => row.owner_id === caller && !row.category_id).map(row => row.id);
       const people = new Set(tables.noticas_list_members.filter(row => owned.includes(row.list_id) && row.user_id !== caller && row.accepted_at).map(row => row.user_id));
       const joined = tables.noticas_list_members.filter(row => row.user_id === caller && row.accepted_at && list(row.list_id)?.owner_id !== caller);
-      return [{ owned_lists: owned.length, owned_people: people.size, joined_lists: joined.length }];
+      const categories = tables.noticas_shared_categories.filter(row => row.owner_id === caller).map(row => row.id);
+      const categoryPeople = new Set(tables.noticas_category_members.filter(row => categories.includes(row.category_id) && row.user_id !== caller && row.accepted_at).map(row => row.user_id));
+      const joinedCategories = tables.noticas_category_members.filter(row => row.user_id === caller && row.accepted_at && category(row.category_id)?.owner_id !== caller);
+      return [{
+        owned_lists: owned.length, owned_people: people.size, joined_lists: joined.length,
+        owned_categories: categories.length, category_people: categoryPeople.size, joined_categories: joinedCategories.length,
+      }];
     },
     noticas_create_shared_list(caller, { p_id, p_revision, p_ciphertext, p_wrapped_key, p_signature }) {
       const existing = list(p_id);
       if (existing) {
-        if (existing.owner_id === caller) return null;
+        if (existing.owner_id === caller && !existing.category_id) return null;
         throw refusal('23505', 'Shared list already exists');
       }
-      if (users.has(p_id) || folderHasFiles(p_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared list');
-      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
+      if (idTaken(p_id) || folderHasFiles(p_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared list');
+      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller && !row.category_id).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
       tables.noticas_shared_lists.push({
         id: p_id, owner_id: caller, epoch: 1, revision: p_revision, generation: generationOf(p_ciphertext), ciphertext: p_ciphertext, rotation_due: false,
       });
@@ -167,10 +215,11 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!saved || !isEditor(p_id, caller)) throw NOT_ALLOWED;
       if (saved.revision === p_new_revision) return [];
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
-      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
+      // The shared_categories migration: a list in a shared category is saved under the category's epoch.
+      if (p_epoch !== (saved.category_id ? category(saved.category_id).epoch : saved.epoch)) throw refusal('22023', 'Wrong list key epoch');
       const generation = generationOf(p_ciphertext);
       if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared list');
-      Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext });
+      Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext, epoch: p_epoch });
       return [];
     },
     noticas_invite_to_list(caller, { p_list_id, p_email, p_role }) {
@@ -178,6 +227,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!/^[^@\s]+@[^@\s]+$/.test(address) || !['editor', 'viewer'].includes(p_role)) throw refusal('22023', 'Invalid invite');
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (saved.category_id) throw THROUGH_CATEGORY;
       if (tables.noticas_list_members.some(row => row.list_id === p_list_id && emailOf(row.user_id) === address)) throw refusal('23505', 'Already on this list');
       const open = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.email === address && row.expires_at > now());
       if (open) open.role = p_role;
@@ -196,6 +246,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_add_list_member(caller, { p_list_id, p_user_id, p_epoch, p_role, p_wrapped_key, p_signature }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (saved.category_id) throw THROUGH_CATEGORY;
       if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong list key epoch');
       if (member(p_list_id, p_user_id)) return null;
       const invites = tables.noticas_list_invites.filter(row => row.list_id === p_list_id && row.expires_at > now()
@@ -247,6 +298,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       return null;
     },
     noticas_delete_shared_list(caller, { p_id }) {
+      if (inCategory(p_id)) throw THROUGH_CATEGORY;
       const saved = list(p_id);
       if (!saved) return null;
       if (saved.owner_id !== caller) throw NOT_ALLOWED;
@@ -273,6 +325,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (saved.category_id) throw THROUGH_CATEGORY;
       if (!/^v1\.[\w-]{86}$/.test(p_signature ?? '') || typeof p_payload !== 'string') throw refusal('22023', 'Invalid handover');
       const problem = handoverProblem(p_list_id, caller, p_to, p_epoch, p_payload);
       if (problem === 'heir') throw refusal('NS003', 'That person can\'t take this list');
@@ -308,7 +361,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
         asked.declined_at = now();
         return 'declined';
       }
-      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
+      if (tables.noticas_shared_lists.filter(row => row.owner_id === caller && !row.category_id).length >= server.limits.owned) throw refusal('NL001', 'Shared list limit reached');
       if (imageBytesOf(caller) + folderBytes(p_list_id) > server.limits.imageBytes || imageFilesOf(caller) + folderFiles(p_list_id) > server.limits.imageFiles) {
         throw refusal('NL005', 'Image storage is full');
       }
@@ -331,6 +384,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
     noticas_rotate_list_key(caller, { p_id, p_expected_revision, p_new_revision, p_new_epoch, p_ciphertext, p_grants, p_removed }) {
       const saved = list(p_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (saved.category_id) throw THROUGH_CATEGORY;
       if (saved.revision === p_new_revision) return [];
       if (saved.revision !== p_expected_revision) return [{ ...saved }];
       if (p_new_epoch !== saved.epoch + 1) throw refusal('22023', 'Wrong list key epoch');
@@ -381,6 +435,217 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const invite = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.expires_at > now()
         && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
       return invite ? emailOf(invite.invited_by) ?? null : null;
+    },
+    // The shared_categories migration.
+    noticas_create_shared_category(caller, { p_id, p_revision, p_ciphertext, p_wrapped_key, p_signature }) {
+      const existing = category(p_id);
+      if (existing) {
+        if (existing.owner_id === caller) return null;
+        throw refusal('23505', 'Shared category already exists');
+      }
+      if (idTaken(p_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared category');
+      if (tables.noticas_shared_categories.filter(row => row.owner_id === caller).length >= server.limits.ownedCategories) throw refusal('NL006', 'Shared category limit reached');
+      tables.noticas_shared_categories.push({
+        id: p_id, owner_id: caller, epoch: 1, revision: p_revision, generation: generationOf(p_ciphertext), ciphertext: p_ciphertext, rotation_due: false,
+      });
+      tables.noticas_category_members.push({
+        category_id: p_id, user_id: caller, epoch: 1, role: 'owner', wrapped_key: p_wrapped_key, signature: p_signature,
+        accepted_at: new Date(now()).toISOString(), expires_at: null, joined_at: now(),
+      });
+      return null;
+    },
+    noticas_save_shared_category(caller, { p_id, p_expected_revision, p_new_revision, p_epoch, p_ciphertext }) {
+      const saved = category(p_id);
+      if (!saved || !isCategoryEditor(p_id, caller)) throw NOT_ALLOWED_CATEGORY;
+      if (saved.revision === p_new_revision) return [];
+      if (saved.revision !== p_expected_revision) return [{ ...saved }];
+      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong category key epoch');
+      const generation = generationOf(p_ciphertext);
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared category');
+      Object.assign(saved, { revision: p_new_revision, generation, ciphertext: p_ciphertext });
+      return [];
+    },
+    noticas_rotate_category_key(caller, { p_id, p_expected_revision, p_new_revision, p_new_epoch, p_ciphertext, p_grants, p_removed }) {
+      const saved = category(p_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
+      if (saved.revision === p_new_revision) return [];
+      if (saved.revision !== p_expected_revision) return [{ ...saved }];
+      if (p_new_epoch !== saved.epoch + 1) throw refusal('22023', 'Wrong category key epoch');
+      const generation = generationOf(p_ciphertext);
+      if (!(generation > saved.generation && generation <= saved.generation + server.limits.generationStep)) throw refusal('22023', 'Invalid shared category');
+      const removed = p_removed ?? [];
+      const named = Array.isArray(p_grants) ? p_grants.map(grant => grant.user_id) : null;
+      if (!named || named.length < 1 || named.length > server.limits.categoryPeople || new Set(named).size !== named.length || !named.includes(caller)
+        || p_grants.some(grant => !['owner', 'editor'].includes(grant.role) || (grant.role === 'owner') !== (grant.user_id === caller)
+          || !grant.wrapped_key || !grant.signature || removed.includes(grant.user_id))
+        || removed.includes(caller) || removed.includes(null)) throw refusal('22023', 'Invalid grants');
+      const rows = tables.noticas_category_members.filter(row => row.category_id === p_id);
+      if (rows.some(row => !removed.includes(row.user_id) && !named.includes(row.user_id)) || named.some(id => !rows.some(row => row.user_id === id))) {
+        throw refusal('NS001', 'The people in this category have changed');
+      }
+      for (const row of rows) if (removed.includes(row.user_id)) removeCategoryMember(row, caller);
+      for (const grant of p_grants) {
+        Object.assign(categoryMember(p_id, grant.user_id), { epoch: p_new_epoch, role: grant.role, wrapped_key: grant.wrapped_key, signature: grant.signature });
+      }
+      Object.assign(saved, { epoch: p_new_epoch, revision: p_new_revision, generation, ciphertext: p_ciphertext, rotation_due: false });
+      return [];
+    },
+    noticas_invite_to_category(caller, { p_category_id, p_email }) {
+      const address = String(p_email ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+$/.test(address)) throw refusal('22023', 'Invalid invite');
+      const saved = category(p_category_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
+      if (tables.noticas_category_members.some(row => row.category_id === p_category_id && emailOf(row.user_id) === address)) throw refusal('23505', 'Already in this category');
+      const open = tables.noticas_category_invites.find(row => row.category_id === p_category_id && row.email === address && row.expires_at > now());
+      if (!open) {
+        const people = tables.noticas_category_members.filter(row => row.category_id === p_category_id).length
+          + tables.noticas_category_invites.filter(row => row.category_id === p_category_id && row.expires_at > now()).length;
+        if (people >= server.limits.categoryPeople) throw refusal('NL002', 'Category is full');
+        tables.noticas_category_invites = tables.noticas_category_invites.filter(row => !(row.category_id === p_category_id && row.email === address));
+        tables.noticas_category_invites.push({ category_id: p_category_id, email: address, invited_by: caller, accepted_by: null, expires_at: now() + 30 * DAY });
+      }
+      const accepted = tables.noticas_category_invites.find(row => row.category_id === p_category_id && row.email === address && row.expires_at > now())?.accepted_by;
+      const found = accepted ? users.get(accepted) : [...users.values()].find(user => user.email === address && user.publicKey);
+      return found?.publicKey ? [{ user_id: found.id, public_key: found.publicKey }] : [];
+    },
+    noticas_add_category_member(caller, { p_category_id, p_user_id, p_epoch, p_wrapped_key, p_signature }) {
+      const saved = category(p_category_id);
+      if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
+      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong category key epoch');
+      if (categoryMember(p_category_id, p_user_id)) return null;
+      const invites = tables.noticas_category_invites.filter(row => row.category_id === p_category_id && row.expires_at > now()
+        && (row.accepted_by === p_user_id || (!row.accepted_by && row.email === emailOf(p_user_id))));
+      const invite = invites.find(row => row.accepted_by) ?? invites[0];
+      if (!invite) throw refusal('22023', 'No open invite for that account');
+      const accepted = invite.accepted_by === p_user_id;
+      tables.noticas_category_members.push({
+        category_id: p_category_id, user_id: p_user_id, epoch: saved.epoch, role: 'editor', wrapped_key: p_wrapped_key, signature: p_signature,
+        accepted_at: accepted ? new Date(now()).toISOString() : null, expires_at: accepted ? null : invite.expires_at, joined_at: now(),
+      });
+      tables.noticas_category_invites.splice(tables.noticas_category_invites.indexOf(invite), 1);
+      return null;
+    },
+    noticas_cancel_category_invite(caller, { p_category_id, p_email }) {
+      if (category(p_category_id)?.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
+      const address = String(p_email ?? '').trim().toLowerCase();
+      tables.noticas_category_invites = tables.noticas_category_invites.filter(row => !(row.category_id === p_category_id && row.email === address));
+      return null;
+    },
+    noticas_respond_to_category_invite(caller, { p_category_id, p_accept }) {
+      if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');
+      const address = emailOf(caller);
+      const grant = categoryMember(p_category_id, caller);
+      const mine = row => row.category_id === p_category_id && (row.accepted_by === caller || (!row.accepted_by && row.email === address));
+      if (!p_accept) {
+        if (grant && !grant.accepted_at) removeCategoryMember(grant, caller);
+        tables.noticas_category_invites = tables.noticas_category_invites.filter(row => !mine(row));
+        return null;
+      }
+      if (grant?.accepted_at || tables.noticas_category_invites.some(row => row.category_id === p_category_id && row.accepted_by === caller)) return null;
+      const joined = tables.noticas_category_members.filter(row => row.user_id === caller && row.role !== 'owner' && row.accepted_at).length
+        + tables.noticas_category_invites.filter(row => row.accepted_by === caller && row.expires_at > now()).length;
+      if (joined >= server.limits.joinedCategories) throw refusal('NL004', 'Joined category limit reached');
+      if (grant && grant.expires_at > now()) {
+        Object.assign(grant, { accepted_at: new Date(now()).toISOString(), expires_at: null });
+        return null;
+      }
+      const invite = tables.noticas_category_invites.find(row => row.category_id === p_category_id && !row.accepted_by && row.email === address && row.expires_at > now());
+      if (!invite) throw refusal('22023', 'That invite is no longer open');
+      invite.accepted_by = caller;
+      return null;
+    },
+    noticas_leave_category(caller, { p_category_id }) {
+      if (category(p_category_id)?.owner_id === caller) throw refusal('22023', 'The owner deletes the category instead');
+      const grant = categoryMember(p_category_id, caller);
+      if (grant) removeCategoryMember(grant, caller);
+      tables.noticas_category_invites = tables.noticas_category_invites.filter(row => !(row.category_id === p_category_id && row.accepted_by === caller));
+      return null;
+    },
+    noticas_delete_shared_category(caller, { p_id }) {
+      const saved = category(p_id);
+      if (!saved) return null;
+      if (saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
+      if (tables.noticas_shared_lists.some(row => row.category_id === p_id && folderHasFiles(row.id))) throw refusal('NS002', 'This category still has images');
+      dropCategory(p_id, 'category_deleted');
+      return null;
+    },
+    noticas_clear_category_notice(caller, { p_category_id }) {
+      tables.noticas_category_notices = tables.noticas_category_notices.filter(row => !(row.user_id === caller && row.category_id === p_category_id));
+      return null;
+    },
+    noticas_category_invite_sender(caller, { p_category_id }) {
+      const address = emailOf(caller);
+      const invite = tables.noticas_category_invites.find(row => row.category_id === p_category_id && row.expires_at > now()
+        && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
+      return invite ? emailOf(invite.invited_by) ?? null : null;
+    },
+    noticas_category_owner_signing_key(caller, { p_category_id }) {
+      const saved = category(p_category_id);
+      return saved && isCategoryMember(p_category_id, caller) ? users.get(saved.owner_id)?.signingPublicKey ?? null : null;
+    },
+    noticas_category_owner_email(caller, { p_category_id }) {
+      const saved = category(p_category_id);
+      return saved && isCategoryMember(p_category_id, caller) ? emailOf(saved.owner_id) ?? null : null;
+    },
+    noticas_category_names(caller, { p_category_id }) {
+      const saved = category(p_category_id);
+      if (!saved) return [];
+      const address = emailOf(caller);
+      const invited = tables.noticas_category_invites.some(row => row.category_id === p_category_id && row.expires_at > now()
+        && (row.accepted_by === caller || (!row.accepted_by && row.email === address)));
+      const people = new Set(saved.owner_id === caller || isCategoryMember(p_category_id, caller) || invited ? [saved.owner_id] : []);
+      if (categoryMember(p_category_id, caller)?.accepted_at) {
+        for (const row of tables.noticas_category_members) if (row.category_id === p_category_id && row.accepted_at) people.add(row.user_id);
+      }
+      return [...people].flatMap(id => nameOf(id) ? [{ user_id: id, name: nameOf(id) }] : []);
+    },
+    noticas_category_people_keys(caller, { p_category_id }) {
+      if (category(p_category_id)?.owner_id !== caller) return [];
+      return tables.noticas_category_members.filter(row => row.category_id === p_category_id && row.user_id !== caller)
+        .map(row => ({ user_id: row.user_id, email: emailOf(row.user_id) ?? null, public_key: users.get(row.user_id)?.publicKey ?? null }));
+    },
+    noticas_create_category_list(caller, { p_category_id, p_list_id, p_revision, p_epoch, p_ciphertext }) {
+      const saved = category(p_category_id);
+      if (!saved || !isCategoryEditor(p_category_id, caller)) throw NOT_ALLOWED_CATEGORY;
+      const existing = list(p_list_id);
+      if (existing) {
+        if (existing.category_id === p_category_id) return null;
+        throw refusal('23505', 'Shared list already exists');
+      }
+      if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong category key epoch');
+      if (idTaken(p_list_id) || folderHasFiles(p_list_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared list');
+      if (categoryLists(p_category_id, false).length >= server.limits.categoryLists) throw refusal('NL007', 'Category is full');
+      tables.noticas_shared_lists.push({
+        id: p_list_id, owner_id: saved.owner_id, epoch: p_epoch, revision: p_revision, generation: generationOf(p_ciphertext),
+        ciphertext: p_ciphertext, rotation_due: false, category_id: p_category_id, deleted_at: null,
+      });
+      return null;
+    },
+    noticas_delete_category_list(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      if (!saved) return null;
+      if (!saved.category_id || !isCategoryEditor(saved.category_id, caller)) throw NOT_ALLOWED;
+      if (saved.deleted_at) return null;
+      if (categoryLists(saved.category_id, true).length >= server.limits.categoryDeleted) throw refusal('NL008', 'Recently deleted is full');
+      saved.deleted_at = new Date(now()).toISOString();
+      return null;
+    },
+    noticas_restore_category_list(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      if (!saved?.category_id || !isCategoryEditor(saved.category_id, caller)) throw NOT_ALLOWED;
+      if (!saved.deleted_at) return null;
+      if (categoryLists(saved.category_id, false).length >= server.limits.categoryLists) throw refusal('NL007', 'Category is full');
+      saved.deleted_at = null;
+      return null;
+    },
+    noticas_purge_category_list(caller, { p_list_id }) {
+      const saved = list(p_list_id);
+      if (!saved) return null;
+      if (!saved.category_id || saved.owner_id !== caller) throw NOT_ALLOWED;
+      if (!saved.deleted_at) throw refusal('22023', 'Delete the list first');
+      if (folderHasFiles(p_list_id)) throw refusal('NS002', 'This list still has images');
+      tables.noticas_shared_lists.splice(tables.noticas_shared_lists.indexOf(saved), 1);
+      return null;
     },
     noticas_image_bytes: caller => imageBytesOf(caller),
     noticas_image_files: caller => imageFilesOf(caller),
@@ -570,12 +835,25 @@ export function sharedListsServer({ now = Date.now } = {}) {
    * emails it sent stay counted against their mailboxes, with no sender.
    */
   server.deleteAccount = id => {
+    for (const row of tables.noticas_shared_categories.filter(each => each.owner_id === id)) {
+      users.delete(id);
+      dropCategory(row.id, 'owner_deleted');
+    }
+    for (const row of tables.noticas_category_members.filter(each => each.user_id === id)) removeCategoryMember(row, id);
+    tables.noticas_category_invites = tables.noticas_category_invites.filter(row => row.invited_by !== id);
     const owned = new Set(tables.noticas_shared_lists.filter(row => row.owner_id === id).map(row => row.id));
     tables.noticas_shared_lists = tables.noticas_shared_lists.filter(row => !owned.has(row.id));
     tables.noticas_list_members = tables.noticas_list_members.filter(row => !owned.has(row.list_id) && row.user_id !== id);
     tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !owned.has(row.list_id) && row.invited_by !== id);
     for (const mail of server.mail.sent) if (mail.sender === id) mail.sender = null;
     users.delete(id);
+  };
+
+  /** The daily job of the shared_categories migration: lists deleted in a category more than 30 days ago go. */
+  server.clearExpiredCategoryRows = () => {
+    tables.noticas_category_invites = tables.noticas_category_invites.filter(row => row.expires_at >= now());
+    for (const row of tables.noticas_category_members.filter(each => !each.accepted_at && each.expires_at < now())) removeCategoryMember(row, null);
+    tables.noticas_shared_lists = tables.noticas_shared_lists.filter(row => !(row.deleted_at && Date.parse(row.deleted_at) < now() - 30 * DAY));
   };
 
   return server;

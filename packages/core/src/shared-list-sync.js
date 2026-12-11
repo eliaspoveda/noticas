@@ -31,14 +31,19 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  *   raiseFloor: (epoch: number) => void,
  *   noteRole?: (role: string) => void,
  *   now?: () => number,
+ *   category?: { epoch: () => number | null, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null> } | null,
  * } & Record<string, any>} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
  * `handedOver` on a pin is the owner before the pinned one and the epoch at which the list changed hands.
  * `heads` gives each list's row without its contents, for one round of checks. `raiseFloor` saves a higher epoch
  * floor on the pointer, and `repin` a new owner with the people the handover names; `pins` answers with it from
  * then on. `noteRole` is told this account's role each time its grant is opened. The rest is passed on to the container.
+ *
+ * A list in a shared category has no grant of its own: `category` gives the list key the category's content holds
+ * for an epoch, and the category's epoch now, which a save goes under. Its key is trusted as far as the category's
+ * grant, which the category checks against the owner pinned for it.
  */
-export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, noteRole = () => {}, now = Date.now, ...options }) {
+export function createSharedListContainer({ id, owner, client, store, pins, repin, accountKeys, heads, raiseFloor, noteRole = () => {}, now = Date.now, category = null, ...options }) {
   /** The list key in use and the epoch it belongs to. @type {{ epoch: number, key: CryptoKey, role: string } | null} */
   let granted = null;
 
@@ -101,10 +106,26 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
     return current;
   }
 
+  // The key of a list in a shared category, from the category's content. Until the category has been read on this
+  // device the list waits: it is not gone.
+  async function categoryKey(epoch, context) {
+    const found = await /** @type {any} */ (category).key(epoch, context);
+    if (!found) throw new Error('This list’s key is not known yet.');
+    return found;
+  }
+
   const remote = {
     async head(context) {
       const row = (await heads(context)).get(id);
       if (!row) return null;
+      if (category) {
+        if (granted?.epoch !== row.epoch) {
+          const found = await categoryKey(row.epoch, context);
+          granted = { epoch: row.epoch, key: found.key, role: found.role };
+          noteRole(found.role);
+        }
+        return { revision: row.revision, epoch: row.epoch };
+      }
       const pinned = pins();
       if (!pinned) throw new ListGrantError();
       // A server that points the list at an owner the pinned one didn't hand it to is caught here, and one that
@@ -121,15 +142,19 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       const grant = granted;
       if (!row || row.epoch !== head.epoch || !grant || grant.epoch !== head.epoch) return null;
       const { list, generation } = await decryptSharedList(grant.key,
-        { listId: id, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, pins()?.epoch ?? 1);
+        { listId: id, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, category ? 1 : pins()?.epoch ?? 1);
       return { content: readSharedList(list, now()), generation };
     },
-    async save({ expected, revision, generation, content }, head) {
+    async save({ expected, revision, generation, content }, head, context) {
       const grant = granted;
       if (!grant || grant.epoch !== head.epoch) return false;
-      const ciphertext = await encryptSharedList(grant.key, { listId: id, revision, generation, epoch: head.epoch }, content);
+      // A list in a shared category is saved under the category's epoch, also when it was last saved under an
+      // earlier one: that is how it comes under the key of a change of the category's key.
+      const epoch = category ? category.epoch() ?? head.epoch : head.epoch;
+      const key = epoch === grant.epoch ? grant.key : (await categoryKey(epoch, context)).key;
+      const ciphertext = await encryptSharedList(key, { listId: id, revision, generation, epoch }, content);
       const { data, error } = await client.rpc('noticas_save_shared_list', {
-        p_id: id, p_expected_revision: expected, p_new_revision: revision, p_epoch: head.epoch, p_ciphertext: ciphertext,
+        p_id: id, p_expected_revision: expected, p_new_revision: revision, p_epoch: epoch, p_ciphertext: ciphertext,
       });
       if (error) throw error;
       // The function answers with the row as it stands when someone else saved in between.

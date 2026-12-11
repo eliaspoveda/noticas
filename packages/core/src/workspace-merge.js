@@ -62,7 +62,11 @@ function mergeOwnReminders(previous, current, latest) {
   return Object.keys(merged).length ? merged : undefined;
 }
 const pointerFields = { shared: mergePins, reminders: mergeOwnReminders };
-const isPointer = record => record?.kind === 'list' && record.fields.sharedId !== undefined;
+// A shared category's name, icon and members come from the category's content and pins, which every device
+// writes the same way, so nothing of one is asked about either (shared-lists.js).
+const isPointer = record => (record?.kind === 'list' && record.fields.sharedId !== undefined)
+  || (record?.kind === 'category' && record.fields.sharedCategoryId !== undefined);
+const categoryPointerFields = { sharedCategory: mergePins };
 
 function indexWorkspace(workspace) {
   const records = new Map();
@@ -375,7 +379,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
       const pointer = isPointer(fromDevice) || isPointer(fromCloud);
       const fields = Object.fromEntries([...keys].map(field => [field, stamps.has(field)
         ? mergeStamp(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
-        : pointer ? (pointerFields[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
+        : pointer ? ((fromDevice.kind === 'category' ? categoryPointerFields : pointerFields)[field] ?? settle)(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])
         // The note that a list's shared list is being made, or still has to be deleted, is not the person's
         // wording either: two devices that each wrote one are not asked which to keep.
         : field === 'sharing' ? settle(before?.fields[field], fromDevice.fields[field], fromCloud.fields[field])

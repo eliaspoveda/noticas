@@ -269,6 +269,14 @@ function setListKind(list, kind, now) {
 // takes the result apart again: what goes into the workspace, and what goes into each shared list.
 const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 export const isSharedList = list => typeof list?.sharedId === 'string';
+// A category shared with other people (shared-category.js): its name, icon and the order of its lists are kept in
+// the category's content beside the workspace, and each of its lists is a pointer like any shared list's, whose
+// `shared.category` names the category. The workspace's category holds `sharedCategoryId` and under
+// `sharedCategory` what this account pinned for it: its owner, the owner's signing key and the epoch floor.
+export const isSharedCategory = category => typeof category?.sharedCategoryId === 'string';
+/** Whether a list is in a shared category, as the pointer of a list in one says. */
+export const inSharedCategory = list => isSharedList(list) && typeof list.shared?.category === 'string';
+export const SHARED_CATEGORY_MOVE = 'A list shared on its own can’t move into a shared category. Remove the people on it first.';
 /** The newest shape of a shared list's contents this Noticas reads. */
 export const SHARED_LIST_VERSION = 1;
 export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right now.';
@@ -523,7 +531,11 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // that came before would carry the later time on to every following occurrence, so a workspace says it is version 6
 // while an open task, or a deleted one, holds a reminder put off that way: only an account with one asks an older
 // Noticas to update, and only until that task is completed. Completing it puts its reminder back in its series.
-export const WORKSPACE_VERSION = 6;
+//
+// Version 7 added shared categories. A version that came before would take a shared category for one of the
+// person's own, so a workspace says it is version 7 while it holds one.
+export const WORKSPACE_VERSION = 7;
+const hasSharedCategory = workspace => workspace.categories.some(isSharedCategory);
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
 function pastOldCounts(workspace) {
   let total = 0;
@@ -549,7 +561,7 @@ function holdsLaterOccurrence(workspace) {
   const deletedTasks = (workspace.trash ?? []).filter(entry => entry.kind === 'task').flatMap(entry => [entry.entity, ...(entry.children ?? [])]);
   return [...lists.flatMap(tasks), ...deletedTasks].some(task => task.reminder?.occurrence);
 }
-const versionOf = workspace => holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+const versionOf = workspace => hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -769,6 +781,8 @@ export function transition(current, action, report) {
     case 'category.move': if (category) move(categories, category, action.index); break;
     case 'category.delete': {
       if (!category) break;
+      // A shared category leaves through Delete for me or Delete for everyone (shared-lists.js).
+      if (isSharedCategory(category)) throw new Error('A shared category can’t be moved to the trash.');
       // A shared list is not this person's alone to delete, and would not come back with the category.
       if (category.lists.some(isSharedList)) throw new Error('Move this category’s shared lists to another category first.');
       const index = remove('category', categories, category);
@@ -813,6 +827,13 @@ export function transition(current, action, report) {
     case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder) && !(action.sortOrder === 'reminder' && isNotesList(list))) list.sortOrder = action.sortOrder; break;
     case 'list.delete': {
       if (!list) break;
+      // A list in a shared category is deleted for everyone in it, and kept in the category's Recently deleted: its
+      // pointer goes, and the category's content notes the deletion when the board is saved.
+      if (inSharedCategory(list)) {
+        category.lists.splice(category.lists.indexOf(list), 1);
+        state.trash = trash.filter(entry => entry.shared !== list.sharedId);
+        break;
+      }
       // A shared list leaves the board through `list.unpin`, once whoever asked has dealt with the shared list itself.
       if (isSharedList(list)) throw new Error('A shared list can’t be moved to the trash.');
       remove('list', category.lists, list, { categoryId: category.id });
@@ -848,6 +869,11 @@ export function transition(current, action, report) {
     case 'list.move': {
       const destination = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       if (!list || !destination || !Number.isInteger(action.index)) break;
+      // A list of this person's own moves into a shared category, which then shares it as a copy of its own
+      // (shared-categories.js). One shared on its own can't, and one leaves a shared category only as a copy, which
+      // moveOutOfCategory makes.
+      if (destination !== category && isSharedCategory(destination) && isSharedList(list)) throw new Error(SHARED_CATEGORY_MOVE);
+      if (destination !== category && isSharedCategory(category)) throw new Error(SHARED_CATEGORY_MOVE);
       move(category.lists, list, action.index, destination.lists);
       if (action.selectDestination) state.selectedId = destination.id;
       if (destination !== category) {
@@ -1124,6 +1150,8 @@ export function validateState(s) {
     && (c.shared.members === undefined || Array.isArray(c.shared.members))
     // A list shared with this account to view only.
     && (c.shared.viewer === undefined || c.shared.viewer === true)
+    // The shared category the list is in.
+    && (c.shared.category === undefined || (typeof c.shared.category === 'string' && uuidPattern.test(c.shared.category)))
     // The owner before this one, for a list that changed hands, and the epoch at which it did.
     && (c.shared.handedOver === undefined || (!!c.shared.handedOver && typeof c.shared.handedOver === 'object'
       && typeof c.shared.handedOver.owner === 'string' && uuidPattern.test(c.shared.handedOver.owner) && isAccountPublicKey(c.shared.handedOver.signingKey)
@@ -1132,7 +1160,15 @@ export function validateState(s) {
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
   const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
     && (c.sharedId === undefined || pointerOk(c));
-  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk);
+  const sharedCategoryOk = c => typeof c.sharedCategoryId === 'string' && uuidPattern.test(c.sharedCategoryId) && !!c.sharedCategory
+    && typeof c.sharedCategory === 'object' && typeof c.sharedCategory.owner === 'string' && uuidPattern.test(c.sharedCategory.owner)
+    && isAccountPublicKey(c.sharedCategory.signingKey)
+    && Number.isSafeInteger(c.sharedCategory.epoch) && c.sharedCategory.epoch >= 1 && c.sharedCategory.epoch <= MAX_LIST_EPOCH
+    && (c.sharedCategory.members === undefined || Array.isArray(c.sharedCategory.members))
+    // Every list in a shared category is one of its lists, or a list of the person's own on its way into it.
+    && c.lists.every(list => !isSharedList(list) || list.shared.category === c.sharedCategoryId);
+  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk)
+    && (c.sharedCategoryId === undefined ? c.lists.every(list => !inSharedCategory(list)) : sharedCategoryOk(c));
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash)) return false;
   // The workspace's deletions and each shared list's are counted apart.

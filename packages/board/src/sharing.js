@@ -253,9 +253,11 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
  */
 export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null, check = null }) {
   const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
-  const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
+  // The same states as on a list's page, said of a category.
+  const labels = { ...stateLabels, accepted: t.shareInCategory, missing: t.shareNotInCategory };
+  const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeopleCategory}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
-    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
+    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${labels[person.state] ?? ''}</small>
         <button type="button" class="text-button" data-remove-person="${e(person.id)}" aria-label="${e(p.shareRemoveLabel(person.name || person.email))}">${t.shareRemove}</button></li>`).join('')
     : `<li class="share-person"><small>${t.shareNobodyYet}</small></li>`}
     </ul>`;
@@ -292,10 +294,23 @@ export function categoryLeaveHTML(category, owner, plan = undefined) {
 /** The lists deleted in a shared category, each with Restore, and for its owner Delete forever. `lists` null while read. */
 export function categoryDeletedHTML(category, lists, owner) {
   const rows = lists === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
-    : lists.length ? lists.map(list => `<li class="share-person"><span>${e(list.name)}</span>
+    : lists.map(list => `<li class="share-person"><span>${e(list.name)}</span>
         <button type="button" class="text-button" data-restore-list="${e(list.id)}">${t.categoryRestore}</button>
-        ${owner ? `<button type="button" class="text-button danger-text" data-purge-list="${e(list.id)}">${t.categoryPurge}</button>` : ''}</li>`).join('')
-    : `<li class="share-person"><small>${t.categoryDeletedNone}</small></li>`;
-  return compactDialogHTML(p.categoryDeletedTitle(category.name), `<ul class="share-people">${rows}</ul><p role="alert" class="danger-text share-error" hidden></p>`,
+        ${owner ? `<button type="button" class="text-button danger-text" data-purge-list="${e(list.id)}">${t.categoryPurge}</button>` : ''}</li>`).join('');
+  // With none, a sentence says so: a row is made for a name and its buttons, and a sentence runs out of it.
+  const body = lists?.length === 0 ? `<p class="dialog-description">${t.categoryDeletedNone}</p>` : `<ul class="share-people">${rows}</ul>`;
+  return compactDialogHTML(p.categoryDeletedTitle(category.name), `${body}<p role="alert" class="danger-text share-error" hidden></p>`,
     button('dialog.close', t.done, null, 'primary-button', 'autofocus'));
+}
+
+/** Asks before a list in a shared category is deleted for everyone in it. */
+export function categoryListDeleteHTML(list, category) {
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+      <button type="button" class="danger-button" id="confirm-delete">${t.shareDeleteConfirm}</button>`;
+  return compactDialogHTML(p.deleteTitle('list', list.name), `<p class="dialog-description">${e(p.categoryListDeleteScope(list.name, category.name))}</p>`, actions);
+}
+
+/** What the invite banner says once a category's invite is answered: `answer` is what accepting came to. */
+export function categoryInviteAnswer(accept, answer, name) {
+  return !accept ? t.inviteDeclined : answer === 'added' ? p.categoryAccepted(name) : t.categoryInviteAcceptedEarly;
 }

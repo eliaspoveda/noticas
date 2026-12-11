@@ -1404,3 +1404,53 @@ test('a lost shared category that a full board has no room for is said once, by 
   assert.equal(hers.notices.filter(notice => notice.kind === 'category-restored').length, 1);
   assert.equal(blocked().length, 1);
 });
+
+// ---- Found trying it between two accounts on a local stack, 11 December 2026 ----
+
+test('an invite that is accepted and added at once is answered once: the answer says so, and no notice repeats it', async t => {
+  const { his } = await shared(t);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-added'), [], 'the answer to the invite already says the category is on the board');
+  const { categoryInviteAnswer } = await import('../src/sharing.js');
+  assert.match(categoryInviteAnswer(true, 'added', 'Home'), /“Home” is now on your board/);
+  assert.match(categoryInviteAnswer(true, 'waiting', 'Home'), /once the person who invited you next opens Noticas/);
+  assert.match(categoryInviteAnswer(false, undefined, 'Home'), /declined/i);
+});
+
+test('a shared category that leaves the board while it is open leaves another category open', async t => {
+  const { hers, his, sam, categoryId } = await shared(t);
+  const open = () => his.board.categories.find(category => category.id === his.board.selectedId);
+  his.act({ type: 'category.select', categoryId: sharedCategory(his).id });
+  assert.equal(open()?.sharedCategoryId, categoryId);
+  await his.shared.leaveCategory(categoryId);
+  assert.equal(sharedCategory(his), undefined);
+  assert.ok(open(), 'after Delete for me, one of the person’s own categories is open');
+
+  // And when the owner removes them.
+  const again = await shared(t);
+  again.his.act({ type: 'category.select', categoryId: sharedCategory(again.his).id });
+  await again.hers.shared.removeFromCategory(again.categoryId, again.sam.id);
+  for (let turn = 0; turn < 3; turn++) await again.his.round();
+  assert.equal(sharedCategory(again.his), undefined);
+  assert.ok(again.his.board.categories.some(category => category.id === again.his.board.selectedId), 'after being removed, one of their own categories is open');
+  void hers; void sam;
+});
+
+test('the pages for a shared category speak of the category, and say what will happen before it does', async () => {
+  const { categoryDeletedHTML, categoryListDeleteHTML, shareCategoryDialogHTML } = await import('../src/sharing.js');
+  const category = { id: 'home', name: 'Home' };
+  // A sentence in a row made for a name and a button ran out of the dialog.
+  const none = categoryDeletedHTML(category, [], true);
+  assert.match(none, /<p class="dialog-description">No lists have been deleted in this category in the last 30 days\.<\/p>/);
+  assert.doesNotMatch(none, /share-person/);
+  assert.match(categoryDeletedHTML(category, [{ id: 'a', name: 'Chores' }], true), /share-person.*Chores/s);
+
+  const ask = categoryListDeleteHTML({ name: 'Chores' }, category);
+  assert.match(ask, /“Chores” will be deleted for everyone in “Home”/);
+  assert.doesNotMatch(ask, /was deleted/);
+
+  const page = shareCategoryDialogHTML({ category, shared: true, owner: true, people: [{ id: 'sam', email: 'sam@example.com', state: 'accepted' }, { id: 'tom', email: 'tom@example.com', state: 'missing' }] });
+  assert.match(page, /aria-label="People in this category"/);
+  assert.match(page, /In the category/);
+  assert.match(page, /Not in the category/);
+  assert.doesNotMatch(page, /on the list|on this list/i);
+});

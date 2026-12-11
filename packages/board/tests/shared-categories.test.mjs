@@ -953,3 +953,29 @@ test('the invite banner names the category and counts its lists', async t => {
   assert.equal(his.sync.workspace.categories.some(category => category.sharedCategoryId), false);
   assert.equal((await his.shared.categoryOffers()).length, 1);
 });
+
+// ---- S36: what a device that leaves these to the apps, as the command line is, does not do ----
+
+test('a device that can show no notice and holds no pictures leaves a gone category, and a list on its way in, to the apps', async t => {
+  const { server, sam, hers, his, categoryId } = await shared(t);
+  const line = await device(t, server, sam, { lists: { leaves: false, finishesSharing: false, rotates: false } });
+  for (let turn = 0; turn < 2; turn++) await line.round();
+  assert.deepEqual(names(line.category('Home')), ['Groceries', 'Chores']);
+  // A list of Sam's own put into the category there is not brought in without its pictures: an app does that.
+  line.act({ type: 'list.add', categoryId: line.category('Home').id, name: 'Sams', id: 'sams' });
+  for (let turn = 0; turn < 2; turn++) await line.round();
+  assert.equal(line.list('Sams').sharedId, undefined, 'still his own on the command line');
+  assert.equal(server.tables.noticas_shared_lists.filter(row => row.category_id === categoryId).length, 2);
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  assert.ok(his.list('Sams').sharedId, 'the app brought it in');
+  // Pat removes Sam. The command line neither takes the category off the board nor clears the server's note of
+  // why, so the app is the one that tells him.
+  await hers.shared.removeFromCategory(categoryId, sam.id);
+  for (let turn = 0; turn < 2; turn++) await line.round();
+  assert.ok(line.sync.workspace.categories.some(category => category.sharedCategoryId === categoryId), 'still in the workspace');
+  assert.equal(server.tables.noticas_category_notices.filter(row => row.user_id === sam.id).length, 1, 'the note of why is still on the server');
+  assert.deepEqual(line.notices.filter(notice => notice.kind === 'category-gone'), []);
+  for (let turn = 0; turn < 2; turn++) await his.round();
+  assert.equal(his.category('Home'), undefined);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-gone').map(notice => notice.reason), ['removed']);
+});

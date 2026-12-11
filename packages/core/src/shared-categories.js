@@ -31,6 +31,8 @@ const ASK_AGAIN = 60_000;
 const RETRY = 30_000;
 // How often the owner's record of a category is checked against the grants it signed.
 const RECORD_AGAIN = 5 * 60_000;
+// How long a note that a category is being shared stands before a device that is not doing it takes it for left.
+const ABANDONED = 5 * 60_000;
 // How long a device watches a list without its entry, or an entry without its list, before it tidies it away.
 const STRAY_AFTER = 5 * 60_000;
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -47,6 +49,12 @@ export const isCategoryRecord = id => typeof id === 'string' && id.startsWith(RE
 // device that stops in between loses nothing, and any of the owner's devices finishes the delete. The note is on
 // the category where it stands, on the board or in Recently deleted.
 const noteOf = category => category?.sharing?.hold && !isSharedCategory(category) && typeof category.sharing.id === 'string' ? category.sharing : null;
+// A category that is being shared carries a note as well, without `hold`: `sharing: { id, at, invite?, taken? }`,
+// written before the shared category `id` is made on the server. `invite` is the address it is shared for, and
+// `taken` says the server has taken that invite, after which the lists are brought in and, last, the person's
+// grant is stored. A device that stops before `taken` leaves a share to undo, and one that stops after it a share
+// to finish, which any of the owner's devices does.
+const beingShared = category => category?.sharing && !category.sharing.hold && typeof category.sharing.id === 'string' ? category.sharing : null;
 /** The shared categories a workspace notes as still to be deleted on the server, by their ID. */
 export function unsharingIn(workspace) {
   const noted = new Map();
@@ -463,7 +471,12 @@ export function createSharedCategories(env) {
     tidy(categoryId);
     // A list is brought in with its pictures, so only by a device that holds them: the command line leaves it to
     // the apps, as it does the sharing of a list.
-    if (env.finishes) for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
+    // A category that is being shared gets its lists from that job, and only once the server has taken the invite.
+    if (beingShared(category)) {
+      if (env.finishes && entry.role === 'owner' && !sharingNow.has(categoryId) && now() - (sharingTried.get(categoryId) ?? -Infinity) >= RETRY) {
+        void finishSharing(categoryId).catch(() => {});
+      }
+    } else if (env.finishes) for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
     for (const [listId, row] of entry.rows ?? []) if (row.epoch < entry.epoch) saveAgain(categoryId, listId);
     if (entry.role !== 'owner' || !env.rotates) return;
     // Every few minutes, the owner's record takes back anyone it lost.
@@ -601,6 +614,13 @@ export function createSharedCategories(env) {
         void finishUnsharing(categoryId).catch(() => {});
       }
     }
+    // A shared category that was being made for a category the workspace never came to point to is deleted there.
+    if (env.finishes) {
+      for (const category of sync.workspace.categories) {
+        const note = isSharedCategory(category) ? null : beingShared(category);
+        if (note && !busy.has(note.id) && now() - (note.at ?? 0) >= ABANDONED) void undoSharing(category.id).catch(() => {});
+      }
+    }
     // What this device kept of a category that is no longer on the board goes.
     for (const categoryId of [...entries.keys()]) {
       if (categoryOf(sync.workspace, categoryId) || busy.has(categoryId)) continue;
@@ -666,7 +686,7 @@ export function createSharedCategories(env) {
           };
         }).catch(error => failed(categoryId, error));
       }
-      if (env.finishes) for (const list of now_.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(error => failed(categoryId, error));
+      if (env.finishes && !beingShared(now_)) for (const list of now_.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(error => failed(categoryId, error));
     }
     return workspace;
   }
@@ -850,33 +870,59 @@ export function createSharedCategories(env) {
     const category = sync.workspace.categories.find(each => each.id === categoryId);
     if (!category) throw env.error('missing');
     if (isSharedCategory(category)) {
-      if (invitee) await invite(category.sharedCategoryId, invitee.email);
+      // Sharing it that is under way, here or picked up from another device, is let through first.
+      if (beingShared(category)) await finishSharing(category.sharedCategoryId, true);
+      if (invitee && !pinsOf(category.sharedCategoryId)?.members?.some(member => member.email === String(invitee.email).trim().toLowerCase())) {
+        await invite(category.sharedCategoryId, invitee.email);
+      }
       return category.sharedCategoryId;
     }
     if (category.lists.some(isSharedList) || category.lists.some(list => list.sharing)) throw env.error('has-shared');
     if (category.lists.some(list => !sharedListFits(env.contentOf(list)))) throw env.error('too-large');
+    // A shared category this one was, still to be deleted on the server, or one that was being made for it and
+    // never came to be, goes first.
+    if (noteOf(category)) await finishUnsharing(category.sharing.id);
+    else if (beingShared(category)) await undoSharing(categoryId);
+    let keys;
+    try { keys = await accountKeys(); } catch (error) { throw env.error('offline', error); }
     const sharedCategoryId = uid();
+    const address = invitee ? String(invitee.email).trim().toLowerCase() : null;
     busy.add(sharedCategoryId);
     try {
-      let keys;
-      try { keys = await accountKeys(); } catch (error) { throw env.error('offline', error); }
+      // The workspace notes what is being done first, so a device that stops in the middle leaves nothing on the
+      // server that nothing points to.
+      const note = { id: sharedCategoryId, at: now(), ...(address ? { invite: address } : {}) };
+      if (!edit(workspace => ({
+        ...workspace, categories: workspace.categories.map(each => each.id === categoryId && !each.sharing && !isSharedCategory(each) ? { ...each, sharing: note } : each),
+      }))) throw env.error('not-saved');
+      const forget = () => edit(workspace => ({
+        ...workspace, categories: workspace.categories.map(each => each.id === categoryId && each.sharing?.id === sharedCategoryId && !isSharedCategory(each) ? withoutSharing(each) : each),
+      }));
       const { key } = await newListKey();
       const grant = await makeCategoryGrant({
         categoryKey: key, categoryId: sharedCategoryId, epoch: 1, ownerId: owner, signingKey: keys.signingKey, recipientId: owner,
         recipientPublicKey: keys.publicKey, role: 'owner',
       });
+      // The category is made with no lists in it.
       const content = newSharedCategory({ name: category.name, icon: category.icon ?? null }, now());
       const revision = uid();
-      await ask(client.rpc('noticas_create_shared_category', {
-        p_id: sharedCategoryId, p_revision: revision,
-        p_ciphertext: await encryptSharedCategory(key, { categoryId: sharedCategoryId, revision, generation: 1, epoch: 1 }, content),
-        p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
-      }));
+      try {
+        await ask(client.rpc('noticas_create_shared_category', {
+          p_id: sharedCategoryId, p_revision: revision,
+          p_ciphertext: await encryptSharedCategory(key, { categoryId: sharedCategoryId, revision, generation: 1, epoch: 1 }, content),
+          p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
+        }));
+      } catch (/** @type {any} */ error) {
+        // An answer that was lost may have made it. The note stays then, for it to be looked for later.
+        if (error?.code !== 'offline') forget();
+        throw error;
+      }
       const pin = { owner, signingKey: keys.signingPublicKey, epoch: 1, members: [] };
       if (!edit(workspace => ({
         ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, sharedCategoryId, sharedCategory: pin } : each),
       }))) {
-        await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then(() => {}, () => {});
+        const gone = await client.rpc('noticas_delete_shared_category', { p_id: sharedCategoryId }).then(answer => !answer.error, () => false);
+        if (gone) forget();
         throw env.error('not-saved');
       }
       const entry = entryOf(sharedCategoryId);
@@ -885,19 +931,79 @@ export function createSharedCategories(env) {
     } finally {
       busy.delete(sharedCategoryId);
     }
-    if (invitee) {
-      try {
-        await invite(sharedCategoryId, invitee.email);
-      } catch (error) {
-        // Nobody else is in it, so it isn't left shared with no one.
-        await takeBack(sharedCategoryId).catch(() => {});
-        throw error;
-      }
-    }
-    for (const list of categoryOf(sync.workspace, sharedCategoryId)?.lists ?? []) {
-      if (!isSharedList(list)) await addList(sharedCategoryId, list.id);
-    }
+    await finishSharing(sharedCategoryId, true);
     return sharedCategoryId;
+  }
+
+  /** Sharing of a category that is being carried on here, by the shared category's ID, and when each was last tried. */
+  const sharingNow = new Map();
+  const sharingTried = new Map();
+  const withoutSharing = ({ sharing: _, ...category }) => category;
+  /**
+   * Carries on with sharing a category that carries the note: has the server take the invite, brings the lists
+   * in one at a time, and stores the person's grant after the last one, so they are offered the category whole.
+   * `here` says the person is sharing it on this device now. Without it, a share whose invite the server never
+   * took is undone once its note has stood a while: nobody else is in it, so only the empty category goes and every
+   * list is where it was. Resolves with the category's ID, or with null when it was undone or is left for later.
+   * @returns {Promise<string | null>}
+   */
+  function finishSharing(categoryId, here = false) {
+    const running = sharingNow.get(categoryId);
+    if (running) return running;
+    const work = (async () => {
+      const noted = () => beingShared(categoryOf(sync.workspace, categoryId));
+      const first = noted();
+      if (!first) return categoryId;
+      sharingTried.set(categoryId, now());
+      const forget = () => edit(workspace => changeCategory(workspace, categoryId, category => beingShared(category) ? withoutSharing(category) : category));
+      const bringIn = async () => {
+        if (!noted()?.taken && !edit(workspace => changeCategory(workspace, categoryId, category => beingShared(category) ? { ...category, sharing: { ...category.sharing, taken: true } } : category))) {
+          throw env.error('not-saved');
+        }
+        for (const list of categoryOf(sync.workspace, categoryId)?.lists ?? []) {
+          if (isSharedList(list)) continue;
+          // A list that has grown too large since the dialog checked stays the person's own, and the rest go in.
+          try { await addList(categoryId, list.id); } catch (/** @type {any} */ error) { if (error?.code !== 'too-large') throw error; }
+        }
+      };
+      if (!first.invite) {
+        await bringIn();
+        forget();
+        return categoryId;
+      }
+      if (!first.taken && !here) {
+        // A note this young may be another of the person's devices still at it.
+        if (now() - (first.at ?? 0) >= ABANDONED) await takeBack(categoryId);
+        return null;
+      }
+      try {
+        await invite(categoryId, first.invite, bringIn);
+      } catch (/** @type {any} */ error) {
+        if (error?.code !== 'already') {
+          // Nobody else is in it, so it isn't left shared with no one.
+          if (!noted()?.taken) await takeBack(categoryId).catch(() => {});
+          throw error;
+        }
+      }
+      forget();
+      sharingTried.delete(categoryId);
+      return categoryId;
+    })().finally(() => { sharingNow.delete(categoryId); });
+    sharingNow.set(categoryId, work);
+    return work;
+  }
+  // A category of the person's own that notes a shared category was being made for it, which the workspace never
+  // came to point to: that shared category is deleted from the server if it is there, and the note goes.
+  async function undoSharing(ownId) {
+    const note = beingShared(sync.workspace.categories.find(category => category.id === ownId && !isSharedCategory(category)));
+    if (!note || busy.has(note.id)) return false;
+    busy.add(note.id);
+    try {
+      await deleteOnServer(note.id);
+      return edit(workspace => ({
+        ...workspace, categories: workspace.categories.map(category => category.id === ownId && category.sharing?.id === note.id && !isSharedCategory(category) ? withoutSharing(category) : category),
+      }));
+    } finally { busy.delete(note.id); }
   }
 
   /**
@@ -919,10 +1025,14 @@ export function createSharedCategories(env) {
 
   /**
    * Invites someone to a shared category this account owns. Says 'pending' for an address that has no account
-   * yet: the grant is made once someone signs up with it and says yes.
+   * yet: the grant is made once someone signs up with it and says yes. `lists`, for a category that is being
+   * shared, brings its lists in once the server has taken the invite, before the person's grant is stored.
+   * @param {string} categoryId
+   * @param {string} email
+   * @param {(() => Promise<void>) | null} [lists]
    * @returns {Promise<'pending' | 'already' | undefined>}
    */
-  async function invite(categoryId, email) {
+  async function invite(categoryId, email, lists = null) {
     const pin = owned(categoryId);
     const address = String(email).trim().toLowerCase();
     const record = pin.members ?? [];
@@ -937,11 +1047,12 @@ export function createSharedCategories(env) {
     const cancel = () => waited ? Promise.resolve()
       : client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: address }).then(() => {}, () => {});
     if (!found?.user_id || !isAccountPublicKey(found.public_key)) {
-      if (record.some(member => member.email === address)) return 'pending';
-      if (!keepMembers(categoryId, members => [...members.filter(each => each.email !== address), { id: inviteId(address), email: address, pending: now() }])) {
+      if (!record.some(member => member.email === address)
+        && !keepMembers(categoryId, members => [...members.filter(each => each.email !== address), { id: inviteId(address), email: address, pending: now() }])) {
         await cancel();
         throw env.error('not-saved');
       }
+      if (lists) await lists();
       return 'pending';
     }
     const known = record.find(member => !member.pending && (member.id === found.user_id || member.email === address));
@@ -950,6 +1061,9 @@ export function createSharedCategories(env) {
       throw env.error('key-changed');
     }
     const member = { id: found.user_id, email: address, publicKey: found.public_key };
+    // The server has taken the invite. A category that is being shared gets its lists now, before the grant that
+    // lets the person open it.
+    if (lists) await lists();
     let grant, entry;
     try {
       if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
@@ -963,7 +1077,7 @@ export function createSharedCategories(env) {
       await cancel();
       throw error;
     }
-    const previous = record.find(each => each.id === member.id || each.email === address);
+    const previous = (pinsOf(categoryId)?.members ?? record).find(each => each.id === member.id || each.email === address);
     if (!keepMembers(categoryId, members => [...members.filter(each => each.id !== member.id && each.email !== address), member])) {
       await cancel();
       throw env.error('not-saved');

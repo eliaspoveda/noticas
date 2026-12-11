@@ -9,7 +9,7 @@
 import { seededUuid, seededWords } from './seeded.js';
 
 export const STARTER_IMAGE_FILE = 'starter-daisies.jpg';
-export const STARTER_IMAGE_SIZE = Object.freeze({ width: 775, height: 1164 });
+export const STARTER_IMAGE_SIZE = Object.freeze({ width: 600, height: 901 });
 
 /** @param {string} id */
 function keyFor(id) {

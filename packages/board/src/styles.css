@@ -3081,6 +3081,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .banner>span { flex:0 1 auto; padding-block:var(--space-2-5); text-wrap:pretty }
 /* A banner's title stands on its own line, larger, above what it means, which steps back in the quieter colour. */
 .banner>span:has(>strong) { color:var(--muted) }
+.banner>span>.banner-line { display:block }
 .banner>span>strong { display:block; margin-block-end:var(--space-1); color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1.3 }
 /* An icon says what the banner is about. */
 .banner>svg { flex-shrink:0; inline-size:20px; block-size:20px; color:var(--accent-text) }

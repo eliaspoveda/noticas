@@ -1716,14 +1716,27 @@ export function createSharedLists({
         // is not there: a person who holds a grant is never left out of the owner's record.
         let rows;
         try { rows = await ask(client.from('noticas_list_members').select('user_id').eq('list_id', sharedId).eq('user_id', member.id)); } catch { throw error; }
-        if (rows?.length) return;
+        if (rows?.length) {
+          tellInvited(sharedId, member.id, previous);
+          return;
+        }
       }
       keep(previous);
       await cancel();
       throw error;
     }
-    // Someone who said yes before this grant existed is waiting for the list, and is told that it is there.
-    if (previous?.pending) notify(sharedId, 'ready', member.id);
+    tellInvited(sharedId, member.id, previous);
+  }
+
+  /**
+   * Tells someone just given a grant about it while Noticas is closed. Someone who said yes before the grant
+   * existed is waiting for the list, and is told that it is there; anyone else is told that they were invited,
+   * by a push to their browsers. The server knows which of the two is due, and sends neither twice.
+   * @param {string} sharedId @param {string} userId @param {{ pending?: number } | undefined} previous
+   */
+  function tellInvited(sharedId, userId, previous) {
+    if (previous?.pending) notify(sharedId, 'ready', userId);
+    notify(sharedId, 'invited', userId);
   }
 
   // How often the owner's device asks whether an invited address has an account by now.
@@ -1758,13 +1771,14 @@ export function createSharedLists({
   /**
    * Asks the server to tell the other person that an invite moved on while they were not looking: `accepted`
    * tells a list's owner that this account said yes and waits for the list, `ready` tells `userId` that the
-   * list they had said yes to is theirs now, and `asked` tells `userId` that this account asks them to take the
-   * list over. The server decides whether anyone is told, and tells them once. Asked once each time Noticas is
-   * open, except `asked`, which is asked for each request, and never fails.
+   * list they had said yes to is theirs now, `asked` tells `userId` that this account asks them to take the
+   * list over, and `invited` tells `userId` that this account just invited them. The server decides whether
+   * anyone is told, and tells them once. Asked once each time Noticas is open, except `asked` and `invited`,
+   * which are asked for each request and each grant, and never fails.
    */
   function notify(sharedId, notice, userId) {
     const key = `${notice}:${sharedId}:${userId ?? ''}`;
-    if ((notice !== 'asked' && noticesAsked.has(key)) || !client.functions) return;
+    if ((notice !== 'asked' && notice !== 'invited' && noticesAsked.has(key)) || !client.functions) return;
     noticesAsked.add(key);
     void Promise.resolve().then(() => client.functions.invoke('invite-email', { body: { listId: sharedId, notice, ...(userId ? { userId } : {}) } }))
       .then(() => {}, () => {});

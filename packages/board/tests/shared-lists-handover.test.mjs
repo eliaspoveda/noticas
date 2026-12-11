@@ -524,7 +524,8 @@ test('the person asked is told, once, by name, and nobody else is', async t => {
   server.users.get(pat.id).name = 'Pat Smith';
   await hers.shared.askToTakeOver(id, sam.id);
   await tick();
-  assert.deepEqual(server.calls.filter(call => call.invoke).map(call => [call.caller, call.body]), [[pat.id, { listId: id, notice: 'asked', userId: sam.id }]]);
+  // The invites that put them on the list were each asked about too.
+  assert.deepEqual(server.calls.filter(call => call.invoke && call.body.notice !== 'invited').map(call => [call.caller, call.body]), [[pat.id, { listId: id, notice: 'asked', userId: sam.id }]]);
   assert.deepEqual(server.mail.notices, [{ kind: 'asked', to: 'sam@example.com', from: 'pat@example.com', name: 'Pat Smith' }]);
   // Asked again, it doesn't go again.
   assert.deepEqual(await ask(pat, id, sam.id), { sent: false });

@@ -19,7 +19,7 @@ test('empty lists show the first-task hint until the workspace has a task, then 
   withTask.categories.push({ id: 'other', name: 'Other', lists: [{ ...list, id: 'l2', tasks: [{ id: 't1', title: 'Milk', details: '', done: false }] }] });
   assert.equal(firstTaskHint(withTask), '');
   const html = listHTML(list, false, firstTaskHint(withTask));
-  assert.match(html, /class="list-empty-hint">No tasks in “To do” yet\./);
+  assert.match(html, /class="list-empty-hint">No tasks in “Tasks” yet\./);
   assert.doesNotMatch(html, /data-first-task/);
 });
 

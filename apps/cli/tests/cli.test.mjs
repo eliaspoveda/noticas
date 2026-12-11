@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createAccountCredentials } from '../../../packages/board/src/account-keys.js';
 import { createBackupFile, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
+import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { lockFolder } from '../src/files.js';
 import { main } from '../src/run.js';
 
@@ -102,7 +103,8 @@ function device(t, cloud) {
   return { folder, run, login: () => run(['login', '--email', email], `${password}\n`) };
 }
 
-const taskTitles = shown => shown.tasks.map(task => task.title);
+// These tests use Shopping List, leaving out the items a new account starts with.
+const taskTitles = shown => withoutLessons(shown.tasks).map(task => task.title);
 
 test('signing in downloads the workspace, and a change reaches another device', async t => {
   const cloud = await server();
@@ -112,15 +114,16 @@ test('signing in downloads the workspace, and a change reaches another device', 
   assert.equal(signedIn.signedIn, email);
   // Signing in says what agents can now reach and how to narrow it.
   assert.match(signedIn.canSee, /whole workspace.*noticas scope set/);
-  // A new account starts with the same categories as in the app. These tests use Shopping, which starts empty.
+  // A new account starts with the same categories as in the app.
   const { categories } = (await first.run(['show'])).json;
-  assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work']);
+  assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work', 'Trip']);
   const list = categories[0].lists[1].id;
   assert.equal((await first.run(['task', 'add', list, 'Buy milk', '--details', 'Two litres'])).code, 0);
 
   await second.login();
   const shown = (await second.run(['show', list])).json;
-  assert.deepEqual(shown.tasks, [{ id: shown.tasks[0].id, title: 'Buy milk', details: 'Two litres' }]);
+  const [added] = withoutLessons(shown.tasks);
+  assert.deepEqual(withoutLessons(shown.tasks), [{ id: added.id, title: 'Buy milk', details: 'Two litres' }]);
   assert.equal((await second.run(['status'])).json.sync, 'In sync');
   // What is kept on the computer is for this user only.
   assert.equal(statSync(join(first.folder, 'secrets.json')).mode & 0o077, 0);
@@ -242,7 +245,7 @@ test('a backup is kept before each change, and signing out removes everything', 
   const backups = readdirSync(join(computer.folder, 'backups')).sort();
   assert.equal(backups.length, 2);
   const before = parseBackup(readFileSync(join(computer.folder, 'backups', backups[1]), 'utf8'));
-  assert.deepEqual(before.categories[0].lists[1].tasks.map(task => task.title), ['First']);
+  assert.deepEqual(withoutLessons(before.categories[0].lists[1].tasks).map(task => task.title), ['First']);
 
   assert.deepEqual((await computer.run(['logout'])).json, { signedOut: true });
   assert.deepEqual(readdirSync(computer.folder), []);
@@ -296,7 +299,7 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   const limited = (await computer.run(['scope', 'set', work.id])).json;
   assert.deepEqual(limited.limitedTo, [{ id: work.id, name: 'Work' }]);
   assert.match(limited.how, /noticas scope all/);
-  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal']);
+  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal', 'Trip']);
   assert.match((await computer.run(['status'])).json.canSee, /^Only these categories: Work\. .*noticas scope all/);
   assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work']);
   assert.equal((await computer.run(['show', personal.id])).code, 1);
@@ -305,7 +308,7 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   await computer.run(['category', 'add', 'Travel']);
   assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work', 'Travel']);
   assert.equal((await computer.run(['scope', 'all'])).json.limitedTo, null);
-  assert.equal((await computer.run(['show'])).json.categories.length, 3);
+  assert.equal((await computer.run(['show'])).json.categories.length, 4);
 });
 
 test('a second command waits for the first, and a lock left by a stopped command is taken over', async t => {
@@ -404,7 +407,7 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.deepEqual(told(found).map(match => match.title), ['Child']);
   assert.equal(failed.result.isError, true);
   assert.match(failed.result.content[0].text, /Command 2 .*Nothing was changed/);
-  assert.deepEqual(told(after).tasks.map(task => task.title), ['Parent']);
+  assert.deepEqual(taskTitles(told(after)), ['Parent']);
   // The change is in the cloud, as one made from the terminal is.
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Parent']);
 });

@@ -377,6 +377,16 @@ export function createSharedCategories(env) {
 
   // The category is gone for this account: deleted, or this account taken out of it. It leaves the board, and the
   // person is told why.
+  // The workspace without a shared category. When that category was the open one, the one that takes its place
+  // on the board is open, as when a category is deleted, so the board never shows no category while it has some.
+  function offBoard(workspace, categoryId) {
+    const index = workspace.categories.findIndex(each => each.sharedCategoryId === categoryId);
+    if (index < 0) return workspace;
+    const categories = workspace.categories.filter((_, at) => at !== index);
+    const open = workspace.selectedId === workspace.categories[index].id;
+    return { ...workspace, categories, ...(open ? { selectedId: (categories[index] ?? categories.at(-1))?.id ?? null } : {}) };
+  }
+
   async function lost(categoryId) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!category || busy.has(categoryId)) return;
@@ -390,7 +400,7 @@ export function createSharedCategories(env) {
     const { data } = await client.from('noticas_category_notices').select('reason').eq('category_id', categoryId)
       .then(answer => answer, () => ({ data: null }));
     const reason = data?.[0]?.reason ?? (category.sharedCategory.owner === owner ? 'category_deleted' : 'removed');
-    if (!edit(workspace => ({ ...workspace, categories: workspace.categories.filter(each => each.sharedCategoryId !== categoryId) }))) return;
+    if (!edit(workspace => offBoard(workspace, categoryId))) return;
     entries.delete(categoryId);
     void store.remove(RECORD + categoryId).catch(() => {});
     if (category.sharedCategory.owner !== owner) say({ kind: 'category-gone', categoryId, name: category.name, reason });
@@ -1421,7 +1431,8 @@ export function createSharedCategories(env) {
     const { data } = await client.from('noticas_category_members').select('category_id').eq('category_id', offer.categoryId).eq('user_id', owner).maybeSingle()
       .then(answer => answer, () => ({ data: null }));
     if (!data) return 'waiting';
-    await putOnBoard(offer.categoryId);
+    // The answer says that the category is on the board, so no notice says it again.
+    await putOnBoard(offer.categoryId, false);
     return 'added';
   }
 
@@ -1430,8 +1441,8 @@ export function createSharedCategories(env) {
   }
 
   // Puts a category this account holds a grant for on its board: its owner and signing key are pinned now, and
-  // every later grant is checked against them.
-  async function putOnBoard(categoryId) {
+  // every later grant is checked against them. `told` is whether a notice says it came, as when it comes by itself.
+  async function putOnBoard(categoryId, told = true) {
     if (categoryOf(sync.workspace, categoryId) || busy.has(categoryId)) return;
     if (sync.workspace.categories.length >= MAX_CATEGORIES) throw env.error('categories-full');
     busy.add(categoryId);
@@ -1457,7 +1468,7 @@ export function createSharedCategories(env) {
       busy.delete(categoryId);
     }
     reconcile(categoryId);
-    say({ kind: 'category-added', categoryId, name: categoryOf(sync.workspace, categoryId)?.name ?? '' });
+    if (told) say({ kind: 'category-added', categoryId, name: categoryOf(sync.workspace, categoryId)?.name ?? '' });
   }
 
   // ---- Leaving and deleting ----
@@ -1495,7 +1506,7 @@ export function createSharedCategories(env) {
       edit(workspace => {
         kept.clear();
         const own = (categoryOf(workspace, categoryId)?.lists ?? []).filter(list => !isSharedList(list));
-        let next = { ...workspace, categories: workspace.categories.filter(each => each.sharedCategoryId !== categoryId) };
+        let next = offBoard(workspace, categoryId);
         for (const list of own) {
           const home = next.categories.find(each => !isSharedCategory(each) && each.lists.length < MAX_LISTS_PER_CATEGORY);
           const beside = home ?? next.categories.find(each => !isSharedCategory(each)) ?? next.categories[0];

@@ -7,7 +7,7 @@ import {
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs } from './account-keys.js';
-import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryLeaveHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryInviteAnswer, categoryLeaveHTML, categoryListDeleteHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
@@ -3306,9 +3306,7 @@ function removeEntity(kind, id, returnTo) {
       settingsTrigger()?.focus({ preventScroll: true });
     };
     if (list.tasks.length === 0) return deleteForAll();
-    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-      <button type="button" class="danger-button" id="confirm-delete">${t.shareDeleteConfirm}</button>`;
-    openDialog(compactDialogHTML(p.deleteTitle('list', list.name), `<p class="dialog-description">${e(p.categoryListDeleted(list.name, cat.name))}</p>`, actions), returnTo);
+    openDialog(categoryListDeleteHTML(list, cat), returnTo);
     dialog.querySelector('[data-action="dialog.close"]').focus();
     dialog.querySelector('#confirm-delete').onclick = deleteForAll;
     return;
@@ -6180,8 +6178,11 @@ async function answerShareInvite(accept, categoryId = state.selectedId ?? state.
     try {
       const answer = accept ? await shared.acceptCategory(offer.category) : await shared.declineCategory(offer.category);
       shareOffers = shareOffers.filter(each => each !== offer);
-      const added = accept && answer === 'added' ? state.categories.find(cat => cat.sharedCategoryId === offer.category.categoryId) : null;
-      const message = !accept ? t.inviteDeclined : added ? p.categoryAccepted(added.name) : t.categoryInviteAcceptedEarly;
+      // The board takes the category now, not at its next look, so it is there when the answer says it is.
+      sharedBehind = true;
+      if (takeSharedLists()) renderApp();
+      const added = state.categories.find(cat => cat.sharedCategoryId === offer.category.categoryId);
+      const message = categoryInviteAnswer(accept, answer, added?.name ?? offer.category.name);
       shareAnswer = { message, sharedId: null, accepted: accept };
       holdShareAnswer();
       announce(message);
@@ -6311,6 +6312,9 @@ function showShareCategory(categoryId) {
     if (submit) submit.disabled = true;
     try {
       const answer = sharedId() ? await shared.inviteToCategory(sharedId(), address) : (await shared.shareCategory(categoryId, { email: address }), undefined);
+      // The board takes what sharing changed now, so the page shows the category as shared, with the people in it.
+      sharedBehind = true;
+      if (takeSharedLists()) renderApp();
       notice = answer === 'pending' ? p.shareAlready(address.trim(), 'pending') : `${t.shareInvite}: ${address.trim()}`;
       people = null;
       draw();
@@ -6323,6 +6327,8 @@ function showShareCategory(categoryId) {
     if (!person) return;
     try {
       await shared.removeFromCategory(sharedId(), person.id);
+      sharedBehind = true;
+      if (takeSharedLists()) renderApp();
       people = null;
       if (!sharedId()) notice = t.shareRemovedLast;
       draw();

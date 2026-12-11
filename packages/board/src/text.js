@@ -423,6 +423,7 @@ export const copy = {
     'category-lists-full': 'This shared category already has as many lists as it can hold.',
     'category-limit': 'You have reached the limit of 5 shared categories.',
     'deleted-full': 'This category’s Recently deleted is full. Ask its owner to delete some lists there forever.',
+    'record-behind': 'This device doesn’t know everyone in this category yet, so its key wasn’t changed. Wait a moment, then try again.',
     'has-shared': 'This category holds a list that is shared on its own. Move that list to another category first.',
     'will-lose': 'What fits in Recently deleted has changed. Check which lists would be gone for good, then delete again.',
     closed: 'That invite or request is no longer open.',

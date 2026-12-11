@@ -318,6 +318,15 @@ export function openCategoryGrant({ categoryId, ...grant }) {
 }
 
 /**
+ * Checks that the pinned owner signed a category's grant exactly as it stands, as verifyListGrant does for a list's.
+ * @param {{ categoryId: string, ownerId: string, ownerSigningKey: string, recipientId: string, recipientPublicKey: string,
+ *   epoch: number, role: string, wrappedKey: string, signature: string, epochFloor?: number }} grant
+ */
+export function verifyCategoryGrant({ categoryId, ...grant }) {
+  return verifyListGrant({ ...grant, listId: categoryId, kind: 'category' });
+}
+
+/**
  * Encrypts a shared category's content, bound to its ID, revision, generation and epoch.
  * @param {CryptoKey} key @param {{ categoryId: string, revision: string, generation: number, epoch: number }} version @param {unknown} content
  */

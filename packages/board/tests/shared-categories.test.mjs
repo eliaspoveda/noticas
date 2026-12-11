@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  markdownFiles, mergeSharedCategory, newSharedCategory, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
+  decryptSharedCategory, markdownFiles, mergeSharedCategory, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, task } from './shared-lists-devices.mjs';
@@ -616,4 +616,92 @@ test('a restore that stopped before the category noted it is finished at the nex
   assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
   assert.deepEqual(hers.titles('Chores'), ['Dishes']);
   assert.deepEqual(await deletedNames(hers, categoryId), []);
+});
+
+// ---- S31: who a change of key gives the new key to ----
+
+// Whether an account can open the category with the grant its member row holds now.
+async function opens(server, categoryId, owner, account) {
+  const row = server.tables.noticas_category_members.find(each => each.category_id === categoryId && each.user_id === account.id);
+  const category = server.tables.noticas_shared_categories.find(each => each.id === categoryId);
+  if (!row || row.epoch !== category.epoch) return false;
+  try {
+    const opened = await openCategoryGrant({
+      privateKey: account.keys.privateKey, categoryId, ownerId: owner.id, ownerSigningKey: owner.keys.signingPublicKey, recipientId: account.id,
+      recipientPublicKey: account.keys.publicKey, epoch: row.epoch, role: row.role, wrappedKey: row.wrapped_key, signature: row.signature,
+    });
+    await decryptSharedCategory(opened.key, { categoryId, revision: category.revision, epoch: category.epoch, ciphertext: category.ciphertext });
+    return true;
+  } catch { return false; }
+}
+const membersOf = device => (sharedCategory(device)?.sharedCategory.members ?? []).map(member => member.email).sort();
+
+test('a change of key gives nothing to a member row the owner’s record doesn’t hold, and waits', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com', 'mallory@example.com'] });
+  const { server, pat, sam, hers, his, categoryId, accounts } = setup;
+  const [, , tom, mallory] = accounts;
+  await join(t, setup, tom);
+  // The server puts Mallory among the category's people by itself.
+  server.tables.noticas_category_members.push({ ...server.tables.noticas_category_members.find(row => row.category_id === categoryId && row.user_id === sam.id), user_id: mallory.id });
+  // Pat removes Tom, which changes the key: it waits, since someone on the server's list is in no record of hers.
+  await rejectsWith(hers.shared.removeFromCategory(categoryId, tom.id), 'record-behind');
+  assert.equal(server.tables.noticas_shared_categories.find(row => row.id === categoryId).epoch, 1, 'the key was not changed');
+  assert.equal(await opens(server, categoryId, pat, mallory), false, 'Mallory holds no grant Pat made');
+  assert.deepEqual(membersOf(hers), ['sam@example.com', 'tom@example.com'], 'and is in nobody’s record');
+  // Nobody was taken out over it either.
+  assert.ok(server.tables.noticas_category_members.some(row => row.category_id === categoryId && row.user_id === sam.id));
+  // With that row gone, the removal goes through, and Mallory never held anything.
+  server.tables.noticas_category_members.splice(server.tables.noticas_category_members.findIndex(row => row.user_id === mallory.id), 1);
+  await hers.shared.removeFromCategory(categoryId, tom.id);
+  assert.equal(server.tables.noticas_shared_categories.find(row => row.id === categoryId).epoch, 2);
+  assert.equal(await opens(server, categoryId, pat, sam), true);
+  assert.equal(await opens(server, categoryId, pat, tom), false);
+  await his.round();
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+});
+
+test('a record that lost someone is put back from the grant the owner signed, and they keep the category through a change of key', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com'] });
+  const { server, pat, sam, hers, his, categoryId, accounts } = setup;
+  const tom = accounts[2];
+  await join(t, setup, tom);
+  await hers.round();
+  // Pat's record loses Sam, as a workspace that came back from before he was added has it.
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace, categories: workspace.categories.map(category => category.sharedCategoryId !== categoryId ? category
+      : { ...category, sharedCategory: { ...category.sharedCategory, members: category.sharedCategory.members.filter(member => member.email !== 'sam@example.com') } }),
+  })));
+  await hers.round();
+  assert.deepEqual(membersOf(hers), ['tom@example.com']);
+  await hers.shared.removeFromCategory(categoryId, tom.id);
+  assert.deepEqual(membersOf(hers), ['sam@example.com'], 'Sam is in the record again');
+  assert.equal(server.tables.noticas_shared_categories.find(row => row.id === categoryId).epoch, 2);
+  assert.equal(await opens(server, categoryId, pat, sam), true, 'and holds the new key');
+  await his.round();
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+});
+
+test('someone the record lost is never taken out because their key can’t be asked for', async t => {
+  const setup = await shared(t, { extra: ['tom@example.com'] });
+  const { server, pat, sam, hers, categoryId, accounts } = setup;
+  const tom = accounts[2];
+  await join(t, setup, tom);
+  await hers.round();
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace, categories: workspace.categories.map(category => category.sharedCategoryId !== categoryId ? category
+      : { ...category, sharedCategory: { ...category.sharedCategory, members: category.sharedCategory.members.filter(member => member.email !== 'sam@example.com') } }),
+  })));
+  await hers.round();
+  const rpc = pat.client.rpc.bind(pat.client);
+  pat.client.rpc = (name, args) => name === 'noticas_category_people_keys' ? Promise.reject(new TypeError('Failed to fetch')) : rpc(name, args);
+  await rejectsWith(hers.shared.removeFromCategory(categoryId, tom.id), 'record-behind');
+  assert.ok(server.tables.noticas_category_members.some(row => row.category_id === categoryId && row.user_id === sam.id), 'Sam is still in the category');
+  assert.equal(await opens(server, categoryId, pat, sam), true);
+  // A key the server names that Pat's signature doesn't cover puts nobody into the record.
+  const other = await server.account('eve@example.com');
+  pat.client.rpc = (name, args) => name === 'noticas_category_people_keys'
+    ? Promise.resolve({ data: [{ user_id: sam.id, email: 'sam@example.com', public_key: other.keys.publicKey }], error: null }) : rpc(name, args);
+  await rejectsWith(hers.shared.removeFromCategory(categoryId, tom.id), 'record-behind');
+  assert.deepEqual(membersOf(hers), ['tom@example.com']);
+  assert.equal(server.tables.noticas_shared_categories.find(row => row.id === categoryId).epoch, 1);
 });

@@ -5,7 +5,7 @@ import {
   decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, mergeSharedCategory, newListKey, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, uid, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
-import { device, task } from './shared-lists-devices.mjs';
+import { device, memoryStorage, task } from './shared-lists-devices.mjs';
 import { accountSharedCategories, accountSharedLists, ownedUnseen } from '../src/category-delete.js';
 import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
 import { accountDeleteSharedHTML, sharingError } from '../src/sharing.js';
@@ -1158,4 +1158,116 @@ test('a deleted list the server no longer keeps is taken out of the category’s
   clock += FIVE_MINUTES;
   for (let turn = 0; turn < 2; turn++) await hers.round();
   assert.equal((await onServer(server, categoryId, pat, pat)).content.deleted.length, 0);
+});
+
+// ---- S39: sharing a category is noted before it is made, and the person is offered it whole ----
+
+// A device that stops for good at one of its calls to the server: `at` says at which, and `after` whether the
+// server still got that call. `restart` gives what the device had stored by then, for it to start again with.
+function stopsAt(server, account, target, at, { after = false } = {}) {
+  const rpc = account.client.rpc.bind(account.client);
+  /** @type {any} */
+  let storage = null;
+  account.client.rpc = async (name, args) => {
+    if (storage) throw new TypeError('Failed to fetch');
+    if (!at(name, args)) return rpc(name, args);
+    if (after) await rpc(name, args);
+    storage = Object.assign(memoryStorage(), JSON.parse(JSON.stringify(target.storage)));
+    target.sync.stop(); target.shared.stop();
+    server.failure = () => ({ message: 'Failed to fetch' });
+    throw new TypeError('Failed to fetch');
+  };
+  return {
+    get stopped() { return Boolean(storage); },
+    restart() { account.client.rpc = rpc; server.failure = null; return { storage, store: target.store }; },
+  };
+}
+const grantOf = (server, account) => server.tables.noticas_category_members.find(row => row.user_id === account.id) ?? null;
+
+test('the person invited gets the category’s key only after its last list is in, and the invite is taken before the first', async t => {
+  const { server, pat, sam, hers, his } = await people(t);
+  const rpc = pat.client.rpc.bind(pat.client);
+  const seen = [];
+  pat.client.rpc = (name, args) => {
+    if (name === 'noticas_create_category_list') seen.push({ invited: server.tables.noticas_category_invites.some(row => row.email === 'sam@example.com'), granted: Boolean(grantOf(server, sam)) });
+    return rpc(name, args);
+  };
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  assert.deepEqual(seen, [{ invited: true, granted: false }, { invited: true, granted: false }]);
+  assert.ok(grantOf(server, sam), 'the key is stored once the lists are in');
+  assert.equal(hers.category('Home').sharing, undefined, 'and the note that it was being shared is gone');
+  assert.ok(validateState(hers.sync.workspace));
+  const [offer] = await his.shared.categoryOffers();
+  assert.deepEqual([offer.categoryId, offer.granted, offer.name, offer.lists], [categoryId, true, 'Home', 2]);
+});
+
+test('a share that stops once the server has the category, before the workspace points to it, is undone at the next start', async t => {
+  let clock = Date.now();
+  const { server, pat, sam, hers } = await people(t, { now: () => clock });
+  const stop = stopsAt(server, pat, hers, name => name === 'noticas_create_shared_category', { after: true });
+  await assert.rejects(hers.shared.shareCategory('home', { email: 'sam@example.com' }));
+  assert.equal(server.tables.noticas_shared_categories.length, 1, 'the server has a category nothing points to');
+  const again = await device(t, server, pat, { ...stop.restart(), now: () => clock });
+  assert.ok(again.category('Home').sharing, 'the workspace noted the sharing before the server was asked');
+  for (let turn = 0; turn < 2; turn++) await again.round();
+  assert.equal(server.tables.noticas_shared_categories.length, 1, 'a note this young may be another device still at it');
+  clock += FIVE_MINUTES;
+  for (let turn = 0; turn < 3; turn++) await again.round();
+  assert.equal(server.tables.noticas_shared_categories.length, 0, 'it no longer counts toward the 5 she may own');
+  const home = again.category('Home');
+  assert.deepEqual([home.sharedCategoryId, home.sharing], [undefined, undefined]);
+  assert.deepEqual(names(home), ['Groceries', 'Chores']);
+  assert.deepEqual(again.titles('Groceries'), ['Milk']);
+  assert.equal(grantOf(server, sam), null);
+  // And it can be shared afresh.
+  await again.shared.shareCategory('home', { email: 'sam@example.com' });
+  assert.equal(server.tables.noticas_shared_lists.length, 2);
+});
+
+test('a share that stops before the invite is taken is undone, and one that stops while its lists come in is finished', async t => {
+  let clock = Date.now();
+  {
+    const { server, pat, sam, hers } = await people(t, { now: () => clock });
+    const stop = stopsAt(server, pat, hers, name => name === 'noticas_invite_to_category');
+    await assert.rejects(hers.shared.shareCategory('home', { email: 'sam@example.com' }));
+    const again = await device(t, server, pat, { ...stop.restart(), now: () => clock });
+    assert.ok(again.category('Home').sharedCategoryId, 'it stopped with the category shared with nobody');
+    clock += FIVE_MINUTES;
+    for (let turn = 0; turn < 4; turn++) await again.round();
+    assert.equal(server.tables.noticas_shared_categories.length, 0);
+    assert.deepEqual([again.category('Home').sharedCategoryId, again.category('Home').sharing], [undefined, undefined]);
+    assert.deepEqual(names(again.category('Home')), ['Groceries', 'Chores']);
+    assert.equal(grantOf(server, sam), null);
+  }
+  {
+    const { server, pat, sam, hers, his } = await people(t, { now: () => clock });
+    let lists = 0;
+    const stop = stopsAt(server, pat, hers, name => name === 'noticas_create_category_list' && ++lists === 2);
+    await assert.rejects(hers.shared.shareCategory('home', { email: 'sam@example.com' }));
+    assert.equal(server.tables.noticas_shared_lists.length, 1, 'one list is in');
+    assert.equal(grantOf(server, sam), null, 'and the person has no key yet');
+    const again = await device(t, server, pat, { ...stop.restart(), now: () => clock });
+    for (let turn = 0; turn < 4; turn++) await again.round();
+    assert.equal(server.tables.noticas_shared_lists.length, 2);
+    assert.ok(grantOf(server, sam), 'the key is stored after the last list');
+    assert.equal(again.category('Home').sharing, undefined);
+    const [offer] = await his.shared.categoryOffers();
+    assert.equal(await his.shared.acceptCategory(offer), 'added');
+    for (let turn = 0; turn < 2; turn++) await his.round();
+    assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+    assert.deepEqual(his.titles('Chores'), ['Dishes']);
+  }
+});
+
+test('an invite that fails leaves every list where it was and no shared category behind', async t => {
+  const { server, pat, hers } = await people(t);
+  const rpc = pat.client.rpc.bind(pat.client);
+  const calls = [];
+  pat.client.rpc = (name, args) => { calls.push(name); return rpc(name, args); };
+  await rejectsWith(hers.shared.shareCategory('home', { email: 'not an address' }), 'failed');
+  assert.ok(!calls.includes('noticas_create_category_list'), 'no list was brought in');
+  assert.equal(server.tables.noticas_shared_categories.length, 0);
+  const home = hers.category('Home');
+  assert.deepEqual([home.sharedCategoryId, home.sharing], [undefined, undefined]);
+  assert.deepEqual(hers.titles('Groceries'), ['Milk']);
 });

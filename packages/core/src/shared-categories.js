@@ -176,11 +176,14 @@ export function createSharedCategories(env) {
   function entryOf(categoryId) {
     let entry = entries.get(categoryId);
     if (!entry) {
-      entry = { content: null, revision: null, generation: 0, epoch: 0, key: null, role: null, rows: null, status: 'loading' };
+      entry = { content: null, revision: null, generation: 0, epoch: 0, key: null, role: null, rows: null, status: 'loading', kept: new Map(), stamp: null };
       entries.set(categoryId, entry);
-      // What this device read last time, so the category and its lists show without a connection.
+      // What this device read last time, so the category and its lists show without a connection, and the key
+      // that last opened each of its lists.
       entry.loaded = store.get(RECORD + categoryId).then(stored => {
         const saved = stored?.record;
+        entry.stamp = stored?.stamp ?? null;
+        for (const [listId, kept] of Object.entries(saved?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
         if (!saved?.content || entry.content) return;
         entry.content = readSharedCategory(saved.content);
         entry.rows = new Map(Object.entries(saved.rows ?? {}));
@@ -191,10 +194,28 @@ export function createSharedCategories(env) {
     }
     return entry;
   }
+  // Stores what this device holds of a category. A record is written against the stamp it was read with: when
+  // another tab wrote it since, the keys that tab kept are taken in and the record goes over its.
   function persist(categoryId) {
     const entry = entries.get(categoryId);
     if (!entry?.content) return;
-    void store.put(RECORD + categoryId, { content: entry.content, rows: Object.fromEntries(entry.rows ?? []), role: entry.role }).catch(() => {});
+    const record = () => {
+      const held = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
+      return {
+        content: entry.content, rows: Object.fromEntries(entry.rows ?? []), role: entry.role,
+        kept: Object.fromEntries([...entry.kept].filter(([listId]) => held.has(listId))),
+      };
+    };
+    entry.storing = (entry.storing ?? entry.loaded ?? Promise.resolve()).then(async () => {
+      if (entries.get(categoryId) !== entry) return;
+      let stamp = await store.put(RECORD + categoryId, record(), entry.stamp ?? null);
+      if (stamp === false) {
+        const stored = await store.get(RECORD + categoryId);
+        for (const [listId, kept] of Object.entries(stored?.record?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
+        stamp = await store.put(RECORD + categoryId, record(), stored?.stamp ?? null);
+      }
+      if (stamp) entry.stamp = stamp;
+    }).catch(() => {});
   }
 
   async function fetchRow(categoryId) {
@@ -204,9 +225,9 @@ export function createSharedCategories(env) {
     return data;
   }
   async function fetchRows(categoryId) {
-    const { data, error } = await client.from('noticas_shared_lists').select('id,epoch,deleted_at').eq('category_id', categoryId);
+    const { data, error } = await client.from('noticas_shared_lists').select('id,epoch,revision,deleted_at').eq('category_id', categoryId);
     if (error) throw error;
-    return new Map((data ?? []).map(row => [row.id, { epoch: row.epoch, deleted_at: row.deleted_at ?? null }]));
+    return new Map((data ?? []).map(row => [row.id, { epoch: row.epoch, revision: row.revision, deleted_at: row.deleted_at ?? null }]));
   }
 
   // Opens this account's grant for the category's epoch with the pinned owner. Null when it holds none: it is no
@@ -392,6 +413,9 @@ export function createSharedCategories(env) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!entry || !category || busy.has(categoryId) || stopped) return;
     if (entry.content && entry.rows && settled(entry.content, entry.rows) !== entry.content) void agree(categoryId);
+    if (entry.content && entry.rows && keysSettled(entry.content, entry) !== entry.content) {
+      void commit(categoryId, content => keysSettled(content, entries.get(categoryId) ?? entry)).catch(() => {});
+    }
     // A list is brought in with its pictures, so only by a device that holds them: the command line leaves it to
     // the apps, as it does the sharing of a list.
     if (env.finishes) for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
@@ -443,16 +467,70 @@ export function createSharedCategories(env) {
     void resave(categoryId, listId).then(sent => { if (!sent) resaved.delete(name); }, () => {});
   }
 
-  /** The key a category's content holds for one of its lists at an epoch, or null when it holds none. */
+  /** The text of each list key this device imported, to know which one opened a list. @type {WeakMap<CryptoKey, string>} */
+  const texts = new WeakMap();
+  async function imported(listId, epoch, text) {
+    const name = `${listId}:${epoch}:${text}`;
+    if (!listKeys.has(name)) {
+      const key = await importListKey(text);
+      if (key) texts.set(key, text);
+      listKeys.set(name, key);
+    }
+    return listKeys.get(name);
+  }
+  /**
+   * Keys are other people's input too: anyone in a category can save its content, and with it another key for a
+   * list. So each device keeps the last key that opened each list, with the epoch and the revision it opened.
+   *
+   * `listKey` is the key for one of a category's lists at an epoch: the one this device kept when it has one for
+   * that epoch, and otherwise the one the content gives. `otherKey` is the content's when the two differ, which the
+   * list's container tries when the first doesn't open the list. `keyOpened` is told which key opened or saved it.
+   */
+  const contentKey = (entry, listId, epoch) => entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId)?.keys[epoch];
   async function listKey(categoryId, listId, epoch) {
     const entry = entries.get(categoryId);
     await entry?.loaded;
-    const text = entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId)?.keys[epoch];
-    if (!text) return null;
-    const name = `${listId}:${epoch}:${text}`;
-    if (!listKeys.has(name)) listKeys.set(name, await importListKey(text));
-    const key = listKeys.get(name);
+    const kept = entry?.kept.get(listId);
+    const text = kept?.epoch === epoch ? kept.key : contentKey(entry, listId, epoch);
+    const key = text && await imported(listId, epoch, text);
     return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+  }
+  async function otherKey(categoryId, listId, epoch) {
+    const entry = entries.get(categoryId);
+    await entry?.loaded;
+    const kept = entry?.kept.get(listId);
+    const text = contentKey(entry, listId, epoch);
+    if (!text || kept?.epoch !== epoch || kept.key === text) return null;
+    const key = await imported(listId, epoch, text);
+    return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+  }
+  function keyOpened(categoryId, listId, epoch, key, revision) {
+    const entry = entries.get(categoryId);
+    const text = texts.get(key);
+    const kept = entry?.kept.get(listId);
+    if (!entry || !text || (kept?.epoch === epoch && kept.key === text && kept.revision === revision)) return;
+    entry.kept.set(listId, { epoch, key: text, revision });
+    persist(categoryId);
+  }
+  // The content as its keys should stand, given the lists' rows and what this device kept: the key this device
+  // opened a list with, as the list stands on the server now, is put back where the content gives another or none;
+  // and a list saved under the category's current epoch keeps only that epoch's key, so nothing made with an
+  // earlier key can be passed off as the list any more.
+  function keysSettled(content, entry) {
+    const settle = each => {
+      const row = entry.rows?.get(each.id);
+      if (!row) return each;
+      let keys = each.keys;
+      const kept = entry.kept.get(each.id);
+      if (kept && kept.epoch === row.epoch && kept.revision === row.revision && keys[kept.epoch] !== kept.key) keys = { ...keys, [kept.epoch]: kept.key };
+      if (row.epoch === entry.epoch && keys[entry.epoch] && Object.keys(keys).some(epoch => Number(epoch) < entry.epoch)) {
+        keys = Object.fromEntries(Object.entries(keys).filter(([epoch]) => Number(epoch) >= entry.epoch));
+      }
+      return keys === each.keys ? each : { ...each, keys };
+    };
+    const lists = content.lists.map(settle), deleted = content.deleted.map(settle);
+    return lists.every((each, index) => each === content.lists[index]) && deleted.every((each, index) => each === content.deleted[index])
+      ? content : { ...content, lists, deleted };
   }
 
   // ---- Checks, once a round, before the lists' ----
@@ -595,7 +673,9 @@ export function createSharedCategories(env) {
             p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
           }));
           seeded = { content, revision, generation: 1 };
-          entry.rows?.set(sharedId, { epoch: entry.epoch, deleted_at: null });
+          entry.rows?.set(sharedId, { epoch: entry.epoch, revision, deleted_at: null });
+          // The key this device made the list with is the first it keeps for it.
+          keyOpened(categoryId, sharedId, entry.epoch, key.key, revision);
         }
       } catch (/** @type {any} */ error) {
         if (error?.code !== 'category-lists-full') throw error;
@@ -1520,8 +1600,8 @@ export function createSharedCategories(env) {
     /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
     room: categoryId => entries.get(categoryId)?.room ?? null,
     addList, moveOut, restoreList, purgeList, deletedLists, refresh,
-    /** The list key of a list in a shared category, for its container. */
-    listKey,
+    /** The list key of a list in a shared category, for its container; the other one to try; and which one opened it. */
+    listKey, otherKey, opened: keyOpened,
     /** The category's epoch now, which a list in it is saved under. */
     epoch: categoryId => entries.get(categoryId)?.epoch || null,
     /** This account's role in a shared category, once its grant has been read. */

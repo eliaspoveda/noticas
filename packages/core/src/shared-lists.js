@@ -719,7 +719,10 @@ export function createSharedLists({
     const categoryId = holderOf(sync.workspace, sharedId)?.shared?.category ?? null;
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
-      category: categoryId ? { epoch: () => categories.epoch(categoryId), key: epoch => categories.listKey(categoryId, sharedId, epoch) } : null,
+      category: categoryId ? {
+        epoch: () => categories.epoch(categoryId), key: epoch => categories.listKey(categoryId, sharedId, epoch),
+        other: epoch => categories.otherKey(categoryId, sharedId, epoch), opened: (epoch, key, revision) => categories.opened(categoryId, sharedId, epoch, key, revision),
+      } : null,
       pins: () => pins(sharedId),
       repin: (pin, members) => repin(sharedId, pin, members),
       heads: async context => {

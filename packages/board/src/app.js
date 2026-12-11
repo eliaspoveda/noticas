@@ -5894,6 +5894,7 @@ function sharedListNotice(notice) {
     : notice.kind === 'category-added' ? p.categoryAdded(notice.name)
     : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
     : notice.kind === 'category-no-room' ? p.categoryNoRoom(notice.name, notice.reason, notice.over)
+    : notice.kind === 'category-list-aside' ? p.categoryListAside(notice.name, notice.list, notice.to)
     : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
   if (categoryMessage) {
     toasts.show({ message: categoryMessage, wrap: true, kept: true, inCategoryManager: categoryManager.open });

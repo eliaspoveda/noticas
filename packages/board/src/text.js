@@ -541,6 +541,9 @@ export const phrases = {
     : reason === 'size' ? `Noticas would be ${Math.max(1, Math.ceil(over / 1024)).toLocaleString('en')} KB too full. Delete tasks, notes or lists, or delete the category.`
     : reason === 'pictures' ? 'your storage has no room for its pictures. Delete some pictures or lists, or delete the category.'
     : 'it doesn’t fit beside your own lists. Delete lists from it, or delete the category.'}`,
+  // A list of the person's own that was on its way into a shared category which filled up first.
+  categoryListAside: (category, list, to) => `“${category}” already holds 30 lists, so “${list}” wasn’t shared. ${
+    to ? `It is in “${to}” now.` : 'It is in Recently deleted, where you can restore it once the category has room.'}`,
   // Delete for everyone when Recently deleted has no room for every list: which ones would be gone for good.
   categoryDeleteEveryoneLost: (kept, lost) => `${kept.length ? `Your Recently deleted has room for ${kept.length === 1 ? 'one of its lists' : `${kept.length} of its lists`}, not for all of them.` : 'Your Recently deleted has no room for its lists.'} ${
     lost.length === 1 ? `“${lost[0]}” will be gone for good.` : `These will be gone for good: ${lost.map(name => `“${name}”`).join(', ')}.`}`,

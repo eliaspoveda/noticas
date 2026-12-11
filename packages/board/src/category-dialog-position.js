@@ -3,12 +3,16 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
   let areaHeight;
   let lastKeyboardViewport;
 
+  function place(dialog, height, top) {
+    dialog.style.setProperty('--category-dialog-top', `${top}px`);
+    dialog.style.setProperty('--category-dialog-height', `${height}px`);
+  }
+
+  // The name editor keeps above the keyboard; the manager under it has the whole screen, so more categories show
+  // before it scrolls.
   function position(height, top) {
     areaHeight = height;
-    for (const dialog of [manager, editor]) {
-      dialog.style.setProperty('--category-dialog-top', `${top}px`);
-      dialog.style.setProperty('--category-dialog-height', `${height}px`);
-    }
+    place(editor, height, top);
   }
 
   function prepare() {
@@ -22,6 +26,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
     const reservedHeight = lastKeyboardViewport?.width === layoutWidth
       ? lastKeyboardViewport.height : Math.max(192, height * .56);
     position(Math.min(height, reservedHeight), viewport?.offsetTop ?? 0);
+    place(manager, height, viewport?.offsetTop ?? 0);
   }
 
   function prepareEditor() {

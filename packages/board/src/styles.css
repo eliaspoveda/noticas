@@ -2726,6 +2726,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 #category-manager[data-category-positioned] .compact-dialog-body > :not(.category-manager-categories) { flex:none }
 #category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
+/* On phones the list grows with the dialog, which can take the whole screen, and scrolls only once that's full. */
+#category-manager[data-category-positioned] .managed-categories { flex:0 1 auto; min-height:0; max-height:none }
 #editor[open]:has([data-category-name-editor]) {
   --category-dialog-bottom:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height));
   animation:fade-in var(--duration-medium) ease-out
@@ -3190,6 +3192,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
+  /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
+     over Add task or the menu, which light up themselves and don't move it. */
+  :root:not([data-platform="android"]) .list-head { isolation:isolate }
+  :root:not([data-platform="android"]) .list-head::before {
+    content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
+    background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
+  }
+  :root:not([data-platform="android"]).mouse-hover
+    .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }

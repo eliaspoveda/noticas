@@ -43,12 +43,13 @@ test('a workspace states version 3 only while it holds a pointer', async t => {
   const server = sharedListsServer();
   const pat = await server.account();
   const hers = await device(t, server, pat);
-  assert.equal(hers.sync.workspace.version, 1);
+  // The starter workspace's picture makes it version 2.
+  assert.equal(hers.sync.workspace.version, 2);
   // Without shared lists the board is the workspace itself, and is saved as before.
   assert.equal(hers.shared.board(), hers.sync.workspace);
   hers.act({ type: 'task.add', listId: hers.board.categories[0].lists[0].id, categoryId: hers.board.categories[0].id, title: 'Mine' });
   assert.equal(hers.board, hers.sync.workspace);
-  assert.equal(hers.sync.workspace.version, 1);
+  assert.equal(hers.sync.workspace.version, 2);
 
   const list = await makeSharedList(server, pat);
   const listId = pin(hers, list);
@@ -57,7 +58,7 @@ test('a workspace states version 3 only while it holds a pointer', async t => {
   assert.deepEqual(hers.titles('Groceries'), ['milk']);
   // Taking the list off the board leaves no pointer, and the workspace is version 1 again.
   hers.act({ type: 'list.unpin', categoryId: hers.board.categories[0].id, listId });
-  assert.equal(hers.sync.workspace.version, 1);
+  assert.equal(hers.sync.workspace.version, 2);
   assert.equal(hers.list('Groceries'), undefined);
   assert.equal(hers.shared.list(list.id), null);
 });
@@ -192,7 +193,7 @@ test('a list its owner deleted for everyone leaves the other person’s board, a
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
   assert.equal(pointer(his.sync.workspace, list.id), undefined);
-  assert.equal(his.sync.workspace.version, 1);
+  assert.equal(his.sync.workspace.version, 2);
   assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.reason]), [['gone', 'Groceries', false, 'list_deleted']]);
   assert.deepEqual([his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], []]);
   // The workspace without the pointer is all that was left to upload.

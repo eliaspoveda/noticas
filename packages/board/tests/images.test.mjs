@@ -196,7 +196,7 @@ test('sync says when this device and the cloud hold the same workspace, and only
   online = true;
   sync.wake();
   await until(() => settled.length > before);
-  assert.deepEqual([...workspaceImages(settled.at(-1)).keys()], [a.id]);
+  assert.ok(workspaceImages(settled.at(-1)).has(a.id));
 });
 
 test('a new task or note goes first unless it names the one it goes before or asks for the end', () => {
@@ -402,4 +402,69 @@ test('a recovery copy is downloaded with its pictures, and says which it could n
   assert.equal(await backups.downloadCopy(serializeBackup(exampleWorkspace()), 'device'), 0);
   assert.equal(await backups.downloadCopy('not a backup', 'cloud'), 0);
   assert.deepEqual(saved.slice(1).map(({ file, name }) => [typeof file, /\.json$/.test(name)]), [['string', true], ['string', true]]);
+});
+
+test('the starter picture is told from other pictures by its key, whichever account it was made for, and its file matches its size', async () => {
+  const { isStarterImage, starterImage, STARTER_IMAGE_FILE, STARTER_IMAGE_SIZE } = await import('../src/core.js');
+  const mine = starterImage('account-a');
+  assert.deepEqual(starterImage('account-a'), mine, 'the same on every device of the account');
+  assert.notEqual(starterImage('account-b').id, mine.id);
+  assert.ok(isStarterImage(mine) && isStarterImage(starterImage('account-b')) && isStarterImage(starterImage()));
+  assert.ok(!isStarterImage(newImage(STARTER_IMAGE_SIZE.width, STARTER_IMAGE_SIZE.height)));
+  assert.ok(!isStarterImage({ ...mine, width: 776 }));
+  // The size the reference gives is the JPEG's own, read from its frame header.
+  const { readFileSync } = await import('node:fs');
+  const bytes = readFileSync(new URL(`../../core/src/${STARTER_IMAGE_FILE}`, import.meta.url));
+  let at = 2;
+  while (at < bytes.length && !(bytes[at + 1] >= 0xc0 && bytes[at + 1] <= 0xc2)) at += 2 + bytes.readUInt16BE(at + 2);
+  assert.deepEqual({ width: bytes.readUInt16BE(at + 7), height: bytes.readUInt16BE(at + 5) }, STARTER_IMAGE_SIZE);
+  assert.ok(bytes.length <= 1_000_000);
+});
+
+test('a device with no copy of the starter picture shows the app’s own, and uploads it only to the account’s own folder', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const { starterImage } = await import('../src/core.js');
+  const kept = new Map();
+  const store = /** @type {any} */ ({
+    get: async id => kept.get(id),
+    put: async (id, bytes, pending) => { kept.set(id, { bytes, pending, added: Date.now() }); },
+    setPending: async (id, pending) => { if (kept.has(id)) kept.set(id, { ...kept.get(id), pending }); },
+    list: async () => [...kept].map(([id, { pending, added }]) => ({ id, pending, added })),
+    remove: async ids => { for (const id of ids) kept.delete(id); },
+  });
+  const uploads = [];
+  const folder = name => /** @type {any} */ ({
+    download: async () => null, usage: async () => 0,
+    upload: async (id, file) => { uploads.push([name, id, file]); },
+  });
+  const bundled = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
+  let reads = 0;
+  const mine = starterImage('a'), theirs = starterImage('someone-else'), other = newImage(600, 901);
+  const note = (id, images) => ({ id, title: '', details: '', done: false, images });
+  const board = {
+    categories: [{ id: 'c', name: 'Home', lists: [
+      { id: 'notes', name: 'Notes', kind: 'notes', tasks: [note('flowers', [mine]), note('other', [other])] },
+      { id: 'list', name: 'Shared', kind: 'notes', sharedId: 'shared-list', tasks: [note('theirs', [theirs])] },
+    ] }],
+    trash: [],
+  };
+  const library = createImageLibrary({
+    owner: 'a', files: folder(''), listFiles: () => folder('shared-list'), workspace: () => board, online: () => true, store,
+    starterBytes: async () => { reads++; return bundled.buffer.slice(0); },
+  });
+  // Uploading keeps a copy of the starter picture of the account's own lists, and sends it encrypted with its key.
+  await library.upload();
+  assert.deepEqual(uploads.map(([name, id]) => [name, id]), [['', mine.id]]);
+  assert.deepEqual([...await decryptImage(mine, uploads[0][2])], [...bundled]);
+  assert.equal(kept.get(mine.id).pending, false);
+  // Shown, it comes from that copy; the one from someone else's account, in a shared list, from the app's own,
+  // which is kept here and not uploaded to the list's folder.
+  assert.ok(await library.url(mine));
+  assert.ok(await library.url(theirs));
+  assert.equal(kept.get(theirs.id).pending, false);
+  await library.upload();
+  assert.equal(uploads.length, 1);
+  assert.equal(reads, 1, 'the app’s copy is read once');
+  // Any other picture of the same size that no device has is not shown.
+  assert.equal(await library.url(other), null);
 });

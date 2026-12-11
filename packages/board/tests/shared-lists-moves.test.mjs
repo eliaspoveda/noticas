@@ -2,7 +2,7 @@
 // tasks and the folder a shared list's pictures are kept in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardImages, createImageFiles, ImageQuotaError, newImage } from '../src/core.js';
+import { boardImages, createImageFiles, ImageQuotaError, newImage, starterImage } from '../src/core.js';
 import { pendingReminders } from '../src/reminder-alerts.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, pin, task } from './shared-lists-devices.mjs';
@@ -141,7 +141,8 @@ test('a shared list’s pictures belong in the list’s folder, and its contents
   hers.act({ type: 'task.add', categoryId: category, listId: own, id: 'photo', title: 'Photo', images: [picture] });
   hers.act({ type: 'task.add', categoryId: category, listId: hers.list('Groceries').id, id: 'receipt', title: 'Receipt', images: [another] });
   hers.act({ type: 'task.delete', categoryId: category, listId: hers.list('Groceries').id, taskId: 'receipt' });
-  assert.deepEqual([...boardImages(hers.board)].map(([id, { folders }]) => [id, folders]).sort(), [[picture.id, ['']], [another.id, [list.id]]].sort());
+  // The starter picture stays in her own folder.
+  assert.deepEqual([...boardImages(hers.board)].map(([id, { folders }]) => [id, folders]).sort(), [[picture.id, ['']], [another.id, [list.id]], [starterImage(pat.id).id, ['']]].sort());
   ready = true;
   await hers.round();
   ready = false;

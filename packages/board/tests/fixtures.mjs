@@ -1,9 +1,16 @@
 import { emptyState, initialState } from '../../core/src/model.js';
 
-// A new account's board starts with tasks that teach it. Tests that want an account's board as it is before anything
-// is added leave them out: by title, as each account's starter tasks have IDs of their own.
-export const starterLessons = new Set(initialState().categories.flatMap(category => category.lists.flatMap(list => list.tasks.map(item => item.title))));
-export const withoutLessons = items => items.filter(item => !starterLessons.has(item.title));
+// A new account's board starts with tasks and notes that show it in use. Tests that want an account's board as it is
+// before anything is added leave them out. Given the account's ID, by ID: the starter's titles, such as Milk and
+// Bread, are ones tests use too. Without one, as for a board kept on one device only, by title.
+const starterItems = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks));
+export const starterLessons = new Set(starterItems(initialState()).map(item => item.title));
+/** @param {{ id: string, title: string }[]} items @param {string} [owner] */
+export const withoutLessons = (items, owner) => {
+  if (!owner) return items.filter(item => !starterLessons.has(item.title));
+  const ids = new Set(starterItems(initialState(owner)).map(item => item.id));
+  return items.filter(item => !ids.has(item.id));
+};
 
 /** The starter workspace with its lists emptied. */
 export function blankStarter(owner) {

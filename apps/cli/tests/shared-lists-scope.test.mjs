@@ -83,7 +83,8 @@ test('shared lists stay out of commands until the person turns them on at a term
   const scope = (await cli.run('scope')).json;
   assert.match(scope.sharedLists, /^Off: commands and AI agents don’t show or change the list you share with other people/);
   assert.equal(lists((await cli.run('show')).json).some(list => list.name === 'Groceries'), false);
-  assert.equal((await cli.run('search', 'milk')).json.length, 0);
+  // A new account's own Milk, in Shopping List, is found; the shared list's is not.
+  assert.equal((await cli.run('search', 'milk')).json.filter(match => match.list.shared).length, 0);
 
   // A script or an AI agent running the command has no terminal to answer at.
   const refused = await cli.run('scope', 'shared', 'on');
@@ -117,7 +118,7 @@ test('turned on, a shared list is shown where it sits, marked as shared, and a c
   assert.equal(groceries.name, 'Groceries', 'in its place on the board, after his own lists');
   assert.deepEqual(groceries.shared, { owner: 'pat@example.com' });
   assert.deepEqual(groceries.tasks.map(item => item.title), ['milk', 'eggs']);
-  const [found] = (await cli.run('search', 'eggs')).json;
+  const found = (await cli.run('search', 'eggs')).json.find(match => match.list.shared);
   assert.deepEqual(found.list.shared, { owner: 'pat@example.com' });
   const item = (await cli.run('show', groceries.tasks[0].id)).json;
   assert.deepEqual(item.list.shared, { owner: 'pat@example.com' });
@@ -283,7 +284,7 @@ test('the MCP tools show and change a shared list as the commands do, and say wh
   const groceries = lists(workspace).find(each => each.shared);
   assert.deepEqual(groceries.shared, { owner: 'pat@example.com' });
   assert.ok(workspace.note);
-  assert.deepEqual(JSON.parse(found.content[0].text)[0].list.shared, { owner: 'pat@example.com' });
+  assert.deepEqual(JSON.parse(found.content[0].text).find(match => match.list.shared)?.list.shared, { owner: 'pat@example.com' });
   const [changed] = await cli.mcp(['change', { commands: [['task', 'add', groceries.id, 'Butter']] }]);
   assert.equal(changed.isError, false, changed.content[0].text);
   await theirs.round();

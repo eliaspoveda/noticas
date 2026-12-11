@@ -593,40 +593,43 @@ function starterIds(owner) {
  */
 export function initialState(owner) {
   // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
-  // beside tasks, and Work, so the category bar shows what it is for, filled the way a category in use looks. Its first list holds one task whose subtasks
-  // teach the board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both.
-  // It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
+  // beside tasks, Work, so the category bar shows what it is for, filled the way a category in use looks, and Trip,
+  // whose lists are the kind that are used up and cleared, and whose notes keep details to look up on the way.
+  // Personal's first list holds one task whose subtasks teach the board by being done, in words that fit a phone and
+  // a computer alike, since the workspace syncs to both. It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
   // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
-  // emptied it.
+  // emptied it. Shopping List shows a list in use, one item with its ingredients as subtasks.
   //
   // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
   // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
   // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
   // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
-  // dropped the same way, then the lessons of this one, then Work's Notes list and its tasks and notes in their
-  // order, then Personal's note with a picture. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
+  // dropped the same way, then the lessons of the third, now reworded, then Work's Notes list and its tasks and notes
+  // in their order, then Personal's note with a picture, then Shopping List's items and Personal's other note, then
+  // Trip, its lists and their tasks and notes in their order. Take IDs for anything new after all of these, and never
+  // reorder them, so devices on two versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
   const notes = { ...createList('Notes', [], id()), kind: 'notes' };
   Array.from({ length: 5 }, id);
   const task = (title, details = '') => ({ id: id(), title, details, done: false });
-  const tour = task('Tick this box once you’ve tried these', 'Completing a task completes its subtasks too.');
+  const withParent = (parent, children) => children.map(child => ({ ...child, parentId: parent.id }));
+  const tour = task('Tick this task to mark it as completed');
   const lessons = [
     tour,
-    ...[
-      task('Drag a task to reorder it, or onto another list or category'),
-      task('Open a task to add details, a reminder or subtasks'),
-      task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
-    ].map(lesson => ({ ...lesson, parentId: tour.id })),
+    ...withParent(tour, [
+      task('Drag and drop any list or task to reorder it'),
+      task('Add reminders or images to any task or note'),
+      task('Delete these when you’re done'),
+    ]),
   ];
   // Work shows a category in use: tasks, one with steps, and notes beside them. Its notes carry no times, so every
   // device of the account starts with the same ones.
   const workNotesId = id();
-  const review = task('Prepare the quarterly review', 'Share it before Friday’s team meeting.');
+  const review = task('Prepare the quarterly review');
   const workTasks = [
     review,
-    ...[task('Gather this quarter’s numbers'), task('Draft the slides'), task('Book a meeting room')]
-      .map(step => ({ ...step, parentId: review.id })),
+    ...withParent(review, [task('Gather this quarter’s numbers'), task('Draft the slides'), task('Book a meeting room')]),
     task('Reply to Sam about the budget'),
     task('Order a new laptop charger'),
   ];
@@ -635,10 +638,35 @@ export function initialState(owner) {
     task('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
   ];
   // Personal's notes hold one with a picture, to show that a note can.
-  notes.tasks = [{ ...task('Flowers for the balcony', 'Ask at the garden centre which of these grow in pots.'), images: [starterImage(owner)] }];
+  const flowers = { ...task('Grandma’s favourite flowers', 'Michaelmas daisy'), images: [starterImage(owner)] };
+  const cake = task('Cake');
+  const groceries = [
+    cake,
+    ...withParent(cake, [task('Flour'), task('Sugar'), task('Milk'), task('Eggs'), task('Chocolate')]),
+    task('Bread'),
+    task('Beer'),
+    task('Pizzas'),
+  ];
+  notes.tasks = [task('Sherlock Holmes address', '221B Baker Street, London'), flowers];
+  // Trip has no reminders: every device of the account starts the same workspace, and a reminder would need a date.
+  const [trip, packingId, bookingId, tripNotesId] = Array.from({ length: 4 }, id);
+  const toiletries = task('Toiletries');
+  const packing = [
+    toiletries,
+    ...withParent(toiletries, [task('Toothbrush'), task('Sunscreen'), task('Shampoo')]),
+    task('Passport'),
+    task('Phone charger'),
+    task('Travel adapter'),
+  ];
+  const booking = [task('Flights'), task('Hotel'), task('Airport transfer')];
+  const tripNotes = [
+    task('Flight details', 'Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure.'),
+    task('Hotel Miramar', '12 Harbour Road\nCheck-in from 3 pm.'),
+  ];
   const categories = [
-    { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
+    { id: personal, name: 'Personal', icon: 'home', lists: [createList('Tasks', lessons, personalTodo), createList('Shopping List', groceries, shopping), notes] },
     { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), { ...createList('Notes', workNotes, workNotesId), kind: 'notes' }] },
+    { id: trip, name: 'Trip', icon: 'plane', lists: [createList('Packing', packing, packingId), createList('To book', booking, bookingId), { ...createList('Notes', tripNotes, tripNotesId), kind: 'notes' }] },
   ];
   return stampVersion({ ...emptyState(), categories, selectedId: categories[0].id });
 }

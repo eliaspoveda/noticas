@@ -10,7 +10,7 @@ import { memoryRecordStore } from './memory-record-store.mjs';
 import { withoutLessons } from './fixtures.mjs';
 
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
-const ownTitles = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => withoutLessons(list.tasks).map(item => item.title)));
+const ownTitles = (workspace, owner) => workspace.categories.flatMap(category => category.lists.flatMap(list => withoutLessons(list.tasks, owner).map(item => item.title)));
 // The saves that reached the server, in order: 'list' for a shared list and 'workspace' for the workspace.
 const saves = server => server.calls.flatMap(call => call.rpc === 'noticas_save_shared_list' ? ['list']
   : call.table === 'noticas_workspaces' && call.kind === 'update' ? ['workspace'] : []);
@@ -46,7 +46,7 @@ test('a task moved into a shared list is saved there before it leaves the worksp
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['Cake', 'milk']);
   assert.equal(his.list('Groceries').tasks[0].reminder, undefined, 'her reminder is not his');
-  assert.equal(ownTitles(hers.sync.workspace).includes('Cake'), false);
+  assert.equal(ownTitles(hers.sync.workspace, hers.account.id).includes('Cake'), false);
   // Her schedule is made from the board, so the shared task alerts her and only her.
   assert.deepEqual(pendingReminders(hers.shared.peek(), 0).map(reminder => reminder.id), ['cake']);
   assert.deepEqual(pendingReminders(his.shared.peek(), 0), []);
@@ -68,8 +68,8 @@ test('a task moved out of a shared list reaches the workspace first, and someone
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['Oat milk']);
   assert.deepEqual(hers.titles('Groceries'), ['Oat milk']);
-  assert.equal(ownTitles(hers.sync.workspace).includes('milk'), true, 'two copies are better than a lost edit');
-  assert.equal(new Set(hers.board.categories.flatMap(each => each.lists.flatMap(each => withoutLessons(each.tasks).map(item => item.id)))).size, 3, 'each has an ID of its own on her board');
+  assert.equal(ownTitles(hers.sync.workspace, hers.account.id).includes('milk'), true, 'two copies are better than a lost edit');
+  assert.equal(new Set(hers.board.categories.flatMap(each => each.lists.flatMap(each => withoutLessons(each.tasks, hers.account.id).map(item => item.id)))).size, 3, 'each has an ID of its own on her board');
 });
 
 test('items that went both ways between the workspace and a list still all arrive', async t => {
@@ -82,7 +82,7 @@ test('items that went both ways between the workspace and a list still all arriv
   assert.equal(hers.sync.hasPendingChanges, false);
   await his.round();
   assert.deepEqual(his.titles('Groceries'), ['Cake']);
-  assert.deepEqual(ownTitles(hers.sync.workspace), ['milk']);
+  assert.deepEqual(ownTitles(hers.sync.workspace, hers.account.id), ['milk']);
 });
 
 test('a move that was interrupted is finished when the app next runs', async t => {
@@ -101,7 +101,7 @@ test('a move that was interrupted is finished when the app next runs', async t =
   const again = await device(t, server, pat, { storage, store });
   await again.round();
   assert.deepEqual(again.titles('Groceries').sort(), ['cake', 'jam', 'milk', 'tea']);
-  assert.deepEqual(ownTitles(again.sync.workspace), ['jam'], 'tea left her own list once the shared list held it');
+  assert.deepEqual(ownTitles(again.sync.workspace, again.account.id), ['jam'], 'tea left her own list once the shared list held it');
   assert.equal(again.sync.readNote('moves'), null);
   await his.round();
   assert.deepEqual(his.titles('Groceries').sort(), ['cake', 'jam', 'milk', 'tea']);
@@ -218,13 +218,13 @@ test('a move that has reached the list and not yet the workspace leaves no secon
   assert.deepEqual(saves(server), ['list']);
   // Her laptop holds the task on both sides for now, the personal one under an ID of the board's own.
   await laptop.round();
-  const personal = () => withoutLessons(laptop.board.categories[0].lists.find(each => each.id === own).tasks).map(item => item.id);
+  const personal = () => withoutLessons(laptop.board.categories[0].lists.find(each => each.id === own).tasks, laptop.account.id).map(item => item.id);
   assert.deepEqual(laptop.list('Groceries').tasks.map(item => item.id), ['cake', 'milk']);
   assert.deepEqual(personal(), ['cake-1']);
   // Any change on the laptop saves the board: the workspace still knows the task by its own ID.
   const other = laptop.board.categories[0].lists.find(each => each.id !== own && !each.sharedId).id;
   laptop.act({ type: 'task.add', categoryId: category, listId: other, id: 'tea', title: 'Tea' });
-  assert.deepEqual(withoutLessons(laptop.sync.workspace.categories[0].lists.find(each => each.id === own).tasks).map(item => item.id), ['cake']);
+  assert.deepEqual(withoutLessons(laptop.sync.workspace.categories[0].lists.find(each => each.id === own).tasks, laptop.account.id).map(item => item.id), ['cake']);
   assert.deepEqual(personal(), ['cake-1'], 'the board still tells the two apart');
   await laptop.round();
   // The phone's workspace gets through: the task is in the shared list alone, on both devices.
@@ -232,8 +232,8 @@ test('a move that has reached the list and not yet the workspace leaves no secon
   await laptop.round();
   assert.deepEqual(personal(), []);
   assert.deepEqual(laptop.list('Groceries').tasks.map(item => item.id), ['cake', 'milk']);
-  assert.deepEqual(ownTitles(laptop.sync.workspace).filter(title => title === 'Cake'), []);
-  assert.deepEqual(ownTitles(hers.sync.workspace).filter(title => title === 'Cake'), []);
+  assert.deepEqual(ownTitles(laptop.sync.workspace, laptop.account.id).filter(title => title === 'Cake'), []);
+  assert.deepEqual(ownTitles(hers.sync.workspace, hers.account.id).filter(title => title === 'Cake'), []);
 });
 
 // Pat's Groceries and Party, both shared with Sam and on both their boards.

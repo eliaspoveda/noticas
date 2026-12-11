@@ -337,6 +337,7 @@ export const copy = {
   shareList: 'Share list…', sharing: 'Sharing…', shareButton: 'Share', shareInvite: 'Invite',
   shareCategory: 'Share category…', categoryDeletedLists: 'Recently deleted lists…',
   shareCategoryIntro: 'Everyone you invite sees every list in this category, and can add, rename, reorder, delete and restore its lists.',
+  shareCategoryChanges: 'Repeating reminders in it stop repeating, and its lists can no longer change between tasks and notes.',
   shareCategoryMoreIntro: 'Everyone here sees every list in this category and can change them.',
   shareCategoryAddress: 'Add someone by email',
   categoryLeaveConfirm: 'Delete for me', categoryDeleteEveryoneConfirm: 'Delete for everyone',
@@ -532,7 +533,8 @@ export const phrases = {
   inviteAccepted: list => `“${list}” is now on your board.`,
   inviteAcceptedIn: (list, category) => `“${list}” is now in “${category}”.`,
   invitedUnnamed: from => `${from || 'Someone'} invited you to a shared list.`,
-  invitedCategory: from => `${from || 'Someone'} shared a category with you.`,
+  invitedCategory: (from, category, lists) => category ? `${from || 'Someone'} shared the category “${category}” with you${Number.isInteger(lists) ? `, with ${phrases.listCount(lists)}` : ''}.`
+    : `${from || 'Someone'} shared a category with you.`,
   categoryAccepted: category => `“${category}” is now on your board.`,
   categoryAdded: category => `“${category}” is now on your board.`,
   categoryGone: (category, reason) => reason === 'removed' ? `“${category}” is no longer shared with you.`
@@ -540,6 +542,8 @@ export const phrases = {
     : `“${category}” was deleted by the person who shared it.`,
   categoryTakenBack: category => `Nobody else is in “${category}” any more, so it is your own again.`,
   // A category nobody else is in that is too large to become its owner's own again: why, and by how much.
+  shareCategoryTooLarge: lists => lists.length === 1 ? `“${lists[0]}” is too large to share. Move some of its items to another list first.`
+    : `These lists are too large to share: ${lists.map(name => `“${name}”`).join(', ')}. Move some of their items to other lists first.`,
   categoryNoRoom: (category, reason, over = 0) => `Nobody else is in “${category}” any more, but it can’t become your own again yet: ${
     reason === 'tasks' ? `you would have ${over.toLocaleString('en')} more open tasks and notes than the 2,000 Noticas holds. Complete or delete some, delete lists from it, or delete the category.`
     : reason === 'size' ? `Noticas would be ${Math.max(1, Math.ceil(over / 1024)).toLocaleString('en')} KB too full. Delete tasks, notes or lists, or delete the category.`

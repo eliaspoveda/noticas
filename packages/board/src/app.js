@@ -6100,7 +6100,7 @@ function refreshShareInvite() {
     banner.dataset.mode = `offer:${offer.sharedId}`;
     // Saying yes or no to someone is where it matters who they are: their name comes with their address.
     const from = p.person(offer.fromName, offer.from);
-    const text = offer.category ? p.invitedCategory(from) : offer.handover ? p.invitedTakeOver(from, offer.name)
+    const text = offer.category ? p.invitedCategory(from, offer.category.name, offer.category.lists) : offer.handover ? p.invitedTakeOver(from, offer.name)
       : offer.unnamed ? p.invitedUnnamed(from) : p.invited(from, offer.name);
     banner.querySelector('#share-invite-text').textContent = shareOffers.length > 1 ? `${text} ${p.invitesWaiting(shareOffers.length - 1)}` : text;
     acceptButton.hidden = false;
@@ -6280,7 +6280,8 @@ function showShareCategory(categoryId) {
     const category = find();
     if (!category) return void closeDialog(true);
     const room = sharedId() && owner() ? shared.categoryRoom(sharedId()) : null;
-    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice, room }), returnTo);
+    const check = sharedId() ? null : shared.categoryShareCheck(category.id);
+    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice, room, check }), returnTo);
     const alert = dialog.querySelector('[role="alert"]');
     if (alert && error) { alert.hidden = false; alert.textContent = error; }
     const input = dialog.querySelector('#share-email');

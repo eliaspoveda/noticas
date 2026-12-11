@@ -2801,6 +2801,8 @@ export function createSharedLists({
     acceptCategory: categories.accept, declineCategory: categories.decline, leaveCategory: categories.leave,
     deleteCategoryForEveryone: categories.deleteForEveryone, categoryDeletePlan: categories.deletePlan, takeBackCategory: categories.takeBack,
     categoryRoom: categories.room, categoryShareCheck: categories.shareCheck,
+    /** A new list that is being named waits out of a shared category, until it is named or discarded. */
+    holdNewList: categories.holdList, releaseNewList: categories.nameList,
     moveOutOfCategory: categories.moveOut, restoreCategoryList: categories.restoreList, purgeCategoryList: categories.purgeList, deletedCategoryLists: categories.deletedLists,
     categoryRole: categories.role, categoryStatus: categories.status,
     stop() {

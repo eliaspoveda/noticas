@@ -2898,7 +2898,9 @@ function addList(trigger) {
   if (!categoryId) return;
   if (compactCategories()) return newListPage(categoryId, trigger);
   const listId = uid();
-  if (!dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return;
+  // In a shared category the list waits for its name before the others get it: editListTitle lets it go.
+  shared?.holdNewList(listId);
+  if (!dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return void shared?.releaseNewList(listId);
   playSound('listAdd');
   editListTitle(listId, { added: true });
 }
@@ -2908,7 +2910,9 @@ function editListTitle(listId, { added = false } = {}) {
   const categoryId = state.selectedId;
   const list = document.querySelector(`[data-list="${listId}"]`);
   const title = list?.querySelector('.list-title-drag');
-  if (!title) return;
+  // A new list that has its name, or is discarded for want of one, no longer waits out of a shared category.
+  const named = () => { if (added) shared?.releaseNewList(listId); };
+  if (!title) return void named();
   closeMenu(false);
   const original = title.textContent;
   const menuButton = document.querySelector(listMenuSelector(listId));
@@ -2933,6 +2937,7 @@ function editListTitle(listId, { added = false } = {}) {
       events.abort();
       kindPicker?.remove();
       dispatch({ type: 'list.discard', categoryId, listId }, { message: t.inlineCancelled });
+      named();
       const addButton = [...document.querySelectorAll('[data-action="list.add"]')].find(button => button.checkVisibility());
       if (escape) focusQuietly(addButton);
       else if (submit) addButton?.focus({ preventScroll: true });
@@ -2952,7 +2957,9 @@ function editListTitle(listId, { added = false } = {}) {
     kindPicker?.remove();
     // A new list chosen to hold notes becomes a notes list once it's named.
     const kind = !cancel && kindPicker?.querySelector('input:checked')?.value;
-    if (kind === 'notes' && dispatch({ type: 'list.kind', categoryId, listId, kind }, { message: p.created(name || original) })) {
+    const notes = kind === 'notes' && dispatch({ type: 'list.kind', categoryId, listId, kind }, { message: p.created(name || original) });
+    named();
+    if (notes) {
       if (escape) focusQuietly(document.querySelector(`[data-list="${listId}"] .list-title-drag`));
       return;
     }

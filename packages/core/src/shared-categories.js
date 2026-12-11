@@ -35,6 +35,8 @@ const RECORD_AGAIN = 5 * 60_000;
 const ABANDONED = 5 * 60_000;
 // How long a device watches a list without its entry, or an entry without its list, before it tidies it away.
 const STRAY_AFTER = 5 * 60_000;
+// How long a new list may wait for its name before it goes into its shared category without one.
+const NAMING = 5 * 60_000;
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const inviteId = address => `invite:${address}`;
 const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
@@ -157,6 +159,14 @@ export function createSharedCategories(env) {
   const busy = new Set();
   /** Lists being added to a category, by the workspace list's ID. */
   const adding = new Map();
+  /**
+   * New lists that are still being named, by when each began. On a board a list is made at once and named in
+   * place, and until then it stays the person's own: the others never see it without its name, and one left
+   * without a name is discarded as in any category, where otherwise it would be deleted for everyone and wait in
+   * the category's Recently deleted lists. A hold that is never let go ends by itself.
+   */
+  const naming = new Map();
+  const beingNamed = listId => naming.has(listId) && now() - naming.get(listId) < NAMING;
   /** The ID each list of the person's own that is coming into a category has there, by `<category>:<workspace list>`. */
   const arriving = new Map();
   /** When each list was last saved again under its category's newer epoch, by `<list>:<epoch>`. */
@@ -777,6 +787,22 @@ export function createSharedCategories(env) {
     return workspace;
   }
 
+  /** A new list is being named: it stays out of a shared category until `nameList` says it has its name. */
+  function holdList(listId) {
+    naming.set(listId, now());
+  }
+
+  /** Naming a new list ended. One that is in a shared category, and so was kept, goes into it now. */
+  function nameList(listId) {
+    if (!naming.delete(listId) || stopped || !env.finishes) return;
+    const category = sync.workspace.categories.find(each => isSharedCategory(each) && each.lists.some(list => list.id === listId && !isSharedList(list)));
+    if (!category || beingShared(category)) return;
+    const categoryId = category.sharedCategoryId;
+    // A category that is not read yet, or is busy, takes the list at its next look.
+    if (!entries.get(categoryId)?.content || busy.has(categoryId)) return;
+    void addList(categoryId, listId).catch(error => failed(categoryId, error));
+  }
+
   function failed(categoryId, error) {
     const code = error?.code ?? 'failed';
     say({ kind: 'category-change-failed', categoryId, name: categoryOf(sync.workspace, categoryId)?.name ?? '', code });
@@ -793,6 +819,7 @@ export function createSharedCategories(env) {
   function addList(categoryId, listId) {
     const running = adding.get(listId);
     if (running) return running;
+    if (beingNamed(listId)) return Promise.resolve(null);
     const work = (async () => {
       const find = () => categoryOf(sync.workspace, categoryId)?.lists.find(list => list.id === listId && !isSharedList(list)) ?? null;
       const list = find();
@@ -1853,7 +1880,7 @@ export function createSharedCategories(env) {
     check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack, shareCheck,
     /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
     room: categoryId => entries.get(categoryId)?.room ?? null,
-    addList, moveOut, restoreList, purgeList, deletedLists, refresh,
+    addList, holdList, nameList, moveOut, restoreList, purgeList, deletedLists, refresh,
     /** The list key of a list in a shared category, for its container; the other one to try; and which one opened it. */
     listKey, otherKey, opened: keyOpened,
     /** The category's epoch now, which a list in it is saved under. */

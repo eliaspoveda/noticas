@@ -326,12 +326,31 @@ export function createSharedCategories(env) {
     tell();
   }
 
-  // Everything this device does for a category after reading it: lists of the person's own waiting to come in,
-  // lists still under an older key, and the owner's duties.
+  // A delete or a restore changes the list's row on the server first and the category's content second, and the
+  // row is what decides: a list whose row is deleted belongs among the content's deleted lists, and one whose row is
+  // not, among its lists. `settled` is the content brought to agree with the rows, or the same content when it does.
+  function settled(content, rows) {
+    const gone = content.lists.filter(each => rows.get(each.id)?.deleted_at);
+    const back = content.deleted.filter(each => rows.has(each.id) && !rows.get(each.id).deleted_at);
+    if (!gone.length && !back.length) return content;
+    return {
+      ...content,
+      lists: [...content.lists.filter(each => !gone.includes(each)), ...back.map(each => ({ ...each, at: now() }))],
+      deleted: [...gone.map(each => ({ ...each, at: now() })), ...content.deleted.filter(each => !back.includes(each))],
+    };
+  }
+  // Saves the content so. When the save doesn't get through, the change the server took stands all the same, and
+  // whichever device looks at the category next saves it: no list is left on the server that the content places
+  // nowhere.
+  const agree = categoryId => commit(categoryId, content => settled(content, entries.get(categoryId)?.rows ?? new Map())).then(() => true, () => false);
+
+  // Everything this device does for a category after reading it: a delete or restore that stopped halfway, lists of
+  // the person's own waiting to come in, lists still under an older key, and the owner's duties.
   function afterRefresh(categoryId) {
     const entry = entries.get(categoryId);
     const category = categoryOf(sync.workspace, categoryId);
     if (!entry || !category || busy.has(categoryId) || stopped) return;
+    if (entry.content && entry.rows && settled(entry.content, entry.rows) !== entry.content) void agree(categoryId);
     for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
     for (const [listId, row] of entry.rows ?? []) if (row.epoch < entry.epoch) saveAgain(categoryId, listId);
     if (entry.role !== 'owner' || !env.rotates) return;
@@ -563,11 +582,7 @@ export function createSharedCategories(env) {
   /** Deletes a list in a shared category for everyone in it. It stays among the category's deleted lists. */
   async function deleteList(categoryId, sharedId) {
     await ask(client.rpc('noticas_delete_category_list', { p_list_id: sharedId }));
-    await commit(categoryId, content => {
-      const found = content.lists.find(each => each.id === sharedId);
-      if (!found) return content;
-      return { ...content, lists: content.lists.filter(each => each.id !== sharedId), deleted: [{ ...found, at: now() }, ...content.deleted] };
-    });
+    await agree(categoryId);
   }
 
   /**
@@ -603,11 +618,7 @@ export function createSharedCategories(env) {
   /** Restores a list deleted in a shared category, for everyone in it. */
   async function restoreList(categoryId, sharedId) {
     await ask(client.rpc('noticas_restore_category_list', { p_list_id: sharedId }));
-    await commit(categoryId, content => {
-      const found = content.deleted.find(each => each.id === sharedId);
-      if (!found) return content;
-      return { ...content, deleted: content.deleted.filter(each => each.id !== sharedId), lists: [...content.lists, { ...found, at: now() }] };
-    });
+    await agree(categoryId);
   }
 
   /** The owner removes a deleted list for good, with its pictures. */

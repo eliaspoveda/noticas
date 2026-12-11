@@ -557,3 +557,63 @@ test('with no category of their own to take it, the list that finds the category
   assert.deepEqual(his.notices.filter(notice => notice.kind === 'category-list-aside').map(({ list, to }) => [list, to]), [['Sams', null]]);
   assert.ok(validateState(his.sync.workspace));
 });
+
+// ---- S30: a delete or a restore that stopped between the list's row and the category's content ----
+
+// Fails the account's saves of a category's content until the returned function is called.
+function failingContentSaves(account) {
+  const rpc = account.client.rpc.bind(account.client);
+  account.client.rpc = (name, args) => name === 'noticas_save_shared_category' ? Promise.reject(new TypeError('Failed to fetch')) : rpc(name, args);
+  return () => { account.client.rpc = rpc; };
+}
+const deletedNames = async (device, categoryId) => (await device.shared.deletedCategoryLists(categoryId)).map(list => list.name);
+
+test('a delete that stopped before the category noted it is finished at the next look, and the list is in Recently deleted lists', async t => {
+  const { server, pat, hers, his, categoryId } = await shared(t);
+  const chores = hers.list('Chores');
+  const mend = failingContentSaves(pat);
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: chores.id });
+  await hers.round();
+  mend();
+  assert.ok(server.tables.noticas_shared_lists.find(row => row.id === chores.sharedId).deleted_at, 'the server took the delete');
+  // The delete happened, so nothing says it failed.
+  assert.deepEqual(hers.notices.filter(notice => notice.kind === 'category-change-failed'), []);
+  for (let turn = 0; turn < 3; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(names(hers.category('Home')), ['Groceries']);
+  assert.deepEqual(names(his.category('Home')), ['Groceries']);
+  assert.deepEqual(await deletedNames(hers, categoryId), ['Chores']);
+  assert.deepEqual(await deletedNames(his, categoryId), ['Chores']);
+  // And it can be restored from there.
+  await his.shared.restoreCategoryList(categoryId, chores.sharedId);
+  for (let turn = 0; turn < 2; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores']);
+});
+
+test('a delete that stopped is finished by someone else’s device too', async t => {
+  const { pat, hers, his, categoryId } = await shared(t);
+  const chores = hers.list('Chores');
+  failingContentSaves(pat);
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: chores.id });
+  await hers.round();
+  hers.shared.stop();
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  assert.deepEqual(names(his.category('Home')), ['Groceries']);
+  assert.deepEqual(await deletedNames(his, categoryId), ['Chores']);
+});
+
+test('a restore that stopped before the category noted it is finished at the next look, and the list is back on every board', async t => {
+  const { server, sam, hers, his, categoryId } = await shared(t);
+  const chores = hers.list('Chores');
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: chores.id });
+  for (let turn = 0; turn < 3; turn++) { await hers.round(); await his.round(); }
+  assert.deepEqual(await deletedNames(his, categoryId), ['Chores']);
+  const mend = failingContentSaves(sam);
+  await his.shared.restoreCategoryList(categoryId, chores.sharedId);
+  mend();
+  assert.equal(server.tables.noticas_shared_lists.find(row => row.id === chores.sharedId).deleted_at ?? null, null, 'the server took the restore');
+  for (let turn = 0; turn < 3; turn++) { await his.round(); await hers.round(); }
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores']);
+  assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+  assert.deepEqual(hers.titles('Chores'), ['Dishes']);
+  assert.deepEqual(await deletedNames(hers, categoryId), []);
+});

@@ -97,7 +97,7 @@ export function createSharedCategories(env) {
   const busy = new Set();
   /** Lists being added to a category, by the workspace list's ID. */
   const adding = new Map();
-  /** When each list was last saved again under its category's newer epoch. */
+  /** When each list was last saved again under its category's newer epoch, by `<list>:<epoch>`. */
   const resaved = new Map();
   let offersAsked = -Infinity;
   let offerRound = null;
@@ -297,11 +297,7 @@ export function createSharedCategories(env) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!entry || !category || busy.has(categoryId) || stopped) return;
     for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
-    for (const [listId, row] of entry.rows ?? []) {
-      if (row.epoch >= entry.epoch || now() - (resaved.get(listId) ?? -Infinity) < RETRY) continue;
-      resaved.set(listId, now());
-      void resave(categoryId, listId).catch(() => {});
-    }
+    for (const [listId, row] of entry.rows ?? []) if (row.epoch < entry.epoch) saveAgain(categoryId, listId);
     if (entry.role !== 'owner' || !env.rotates) return;
     // Someone went: the category is taken back when nobody else is left in it, and gets a new key otherwise.
     const due = entry.due && now() - (entry.rotated ?? -Infinity) > RETRY;
@@ -312,26 +308,36 @@ export function createSharedCategories(env) {
   }
 
   // A list still saved under an older epoch of its category is saved again under the current one, by whichever
-  // device gets to it: a list on the board through its container, a deleted one straight to the server.
+  // device gets to it: a list on the board through its container, a deleted one straight to the server. Resolves
+  // with whether a save was sent: a list this device has not read yet is tried again at the next look.
   async function resave(categoryId, listId) {
     const entry = entries.get(categoryId);
     const container = env.listEntry(listId)?.container;
     if (container && entry?.rows?.get(listId) && !entry.rows.get(listId).deleted_at) {
       await container.load();
-      if (container.known && !container.unsent && container.content) container.save(container.content);
-      return;
+      if (!container.known || container.unsent || !container.content) return false;
+      container.save(container.content);
+      return true;
     }
     const { data: row, error } = await client.from('noticas_shared_lists').select('revision,epoch,generation,ciphertext').eq('id', listId).maybeSingle();
-    if (error || !row || !entry || row.epoch >= entry.epoch) return;
+    if (error || !row || !entry || row.epoch >= entry.epoch) return false;
     const oldKey = await listKey(categoryId, listId, row.epoch);
     const newKey = await listKey(categoryId, listId, entry.epoch);
-    if (!oldKey || !newKey) return;
+    if (!oldKey || !newKey) return false;
     const { list, generation } = await decryptSharedList(oldKey.key, { listId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
     const revision = uid();
     const ciphertext = await encryptSharedList(newKey.key, { listId, revision, generation: generation + 1, epoch: entry.epoch }, list);
     await client.rpc('noticas_save_shared_list', {
       p_id: listId, p_expected_revision: row.revision, p_new_revision: revision, p_epoch: entry.epoch, p_ciphertext: ciphertext,
     });
+    return true;
+  }
+  // Sends that save, at most once in a while for each list and epoch.
+  function saveAgain(categoryId, listId) {
+    const name = `${listId}:${entries.get(categoryId)?.epoch}`;
+    if (now() - (resaved.get(name) ?? -Infinity) < RETRY) return;
+    resaved.set(name, now());
+    void resave(categoryId, listId).then(sent => { if (!sent) resaved.delete(name); }, () => {});
   }
 
   /** The key a category's content holds for one of its lists at an epoch, or null when it holds none. */
@@ -771,19 +777,30 @@ export function createSharedCategories(env) {
     await rotate(categoryId, [memberId]);
   }
 
+  /** Changes of key under way, one after another for each category. @type {Map<string, Promise<void>>} */
+  const rotating = new Map();
   /**
    * Changes a category's key: the next epoch, a new key for every list in it, and a new grant for everyone who
    * stays. `removed` are taken out. The lists are saved again under the new key afterwards.
+   * @returns {Promise<void>}
    */
-  async function rotate(categoryId, removed = []) {
+  function rotate(categoryId, removed = []) {
+    const work = (rotating.get(categoryId) ?? Promise.resolve()).catch(() => {}).then(() => rotateNow(categoryId, removed));
+    rotating.set(categoryId, work);
+    void work.finally(() => { if (rotating.get(categoryId) === work) rotating.delete(categoryId); }).catch(() => {});
+    return work;
+  }
+  async function rotateNow(categoryId, removed) {
     owned(categoryId);
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
       const entry = entries.get(categoryId);
-      const row = await fetchRow(categoryId);
-      if (!row || !entry.content) throw env.error('closed');
+      if (!entry.content || !entry.key) throw env.error('closed');
+      // The category as that one look gave it: its content goes up again whole, against the revision it was read
+      // at, so the server refuses it when anyone saved since and it is put together again from what they saved.
+      const { content: held, revision: expected, generation: saved, epoch: current, rows: listRows } = entry;
       const keys = await accountKeys();
-      const epoch = row.epoch + 1;
+      const epoch = current + 1;
       const { key } = await newListKey(epoch);
       const rows = await ask(client.from('noticas_category_members').select('user_id').eq('category_id', categoryId)) ?? [];
       const record = pinsOf(categoryId)?.members ?? [];
@@ -799,21 +816,23 @@ export function createSharedCategories(env) {
         });
         grants.push({ user_id: id, role, wrapped_key: made.wrappedKey, signature: made.signature });
       }
-      // Every list gets a new key for the new epoch, and keeps the key of the epoch it is saved under until it is
-      // saved again under the new one.
+      // Every list gets a new key for the new epoch. It keeps the key of the epoch its row was under when the
+      // rows were read, and the key of the epoch that is current until this change lands: a device may save the
+      // list under that one at any moment up to then, and the server takes a list under no other. Those are all
+      // the epochs the row can be under when the change lands, so the content never lacks the key that opens it.
       const rekey = async each => {
-        const rowEpoch = entry.rows?.get(each.id)?.epoch;
         const fresh = await exportListKey((await newListKey(epoch)).key);
-        return { ...each, keys: { [epoch]: fresh, ...(rowEpoch && each.keys[rowEpoch] ? { [rowEpoch]: each.keys[rowEpoch] } : {}) } };
+        const kept = [current, listRows?.get(each.id)?.epoch].filter(known => known && each.keys[known]);
+        return { ...each, keys: { [epoch]: fresh, ...Object.fromEntries(kept.map(known => [known, each.keys[known]])) } };
       };
-      const content = { ...entry.content, lists: await Promise.all(entry.content.lists.map(rekey)), deleted: await Promise.all(entry.content.deleted.map(rekey)) };
+      const content = { ...held, lists: await Promise.all(held.lists.map(rekey)), deleted: await Promise.all(held.deleted.map(rekey)) };
       const revision = uid();
-      const generation = row.generation + 1;
+      const generation = saved + 1;
       const ciphertext = await encryptSharedCategory(key, { categoryId, revision, generation, epoch }, content);
       let data;
       try {
         data = await ask(client.rpc('noticas_rotate_category_key', {
-          p_id: categoryId, p_expected_revision: row.revision, p_new_revision: revision, p_new_epoch: epoch, p_ciphertext: ciphertext,
+          p_id: categoryId, p_expected_revision: expected, p_new_revision: revision, p_new_epoch: epoch, p_ciphertext: ciphertext,
           p_grants: grants, p_removed: removed,
         }));
       } catch (error) {
@@ -826,10 +845,7 @@ export function createSharedCategories(env) {
         ...pins, epoch: Math.max(pins.epoch, epoch), members: members.filter(member => !removed.includes(member.id)),
       })));
       persist(categoryId);
-      for (const listId of entry.rows?.keys() ?? []) {
-        resaved.set(listId, now());
-        void resave(categoryId, listId).catch(() => {});
-      }
+      for (const listId of entry.rows?.keys() ?? []) saveAgain(categoryId, listId);
       tell();
       return;
     }

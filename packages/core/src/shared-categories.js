@@ -16,13 +16,14 @@
 //
 // Category content is saved straight to the server, never queued: a change that the server refuses or that can't
 // be sent is undone on the board by the next look at the content.
-import { isSharedCategory, isSharedList, uid } from './model.js';
+import { fitWorkspaceLimits, isSharedCategory, isSharedList, OPEN_ITEM_LIMIT, stampVersion, uid, validateState, workspaceFill } from './model.js';
 import { mergeSharedCategory, newSharedCategory, readSharedCategory, SHARED_CATEGORY_LIMITS, stampSharedCategory } from './shared-category.js';
-import { sharedListFits } from './shared-list.js';
+import { readSharedList, sharedListFits } from './shared-list.js';
 import {
   decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList, exportListKey, importListKey, makeCategoryGrant,
   newListKey, openCategoryGrant,
 } from './shared-list-crypto.js';
+import { MAX_WORKSPACE_BYTES } from './workspace-backup.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
 
 const RECORD = 'category.';
@@ -36,6 +37,30 @@ const MAX_LISTS_PER_CATEGORY = 30;
 
 /** The store's records of shared categories are named so; nothing else is. */
 export const isCategoryRecord = id => typeof id === 'string' && id.startsWith(RECORD);
+
+// A category of the person's own that was a shared category carries a note, `sharing: { id, hold: true, at }`, until
+// that shared category has been deleted on the server: the workspace takes the category and its lists first, so a
+// device that stops in between loses nothing, and any of the owner's devices finishes the delete. The note is on
+// the category where it stands, on the board or in Recently deleted.
+const noteOf = category => category?.sharing?.hold && !isSharedCategory(category) && typeof category.sharing.id === 'string' ? category.sharing : null;
+/** The shared categories a workspace notes as still to be deleted on the server, by their ID. */
+export function unsharingIn(workspace) {
+  const noted = new Map();
+  for (const category of workspace.categories) if (noteOf(category)) noted.set(category.sharing.id, category.sharing);
+  for (const entry of workspace.trash ?? []) if (entry.kind === 'category' && noteOf(entry.entity)) noted.set(entry.entity.sharing.id, entry.entity.sharing);
+  return noted;
+}
+// A category without the note that its shared category is still to be deleted.
+const withoutCategoryNote = category => noteOf(category) ? (({ sharing: _, ...rest }) => rest)(category) : category;
+// A workspace that no longer notes that the shared category `categoryId` is still to be deleted.
+function withoutUnsharing(workspace, categoryId) {
+  if (!unsharingIn(workspace).has(categoryId)) return workspace;
+  const plain = category => noteOf(category)?.id === categoryId ? withoutCategoryNote(category) : category;
+  return {
+    ...workspace, categories: workspace.categories.map(plain),
+    trash: workspace.trash.map(entry => entry.kind === 'category' ? { ...entry, entity: plain(entry.entity) } : entry),
+  };
+}
 
 /**
  * The ID a list of the person's own gets when it comes into a shared category: the same on every try, so a device
@@ -55,7 +80,7 @@ async function categoryListId(categoryId, listId) {
  *   images: any, edit: (change: (workspace: any) => any) => boolean, tell: () => void, say: (message: any) => void,
  *   listEntry: (sharedId: string) => any, openList: (sharedId: string) => any, carry: (sharedId: string, started: any[], items: any[]) => void,
  *   contentOf: (list: any) => any, ownReminders: (tasks: any[]) => Record<string, any>, error: (code: string, cause?: any) => Error,
- *   rotates: boolean,
+ *   rotates: boolean, finishes: boolean, listOfOwn: (workspace: any, pointer: any, content: any) => { list: any, renamed: boolean },
  * }} env
  */
 export function createSharedCategories(env) {
@@ -335,6 +360,20 @@ export function createSharedCategories(env) {
         const entry = entries.get(categoryId);
         if (entry && (error?.code || error?.name === 'OperationError' || error?.message?.includes('issued'))) entry.status = 'unavailable';
       }
+    }
+    // A shared category its owner took back or deleted for everyone that is still on the server is deleted there,
+    // by any of the owner's devices, once the workspace that says so has gone up.
+    if (env.finishes && sync.syncedRevision) {
+      for (const categoryId of unsharingIn(sync.workspace).keys()) {
+        if (busy.has(categoryId) || unsharing.has(categoryId) || now() - (unshareTried.get(categoryId) ?? -Infinity) < RETRY) continue;
+        void finishUnsharing(categoryId).catch(() => {});
+      }
+    }
+    // What this device kept of a category that is no longer on the board goes.
+    for (const categoryId of [...entries.keys()]) {
+      if (categoryOf(sync.workspace, categoryId) || busy.has(categoryId)) continue;
+      entries.delete(categoryId);
+      void store.remove(RECORD + categoryId).catch(() => {});
     }
     if (offerRound !== context?.round && now() - offersAsked > ASK_AGAIN) {
       offerRound = context?.round;
@@ -696,10 +735,7 @@ export function createSharedCategories(env) {
       try { await invite(categoryId, member.email); } catch { /* Asked again later. */ }
     }
     const others = (rows ?? []).filter(row => row.user_id !== owner).length + open.size;
-    if (pin.joined && !others && !stays.length) {
-      await takeBack(categoryId);
-      return true;
-    }
+    if (pin.joined && !others && !stays.length) return takeBack(categoryId);
     return false;
   }
 
@@ -889,38 +925,259 @@ export function createSharedCategories(env) {
     }
   }
 
-  // The owner's category made the person's own again: each list on the board becomes a list of theirs with what
-  // it holds and their reminders, its pictures copied into their folder, and the shared category is deleted with
-  // every list in it. Returns the workspace category's ID. `all` waits until every picture fits.
-  async function makeOwn(categoryId, { all = false } = {}) {
-    owned(categoryId);
-    busy.add(categoryId);
+  // What a shared category holds, read before it becomes its owner's own: each list on the board as this device
+  // has it after one look at the server, and each deleted list the server still keeps. A list that can't be read
+  // is left out of both.
+  async function gather(categoryId) {
+    const category = categoryOf(sync.workspace, categoryId);
+    if (!category) throw env.error('missing');
+    const context = { round: {} };
+    // Without the server, the category is taken as this device has it.
+    await refresh(categoryId, context, { show: false }).catch(() => {});
+    const contents = new Map();
+    for (const list of category.lists) {
+      if (!isSharedList(list)) continue;
+      const container = env.listEntry(list.sharedId)?.container;
+      try { await container?.check(context); } catch { /* As this device has it. */ }
+      await container?.load();
+      if (container?.content) contents.set(list.sharedId, container.content);
+    }
+    const entry = entries.get(categoryId);
+    const deleted = [];
+    for (const each of entry?.content?.deleted ?? []) {
+      const row = entry.rows?.get(each.id);
+      if (!row?.deleted_at) continue;
+      try {
+        const { data } = await client.from('noticas_shared_lists').select('revision,epoch,ciphertext').eq('id', each.id).maybeSingle();
+        const key = data && await listKey(categoryId, each.id, data.epoch);
+        if (!key) continue;
+        const { list } = await decryptSharedList(key.key, { listId: each.id, revision: data.revision, epoch: data.epoch, ciphertext: data.ciphertext });
+        deleted.push({ id: each.id, content: readSharedList(list), deleted: Date.parse(row.deleted_at) || each.at || now() });
+      } catch { /* Left out. */ }
+    }
+    return { contents, deleted: deleted.sort((a, b) => b.deleted - a.deleted) };
+  }
+
+  /**
+   * A workspace in which a shared category is its owner's own: each of its lists a list of theirs with what it
+   * holds and their reminders, and each list deleted in it a deletion in their Recently deleted that comes back
+   * into the category. With `trashed` the category itself goes into Recently deleted. `keep`, when given, names
+   * the lists that come along. The category carries the note that its shared category is still to be deleted.
+   * `entities` gives what each list became, by its shared ID, and the category under 'category'.
+   */
+  function madeOwn(workspace, categoryId, { contents, deleted }, at, { trashed = false, keep = /** @type {Set<string> | null} */ (null) } = {}) {
+    const category = categoryOf(workspace, categoryId);
+    const entities = new Map();
+    // One list at a time, so each sees the IDs the ones before it took.
+    let next = workspace;
+    for (const pointer of category.lists) {
+      if (!isSharedList(pointer)) continue;
+      const content = contents.get(pointer.sharedId);
+      const own = content && (!keep || keep.has(pointer.sharedId)) ? env.listOfOwn(next, pointer, content).list : null;
+      if (own) entities.set(pointer.sharedId, own);
+      next = changeCategory(next, categoryId, each => ({ ...each, lists: each.lists.flatMap(list => list !== pointer ? [list] : own ? [own] : []) }));
+    }
+    const { sharedCategoryId: _, sharedCategory: pin, ...rest } = categoryOf(next, categoryId);
+    const own = { ...rest, sharing: { id: categoryId, hold: true, at } };
+    entities.set('category', own);
+    const index = next.categories.findIndex(each => each.sharedCategoryId === categoryId);
+    if (trashed) {
+      const categories = next.categories.filter(each => each.sharedCategoryId !== categoryId);
+      next = {
+        ...next, categories, trash: [...next.trash, { kind: 'category', entity: own, index, deleted: at }],
+        selectedId: next.selectedId === category.id ? (categories[index] ?? categories.at(-1))?.id ?? null : next.selectedId,
+      };
+    } else next = { ...next, categories: next.categories.map(each => each.sharedCategoryId === categoryId ? own : each) };
+    for (const each of deleted) {
+      if (keep && !keep.has(each.id)) continue;
+      const pointer = { id: uid(), name: each.content.name, tasks: [], sharedId: each.id, shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId } };
+      const { list } = env.listOfOwn(next, pointer, each.content);
+      entities.set(each.id, list);
+      // The trash is kept oldest first, and gives way from that end.
+      const later = next.trash.findIndex(other => (other.deleted ?? 0) > each.deleted);
+      next = { ...next, trash: next.trash.toSpliced(later < 0 ? next.trash.length : later, 0, { kind: 'list', entity: list, index: own.lists.length, categoryId: category.id, deleted: each.deleted }) };
+    }
+    return { workspace: next, entities };
+  }
+
+  // `workspace` as it would be saved, once its trash has made room as for any deletion: whether it is within the
+  // limits, and when it is not, the limit it passes.
+  function fitted(workspace, at) {
+    const candidate = stampVersion({ ...workspace });
+    try { fitWorkspaceLimits(candidate, at); } catch (error) { return { workspace: null, error }; }
+    return validateState(candidate) ? { workspace: candidate, error: null } : { workspace: null, error: null };
+  }
+
+  // Why a category can't come back to its owner, and by how much the workspace would be over.
+  function roomFor(error, workspace) {
+    if (error?.code === 'total') {
+      const open = workspace.categories.flatMap(category => category.lists).filter(list => !isSharedList(list))
+        .reduce((count, list) => count + list.tasks.filter(item => !item.done).length, 0);
+      return { reason: 'tasks', over: open - OPEN_ITEM_LIMIT };
+    }
+    if (error?.code === 'size') return { reason: 'size', over: Math.ceil((workspaceFill({ ...workspace, trash: [] }) - 1) * MAX_WORKSPACE_BYTES) };
+    return { reason: 'other', over: 0 };
+  }
+
+  /** Shared categories being deleted on the server here, and when each was last tried. */
+  const unsharing = new Set();
+  const unshareTried = new Map();
+  // Deletes a shared category from the server with every list in it, their picture folders first. One that is
+  // already gone needs nothing.
+  async function deleteOnServer(categoryId) {
+    let row, rows;
     try {
-      const rows = await fetchRows(categoryId).catch(() => entries.get(categoryId)?.rows ?? new Map());
-      const category = categoryOf(sync.workspace, categoryId);
-      if (!category) throw env.error('missing');
-      const lists = [];
-      for (const list of category.lists) {
-        if (!isSharedList(list)) { lists.push(list); continue; }
-        const container = env.listEntry(list.sharedId)?.container;
-        await container?.load();
-        const content = container?.content;
-        if (!content) throw env.error('not-ready');
-        if (images?.take) await images.take(content.tasks, list.sharedId, { all });
-        const tasks = content.tasks.map(({ at: _, ...item }) => list.reminders?.[item.id] && !item.done ? { ...item, reminder: list.reminders[item.id] } : item);
-        lists.push({ id: list.id, name: content.name || list.name, ...(content.kind ? { kind: content.kind } : {}), ...(list.sortOrder ? { sortOrder: list.sortOrder } : {}), tasks });
-      }
-      for (const sharedId of rows.keys()) if (images) await images.empty(sharedId);
-      for (let attempt = 0; ; attempt++) {
-        const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, failure => ({ error: failure }));
-        if (!error) break;
-        if (error.code !== 'NS002' || attempt >= 2) throw env.error(codeOf(error), error);
-        for (const sharedId of rows.keys()) if (images) await images.empty(sharedId);
-      }
-      const { sharedCategoryId: _, sharedCategory: __, ...rest } = category;
-      if (!edit(workspace => changeCategory(workspace, categoryId, () => ({ ...rest, lists })))) throw env.error('not-saved');
+      row = await fetchRow(categoryId);
+      rows = row ? await fetchRows(categoryId) : new Map();
+    } catch (/** @type {any} */ error) { throw env.error(error?.code ? 'failed' : 'offline', error); }
+    if (!row) return;
+    for (let attempt = 0; ; attempt++) {
+      if (images) for (const sharedId of rows.keys()) await images.empty(sharedId);
+      const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, failure => ({ error: failure }));
+      if (!error) return;
+      if (error.code !== 'NS002' || attempt >= 2) throw env.error(codeOf(error), error);
+    }
+  }
+  /**
+   * Deletes from the server a shared category the workspace holds as its owner's own, then lets go of the note
+   * that it was still to be deleted. Resolves with whether that is done.
+   */
+  async function finishUnsharing(categoryId) {
+    if (unsharing.has(categoryId)) return false;
+    unsharing.add(categoryId);
+    unshareTried.set(categoryId, now());
+    try {
+      await deleteOnServer(categoryId);
+      unshareTried.delete(categoryId);
       entries.delete(categoryId);
       void store.remove(RECORD + categoryId).catch(() => {});
+      return edit(workspace => withoutUnsharing(workspace, categoryId));
+    } finally { unsharing.delete(categoryId); }
+  }
+
+  // What this device changed in the category's lists and had not sent is in what the owner keeps: no recovery copy
+  // is made of a list when its pointer goes.
+  const keepLists = (categoryId, kept) => {
+    for (const list of categoryOf(sync.workspace, categoryId)?.lists ?? []) {
+      const held = isSharedList(list) && env.listEntry(list.sharedId);
+      if (held) held.kept = kept;
+    }
+  };
+
+  // Which of a category's lists its owner's Recently deleted has room for, were it deleted for everyone now: the
+  // lists on the board in their order, then the deleted ones, newest first, each kept when the workspace still
+  // fits with it. A list this device can't read is not kept.
+  function planDelete(categoryId, gathered, at) {
+    const category = categoryOf(sync.workspace, categoryId);
+    const keep = new Set();
+    const lost = [];
+    const made = () => madeOwn(sync.workspace, categoryId, gathered, at, { trashed: true, keep });
+    const fits = () => {
+      const { workspace, entities } = made();
+      const saved = fitted(workspace, at);
+      // The lists on the board are inside the category's deletion; each deleted list is a deletion of its own.
+      const deletions = new Set(saved.workspace?.trash.map(entry => entry.entity));
+      const live = new Set(entities.get('category').lists);
+      return Boolean(saved.workspace) && [...entities.values()].every(entity => deletions.has(entity) || live.has(entity));
+    };
+    // With no room even for the category by itself, it goes without a deletion to restore.
+    const holds = fits();
+    for (const list of category.lists) {
+      if (!isSharedList(list)) continue;
+      const content = gathered.contents.get(list.sharedId);
+      keep.add(list.sharedId);
+      if (content && holds && fits()) continue;
+      keep.delete(list.sharedId);
+      lost.push({ id: list.sharedId, name: content?.name ?? list.name });
+    }
+    for (const each of gathered.deleted) {
+      keep.add(each.id);
+      if (holds && fits()) continue;
+      keep.delete(each.id);
+      lost.push({ id: each.id, name: each.content.name, deleted: true });
+    }
+    const names = new Map([...category.lists.filter(isSharedList).map(list => [list.sharedId, gathered.contents.get(list.sharedId)?.name ?? list.name]),
+      ...gathered.deleted.map(each => [each.id, each.content.name])]);
+    const next = holds ? made().workspace
+      : { ...sync.workspace, categories: sync.workspace.categories.filter(each => each.sharedCategoryId !== categoryId) };
+    return { kept: [...keep].map(id => ({ id, name: names.get(id) })), lost, workspace: next, holds };
+  }
+
+  /**
+   * What Delete for everyone would keep of a category in its owner's Recently deleted, for the confirmation to say:
+   * `kept` are the lists it has room for and `lost` the ones that would be gone for good, each `{ id, name }`, a
+   * list already deleted in the category marked `deleted`.
+   */
+  async function deletePlan(categoryId) {
+    owned(categoryId);
+    const { kept, lost } = planDelete(categoryId, await gather(categoryId), now());
+    return { kept, lost };
+  }
+
+  /**
+   * Delete for everyone: the category leaves everyone, and goes into its owner's Recently deleted as a category of
+   * their own, its pictures copied into their folder first. The workspace takes it before the server deletes
+   * anything, with a note that the shared category is still to be deleted, so a delete that stops in between, or
+   * whose answer is lost, is finished by any of the owner's devices and nothing is lost.
+   *
+   * It is never refused for want of room: a list Recently deleted has no room for is gone for good, which the
+   * person has to have been told. `losing` names the lists they were told about (see `deletePlan`); when another
+   * list would go, nothing is deleted and the error 'will-lose' carries the plan as it stands in `cause`.
+   * Resolves with the workspace category's ID.
+   */
+  async function deleteForEveryone(categoryId, { losing = [] } = {}) {
+    owned(categoryId);
+    if (busy.has(categoryId)) throw env.error('not-now');
+    busy.add(categoryId);
+    try {
+      const gathered = await gather(categoryId);
+      const category = categoryOf(sync.workspace, categoryId);
+      if (!category) throw env.error('missing');
+      const told = plan => plan.lost.every(list => losing.includes(list.id));
+      const first = planDelete(categoryId, gathered, now());
+      if (!told(first)) throw env.error('will-lose', { kept: first.kept, lost: first.lost });
+      if (images?.take) {
+        const keeps = new Set(first.kept.map(list => list.id));
+        try {
+          for (const [sharedId, content] of gathered.contents) if (keeps.has(sharedId)) await images.take(content.tasks, sharedId);
+          for (const each of gathered.deleted) if (keeps.has(each.id)) await images.take(each.content.tasks, each.id);
+        } catch (error) { throw error instanceof Error && 'code' in error ? error : env.error('offline', error); }
+      }
+      // The workspace may have changed while the pictures were copied.
+      if (!categoryOf(sync.workspace, categoryId)) throw env.error('missing');
+      const at = now();
+      const plan = planDelete(categoryId, gathered, at);
+      if (!told(plan)) throw env.error('will-lose', { kept: plan.kept, lost: plan.lost });
+      const before = sync.workspace;
+      keepLists(categoryId, true);
+      if (!edit(() => plan.workspace)) {
+        keepLists(categoryId, false);
+        throw env.error('not-saved');
+      }
+      const saved = sync.workspace;
+      // With no room for the category at all, no note says what is left to do: the server is asked now or never.
+      if (!plan.holds) {
+        try { await deleteOnServer(categoryId); } catch (error) {
+          if (sync.workspace === saved && edit(() => before)) { keepLists(categoryId, false); throw error; }
+        }
+        return category.id;
+      }
+      try {
+        await finishUnsharing(categoryId);
+      } catch (error) {
+        // A delete that did not go through, as the server still has the category, changes nothing: the category
+        // is put back on the board, unless the workspace changed meanwhile. Where it can't be told, or the
+        // category can't go back, the note has the delete finished later, also by another of the owner's devices.
+        /** @type {boolean | null} */
+        let stays = null;
+        try { stays = Boolean(await fetchRow(categoryId)); } catch { /* Not known. */ }
+        if (stays === false) await finishUnsharing(categoryId).catch(() => {});
+        else if (stays && sync.workspace === saved && edit(() => before)) {
+          unshareTried.delete(categoryId);
+          keepLists(categoryId, false);
+          throw error;
+        }
+      }
       return category.id;
     } finally {
       busy.delete(categoryId);
@@ -928,19 +1185,73 @@ export function createSharedCategories(env) {
     }
   }
 
-  /** Delete for everyone: the owner's category leaves everyone, and comes back to the owner as their own. */
-  const deleteForEveryone = categoryId => makeOwn(categoryId);
-  /** The owner takes the category back once nobody else is in it. */
+  /**
+   * The owner takes the category back once nobody else is in it: it is their own again where it stands, with its
+   * lists, their pictures, and the lists deleted in it, which go into their Recently deleted. It is done only when
+   * every list can be read and the workspace has room for them all; otherwise the category stays shared with
+   * nobody, `room` says why, and the person is told once. The workspace takes the category first, noting that the
+   * shared category is still to be deleted, and the server deletes it once that workspace has gone up, so the
+   * owner's other devices never find it gone before they hear it is their own. Resolves with whether it was taken
+   * back.
+   */
   async function takeBack(categoryId) {
-    const name = categoryOf(sync.workspace, categoryId)?.name ?? '';
-    const id = await makeOwn(categoryId, { all: true });
-    say({ kind: 'category-taken-back', categoryId, name });
-    return id;
+    owned(categoryId);
+    if (busy.has(categoryId)) return false;
+    busy.add(categoryId);
+    try {
+      const name = categoryOf(sync.workspace, categoryId)?.name ?? '';
+      const entry = entries.get(categoryId);
+      const gathered = await gather(categoryId);
+      const rows = await ask(client.from('noticas_category_members').select('user_id').eq('category_id', categoryId));
+      if ((rows ?? []).some(row => row.user_id !== owner) || stopped) return false;
+      const unread = () => categoryOf(sync.workspace, categoryId)?.lists.some(list => isSharedList(list) && !gathered.contents.has(list.sharedId)) ?? true;
+      if (unread()) return false;
+      const noRoom = room => {
+        if (entry) entry.room = room;
+        if (entry && !entry.toldRoom) say({ kind: 'category-no-room', categoryId, name, ...room });
+        if (entry) entry.toldRoom = true;
+        return false;
+      };
+      const first = madeOwn(sync.workspace, categoryId, gathered, now());
+      const fit = fitted(first.workspace, now());
+      if (!fit.workspace) return noRoom(roomFor(fit.error, first.workspace));
+      // Every picture goes into the owner's own folder before the lists' folders go.
+      if (images?.take) {
+        try {
+          for (const [sharedId, content] of gathered.contents) await images.take(content.tasks, sharedId, { all: true });
+          for (const each of gathered.deleted) await images.take(each.content.tasks, each.id, { all: true });
+        } catch (/** @type {any} */ error) {
+          return error?.name === 'ImageQuotaError' ? noRoom({ reason: 'pictures', over: 0 }) : false;
+        }
+      }
+      if (unread() || stopped) return false;
+      const at = now();
+      const made = madeOwn(sync.workspace, categoryId, gathered, at);
+      const again = fitted(made.workspace, at);
+      if (!again.workspace) return noRoom(roomFor(again.error, made.workspace));
+      keepLists(categoryId, true);
+      if (!edit(() => made.workspace)) {
+        keepLists(categoryId, false);
+        return false;
+      }
+      say({ kind: 'category-taken-back', categoryId, name });
+      // The workspace goes up first. When it can't, the shared category stays for a later look to delete.
+      for (let tries = 0; tries < 5 && !sync.syncedRevision && !stopped; tries++) await sync.refresh();
+      if (sync.syncedRevision && !stopped) await finishUnsharing(categoryId).catch(() => {});
+      return true;
+    } catch {
+      return false;
+    } finally {
+      busy.delete(categoryId);
+      tell();
+    }
   }
 
   return {
     container: { id: 'shared-categories', check, stop() { stopped = true; } },
-    check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, takeBack,
+    check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack,
+    /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
+    room: categoryId => entries.get(categoryId)?.room ?? null,
     addList, moveOut, restoreList, purgeList, deletedLists, refresh,
     /** The list key of a list in a shared category, for its container. */
     listKey,

@@ -340,6 +340,7 @@ export const copy = {
   shareCategoryMoreIntro: 'Everyone here sees every list in this category and can change them.',
   shareCategoryAddress: 'Add someone by email',
   categoryLeaveConfirm: 'Delete for me', categoryDeleteEveryoneConfirm: 'Delete for everyone',
+  categoryDeleteEveryoneChecking: 'Checking that its lists fit in Recently deleted…',
   categoryLeft: 'Category deleted for you. Everyone else still has it.',
   categoryDeletedNone: 'No lists have been deleted in this category in the last 30 days.',
   categoryRestore: 'Restore', categoryPurge: 'Delete forever',
@@ -423,6 +424,7 @@ export const copy = {
     'category-limit': 'You have reached the limit of 5 shared categories.',
     'deleted-full': 'This category’s Recently deleted is full. Ask its owner to delete some lists there forever.',
     'has-shared': 'This category holds a list that is shared on its own. Move that list to another category first.',
+    'will-lose': 'What fits in Recently deleted has changed. Check which lists would be gone for good, then delete again.',
     closed: 'That invite or request is no longer open.',
     'not-saved': 'Couldn’t save the change on this device.',
     unsent: 'Your latest changes haven’t reached this list yet. Try again once you’re online.',
@@ -533,6 +535,16 @@ export const phrases = {
     : reason === 'owner_deleted' ? `“${category}” is gone, because the person who shared it deleted their account.`
     : `“${category}” was deleted by the person who shared it.`,
   categoryTakenBack: category => `Nobody else is in “${category}” any more, so it is your own again.`,
+  // A category nobody else is in that is too large to become its owner's own again: why, and by how much.
+  categoryNoRoom: (category, reason, over = 0) => `Nobody else is in “${category}” any more, but it can’t become your own again yet: ${
+    reason === 'tasks' ? `you would have ${over.toLocaleString('en')} more open tasks and notes than the 2,000 Noticas holds. Complete or delete some, delete lists from it, or delete the category.`
+    : reason === 'size' ? `Noticas would be ${Math.max(1, Math.ceil(over / 1024)).toLocaleString('en')} KB too full. Delete tasks, notes or lists, or delete the category.`
+    : reason === 'pictures' ? 'your storage has no room for its pictures. Delete some pictures or lists, or delete the category.'
+    : 'it doesn’t fit beside your own lists. Delete lists from it, or delete the category.'}`,
+  // Delete for everyone when Recently deleted has no room for every list: which ones would be gone for good.
+  categoryDeleteEveryoneLost: (kept, lost) => `${kept.length ? `Your Recently deleted has room for ${kept.length === 1 ? 'one of its lists' : `${kept.length} of its lists`}, not for all of them.` : 'Your Recently deleted has no room for its lists.'} ${
+    lost.length === 1 ? `“${lost[0]}” will be gone for good.` : `These will be gone for good: ${lost.map(name => `“${name}”`).join(', ')}.`}`,
+  categoryDeletedForEveryone: (category, kept) => kept ? `“${category}” was deleted for everyone. You can restore it from Recently deleted.` : `“${category}” was deleted for everyone.`,
   categoryChangeFailed: category => `Your change to “${category}” couldn’t be saved. It is back as everyone else sees it.`,
   shareCategoryTitle: category => `Share “${category}”`,
   shareCategoryTitleShared: category => `Sharing “${category}”`,

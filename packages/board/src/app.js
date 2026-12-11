@@ -5893,6 +5893,7 @@ function sharedListNotice(notice) {
   const categoryMessage = notice.kind === 'category-gone' ? p.categoryGone(notice.name, notice.reason)
     : notice.kind === 'category-added' ? p.categoryAdded(notice.name)
     : notice.kind === 'category-taken-back' ? p.categoryTakenBack(notice.name)
+    : notice.kind === 'category-no-room' ? p.categoryNoRoom(notice.name, notice.reason, notice.over)
     : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
   if (categoryMessage) {
     toasts.show({ message: categoryMessage, wrap: true, kept: true, inCategoryManager: categoryManager.open });
@@ -6274,7 +6275,8 @@ function showShareCategory(categoryId) {
   function draw(error = '', email = '') {
     const category = find();
     if (!category) return void closeDialog(true);
-    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice }), returnTo);
+    const room = sharedId() && owner() ? shared.categoryRoom(sharedId()) : null;
+    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice, room }), returnTo);
     const alert = dialog.querySelector('[role="alert"]');
     if (alert && error) { alert.hidden = false; alert.textContent = error; }
     const input = dialog.querySelector('#share-email');
@@ -6324,43 +6326,54 @@ function showShareCategory(categoryId) {
   void loadPeople();
 }
 // Delete for me, or for the category's owner Delete for everyone, which leaves the category in their Recently
-// deleted as a category of their own.
+// deleted as a category of their own. A category can hold more than Recently deleted has room for, so the owner is
+// shown which lists would be gone for good before they confirm, and only those go.
 function confirmLeaveCategory(categoryId, returnTo) {
   const category = state.categories.find(each => each.id === categoryId);
   if (!category || !shared) return;
   const owner = category.sharedCategory?.owner === account.id;
-  openDialog(categoryLeaveHTML(category, owner), returnTo);
-  const confirm = dialog.querySelector('#confirm-category-leave');
-  confirm.onclick = async () => {
-    if (confirm.disabled) return;
-    confirm.disabled = true;
-    try {
-      if (owner) {
-        const id = await shared.deleteCategoryForEveryone(category.sharedCategoryId);
-        sharedBehind = true;
-        takeSharedLists();
-        closeDialog(true);
-        renderApp();
-        // The category is the owner's own now, and goes to their Recently deleted like any other.
-        if (state.categories.some(each => each.id === id)) {
-          const message = p.deleted(category.name);
-          dispatch({ type: 'category.delete', categoryId: id }, { message, banner: { message, undoAction: 'undo', deletedId: id } });
+  /** What Delete for everyone would keep: null while it is read, and for someone leaving, not needed. */
+  let plan = owner ? null : undefined;
+  const here = () => dialog.open && Boolean(dialog.querySelector('#confirm-category-leave'));
+  function draw(error = '') {
+    openDialog(categoryLeaveHTML(category, owner, plan), returnTo);
+    const alert = dialog.querySelector('[role="alert"]');
+    if (error) { alert.hidden = false; alert.textContent = error; }
+    const confirm = dialog.querySelector('#confirm-category-leave');
+    confirm.onclick = async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
+      try {
+        if (owner) {
+          await shared.deleteCategoryForEveryone(category.sharedCategoryId, { losing: plan.lost.map(list => list.id) });
+          sharedBehind = true;
+          takeSharedLists();
+          closeDialog(true);
+          renderApp();
+          const message = p.categoryDeletedForEveryone(category.name, plan.kept.length > 0 || !plan.lost.length);
+          toasts.show({ message, timed: true, wrap: true });
+          announce(message);
+        } else {
+          await shared.leaveCategory(category.sharedCategoryId);
+          sharedBehind = true;
+          takeSharedLists();
+          closeDialog(true);
+          renderApp();
+          confirmChange(t.categoryLeft);
         }
-      } else {
-        await shared.leaveCategory(category.sharedCategoryId);
-        sharedBehind = true;
-        takeSharedLists();
-        closeDialog(true);
-        renderApp();
-        confirmChange(t.categoryLeft);
+      } catch (error) {
+        if (!here()) return;
+        // Another list would go than the ones shown: nothing was deleted, and the page shows what stands now.
+        if (error?.code === 'will-lose' && error.cause?.lost) plan = { kept: error.cause.kept, lost: error.cause.lost };
+        draw(sharingError(error));
       }
-    } catch (error) {
-      confirm.disabled = false;
-      const alert = dialog.querySelector('[role="alert"]');
-      alert.hidden = false;
-      alert.textContent = sharingError(error);
-    }
-  };
+    };
+  }
+  draw();
+  if (owner) {
+    void shared.categoryDeletePlan(category.sharedCategoryId).then(found => { plan = found; }, () => { plan = { kept: [], lost: [] }; })
+      .then(() => { if (here()) draw(); });
+  }
 }
 // The lists deleted in a shared category in the last 30 days: anyone in it restores one, and its owner deletes
 // one forever.

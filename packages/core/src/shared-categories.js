@@ -126,7 +126,7 @@ export function sharedCategoriesOnce(workspace, at = Date.now()) {
 
 /**
  * @param {{
- *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number, online?: () => boolean,
+ *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number, online?: () => boolean, leaves?: boolean,
  *   images: any, edit: (change: (workspace: any) => any) => boolean, tell: () => void, say: (message: any) => void,
  *   listEntry: (sharedId: string) => any, openList: (sharedId: string) => any, carry: (sharedId: string, started: any[], items: any[]) => void,
  *   contentOf: (list: any) => any, ownReminders: (tasks: any[]) => Record<string, any>, error: (code: string, cause?: any) => Error,
@@ -349,6 +349,13 @@ export function createSharedCategories(env) {
   async function lost(categoryId) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!category || busy.has(categoryId)) return;
+    // A device that can't tell the person, as the command line, leaves the category where it is, shown as one it
+    // can't read, and the server's note of why untouched: an app takes it off the board and says why.
+    if (env.leaves === false) {
+      const entry = entries.get(categoryId);
+      if (entry) entry.status = 'unavailable';
+      return;
+    }
     const { data } = await client.from('noticas_category_notices').select('reason').eq('category_id', categoryId)
       .then(answer => answer, () => ({ data: null }));
     const reason = data?.[0]?.reason ?? (category.sharedCategory.owner === owner ? 'category_deleted' : 'removed');
@@ -385,7 +392,9 @@ export function createSharedCategories(env) {
     const category = categoryOf(sync.workspace, categoryId);
     if (!entry || !category || busy.has(categoryId) || stopped) return;
     if (entry.content && entry.rows && settled(entry.content, entry.rows) !== entry.content) void agree(categoryId);
-    for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
+    // A list is brought in with its pictures, so only by a device that holds them: the command line leaves it to
+    // the apps, as it does the sharing of a list.
+    if (env.finishes) for (const list of category.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(() => {});
     for (const [listId, row] of entry.rows ?? []) if (row.epoch < entry.epoch) saveAgain(categoryId, listId);
     if (entry.role !== 'owner' || !env.rotates) return;
     // Every few minutes, the owner's record takes back anyone it lost.
@@ -534,7 +543,7 @@ export function createSharedCategories(env) {
           };
         }).catch(error => failed(categoryId, error));
       }
-      for (const list of now_.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(error => failed(categoryId, error));
+      if (env.finishes) for (const list of now_.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(error => failed(categoryId, error));
     }
     return workspace;
   }

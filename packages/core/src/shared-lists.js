@@ -550,7 +550,7 @@ export function createSharedLists({
   // The shared categories on the board (shared-categories.js). Their check runs before the lists': a list in one
   // takes its key from the category.
   const categories = createSharedCategories({
-    sync, client, owner, store, accountKeys, now, online, images, rotates, finishes: finishesSharing, listOfOwn,
+    sync, client, owner, store, accountKeys, now, online, images, rotates, leaves, finishes: finishesSharing, listOfOwn,
     edit: change => edit(change), tell: () => tell(), say: message => say(message),
     listEntry: sharedId => lists.get(sharedId), openList: sharedId => open(sharedId),
     carry: (sharedId, started, items) => carry(sharedId, started, items),

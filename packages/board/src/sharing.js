@@ -248,9 +248,11 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
 /**
  * The Share category page: sharing a category of the person's own, inviting someone to one they own and seeing who
  * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them. `room` says
- * why a category nobody else is in could not become its owner's own again, `{ reason, over }`.
+ * why a category nobody else is in could not become its owner's own again, `{ reason, over }`. `check` is what
+ * stands in the way of sharing one that is not shared yet, `{ tooLarge }`: the names of its lists too large to share.
  */
-export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null }) {
+export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null, check = null }) {
+  const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
   const peopleList = !shared || !owner ? '' : `<ul class="share-people" aria-label="${t.sharePeople}">
       ${people === null ? `<li class="share-person"><small>${t.shareLoadingPeople}</small></li>`
     : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span><small>${stateLabels[person.state] ?? ''}</small>
@@ -260,13 +262,16 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
   const invite = shared && !owner ? '' : `<label class="share-invite"><span>${t.shareEmailLabel}</span>
       <input id="share-email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" required placeholder="${t.shareEmailPlaceholder}">
     </label>`;
+  // Before a category is shared, the page says what sharing changes in it, and names a list too large to share.
+  const changes = shared ? '' : `<p class="dialog-description">${t.shareCategoryChanges}</p>
+    ${tooLarge ? `<p class="dialog-description danger-text" id="share-category-too-large">${e(p.shareCategoryTooLarge(tooLarge))}</p>` : ''}`;
   const body = `<p class="dialog-description">${e(shared && !owner ? p.shareCategoryOwnedBy(from || 'Someone') : shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro)}</p>
-    ${peopleList}${shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : ''}${invite}
+    ${changes}${peopleList}${shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : ''}${invite}
     <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')
     : `${button('dialog.close', shared ? t.done : t.cancel, null, 'secondary-button')}
-      <button type="submit" class="primary-button" id="share-submit">${shared ? t.shareInvite : t.shareButton}</button>`;
+      <button type="submit" class="primary-button" id="share-submit"${tooLarge ? ' disabled' : ''}>${shared ? t.shareInvite : t.shareButton}</button>`;
   return compactDialogHTML(shared ? p.shareCategoryTitleShared(category.name) : p.shareCategoryTitle(category.name), body, actions, { form: !(shared && !owner) });
 }
 

@@ -2797,7 +2797,7 @@ export function createSharedLists({
     removeFromCategory: categories.remove, rotateCategory: categories.rotate, categoryOffers: categories.offers,
     acceptCategory: categories.accept, declineCategory: categories.decline, leaveCategory: categories.leave,
     deleteCategoryForEveryone: categories.deleteForEveryone, categoryDeletePlan: categories.deletePlan, takeBackCategory: categories.takeBack,
-    categoryRoom: categories.room,
+    categoryRoom: categories.room, categoryShareCheck: categories.shareCheck,
     moveOutOfCategory: categories.moveOut, restoreCategoryList: categories.restoreList, purgeCategoryList: categories.purgeList, deletedCategoryLists: categories.deletedLists,
     categoryRole: categories.role, categoryStatus: categories.status,
     stop() {

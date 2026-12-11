@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
 import {
   decryptSharedCategory, markdownFiles, mergeSharedCategory, newSharedCategory, openCategoryGrant, ownWorkspace, readSharedCategory, restoredWorkspace, SharedListError, stampSharedCategory, transition, validateState,
 } from '../src/core.js';
@@ -890,4 +891,65 @@ test('with 25 categories on the board an invite is not accepted, the reason is t
   assert.ok(row().accepted_at);
   await his.round();
   assert.deepEqual(names(his.category('Home')), ['Groceries', 'Chores']);
+});
+
+// ---- S41: the order in which the server locks a list and its category ----
+
+test('saving, deleting and restoring a list in a category lock the category’s row before the list’s', async () => {
+  const folder = new URL('../../../supabase/migrations/', import.meta.url);
+  const files = (await readdir(folder)).filter(name => name.endsWith('.sql')).sort();
+  const sql = (await Promise.all(files.map(name => readFile(new URL(name, folder), 'utf8')))).join('\n');
+  // The body of a function as the last migration that defines it leaves it.
+  const body = name => {
+    const start = Math.max(sql.lastIndexOf(`create function public.${name}(`), sql.lastIndexOf(`create or replace function public.${name}(`));
+    assert.ok(start >= 0, name);
+    return sql.slice(start, sql.indexOf('end $$;', start));
+  };
+  for (const name of ['noticas_save_shared_list', 'noticas_delete_category_list', 'noticas_restore_category_list']) {
+    const text = body(name);
+    const category = text.search(/from public\.noticas_shared_categories c where c\.id = \w+(\.\w+)? for (share|update)/);
+    const list = text.search(/from public\.noticas_shared_lists l where l\.id = \w+ for update|update public\.noticas_shared_lists/);
+    assert.ok(category >= 0 && list >= 0, `${name} locks both`);
+    assert.ok(category < list, `${name} locks the category first`);
+  }
+});
+
+// ---- S42: what the Share category dialog and the invite banner say ----
+
+test('the Share category dialog names a list that is too large and says what sharing changes', async t => {
+  const { hers } = await people(t);
+  const { shareCategoryDialogHTML } = await import('../src/sharing.js');
+  const dialog = () => shareCategoryDialogHTML({ category: hers.category('Home'), shared: false, owner: true, people: null, check: hers.shared.categoryShareCheck('home') });
+  assert.deepEqual(hers.shared.categoryShareCheck('home'), { tooLarge: [] });
+  assert.match(dialog(), /Repeating reminders in it stop repeating, and its lists can no longer change between tasks and notes\./);
+  assert.doesNotMatch(dialog(), /share-category-too-large|id="share-submit" disabled/);
+  // A list of about 400 KiB is too large for a shared list.
+  hers.act({ type: 'list.add', categoryId: 'home', name: 'Huge <1>', id: 'huge' });
+  assert.ok(hers.shared.edit(workspace => ({
+    ...workspace, categories: workspace.categories.map(category => category.id !== 'home' ? category : {
+      ...category, lists: category.lists.map(list => list.id !== 'huge' ? list
+        : { ...list, tasks: Array.from({ length: 40 }, (_, index) => ({ id: `huge-${index}`, title: `Task ${index}`, details: 'x'.repeat(10_000), done: false })) }),
+    }),
+  })));
+  assert.deepEqual(hers.shared.categoryShareCheck('home'), { tooLarge: ['Huge <1>'] });
+  assert.match(dialog(), /id="share-category-too-large">“Huge &lt;1&gt;” is too large to share\. Move some of its items to another list first\./);
+  assert.match(dialog(), /id="share-submit" disabled/);
+  await rejectsWith(hers.shared.shareCategory('home', { email: 'sam@example.com' }), 'too-large');
+  // Once shared, the page no longer says it.
+  assert.doesNotMatch(shareCategoryDialogHTML({ category: hers.category('Home'), shared: true, owner: true, people: [] }), /stop repeating|too large/);
+});
+
+test('the invite banner names the category and counts its lists', async t => {
+  const { hers, his } = await people(t);
+  await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  const [offer] = await his.shared.categoryOffers();
+  assert.deepEqual([offer.name, offer.lists, offer.from], ['Home', 2, 'pat@example.com']);
+  const { phrases } = await import('../src/text.js');
+  assert.equal(phrases.invitedCategory('Pat', offer.name, offer.lists), 'Pat shared the category “Home” with you, with 2 lists.');
+  assert.equal(phrases.invitedCategory('Pat', 'Home', 1), 'Pat shared the category “Home” with you, with 1 list.');
+  assert.equal(phrases.invitedCategory('', undefined, undefined), 'Someone shared a category with you.');
+  // Looking at it accepted nothing.
+  assert.equal(his.sync.workspace.categories.some(category => category.sharedCategoryId), false);
+  assert.equal((await his.shared.categoryOffers()).length, 1);
 });

@@ -758,6 +758,16 @@ export function createSharedCategories(env) {
     return sharedCategoryId;
   }
 
+  /**
+   * What stands in the way of sharing a category of the person's own, for the dialog to say before anything
+   * changes: `tooLarge`, the names of its lists that are too large for a shared list. `categoryId` is the
+   * workspace's ID of the category.
+   */
+  function shareCheck(categoryId) {
+    const category = sync.workspace.categories.find(each => each.id === categoryId);
+    return { tooLarge: (category?.lists ?? []).filter(list => !isSharedList(list) && !sharedListFits(env.contentOf(list))).map(list => list.name) };
+  }
+
   const owned = categoryId => {
     const pin = pinsOf(categoryId);
     if (!pin || pin.owner !== owner) throw env.error('not-owner');
@@ -1027,8 +1037,27 @@ export function createSharedCategories(env) {
 
   // ---- Invites to this account ----
 
+  // What someone invited sees of a category before they answer: its name and how many lists it holds, read with
+  // the grant its owner made them. Looking pins nothing and answers nothing.
+  async function glimpse(categoryId) {
+    const row = await fetchRow(categoryId);
+    if (!row) return null;
+    const signingKey = await ask(client.rpc('noticas_category_owner_signing_key', { p_category_id: categoryId }));
+    const { data: grant } = await client.from('noticas_category_members').select('epoch,role,wrapped_key,signature').eq('category_id', categoryId).eq('user_id', owner).maybeSingle();
+    if (typeof signingKey !== 'string' || !grant || grant.epoch !== row.epoch) return null;
+    const account = await accountKeys();
+    const opened = await openCategoryGrant({
+      privateKey: account.privateKey, categoryId, ownerId: row.owner_id, ownerSigningKey: signingKey, recipientId: owner,
+      recipientPublicKey: account.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key, signature: grant.signature,
+    });
+    const { content } = await decryptSharedCategory(opened.key, { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
+    const read = readSharedCategory(content);
+    return { name: read.name.slice(0, 100), lists: read.lists.length };
+  }
+
   /**
-   * The categories this account is invited to: each with who invited them and, once they hold its key, its name.
+   * The categories this account is invited to: each with who invited them and, once they hold its key, its name
+   * and how many lists it holds (`name`, `lists`).
    * `waiting` says the person said yes and waits for the owner's device to give them the key.
    */
   async function offers() {
@@ -1040,7 +1069,8 @@ export function createSharedCategories(env) {
     for (const row of grants ?? []) {
       if (row.accepted_at || row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
       const from = await ask(client.rpc('noticas_category_owner_email', { p_category_id: row.category_id })).catch(() => null);
-      found.push({ categoryId: row.category_id, from: from ?? '', granted: true });
+      const seen = await glimpse(row.category_id).catch(() => null);
+      found.push({ categoryId: row.category_id, from: from ?? '', granted: true, ...seen });
     }
     for (const row of invites ?? []) {
       if (row.invited_by === owner || categoryOf(sync.workspace, row.category_id) || found.some(each => each.categoryId === row.category_id)) continue;
@@ -1477,7 +1507,7 @@ export function createSharedCategories(env) {
 
   return {
     container: { id: 'shared-categories', check, stop() { stopped = true; } },
-    check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack,
+    check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack, shareCheck,
     /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
     room: categoryId => entries.get(categoryId)?.room ?? null,
     addList, moveOut, restoreList, purgeList, deletedLists, refresh,

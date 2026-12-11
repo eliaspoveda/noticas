@@ -1,4 +1,5 @@
-export function createCategoryDialogPosition(manager, editor, isCompact) {
+// On phones the manager is a screen of its own, filling the viewport, as Settings is.
+export function createCategoryDialogPosition(manager, editor, isCompact, isFullScreen) {
   let layoutWidth;
   let areaHeight;
   let lastKeyboardViewport;
@@ -18,6 +19,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact) {
   function prepare() {
     const compact = isCompact();
     manager.toggleAttribute('data-category-positioned', compact);
+    manager.toggleAttribute('data-full-screen', compact && isFullScreen());
     if (!compact) return;
     layoutWidth = document.documentElement.clientWidth;
     const viewport = window.visualViewport;

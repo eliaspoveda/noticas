@@ -20,14 +20,14 @@ test('an account’s starter workspace has the same IDs on every device, and oth
   const [first, second] = [initialState(owner), initialState(owner)];
   assert.deepEqual(first, second);
   assert.ok(validateState(first));
-  assert.equal(new Set(ids(first)).size, 6);
+  assert.equal(new Set(ids(first)).size, 7);
   for (const id of ids(first)) assert.match(id, uuid);
   const other = initialState('c0ffee00-1111-4222-8333-444455556667');
-  assert.equal(new Set([...ids(first), ...ids(other)]).size, 12);
+  assert.equal(new Set([...ids(first), ...ids(other)]).size, 14);
   // Its starter tasks too, so one device's ticking or deleting one is the same task on the others.
-  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 8);
+  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 24);
   // A workspace kept on one device only has new IDs each time.
-  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 12);
+  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 14);
   // The IDs are part of what devices on different versions agree on, so they are pinned here.
   assert.deepEqual(ids(first).slice(0, 2), ['9caf1600-6db2-4cc2-a265-9b09edb860b6', '7f487ea1-9732-4f8f-9d61-f08fb84f7881']);
 });
@@ -111,7 +111,7 @@ test('two devices that each start before the cloud has a workspace end with one,
   assert.deepEqual(titles(first.workspace), ['From the first device', 'From the second device']);
   assert.deepEqual(first.workspace.categories.map(category => category.name), ['Personal', 'Work']);
   // The starter tasks are there once each, less the one the first device deleted.
-  assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).slice(0, -1).map(task => task.id));
+  assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).filter(task => task.id !== lesson.id).map(task => task.id));
   assert.deepEqual(first.recoveries(), []);
   await synced(second);
   assert.deepEqual(titles(second.workspace), ['From the first device', 'From the second device']);

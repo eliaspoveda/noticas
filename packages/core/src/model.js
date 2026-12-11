@@ -600,7 +600,7 @@ function starterIds(owner) {
  */
 export function initialState(owner) {
   // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
-  // beside tasks, and Work, so the category bar shows what it is for. Its first list holds one task whose subtasks
+  // beside tasks, and Work, so the category bar shows what it is for, filled the way a category in use looks. Its first list holds one task whose subtasks
   // teach the board by being done, in words that fit a phone and a computer alike, since the workspace syncs to both.
   // It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
   // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
@@ -610,8 +610,8 @@ export function initialState(owner) {
   // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
   // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
   // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
-  // dropped the same way. Take IDs for anything new after all of these, and never reorder them, so devices on two
-  // versions agree.
+  // dropped the same way, then the lessons of this one, then Work's Notes list and its tasks and notes in their
+  // order. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
   const notes = { ...createList('Notes', [], id()), kind: 'notes' };
@@ -626,9 +626,24 @@ export function initialState(owner) {
       task('Delete these when you’re done', 'Use a task’s ⋮ menu. On a phone, open the task first.'),
     ].map(lesson => ({ ...lesson, parentId: tour.id })),
   ];
+  // Work shows a category in use: tasks, one with steps, and notes beside them. Its notes carry no times, so every
+  // device of the account starts with the same ones.
+  const workNotesId = id();
+  const review = task('Prepare the quarterly review', 'Share it before Friday’s team meeting.');
+  const workTasks = [
+    review,
+    ...[task('Gather this quarter’s numbers'), task('Draft the slides'), task('Book a meeting room')]
+      .map(step => ({ ...step, parentId: review.id })),
+    task('Reply to Sam about the budget'),
+    task('Order a new laptop charger'),
+  ];
+  const workNotes = [
+    task('Kickoff with the design team', '- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday'),
+    task('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
+  ];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
-    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('To do', [], workTodo)] },
+    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), { ...createList('Notes', workNotes, workNotesId), kind: 'notes' }] },
   ];
   return { ...emptyState(), categories, selectedId: categories[0].id };
 }

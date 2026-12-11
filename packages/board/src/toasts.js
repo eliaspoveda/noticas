@@ -12,7 +12,7 @@ function toastHTML(toast, messageId) {
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
 }
 
-export function createToasts({ notification, app, categoryManager, reducedMotion, hideTooltip, placeOutgoingSurface, fallbackFocus }) {
+export function createToasts({ notification, app, categoryManager, reducedMotion, hideTooltip, placeOutgoingSurface, fallbackFocus, managerFocus }) {
   const notificationHome = notification.parentElement;
   const toastElements = new Map();
   const toastLimit = 3;
@@ -193,8 +193,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
     if (entry === toast) toast = null;
     else undoToasts = undoToasts.filter(banner => banner !== entry);
     if (element.contains(document.activeElement)) {
-      const focus = categoryManager.contains(element)
-        ? categoryManager.querySelector('[data-action="category.manage-close"]') : fallbackFocus();
+      const focus = categoryManager.contains(element) ? managerFocus() : fallbackFocus();
       focus?.focus({ preventScroll: true });
     }
     renderToast();

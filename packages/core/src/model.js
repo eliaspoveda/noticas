@@ -2,6 +2,8 @@
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
 import { DEFAULT_REMINDER_TIME, isReminder, isReminderDate, isReminderTime, laterReminder, nextReminder, reminderValue, seriesReminder } from './reminders.js';
 import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
+import { seededUuid, seededWords } from './seeded.js';
+import { starterImage } from './starter-image.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
 import { trustedTime } from './trusted-time.js';
@@ -565,32 +567,10 @@ export function emptyState() {
 // starts the same one. Two devices that each started before either reached the cloud then hold copies of one
 // workspace, which merge like any others; two unrelated ones could only be chosen between. The IDs look like any
 // other and differ from account to account, so nothing of one account's ever meets its like in a shared list.
-// A string hash (cyrb128) seeds a small generator (sfc32): the IDs have to be spread out, not secret.
+// The words come from seeded.js: the IDs have to be spread out, not secret.
 function starterIds(owner) {
-  let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
-  const text = `noticas.starter.v1:${owner}`;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    h1 = h2 ^ Math.imul(h1 ^ code, 597399067);
-    h2 = h3 ^ Math.imul(h2 ^ code, 2869860233);
-    h3 = h4 ^ Math.imul(h3 ^ code, 951274213);
-    h4 = h1 ^ Math.imul(h4 ^ code, 2716044179);
-  }
-  let a = Math.imul(h3 ^ (h1 >>> 18), 597399067), b = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
-  let c = Math.imul(h1 ^ (h3 >>> 17), 951274213), d = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
-  const word = () => {
-    const sum = (a + b + d) | 0;
-    d = (d + 1) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = ((c << 21) | (c >>> 11)) + sum | 0;
-    return (sum >>> 0).toString(16).padStart(8, '0');
-  };
-  return () => {
-    const hex = word() + word() + word() + word();
-    const variant = '89ab'[Number.parseInt(hex[16], 16) & 3];
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20)}`;
-  };
+  const word = seededWords(`noticas.starter.v1:${owner}`);
+  return () => seededUuid(word);
 }
 
 /**
@@ -611,7 +591,7 @@ export function initialState(owner) {
   // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
   // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
   // dropped the same way, then the lessons of this one, then Work's Notes list and its tasks and notes in their
-  // order. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
+  // order, then Personal's note with a picture. Take IDs for anything new after all of these, and never reorder them, so devices on two versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
   const notes = { ...createList('Notes', [], id()), kind: 'notes' };
@@ -641,11 +621,13 @@ export function initialState(owner) {
     task('Kickoff with the design team', '- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday'),
     task('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
   ];
+  // Personal's notes hold one with a picture, to show that a note can.
+  notes.tasks = [{ ...task('Flowers for the balcony', 'Ask at the garden centre which of these grow in pots.'), images: [starterImage(owner)] }];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('To do', lessons, personalTodo), createList('Shopping', [], shopping), notes] },
     { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), { ...createList('Notes', workNotes, workNotesId), kind: 'notes' }] },
   ];
-  return { ...emptyState(), categories, selectedId: categories[0].id };
+  return stampVersion({ ...emptyState(), categories, selectedId: categories[0].id });
 }
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.

@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { STARTER_IMAGE_FILE } from '../../../packages/core/src/starter-image.js';
+
+/** The starter workspace's picture, which the command line ships with, as the apps do. */
+export const starterImageBytes = () => new Uint8Array(readFileSync(new URL(`../../../packages/core/src/${STARTER_IMAGE_FILE}`, import.meta.url)));
 
 /** The CLI's folder. `NOTICAS_HOME` moves it, for a second account or a test. */
 export function homeFolder(env = process.env, platform = process.platform) {

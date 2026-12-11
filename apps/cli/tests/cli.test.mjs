@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createAccountCredentials } from '../../../packages/board/src/account-keys.js';
-import { createBackupFile, newImage, parseBackup } from '../../../packages/core/src/core.js';
+import { createBackupFile, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
 import { lockFolder } from '../src/files.js';
 import { main } from '../src/run.js';
 
@@ -255,10 +255,13 @@ test('a backup file restores the whole workspace', async t => {
   await computer.login();
   const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'Kept']);
-  const file = join(computer.folder, 'export.json');
-  assert.deepEqual((await computer.run(['backup', file])).json, { saved: file });
+  const file = join(computer.folder, 'export.zip');
+  // The starter picture ships with the command line, so it is in the backup though no app has uploaded it yet.
+  assert.deepEqual((await computer.run(['backup', file])).json, { saved: file, images: 1 });
   await computer.run(['list', 'delete', list]);
-  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true });
+  // Restoring uploads the picture the server lacks.
+  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true, images: 1, uploaded: 1 });
+  assert.equal(cloud.files.size, 1);
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Kept']);
   writeFileSync(file, '{}');
   assert.match((await computer.run(['backup', 'restore', file])).err, /Choose a backup exported from Noticas/);
@@ -318,9 +321,9 @@ test('a second command waits for the first, and a lock left by a stopped command
 
 // Gives a task two pictures the way a device would: through a backup restored with them.
 async function addPictures(t, computer, taskId, pictures) {
-  const json = join(computer.folder, 'plain.json');
-  await computer.run(['backup', json]);
-  const workspace = parseBackup(readFileSync(json, 'utf8'));
+  const plain = join(computer.folder, 'plain.zip');
+  await computer.run(['backup', plain]);
+  const { workspace } = await readBackupFile(new Uint8Array(readFileSync(plain)));
   const task = workspace.categories.flatMap(category => category.lists).flatMap(list => list.tasks).find(entry => entry.id.startsWith(taskId));
   task.images = pictures.map(() => newImage(640, 480));
   const bytes = new Map(task.images.map((image, index) => [image.id, pictures[index]]));

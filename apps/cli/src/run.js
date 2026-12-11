@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ImageQuotaError, createBackupFile, decryptImage, encryptImage, ownWorkspace, pendingReminders, readBackupFile, serializeBackup, workspaceImages,
+  ImageQuotaError, createBackupFile, decryptImage, encryptImage, isStarterImage, ownWorkspace, pendingReminders, readBackupFile, serializeBackup,
+  workspaceImages,
 } from '../../../packages/core/src/core.js';
 import { CommandError, openWorkspace, savedAccount, serverConfig, signIn, signOut } from './account.js';
 import { execute, usages } from './commands.js';
-import { homeFolder, lockFolder, privateFolder, readJSON, writePrivateFile } from './files.js';
+import { homeFolder, lockFolder, privateFolder, readJSON, starterImageBytes, writePrivateFile } from './files.js';
 import { serve } from './mcp.js';
 import { imageId, pick, records, sharedListNotes, sharedListRef, shortIds } from './workspace.js';
 
@@ -264,7 +265,8 @@ function backupCommand(folder, argv, io) {
       const backup = await createBackupFile(ownWorkspace(workspace.ownLists), async image => {
         if (workspace.state !== 'synced') return null;
         const encrypted = await workspace.images.download(image.id);
-        return encrypted ? decryptImage(image, encrypted) : null;
+        // The starter picture ships with the command line, so it is in the backup even before an app uploaded it.
+        return encrypted ? decryptImage(image, encrypted) : isStarterImage(image) ? starterImageBytes() : null;
       });
       const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.${backup.zip ? 'zip' : 'json'}`);
       writeFileSync(file, backup.bytes, { mode: 0o600 });
@@ -302,7 +304,8 @@ async function downloadImages(workspace, images, list) {
   const files = workspace.imagesOf(list);
   const found = await Promise.all(images.map(async image => {
     const file = await files.download(image.id);
-    return file && { image, bytes: await decryptImage(image, file) };
+    if (!file) return isStarterImage(image) ? { image, bytes: starterImageBytes() } : null;
+    return { image, bytes: await decryptImage(image, file) };
   }));
   const missing = found.filter(entry => !entry).length;
   return { found: found.filter(Boolean), ...(missing && { missing, note: `${missing === 1 ? 'One image is' : `${missing} images are`} not on the server yet. They upload when Noticas is next opened on the device they were added on.` }) };

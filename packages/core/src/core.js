@@ -10,6 +10,7 @@ export * from './shared-list-sync.js';
 export * from './shared-lists.js';
 export * from './reminders.js';
 export * from './images.js';
+export * from './starter-image.js';
 export * from './backup-archive.js';
 export * from './reminder-schedule.js';
 export * from './google-tasks.js';

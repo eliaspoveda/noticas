@@ -542,6 +542,7 @@ export const phrases = {
     : `“${category}” was deleted by the person who shared it.`,
   sharedCategoryRestored: (category, cancelled = []) => `“${category}”, a category you share, had gone missing from your board. It is back.${cancelled.length
     ? ` Your ${cancelled.length === 1 ? 'invite' : 'invites'} to ${cancelled.join(', ')} ${cancelled.length === 1 ? 'was' : 'were'} cancelled. Invite them again if you still want them in it.` : ''}`,
+  sharedCategoryRestoreBlocked: category => `“${category}”, a category you share, has gone missing from your board. It can’t come back while you have 25 categories, which is as many as Noticas holds. Delete one and it comes back by itself.`,
   categoryTakenBack: category => `Nobody else is in “${category}” any more, so it is your own again.`,
   // A category nobody else is in that is too large to become its owner's own again: why, and by how much.
   shareCategoryTooLarge: lists => lists.length === 1 ? `“${lists[0]}” is too large to share. Move some of its items to another list first.`

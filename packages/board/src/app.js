@@ -1012,7 +1012,7 @@ function moveCategory(categoryId, index, { render = true } = {}) {
   const { name } = state.categories[from];
   dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
 }
-const { editTaskField } = createInlineEditing({
+const { editTaskField, editedTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
   dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
   imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
@@ -2988,6 +2988,7 @@ function editListTitle(listId, { added = false } = {}) {
       menuButton.setAttribute('aria-label', p.menu(name));
     }
     activeInlineEdit = null;
+    editedNoteField = () => null;
     events.abort();
     input.replaceWith(title);
     kindPicker?.remove();
@@ -3252,13 +3253,19 @@ function addTask(listId, { after = '' } = {}) {
   }
   taskDraftImages = files => void addPictures(files);
   renderPictures();
+  let lastField = titleInput;
+  for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
+  subtaskGroup.addEventListener?.('focusin', event => {
+    if (event.target instanceof HTMLTextAreaElement) lastField = event.target;
+  }, { signal: events.signal });
   imageButton.addEventListener('click', async () => {
+    const focused = lastField;
     pickingImages = true;
     const files = await pickImages();
     pickingImages = false;
     if (activeInlineEdit !== finish) return;
     await addPictures(files);
-    titleInput.focus({ preventScroll: true });
+    focused.focus({ preventScroll: true });
   }, { signal: events.signal });
   imageStrip.addEventListener('click', event => {
     // The new task isn't saved yet, so a picture taken off it just goes, like words deleted from it.
@@ -3269,14 +3276,20 @@ function addTask(listId, { after = '' } = {}) {
       renderPictures();
       announce(t.imageRemoved);
       playSound('imageRemove');
-      titleInput.focus({ preventScroll: true });
+      lastField.focus({ preventScroll: true });
       return;
     }
-    const tile = event.target.closest('.task-image');
+    const tile = event.target.closest('.task-image[data-image-id]');
     if (!tile) return;
     event.stopPropagation();
+    const fromKeyboard = event.detail === 0;
+    const imageId = tile.dataset.imageId;
     showImageViewer({
-      library: images, images: [...pictures], index: pictures.findIndex(image => image.id === tile.dataset.imageId), returnTo: imageButton,
+      library: images, images: [...pictures], index: pictures.findIndex(image => image.id === imageId),
+      returnTo: () => fromKeyboard
+        ? imageStrip.querySelector(`.task-image[data-image-id="${CSS.escape(imageId)}"]`)
+          ?? imageStrip.querySelector('.task-image[data-image-id]') ?? lastField
+        : lastField,
       remove(image) {
         pictures = pictures.filter(kept => kept.id !== image.id);
         renderPictures();
@@ -4331,6 +4344,8 @@ function noteInput(name, value, label, limit) {
   return input;
 }
 
+let editedNoteField = () => null;
+
 // A note's title and text become fields in its card, or in a new card at the top of the list from Add note. Leaving
 // them saves the note, as the note editor does when it closes: an emptied note is deleted, with Undo, and a new one
 // left empty is dropped. Enter in the title moves on to the text, where it starts a new line; Escape saves.
@@ -4392,8 +4407,8 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
 
   function finish({ escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
-    // The file picker takes focus from the fields; the edit stays open until it closes.
-    if (pickingImages) return;
+    // The file picker and image viewer take focus from the fields; the edit stays open until they close.
+    if (pickingImages || imageViewerOpen()) return;
     if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A picture pasted into a new note has already saved it. A note with images is kept without words.
@@ -4421,6 +4436,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
         { render: false, message: t.noteSaved })) { refused = true; return false; }
     }
     activeInlineEdit = null;
+    editedNoteField = () => null;
     events.abort();
     if (categoryId !== state.selectedId) {
       tools.remove();
@@ -4455,19 +4471,26 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     focusSubtaskInput(detailsInput, { preventScroll: true });
     return true;
   });
+  const input = existing && existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
+  let lastField = input;
+  editedNoteField = target => target === card ? lastField : null;
+  for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
   // A press on the card around the fields keeps the edit open.
   events.addControl(card);
   card.addEventListener('click', event => {
     const removeButton = event.target.closest('[data-remove-image]');
     if (!removeButton) return;
     event.stopPropagation();
-    const focused = document.activeElement === titleInput ? titleInput : detailsInput;
-    if (removeCardImage(categoryId, listId, id, removeButton.dataset.removeImage)) showImageButton();
-    focused.focus({ preventScroll: true });
+    const focused = lastField;
+    removeEditedCardImage(categoryId, listId, id, removeButton.dataset.removeImage);
+    if (activeInlineEdit === finish) {
+      showImageButton();
+      focused.focus({ preventScroll: true });
+    }
   }, { signal: events.signal });
   // A new note is saved with its first picture, as when one is pasted into it.
   imageButton.addEventListener('click', async () => {
-    const focused = document.activeElement === titleInput ? titleInput : detailsInput;
+    const focused = lastField;
     pickingImages = true;
     const files = await pickImages();
     pickingImages = false;
@@ -4481,9 +4504,9 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     focused.focus({ preventScroll: true });
   }, { signal: events.signal });
   attachBullets(detailsInput, events.signal);
-  for (const input of [titleInput, detailsInput]) {
-    resizeTaskInput(input);
-    input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
+  for (const field of [titleInput, detailsInput]) {
+    resizeTaskInput(field);
+    field.addEventListener('input', () => resizeTaskInput(field), { signal: events.signal });
   }
   if (draft) {
     // Measure the collapsed layout before starting the first transition.
@@ -4496,7 +4519,6 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   }
   // A note picks up where its text ends, and a new one starts in its text, which is all most notes need. One with
   // only a title opens at its title, as does one whose title was clicked.
-  const input = existing && existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
   return true;
@@ -4655,6 +4677,12 @@ function refreshCardImages(taskId, item, waiting = 0) {
   const chip = text.querySelector(':scope > :is(.reminder-chip-row,.task-edit-tools)');
   if (chip) chip.insertAdjacentHTML('beforebegin', strip);
   else text.insertAdjacentHTML('beforeend', strip);
+  if (card.classList.contains('task-editing')) {
+    const addButton = card.querySelector('.task-edit-tools > .image-field-add')
+      ?? (card.nextElementSibling?.matches('.task-inline-subtasks:not([inert])') || card.classList.contains('task-edit-panel')
+        ? card.parentElement?.querySelector('.task-inline-subtasks:not([inert]) .task-edit-tools > .image-field-add') : null);
+    if (addButton) addButton.hidden = (item?.images?.length ?? 0) + waiting >= MAX_IMAGES_PER_ITEM;
+  }
 }
 
 // Takes an image off a saved note or task on the board, with Undo; the file is kept a day after nothing uses it.
@@ -4716,26 +4744,51 @@ async function addImagesTo(categoryId, listId, taskId, files) {
   if (result.error) showActionError(result.error);
 }
 
-function openCardImage(card, imageId) {
+function removeEditedCardImage(categoryId, listId, taskId, imageId, { fromViewer = false } = {}) {
+  const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const latest = locate();
+  if (!latest) return false;
+  const next = (latest.images ?? []).filter(kept => kept.id !== imageId);
+  const liveCard = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
+  // A note being edited may hold unsaved words, which keep it when its last picture goes.
+  if (!next.length && !latest.title && !latest.details && liveCard?.classList.contains('note-editing')) {
+    const title = liveCard.querySelector('[name="title"]')?.value.trim() ?? '';
+    const details = liveCard.querySelector('[name="details"]')?.value.trim() ?? '';
+    if ((title || details) && !dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details }, { render: false })) return false;
+  }
+  const currentItem = locate();
+  if (!currentItem) return false;
+  // A note that was only this image goes with it, and Undo brings both back.
+  if (!next.length && !currentItem.title && !currentItem.details) {
+    if (fromViewer) closeImageViewer();
+    if (liveCard?.classList.contains('task-editing')) activeInlineEdit?.();
+    deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
+    return false;
+  }
+  return removeCardImage(categoryId, listId, taskId, imageId);
+}
+
+function openCardImage(card, imageId, event) {
+  if (card && card.isConnected === false) card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
   if (!card) return;
   const categoryId = state.selectedId;
   const { listId, task: taskId } = card.dataset;
   const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   const item = locate();
   if (!item?.images) return;
+  const fromKeyboard = event?.detail === 0;
   showImageViewer({
-    library: images, images: item.images, index: Math.max(0, item.images.findIndex(image => image.id === imageId)), returnTo: card,
+    library: images, images: item.images, index: Math.max(0, item.images.findIndex(image => image.id === imageId)),
+    returnTo() {
+      const currentCard = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) ?? card;
+      const field = editedTaskField(currentCard) ?? editedNoteField(currentCard);
+      if (!field) return currentCard;
+      if (!fromKeyboard) return field;
+      return currentCard.querySelector(`.task-image[data-image-id="${CSS.escape(imageId)}"]`)
+        ?? currentCard.querySelector('.task-image[data-image-id]') ?? field;
+    },
     remove(image) {
-      const latest = locate();
-      if (!latest) return false;
-      const next = (latest.images ?? []).filter(kept => kept.id !== image.id);
-      // A note that was only this image goes with it, and Undo brings both back.
-      if (!next.length && !latest.title && !latest.details) {
-        closeImageViewer();
-        deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
-        return false;
-      }
-      return removeCardImage(categoryId, listId, taskId, image.id);
+      return removeEditedCardImage(categoryId, listId, taskId, image.id, { fromViewer: true });
     },
   });
 }
@@ -5556,7 +5609,7 @@ document.addEventListener('click', event => {
       if (card?.isConnected) void pickImages(trigger).then(files => addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files));
       break;
     }
-    case 'image.open': openCardImage(task, target.dataset.imageId); break;
+    case 'image.open': openCardImage(task, target.dataset.imageId, event); break;
     case 'task.open': openTaskScreen(task); break;
     // A click on a note's title opens it at the title; from the keyboard, as from its text, it opens at the text.
     case 'note.open': openNote({ card: task, atTitle: event.detail > 0 && Boolean(target.closest('h3')) }); break;

@@ -2804,7 +2804,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager:not([data-full-screen]) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
 #category-manager:not([data-full-screen]) [data-dialog-control="close"],
 #category-manager[data-full-screen] .dialog-actions>[data-action="category.manage-close"] { display:none }
-/* On phones it's a screen of its own, like Settings: the whole viewport, sliding in from the edge and back out. */
+/* On phones it's a screen of its own: the whole viewport, sliding up from the bottom (pushing the category bar ahead
+   of it) and sliding back down when closed. */
 #category-manager[data-category-positioned][data-full-screen] {
   --compact-dialog-height:var(--category-dialog-height);
   inset:var(--category-dialog-top) 0 auto; width:100%; height:var(--category-dialog-height); max-width:none; max-height:none;
@@ -2819,10 +2820,11 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager[data-full-screen] .dialog-actions { padding-inline:var(--space-5) }
 /* Covering the add button and the category bar, it shows its notices just above its own foot instead. */
 :root body #category-manager[data-full-screen] .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
-#category-manager[data-full-screen][open] { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
+#category-manager[data-full-screen][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }
 #category-manager[data-full-screen][open].category-manager-closing {
-  animation:none; translate:100% 0; transition:translate var(--duration-medium) var(--ease-exit)
+  animation:none; translate:0 100%; transition:translate var(--duration-medium) var(--ease-exit)
 }
+@keyframes category-manager-slide-in { from { translate:0 100% } to { translate:none } }
 @media (prefers-reduced-motion:reduce) {
   #category-manager[data-full-screen][open] { animation:fade-in var(--duration-fast) var(--ease) }
   #category-manager[data-full-screen][open].category-manager-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
@@ -2864,7 +2866,26 @@ dialog.account-panel-dialog[open].dialog-closing {
 :is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { flex:none; color:var(--muted) }
 .mouse-hover .managed-categories [data-action="category.delete"]:hover,
 .managed-categories [data-action="category.delete"]:active { color:var(--danger) }
-#category-manager .dialog-actions>.category-manager-add { display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto }
+/* Full-screen Manage categories hides Done, leaving New category as its sole footer action; give it a full-width
+   primary fill there, and keep it legible beside Done in the dialog. */
+#category-manager .dialog-actions>.category-manager-add {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto;
+  border-color:var(--field-line); color:var(--ink); font-weight:600
+}
+#category-manager[data-full-screen] .dialog-actions>.category-manager-add {
+  width:100%; justify-content:center; margin-inline-end:0;
+  border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-weight:700
+}
+.mouse-hover #category-manager[data-full-screen] .dialog-actions>.category-manager-add:enabled:hover,
+#category-manager[data-full-screen] .dialog-actions>.category-manager-add:enabled:active {
+  border-color:var(--primary-fill-pressed); background:var(--primary-fill-pressed); color:var(--primary-ink)
+}
+#category-manager[data-full-screen] .dialog-actions>.category-manager-add:focus-visible {
+  outline:var(--focus-ring); outline-offset:3px
+}
+@media(forced-colors:active) {
+  #category-manager[data-full-screen] .dialog-actions>.category-manager-add { border-color:ButtonText }
+}
 #category-manager .category-manager-add svg { width:18px; height:18px }
 .danger-button { min-height:var(--control-md); padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
 .preference { display:flex; align-items:flex-start; gap:var(--space-5); border-top:1px solid var(--line); padding-top:var(--space-3) }
@@ -3202,7 +3223,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
    gutter and room below the cards (drag-input.js measures where they end). The stroke fades as the list lands. */
 .list.drag-ghost { box-shadow:none }
 .list.drag-ghost::before,.list.drag-ghost::after {
-  content:''; position:absolute; inset:0 var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0; pointer-events:none
+  content:''; position:absolute; inset:var(--ghost-card-top,0px) var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0; pointer-events:none
 }
 .list.drag-ghost::before { z-index:-1; background:var(--paper) }
 .list.drag-ghost::after { z-index:2; border:2px solid var(--accent); transition:opacity var(--duration-fast) var(--ease) }
@@ -3552,6 +3573,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
   .workspace-loading .category-bar>* { visibility:hidden }
+  /* As Manage categories slides up from the bottom, it pushes the category bar up ahead of it and brings it back down
+     when closing. */
+  body.category-manager-full-screen .category-bar {
+    z-index:10; translate:0 calc(-1 * var(--category-manager-height,100dvh));
+    transition:translate var(--duration-slow) var(--ease); will-change:translate
+  }
+  body.category-manager-full-screen.category-manager-closing .category-bar {
+    translate:none; transition:translate var(--duration-medium) var(--ease-exit)
+  }
   body:has(.category-bar):not(:has(#board-notices>:not([hidden])),:has(.add-task-fab)) > .toast-stack,
   body:has(.category-bar):not(:has(.add-task-fab)) #category-manager .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
 }
@@ -3563,6 +3593,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   *,*::before,*::after { animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important }
   .board-outgoing,.list-tabs-outgoing { display:none }
   .drag-ghost { will-change:auto }
+  body.category-manager-full-screen .category-bar { translate:none; transition:none; will-change:auto }
 }
 /* Reminders. A reminder, its bell and its date, takes the colour of the task's description, as one more line of it. */
 .reminder-chip {
@@ -3903,6 +3934,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 /* The count takes the place of the floating task's menu button. */
 .task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
+.list-drag-count {
+  inset-block-start:calc(var(--ghost-card-top,0px) + var(--space-1));
+  inset-inline-end:calc(var(--ghost-card-end,0px) + var(--space-1))
+}
 .task-drag-ghost:has(>.task-drag-count) .task-title>[data-action="task.menu"] { visibility:hidden }
 
 /* Notes lists hold notes instead of tasks, with no checkbox and no Completed section. */

@@ -2,11 +2,11 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNotesList, itemName, listTabLabel,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
-  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
+  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
-import { ensureAccountKeyPairs } from './account-keys.js';
+import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryInviteAnswer, categoryLeaveHTML, categoryListDeleteHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
@@ -58,8 +58,8 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, imageUsageText, positionAccountPanel, settingsHTML, storageHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
-import { aboutHTML } from './about.js';
+import { accountMenuHTML, backupsHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
@@ -3494,9 +3494,6 @@ function settings(returnAction) {
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
   focusSettingsRow(returnAction);
-  attachWeekStartPicker(dialog);
-  attachTimeFormatPicker(dialog, () => renderApp());
-  attachListWidthPicker(dialog);
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
@@ -3522,7 +3519,7 @@ function showImageUsage() {
     const summary = dialog.querySelector('.storage-summary');
     if (summary?.isConnected) {
       const { share, nearlyFull } = storageSummary(workspaceFill(state), used);
-      summary.textContent = p.spaceUsage(share);
+      summary.textContent = nearlyFull ? p.spaceUsage(share) : '';
       summary.toggleAttribute('data-nearly-full', nearlyFull);
     }
     const row = dialog.querySelector('.image-usage');
@@ -3533,6 +3530,12 @@ function showImageUsage() {
     row.querySelector('.storage-meter>span')?.style.setProperty('--share', Math.min(1, used / IMAGE_QUOTA_BYTES).toFixed(4));
   });
 }
+function showDateTime() {
+  openSettingsPanel('settings.dateTime', dateTimeHTML());
+  attachWeekStartPicker(dialog);
+  attachTimeFormatPicker(dialog, () => renderApp());
+  focusSettingsRow();
+}
 // The completed tasks in the person's own lists: what Storage counts as theirs and offers to delete.
 const ownCompletedCount = () => state.categories.reduce((sum, category) => sum + category.lists
   .reduce((count, list) => count + (isSharedList(list) ? 0 : list.tasks.filter(task => task.done).length), 0), 0);
@@ -3541,24 +3544,22 @@ function purgeableTrash() {
   const owned = ownedSharedLists();
   return state.trash.filter(item => !item.shared || owned.includes(item.shared));
 }
-const storagePageHTML = () => storageHTML({
-  space: workspaceSpace(state), imageUsage: images.synced ? images.lastUsage() : undefined,
-  completed: ownCompletedCount(), purgeable: purgeableTrash().length,
+const backupsPageHTML = () => backupsHTML({
+  hasRecoveryCopies: Boolean(recoveryCopies.recoveries().length),
+  lastExport: backups.lastExport(),
+  space: workspaceSpace(state),
+  imageUsage: images.synced ? images.lastUsage() : undefined,
+  completed: ownCompletedCount(),
+  purgeable: purgeableTrash().length,
 });
-// Redraws Storage in place after it deleted something, and says what went.
+// Redraws Data & backups in place after Storage deletes something, and says what went.
 function redrawStorage(page, message) {
   const next = document.createElement('div');
-  next.innerHTML = storagePageHTML();
-  page.replaceWith(next.querySelector('.storage-page'));
+  next.innerHTML = backupsPageHTML();
+  page.replaceWith(next.querySelector('.backups-page'));
   if (images.synced) showImageUsage();
   dialog.querySelector('#dialog-title').focus({ preventScroll: true });
   announce(message);
-}
-function showStorage() {
-  openSettingsSurface(storagePageHTML(), 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.storage');
-  if (images.synced) showImageUsage();
-  focusSettingsRow();
 }
 // Asks before deleting every completed task in the person's own lists for good, over the Storage page.
 function confirmDeleteAllCompleted() {
@@ -3591,26 +3592,47 @@ function confirmDeleteAllCompleted() {
 }
 // Deletes them and redraws Storage in place. Their images, if any, are cleared from the server at the next sync.
 function deleteAllCompleted(count) {
-  const page = dialog.querySelector('.storage-page');
+  const page = dialog.querySelector('.backups-page');
   if (!page || !dispatch({ type: 'workspace.delete-completed' })) return;
   images.collectSoon();
   pulse('confirm');
   playSound('delete');
   redrawStorage(page, p.deletedCompleted(count));
 }
+/** @type {boolean | null} */
+let recoveryCodeSetUp = null;
 function showAccountMenu(returnAction) {
-  openSettingsSurface(accountMenuHTML(), returnAction ? 'back' : 'forward');
+  openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp }), returnAction ? 'back' : 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('account.menu');
   focusSettingsRow(returnAction);
+  if (account.client && account.id) {
+    void readRecoveryEnvelope(account.client, account.id).then(envelope => {
+      recoveryCodeSetUp = Boolean(envelope);
+      const status = dialog.querySelector('.recovery-code-status');
+      if (status?.isConnected) status.textContent = recoveryCodeSetUp ? t.recoveryCodeSetUp : t.recoveryCodeNotSetUp;
+    }).catch(() => {});
+  }
 }
 function openAccountDetails(action, content) {
   openSettingsSurface(content, 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
 }
 function showBackups(returnAction) {
-  openSettingsSurface(backupsHTML({ hasRecoveryCopies: Boolean(recoveryCopies.recoveries().length), lastExport: backups.lastExport() }), returnAction ? 'back' : 'forward');
+  openSettingsSurface(backupsPageHTML(), returnAction ? 'back' : 'forward');
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
+  if (images.synced) showImageUsage();
   focusSettingsRow(returnAction);
+}
+function showAbout(returnAction) {
+  openSettingsSurface(aboutHTML({ headerBack: true }), returnAction ? 'back' : 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.about');
+  focusSettingsRow(returnAction);
+}
+function showAboutWhatsNew() {
+  seeChanges();
+  openSettingsSurface(aboutWhatsNewHTML({ headerBack: true }), 'forward');
+  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAbout('about.whatsNew');
+  focusSettingsRow();
 }
 function showTrash() {
   openSettingsSurface(trashHTML(state, new Set(ownedSharedLists())), 'forward');
@@ -3673,7 +3695,7 @@ function confirmPurge(id) {
 // Deletes for good and redraws Recently deleted, or Storage, in place. Images nothing refers to any more are cleared
 // from the server at the next sync instead of the daily check, so their space comes back soon.
 function purgeFromTrash(id, name, withImages) {
-  const storage = id === undefined && dialog.querySelector('.storage-page');
+  const storage = id === undefined && dialog.querySelector('.backups-page');
   const page = dialog.querySelector('.trash-page');
   if (!page && !storage) return;
   const index = id === undefined ? 0 : [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
@@ -3702,21 +3724,26 @@ function openSettingsPanel(action, content) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
 }
 function confirmSignOut() {
+  if (dialog.querySelector(':scope > .discard-confirmation')) return;
   // Open edits are saved first, so they count among what has yet to sync.
   if (sync) saveOpenEdits();
   const prompt = () => signOutPrompt({ pendingChanges: sync?.hasPendingChanges, waitingImages });
   const shown = prompt();
+  const opener = dialog.querySelector('[data-action="account.signOut"]');
+  const confirmation = document.createElement('dialog');
+  confirmation.className = 'discard-confirmation';
+  confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-labelledby', 'sign-out-title');
+  confirmation.setAttribute('aria-describedby', 'sign-out-detail');
   const description = `<p class="dialog-description" id="sign-out-detail">${shown.detail}</p>
     <p class="danger-text" role="alert" hidden></p>`;
-  const actions = `<button type="button" class="secondary-button" id="cancel-sign-out">${t.cancel}</button>
-    <button type="button" class="primary-button" id="confirm-sign-out">${shown.confirm}</button>`;
-  openAccountDetails('account.signOut', compactDialogHTML(t.signOutTitle, description, actions, { headerBack: true }));
-  const back = dialog.querySelector('[data-action="dialog.back"]');
-  const cancel = dialog.querySelector('#cancel-sign-out');
-  const confirm = dialog.querySelector('#confirm-sign-out');
-  const alert = dialog.querySelector('[role="alert"]');
-  const detail = dialog.querySelector('#sign-out-detail');
-  // Sync is tried once more while the screen is up, and the warning goes if everything got through.
+  const actions = `${button('dialog.keep', t.cancel, null, '', 'autofocus')}<button type="button" id="confirm-sign-out" class="danger-text">${shown.confirm}</button>`;
+  confirmation.innerHTML = compactDialogHTML(t.signOutTitle, description, actions, { titleId: 'sign-out-title' });
+  const cancel = confirmation.querySelector('[data-action="dialog.keep"]');
+  const confirm = confirmation.querySelector('#confirm-sign-out');
+  const alert = confirmation.querySelector('[role="alert"]');
+  const detail = confirmation.querySelector('#sign-out-detail');
+  // Sync is tried once more while the dialog is up, and the warning goes if everything got through.
   if (shown.unsynced) {
     void Promise.all([sync?.refresh(), images.upload().catch(() => {})]).then(() => {
       if (!detail.isConnected || accountActionPending) return;
@@ -3725,19 +3752,27 @@ function confirmSignOut() {
       confirm.textContent = next.confirm;
     });
   }
-  cancel.onclick = back.onclick;
-  cancel.focus();
-  confirm.onclick = async () => {
-    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = true;
+  confirmation.addEventListener('cancel', event => { if (accountActionPending) event.preventDefault(); });
+  confirmation.addEventListener('close', () => {
+    confirmation.remove();
+    opener?.focus({ preventScroll: true });
+  });
+  dismissOnBackdrop(confirmation, () => { if (!accountActionPending) confirmation.close(); }, () => true);
+  confirm.onclick = async event => {
+    event.stopPropagation();
+    if (accountActionPending) return;
+    accountActionPending = cancel.disabled = confirm.disabled = true;
     alert.hidden = true;
     const error = await account.signOut();
     accountActionPending = false;
     if (!error) return;
-    back.disabled = cancel.disabled = confirm.disabled = false;
+    cancel.disabled = confirm.disabled = false;
     alert.hidden = false;
     alert.textContent = error;
     confirm.focus();
   };
+  dialog.append(confirmation);
+  confirmation.showModal();
 }
 function confirmDeleteAccount() {
   // The shared lists the account takes with it. An account with none sees the screen as it always was.
@@ -3763,17 +3798,14 @@ function confirmDeleteAccount() {
     <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
     ${passwordField({ id: 'delete-account-password' })}
     <p class="danger-text" role="alert"></p>`;
-  const actions = `<button type="button" class="secondary-button" id="cancel-delete-account">${t.cancel}</button>
-    <button type="submit" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
+  const actions = `<button type="submit" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
   openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true, form: true }));
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const form = dialog.querySelector('form');
   const { password } = form.elements;
-  const cancel = dialog.querySelector('#cancel-delete-account');
   const confirm = dialog.querySelector('#confirm-delete-account');
   const alert = dialog.querySelector('[role="alert"]');
   prepareAccountForm(form);
-  cancel.onclick = back.onclick;
   password.focus();
   const block = dialog.querySelector('.account-delete-shared');
   // A list someone took over goes from the board, and from the screen when it is drawn again.
@@ -3816,7 +3848,7 @@ function confirmDeleteAccount() {
     if (confirm.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
-    accountActionPending = back.disabled = cancel.disabled = confirm.disabled = password.disabled = true;
+    accountActionPending = back.disabled = confirm.disabled = password.disabled = true;
     confirm.textContent = t.deletingAccount;
     alert.textContent = '';
     // A list someone said yes to taking over would be deleted for everyone if the account went before it
@@ -3846,7 +3878,7 @@ function confirmDeleteAccount() {
       : await account.deleteAccount({ password: password.value });
     accountActionPending = false;
     if (!error) return;
-    back.disabled = cancel.disabled = confirm.disabled = password.disabled = false;
+    back.disabled = confirm.disabled = password.disabled = false;
     confirm.textContent = t.deleteAccount;
     alert.textContent = error;
     password.select();
@@ -5689,26 +5721,24 @@ document.addEventListener('click', event => {
     case 'backup.markdown':
       activeInlineEdit?.();
       // Shared lists too: the file is for taking everything to another app, not for restoring.
-      backups.showMarkdown(() => state);
+      void backups.exportMarkdown(state);
       break;
-    case 'settings.storage': showStorage(); break;
     case 'storage.deleteCompleted': confirmDeleteAllCompleted(); break;
     case 'storage.emptyTrash': confirmPurge(); break;
     case 'settings.backups': showBackups(); break;
     case 'settings.trash': showTrash(); break;
+    case 'settings.dateTime': showDateTime(); break;
     case 'trash.restore': restoreFromTrash(id); break;
     case 'trash.purge': confirmPurge(id); break;
     case 'trash.purgeAll': confirmPurge(); break;
     // Signed-in web only: the download page, a page of its own, leads back with Open Noticas. Leaving saves open edits.
     case 'settings.download': location.assign('./download'); break;
-    case 'settings.about':
-      seeChanges();
-      openSettingsPanel(action, aboutHTML({ headerBack: true }));
-      focusSettingsRow();
-      break;
+    case 'settings.about': showAbout(); break;
+    case 'about.whatsNew': showAboutWhatsNew(); break;
     case 'settings.appearance':
       openSettingsPanel(action, appearanceHTML());
       attachThemePicker(dialog);
+      attachListWidthPicker(dialog);
       focusSettingsRow();
       break;
     case 'notificationPrompt.enable':
@@ -5740,6 +5770,7 @@ document.addEventListener('click', event => {
       void showRecoveryCodeSettings({
         dialog, client: account.client, owner: account.id,
         open: content => openAccountDetails(action, content),
+        onSaved: hasCode => { recoveryCodeSetUp = hasCode; },
       });
       break;
     case 'backup.recovery': showRecoveryCopiesPage(); break;
@@ -6175,8 +6206,15 @@ const recoveryCopies = {
   recoveries: () => [...sync?.recoveries() ?? [], ...shared?.recoveries() ?? []].sort((a, b) => b.savedAt - a.savedAt),
   removeRecovery: id => id.startsWith('recovery.') ? shared.removeRecovery(id) : sync.removeRecovery(id),
 };
+function restoreRecoveryCopy(recovery) {
+  let workspace;
+  try { workspace = parseBackup(recovery.backup); }
+  catch { return t.backupUnreadable; }
+  return restoreWorkspace(workspace);
+}
 function showRecoveryCopiesPage() {
   showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.downloadCopy, addList: addRecoveredList,
+    restoreWorkspace: restoreRecoveryCopy, email: account.email,
     open: content => openBackupsPanel('backup.recovery', content),
     confirm: content => openSettingsSurface(content, 'forward'),
     restore: content => openSettingsSurface(content, 'back'),

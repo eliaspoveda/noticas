@@ -77,7 +77,7 @@ export function trashHTML(state, owned = new Set()) {
   }).join('');
   const content = `<div class="settings-page trash-page">
     <p class="dialog-description">${p.trashDetail(TRASH_DAYS, TRASH_LIMIT)}</p>
-    ${entries.length ? `<div class="trash-header">${entries.some(mine) ? button('trash.purgeAll', t.deleteAllForever, null, 'secondary-button danger-text', 'aria-haspopup="dialog"') : ''}</div>
+    ${entries.length ? `<div class="trash-header">${entries.some(mine) ? button('trash.purgeAll', t.emptyRecentlyDeleted, null, 'secondary-button danger-text', 'aria-haspopup="dialog"') : ''}</div>
     <ul class="trash-entries" role="list">${rows}</ul>`
     : `<p class="trash-empty">${t.trashEmpty}</p>`}
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

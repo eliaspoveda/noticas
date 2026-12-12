@@ -1,7 +1,9 @@
+import { account } from './account.js';
 import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { androidUpdate } from './android-update.js';
-import { compactDialogHTML } from './view.js';
+import { icon } from './icons.js';
+import { button, compactDialogHTML } from './view.js';
 import { changes } from './changelog.js';
 import { changesHTML } from './whats-new.js';
 
@@ -9,21 +11,32 @@ export function aboutHTML(dialogOptions) {
   const version = document.querySelector('meta[name="noticas-version"]').content;
   // The Android app opens links in the browser itself; on the web they open in a new tab.
   const newTab = isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"';
-  const details = `<dl class="about-details">
-    <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>${isAndroid && androidUpdate() ? `
-    <div><dt>${t.newVersion}</dt><dd><a href="${e(androidUpdate().url)}">${e(p.androidUpdate(androidUpdate().version))}</a></dd></div>` : ''}
-    <div><dt>${t.madeBy}</dt><dd><a href="https://grupico.com"${newTab}>Grupico</a></dd></div>
-    <div><dt>${t.price}</dt><dd>${t.priceNow}</dd></div>
-    <div><dt>${t.license}</dt><dd>
-      <a href="https://www.gnu.org/licenses/agpl-3.0.html"${newTab}>${t.noticasLicense}</a>
-    </dd></div>
-    <div><dt>${t.sourceCode}</dt><dd>
-      <a href="https://github.com/eliaspoveda/noticas"${newTab}>${t.sourceCodeLink}</a>
-    </dd></div>
-  </dl>${changes.length ? `
-  <section class="about-changes" aria-labelledby="about-changes-title">
-    <h3 id="about-changes-title">${t.whatsNew}</h3>
-    ${changesHTML(changes)}
-  </section>` : ''}`;
+  const showDownload = !isAndroid && Boolean(account.id);
+  const actions = (changes.length ? button('about.whatsNew', t.whatsNew, null, '', 'aria-haspopup="dialog"') : '')
+    + (showDownload ? `<button type="button" data-action="settings.download">
+      <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>
+    </button>` : '');
+  const details = `<div class="settings-page about-page">
+    <section>
+      <dl class="about-details">
+        <div><dt>${t.version}</dt><dd>${e(version)}</dd></div>${isAndroid && androidUpdate() ? `
+        <div><dt>${t.newVersion}</dt><dd><a href="${e(androidUpdate().url)}">${e(p.androidUpdate(androidUpdate().version))}</a></dd></div>` : ''}
+        <div><dt>${t.madeBy}</dt><dd><a href="https://grupico.com"${newTab}>Grupico</a></dd></div>
+        <div><dt>${t.price}</dt><dd>${t.priceNow}</dd></div>
+        <div><dt>${t.license}</dt><dd>
+          <a href="https://www.gnu.org/licenses/agpl-3.0.html"${newTab}>${t.noticasLicense}</a>
+        </dd></div>
+        <div><dt>${t.sourceCode}</dt><dd>
+          <a href="https://github.com/eliaspoveda/noticas"${newTab}>${t.sourceCodeLink}</a>
+        </dd></div>
+      </dl>
+      <p class="dialog-description about-price-note">${t.priceNote}</p>
+    </section>${actions ? `
+    <section class="settings-actions">${actions}</section>` : ''}
+  </div>`;
   return compactDialogHTML(t.aboutNoticas, details, null, dialogOptions);
+}
+
+export function aboutWhatsNewHTML(dialogOptions) {
+  return compactDialogHTML(t.whatsNew, changesHTML(changes), null, dialogOptions);
 }

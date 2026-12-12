@@ -215,11 +215,10 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
     <p class="dialog-description">${e(copy)} · ${e(savedAt)}</p>
     <p class="dialog-description">This removes the recovery copy from this device.</p>
     <p class="danger-text" role="alert" hidden></p>`, `
-    <button type="button" class="secondary-button" id="cancel-remove-recovery">${t.cancel}</button>
     <button type="button" class="danger-button" id="confirm-remove-recovery">Remove</button>`, { headerBack: true }));
-  const cancel = dialog.querySelector('#cancel-remove-recovery');
-  cancel.onclick = dialog.querySelector('[data-action="dialog.back"]').onclick = back;
-  cancel.focus();
+  const backButton = dialog.querySelector('[data-action="dialog.back"]');
+  backButton.onclick = back;
+  dialog.querySelector('#dialog-title').focus();
 
   dialog.querySelector('#confirm-remove-recovery').onclick = async () => {
     try {
@@ -232,6 +231,29 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
     }
     trigger.closest('.sync-copy').remove();
     back();
+  };
+}
+
+function confirmRecoveryRestore({ recovery, email, dialog, open, back, restoreWorkspace }) {
+  const copy = recoveryName(recovery);
+  const savedAt = new Date(recovery.savedAt).toLocaleString();
+  open(compactDialogHTML(t.recoveryRestoreTitle, `
+    <p class="dialog-description">${e(copy)} · ${e(savedAt)}</p>
+    <div class="restore-warning">
+      <strong>${t.restoreWarning}</strong>
+      <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
+    </div>
+    <p class="danger-text" role="alert" hidden></p>`, `
+    <button type="button" class="danger-button" id="confirm-restore-recovery">${t.restoreBackup}</button>`, { headerBack: true }));
+  dialog.querySelector('[data-action="dialog.back"]').onclick = back;
+  dialog.querySelector('#dialog-title').focus();
+
+  dialog.querySelector('#confirm-restore-recovery').onclick = () => {
+    const problem = restoreWorkspace(recovery);
+    if (!problem) return;
+    const error = dialog.querySelector('[role="alert"]');
+    error.hidden = false;
+    error.textContent = problem;
   };
 }
 
@@ -337,8 +359,8 @@ function resolveError(sync) {
 }
 
 // A copy of a shared list goes back onto the board as a list of the person's own; the other copies are whole
-// workspaces, which only Restore from backup can take, replacing everything.
-export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList }) {
+// workspaces, which can be restored directly (replacing everything) or downloaded as a backup file.
+export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList, restoreWorkspace, email }) {
   const recoveries = sync.recoveries();
   const lists = recoveries.some(recovery => recovery.side === 'list');
   const workspaces = recoveries.some(recovery => recovery.side !== 'list');
@@ -351,6 +373,7 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
         <small>${e(new Date(recovery.savedAt).toLocaleString())}</small></div>
         <span class="sync-copy-actions">
           ${recovery.side === 'list' && addList ? `<button type="button" class="text-button" data-add-recovery="${i}">${t.recoveryAddList}</button>` : ''}
+          ${recovery.side !== 'list' && restoreWorkspace ? `<button type="button" class="text-button" data-restore-recovery="${i}">${t.restore}</button>` : ''}
           <button type="button" class="text-button" data-recovery="${i}">Download</button>
           <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
         </span>
@@ -366,6 +389,10 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
       error.textContent = message;
       error.hidden = false;
     });
+  }
+  for (const trigger of dialog.querySelectorAll('[data-restore-recovery]')) {
+    const recovery = recoveries[trigger.dataset.restoreRecovery];
+    trigger.onclick = () => confirmRecoveryRestore({ recovery, email, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore), restoreWorkspace });
   }
   for (const button of dialog.querySelectorAll('[data-add-recovery]')) {
     button.onclick = async () => {

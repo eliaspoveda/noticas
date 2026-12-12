@@ -188,6 +188,51 @@ test('the board opens Settings with the gear button called Settings, while the u
   assert.match(settings, /<div class="settings-page">\s*<section class="settings-actions">\s*<button type="button" class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>[\s\S]*?data-action="settings\.appearance"/);
   assert.match(settings, /data-action="category\.manage"[^>]*aria-haspopup="dialog"[^>]*><span>Manage categories<\/span><\/button>/);
 
-  const accountMenu = accountMenuHTML();
-  assert.match(accountMenu, /class="settings-identity">\s*<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>/);
+  const accountMenu = accountMenuHTML({ recoveryCodeSetUp: true });
+  assert.match(accountMenu, /<span>Name<\/span><span class="settings-value">Pat Smith<\/span>/);
+  assert.match(accountMenu, /<span>Email<\/span><span class="settings-value">owner@noticas\.test<\/span>/);
+  assert.match(accountMenu, /<span>Recovery code<\/span><span class="settings-value recovery-code-status">Set up<\/span>/);
+});
+
+test('Settings groups preferences and data cleanly while keeping Manage categories', async () => {
+  const { settingsHTML, dateTimeHTML, appearanceHTML, backupsHTML } = await import('../src/settings.js');
+  const { workspaceSpace } = await import('../src/core.js');
+  const settings = settingsHTML({ haptics: false, trashCount: 2, spaceUsed: 0.1 });
+  assert.match(settings, /data-action="settings\.appearance"/);
+  assert.match(settings, /data-action="settings\.dateTime"/);
+  assert.match(settings, /data-action="category\.manage"/);
+  assert.match(settings, /data-action="settings\.trash"/);
+  assert.match(settings, /data-action="settings\.backups"/);
+  assert.match(settings, /data-action="settings\.about"/);
+  assert.doesNotMatch(settings, /data-action="settings\.storage"/);
+  assert.doesNotMatch(settings, /data-action="settings\.download"/);
+  assert.doesNotMatch(settings, /id="week-start-picker"/);
+  assert.doesNotMatch(settings, /id="time-format-picker"/);
+  assert.doesNotMatch(settings, /id="list-width-picker"/);
+  // Storage summary is quiet on the top level until nearly full.
+  assert.match(settings, /class="settings-value storage-summary"><\/span>/);
+  const full = settingsHTML({ haptics: false, spaceUsed: 0.9 });
+  assert.match(full, /class="settings-value storage-summary" data-nearly-full>90%<\/span>/);
+
+  const dateTime = dateTimeHTML();
+  assert.match(dateTime, /id="week-start-picker"/);
+  assert.match(dateTime, /id="time-format-picker"/);
+
+  const appearance = appearanceHTML();
+  assert.match(appearance, /id="list-width-picker"/);
+
+  const data = backupsHTML({
+    hasRecoveryCopies: false,
+    lastExport: 'No export from this browser yet',
+    space: workspaceSpace(exampleWorkspace()),
+    completed: 1,
+    purgeable: 2,
+  });
+  assert.match(data, /Data &amp; backups/);
+  assert.match(data, /data-action="backup\.export"/);
+  assert.match(data, /data-action="backup\.markdown"/);
+  assert.match(data, /data-action="backup\.restore"/);
+  assert.match(data, /data-action="backup\.googleTasks"/);
+  assert.match(data, /data-action="storage\.deleteCompleted"/);
+  assert.match(data, /data-action="storage\.emptyTrash"/);
 });

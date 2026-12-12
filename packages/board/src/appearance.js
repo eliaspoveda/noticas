@@ -1,0 +1,73 @@
+import { copy as t } from './text.js';
+import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
+import { icon } from './icons.js';
+import { compactDialogHTML } from './view.js';
+
+const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
+
+// Light and dark when the mode follows the device, otherwise only the one in use.
+const modesInUse = mode => mode === 'auto' ? ['light', 'dark'] : [mode];
+
+// The theme in use by name, or Auto when the mode follows the device, then the themes it uses as swatches in their own
+// colours. With Auto, the two themes' names stay for screen readers.
+export function appearanceSummary(appearance) {
+  const auto = appearance.mode === 'auto';
+  const name = auto ? t.modes.auto : t.colorThemes[appearance[appearance.mode]];
+  return `<span>${name}</span>` + modesInUse(appearance.mode).map(mode => `<span class="theme-swatch">`
+    + `<span data-palette="${appearance[mode]}" aria-hidden="true"></span>`
+    + (auto ? `<span class="sr-only">${t.modes[mode]}: ${t.colorThemes[appearance[mode]]}</span>` : '') + `</span>`).join('');
+}
+
+// The mode first, then each theme as a small board in its own colours: a list with Add task and two tasks.
+export function appearanceHTML(dialogOptions = { headerBack: true }) {
+  const appearance = currentAppearance();
+  const inUse = modesInUse(appearance.mode);
+  const content = `<div class="settings-page appearance-page">
+    <section>
+      <h3 id="theme-label">${t.mode}</h3>
+      <div id="theme-picker" class="mode-picker" role="radiogroup" aria-labelledby="theme-label">
+        ${Object.keys(themeIcons).map(mode => `<label class="theme-option mode-option">
+          <input type="radio" name="theme" value="${mode}" class="sr-only"${mode === appearance.mode ? ' checked' : ''}>
+          ${icon(themeIcons[mode])}<span>${t.modes[mode]}</span>
+        </label>`).join('')}
+      </div>
+    </section>
+    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ''}>
+      <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
+      <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
+        ${colorThemes[mode].map(theme => `<label class="theme-card">
+          <input type="radio" name="${mode}-theme" value="${theme}" class="sr-only"${theme === appearance[mode] ? ' checked' : ''}>
+          <span class="theme-preview" data-palette="${theme}" aria-hidden="true">
+            <span class="theme-preview-list"><i class="theme-preview-add"></i><i></i><i></i></span>
+          </span>
+          <span>${t.colorThemes[theme]}</span>
+        </label>`).join('')}
+      </div>
+    </section>`).join('')}
+    <p class="theme-status danger-text" role="status"></p>
+  </div>`;
+  return compactDialogHTML(t.appearance, content, null, dialogOptions);
+}
+
+export function attachThemePicker(dialog) {
+  const status = dialog.querySelector('.theme-status');
+  const report = saved => { status.textContent = saved ? '' : t.themeSaveFailed; };
+  const modes = dialog.querySelector('#theme-picker');
+  if (modes) modes.onchange = ({ target }) => selectMode(target.value, target.closest('.theme-option'), report);
+  for (const cards of dialog.querySelectorAll('.theme-cards')) {
+    cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
+  }
+}
+
+export function updateThemePicker(dialog) {
+  const appearance = currentAppearance();
+  for (const [name, value] of [['theme', appearance.mode], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
+    const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
+    if (input) input.checked = true;
+  }
+  const inUse = modesInUse(appearance.mode);
+  for (const section of dialog.querySelectorAll('.theme-cards-section')) {
+    section.toggleAttribute('data-in-use', inUse.includes(section.querySelector('.theme-cards').dataset.mode));
+  }
+  return appearance;
+}

@@ -134,7 +134,7 @@ export const copy = {
   loadingListsRetry: 'Can’t reach Noticas right now. Your lists will load when it connects.',
   loadingListsOffline: 'You’re offline. Your lists will load when you reconnect.',
   mode: 'Mode', modes: { light: 'Light', dark: 'Dark', auto: 'Auto' },
-  appearance: 'Appearance', themeSets: { light: 'Light themes', dark: 'Dark themes' },
+  appearance: 'Appearance', themes: 'Themes', themeSets: { light: 'Light themes', dark: 'Dark themes' },
   weekStart: 'Week starts on', weekStarts: { monday: 'Mon', sunday: 'Sun' },
   weekStartSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   timeFormat: 'Time format', timeFormats: { '12h': '12h', '24h': '24h' },

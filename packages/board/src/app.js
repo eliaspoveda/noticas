@@ -34,7 +34,7 @@ import {
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
-import { createCategoryDialogPosition } from './category-dialog-position.js';
+import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
@@ -286,6 +286,20 @@ document.addEventListener('close', event => {
   if (event.target instanceof HTMLDialogElement && event.target !== categoryManager) toasts.render();
 }, true);
 const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories, () => narrow.matches);
+const categoryManagerResizeObserver = typeof ResizeObserver === 'function'
+  ? new ResizeObserver(() => {
+    if (categoryManager.open) syncCategoryManagerActions(categoryManager);
+  })
+  : null;
+function observeCategoryManagerLayout() {
+  categoryManagerResizeObserver?.disconnect();
+  if (!categoryManager.open) return;
+  const panel = categoryManager.querySelector(':scope > .compact-dialog');
+  const list = categoryManager.querySelector('.managed-categories');
+  if (panel) categoryManagerResizeObserver?.observe(panel);
+  if (list) categoryManagerResizeObserver?.observe(list);
+  syncCategoryManagerActions(categoryManager);
+}
 const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
 const categoryManagerFromSettings = () => categoryManager.classList.contains('account-panel-dialog');
 // Done at the manager's foot, or the close/back button at its head where it fills the screen or sits in Settings.
@@ -810,6 +824,7 @@ function refreshStatus() {
   }
   document.body.classList.toggle('tab-stale', canReload);
   if (canReload) dragController?.cancel();
+  if (categoryManager.open) syncCategoryManagerActions(categoryManager);
   refreshSyncStatus();
   refreshRecoveryReminder();
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
@@ -2452,6 +2467,7 @@ function renderCategoryManager(focusId, action) {
   categoryManagerDrag = list ? attachCategoryDrag({
     ...dragFeedback, list, dialog: categoryManager, onDrop: moveCategory,
   }) : null;
+  if (categoryManager.open) observeCategoryManagerLayout();
   if (action) {
     const row = list?.querySelector(`[data-managed-category="${focusId}"]`);
     const control = row?.querySelector(`[data-action="${action}"]`)
@@ -2499,6 +2515,7 @@ function manageCategories({ slideUp = false } = {}) {
   renderCategoryManager();
   refreshStatus();
   categoryManager.showModal();
+  observeCategoryManagerLayout();
   if (fromSettings && outgoing) {
     const motion = categoryManagerMotion = animateAccountPanelNavigation(categoryManager, 'forward', outgoing);
     categoryManager.classList.add('page-moving');
@@ -2651,6 +2668,7 @@ function closeDialog(force = false, { silent = false } = {}) {
   if (categoryManager.contains(returnTo) && !categoryManager.open) {
     categoryDialogPosition.prepare();
     categoryManager.showModal();
+    observeCategoryManagerLayout();
   }
   if (categoryManager.contains(returnTo)) toasts.render();
   if (returnTo?.isConnected && !returnTo.closest('[inert],[hidden]')) returnTo.focus({ preventScroll: true });
@@ -5989,6 +6007,9 @@ categoryManager.addEventListener('close', () => {
   const wasSettingsPanel = categoryManagerFromSettings();
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside', 'pointer-over-sidebar');
   categoryManager.removeAttribute('data-slide-up');
+  categoryManager.removeAttribute('data-actions-floating');
+  categoryManager.style.removeProperty('--category-manager-floating-clearance');
+  categoryManagerResizeObserver?.disconnect();
   toasts.render();
   if (categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();

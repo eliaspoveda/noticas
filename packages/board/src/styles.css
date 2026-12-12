@@ -2823,9 +2823,34 @@ dialog.account-panel-dialog[open].dialog-closing {
 :root[data-platform="android"] #category-manager[data-full-screen] { padding:0 0 var(--safe-area-bottom) }
 #category-manager[data-full-screen]::backdrop { background:transparent }
 #category-manager[data-full-screen]>.compact-dialog { height:100%; max-height:100% }
+#category-manager:is([data-full-screen],.account-panel-dialog)>.compact-dialog { position:relative }
 #category-manager[data-full-screen] .compact-dialog-heading { padding-inline-start:var(--space-5) }
-#category-manager:is([data-full-screen],.account-panel-dialog) .compact-dialog-body { flex:auto; padding-inline:var(--space-5) }
-#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions { padding-inline:var(--space-5) }
+/* New category sits right below the last category while everything fits; once the list would go off-screen, it pins
+   to the bottom as a floating button and the list scrolls beneath it with room to clear it. */
+#category-manager:is([data-full-screen],.account-panel-dialog) .compact-dialog-body {
+  flex:0 1 auto; padding-inline:var(--space-5); padding-bottom:0
+}
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions {
+  padding:var(--space-4) var(--space-5); border-top:0
+}
+#category-manager:is([data-full-screen],.account-panel-dialog)[data-actions-floating] .compact-dialog-body,
+#category-manager:is([data-full-screen],.account-panel-dialog)[data-actions-floating] .category-manager-categories {
+  flex:1 1 auto; min-height:0
+}
+#category-manager:is([data-full-screen],.account-panel-dialog)[data-actions-floating] .managed-categories {
+  flex:1 1 auto;
+  padding-bottom:var(--category-manager-floating-clearance,76px);
+  scroll-padding-bottom:var(--category-manager-floating-clearance,76px)
+}
+#category-manager:is([data-full-screen],.account-panel-dialog)[data-actions-floating] .dialog-actions {
+  position:absolute; inset:auto 0 0; z-index:2; background:transparent; pointer-events:none
+}
+#category-manager:is([data-full-screen],.account-panel-dialog)[data-actions-floating] .dialog-actions>.category-manager-add {
+  pointer-events:auto
+}
+:where(body.has-category-drag-ghost) #category-manager[data-actions-floating] .dialog-actions>.category-manager-add {
+  pointer-events:none
+}
 /* Covering the add button and the category bar, it shows its notices just above its own foot instead. */
 :root body #category-manager:is([data-full-screen],.account-panel-dialog) .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
 #category-manager[data-full-screen][data-slide-up][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }

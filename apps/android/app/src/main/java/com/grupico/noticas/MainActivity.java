@@ -1,84 +1,66 @@
 package com.grupico.noticas;
 
-import android.util.Base64;
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.Dialog;
-import android.content.ActivityNotFoundException;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.ContentObserver;
-import android.graphics.Color;
+import android.content.res.Configuration;
 import android.graphics.Insets;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
-import android.provider.Settings;
-import android.view.HapticFeedbackConstants;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
-import android.webkit.CookieManager;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebMessage;
-import android.webkit.WebMessagePort;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
-import android.window.OnBackInvokedDispatcher;
 
 import androidx.core.content.FileProvider;
+import androidx.core.content.res.ResourcesCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-public final class MainActivity extends Activity {
-    private static final String HOST = "appassets.androidplatform.net";
-    private static final String ORIGIN = "https://" + HOST;
-    private static final String ENTRY = ORIGIN + "/index.html";
-    private static final int OPEN_BACKUP = 1;
-    private static final int SAVE_BACKUP = 2;
-    private static final int NOTIFICATIONS = 3;
-    private static final int TAKE_PHOTO = 4;
-    private static final int MAX_SHARES = 4;
-    private static final int MAX_SHARE_CHARS = 10301;
-    // As many pictures as a note or task can hold. The page shrinks each one, so only an absurd file is refused.
-    private static final int MAX_SHARED_IMAGES = 10;
-    private static final long MAX_SHARED_IMAGE_BYTES = 64L * 1024 * 1024;
-    private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
-    // The backup, an account's whole image quota, and the zip's own records.
-    private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
+/**
+ * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
+ * Directly drives platform Views + RecyclerView backed by `libnoticas_core.so` via JNI.
+ */
+public final class MainActivity extends Activity implements BoardAdapter.Listener, TaskDialogs.Actions {
+    private static final int REQ_OPEN_BACKUP = 1;
+    private static final int REQ_SAVE_BACKUP = 2;
+    private static final int REQ_NOTIFICATIONS = 3;
+    private static final int REQ_PICK_IMAGE = 4;
+    private static final int REQ_TAKE_PHOTO = 5;
+
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
             Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
@@ -107,930 +89,57 @@ public final class MainActivity extends Activity {
             Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
             Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
 
-    // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
-    // them quieter by as much as the volume rose, so they never play at full volume.
-    private static final float SOUND_CEILING = 0.6f;
+    private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable reminderListener = this::drainReminderActions;
 
-    private final ArrayList<Bundle> shares = new ArrayList<>();
-    private final Runnable reminderActionsListener = this::deliverReminderActions;
-    // The task of a tapped reminder notification, shown once the board is ready.
-    private String openTask;
-    private float sentSoundLevel = -1;
-    // Android has no public callback for volume changes; they are written to the system settings, which can be watched.
-    private final ContentObserver volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange) {
-            sendSoundLevel();
-        }
-    };
-    private WebView web;
-    private WorkspaceRefreshLayout refreshLayout;
-    private WebMessagePort port;
-    private boolean keyboardVisible;
-    private int bottomSafeInset;
-    private WorkspaceInsets insets;
-    private boolean boardReady;
-    private boolean resumed;
-    private boolean exportPending;
-    private String receivingBackup;
-    private long receivedBackupBytes;
-    private ValueCallback<Uri[]> fileChooser;
-    private File pendingBackup;
-    // Shared pictures are copied here, as the sharing app's permission to read them may end before the page does.
-    private File sharedImages;
-    private File photos;
-    private File photo;
+    private FrameLayout rootContainer;
+    private LinearLayout boardShell;
+    private LinearLayout headerBar;
+    private LinearLayout categoryStrip;
+    private TextView syncStatusView;
+    private SwipeRefreshLayout refreshLayout;
+    private RecyclerView boardRecycler;
+    private BoardAdapter adapter;
+    private Typeface monoFont;
+
+    private String storageDir;
+    private boolean signedIn;
+    private String accountEmail = "";
+    private String syncStatus = "local";
+    private String themeMode = "auto";
+    private String lightTheme = "catppuccin-latte";
+    private String darkTheme = "tokyo-night";
+    private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
+    private JSONObject board;
+    private String pendingImageTaskId;
+    private String pendingExportFormat = "backup";
+    private File pendingPhotoFile;
+    private Intent pendingIntent;
 
     @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        Reminders.actionsListener = reminderActionsListener;
-        pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
-        sharedImages = new File(getCacheDir(), "shared");
-        photos = new File(getCacheDir(), "photos");
-        if (state == null) {
-            pendingBackup.delete();
-            clear(sharedImages);
-            clear(photos);
-            acceptShare(getIntent());
-            acceptOpenTask(getIntent());
-        } else {
-            openTask = state.getString("openTask");
-            ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
-            if (saved != null) shares.addAll(saved);
-            exportPending = state.getBoolean("exportPending") && pendingBackup.isFile();
-        }
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        storageDir = getFilesDir().getAbsolutePath();
+        monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
+        if (monoFont == null) monoFont = Typeface.MONOSPACE;
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
-        }
-        try {
-            showWorkspace();
-        } catch (RuntimeException failure) {
-            showWebViewWarning();
-        }
-    }
-
-    private void showWebViewWarning() {
-        Dialog warning = new Dialog(this);
-        warning.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        warning.setTitle(R.string.webview_warning_title);
-        warning.setContentView(R.layout.webview_warning);
-        warning.setCanceledOnTouchOutside(true);
-        warning.setOnDismissListener(dialog -> finish());
-        warning.findViewById(R.id.close_webview_warning).setOnClickListener(view -> warning.dismiss());
-
-        Window window = warning.getWindow();
-        window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(0.44f);
-        warning.show();
-        int widthDp = Math.min(350, getResources().getConfiguration().screenWidthDp - 24);
-        int width = Math.round(widthDp * getResources().getDisplayMetrics().density);
-        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
-    }
-
-    // Scripts come from the installed bundle. Remote navigation opens in Android’s browser.
-    @SuppressLint("SetJavaScriptEnabled")
-    private void showWorkspace() {
-        getWindow().setDecorFitsSystemWindows(false);
-        getWindow().setStatusBarContrastEnforced(false);
-        getWindow().setNavigationBarContrastEnforced(false);
-        if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(Color.TRANSPARENT);
-            getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        }
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(getColor(R.color.workspace_background));
-        insets = new WorkspaceInsets(frame);
-        frame.setOnApplyWindowInsetsListener(insets);
-        frame.setWindowInsetsAnimationCallback(insets);
-
-        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
-        web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.workspace_background));
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        web.getSettings().setTextZoom(getResources().getConfiguration().fontScale >= 1.0f
-                ? Math.round(getResources().getConfiguration().fontScale * 100) : 100);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        web.setWebViewClient(new WorkspaceClient());
-        web.setWebChromeClient(new WorkspaceChrome());
-        // The WebView vibrates on its own when it sees a long press, on top of the board's pickup
-        // haptic. The board asks for every haptic itself, through the layout around the WebView.
-        web.setHapticFeedbackEnabled(false);
-        refreshLayout = new WorkspaceRefreshLayout(this, web);
-        refreshLayout.setOnRefreshListener(this::refreshWorkspace);
-        frame.addView(refreshLayout, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(frame);
-        web.loadUrl(ENTRY);
-    }
-
-    // Normally the WebView ends at the keyboard's top. While the page asks for the keyboard to overlay it,
-    // as the new-task sheet does, the WebView keeps its size and the page is told how far and how fast the
-    // keyboard will slide, so it can move the sheet in one compositor animation instead of re-laying out
-    // the whole page on every frame.
-    private final class WorkspaceInsets extends WindowInsetsAnimation.Callback
-            implements View.OnApplyWindowInsetsListener {
-        private static final int EASING_SAMPLES = 24;
-        private final View frame;
-        private WindowInsets target;
-        private WindowInsetsAnimation keyboard;
-        private int keyboardBottom;
-        private boolean overlay;
-        private boolean overlayReleased;
-        private boolean streaming;
-        private float sentLift = -1;
-        private final Runnable endOverlay = () -> {
-            if (!overlayReleased || keyboard != null) return;
-            overlay = false;
-            overlayReleased = false;
-            if (target != null) apply(target);
-        };
-
-        WorkspaceInsets(View frame) {
-            super(DISPATCH_MODE_STOP);
-            this.frame = frame;
-        }
-
-        void setOverlay(boolean enabled) {
-            frame.removeCallbacks(endOverlay);
-            if (enabled) {
-                overlayReleased = false;
-                if (overlay) return;
-                overlay = true;
-                sentLift = -1;
-                if (target != null) apply(target);
-                return;
-            }
-            if (!overlay) return;
-            // Wait for the keyboard to slide away so the page isn't resized twice on the way out.
-            overlayReleased = true;
-            if (!keyboardVisible) endOverlay.run();
-            else frame.postDelayed(endOverlay, 600);
-        }
-
-        void reset() {
-            frame.removeCallbacks(endOverlay);
-            overlay = false;
-            overlayReleased = false;
-            if (target != null) apply(target);
-        }
-
-        @Override
-        public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
-            target = insets;
-            // Android dispatches the final insets before it draws the first animation frame.
-            if (keyboard == null) keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            apply(insets);
-            return WindowInsets.CONSUMED;
-        }
-
-        @Override
-        public void onPrepare(WindowInsetsAnimation animation) {
-            if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboard = animation;
-        }
-
-        @Override
-        public WindowInsetsAnimation.Bounds onStart(WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
-            if (animation != keyboard || !overlay || target == null) return bounds;
-            int bars = navigationBottom(target);
-            float from = lift(keyboardBottom, bars);
-            float to = lift(target.getInsets(WindowInsets.Type.ime()).bottom, bars);
-            long duration = animation.getDurationMillis();
-            // A keyboard following the finger has no set duration, so the page follows it frame by frame.
-            streaming = duration <= 0;
-            if (!streaming) sendKeyboardMove(from, to, duration, easing(animation.getInterpolator()));
-            return bounds;
-        }
-
-        @Override
-        public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-            if (keyboard != null && running.contains(keyboard)) {
-                keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                apply(insets);
-                if (overlay && streaming) {
-                    float now = lift(keyboardBottom, navigationBottom(insets));
-                    sendKeyboardMove(now, now, 0, "linear");
-                }
-            }
+        Reminders.actionsListener = reminderListener;
+        rootContainer = new FrameLayout(this);
+        rootContainer.setFitsSystemWindows(false);
+        rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
-        }
+        });
+        setContentView(rootContainer);
 
-        @Override
-        public void onEnd(WindowInsetsAnimation animation) {
-            if (keyboard != animation) return;
-            keyboard = null;
-            streaming = false;
-            if (target != null) onApplyWindowInsets(frame, target);
-            if (overlayReleased && !keyboardVisible) endOverlay.run();
-        }
+        pendingIntent = getIntent();
+        loadLocalAndRender(true);
 
-        private void apply(WindowInsets insets) {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            setKeyboardVisible(keyboard != null || keyboardBottom > bars.bottom || insets.isVisible(WindowInsets.Type.ime()));
-            frame.setPadding(bars.left, bars.top, bars.right, overlay ? 0 : keyboardBottom);
-            // Let the WebView draw behind the navigation bar, and pass on the part the keyboard doesn't cover.
-            // An overlaid keyboard leaves that inset to the page, which lifts its sheet above the keyboard.
-            int safeInset = overlay ? bars.bottom : Math.max(0, bars.bottom - keyboardBottom);
-            if (bottomSafeInset != safeInset) {
-                bottomSafeInset = safeInset;
-                sendBottomSafeInset();
-            }
-            if (overlay && keyboard == null) {
-                float now = lift(keyboardBottom, bars.bottom);
-                if (now != sentLift) sendKeyboardMove(now, now, 0, "linear");
-            }
-        }
-
-        private int navigationBottom(WindowInsets insets) {
-            return insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
-        }
-
-        // How far above the navigation bar the keyboard reaches, in CSS pixels.
-        private float lift(int keyboard, int bars) {
-            return Math.max(0, keyboard - bars) / getResources().getDisplayMetrics().density;
-        }
-
-        // Android's keyboard curve as a CSS easing, so the page's animation matches the keyboard's frame for frame.
-        private String easing(android.view.animation.Interpolator interpolator) {
-            if (interpolator == null) return "linear";
-            StringBuilder css = new StringBuilder("linear(");
-            for (int i = 0; i <= EASING_SAMPLES; i++) {
-                if (i > 0) css.append(',');
-                css.append(String.format(Locale.ROOT, "%.4f", interpolator.getInterpolation(i / (float) EASING_SAMPLES)));
-            }
-            return css.append(')').toString();
-        }
-
-        private void sendKeyboardMove(float from, float to, long duration, String easing) {
-            sentLift = to;
-            if (port == null) return;
-            port.postMessage(new WebMessage("{\"type\":\"keyboardMove\",\"from\":" + from + ",\"to\":" + to
-                    + ",\"duration\":" + duration + ",\"easing\":\"" + easing + "\"}"));
-        }
-    }
-
-    private void setKeyboardVisible(boolean visible) {
-        if (keyboardVisible == visible) return;
-        keyboardVisible = visible;
-        sendKeyboardVisibility();
-    }
-
-    private void sendKeyboardVisibility() {
-        if (port != null) port.postMessage(new WebMessage("{\"type\":\"keyboard\",\"visible\":" + keyboardVisible + "}"));
-    }
-
-    private void sendBottomSafeInset() {
-        if (port == null) return;
-        float cssPixels = bottomSafeInset / getResources().getDisplayMetrics().density;
-        port.postMessage(new WebMessage("{\"type\":\"bottomSafeInset\",\"value\":" + cssPixels + "}"));
-    }
-
-    private void sendSoundLevel() {
-        if (port == null) return;
-        float level = Math.round(soundLevel() * 1000) / 1000f;
-        if (level == sentSoundLevel) return;
-        sentSoundLevel = level;
-        port.postMessage(new WebMessage("{\"type\":\"soundLevel\",\"value\":" + level + "}"));
-    }
-
-    // The gain that brings media volume above the ceiling back down to the ceiling's loudness, from the device's own
-    // volume curve for its speaker.
-    private float soundLevel() {
-        AudioManager audio = getSystemService(AudioManager.class);
-        if (audio == null) return 1;
-        int stream = AudioManager.STREAM_MUSIC;
-        int max = audio.getStreamMaxVolume(stream);
-        int index = audio.getStreamVolume(stream);
-        int ceiling = Math.round(max * SOUND_CEILING);
-        if (max <= 0 || index <= ceiling) return 1;
-        float overDb;
-        try {
-            overDb = audio.getStreamVolumeDb(stream, index, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                    - audio.getStreamVolumeDb(stream, ceiling, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
-        } catch (IllegalArgumentException unsupported) {
-            overDb = Float.NaN;
-        }
-        // Without the curve, take the steps as spread evenly over about 45 dB, as typical phone curves are.
-        if (Float.isNaN(overDb) || Float.isInfinite(overDb)) overDb = 45f * (index - ceiling) / max;
-        return (float) Math.pow(10, -Math.max(0, overDb) / 20);
-    }
-
-    private static boolean localOrigin(Uri uri) {
-        return "https".equals(uri.getScheme()) && HOST.equals(uri.getAuthority());
-    }
-
-    private class WorkspaceClient extends WebViewClient {
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            Uri url = request.getUrl();
-            if (!localOrigin(url)) return null; // The app CSP allows connections only to the configured Supabase origin.
-            String path = url.getEncodedPath();
-            if (path != null && path.startsWith("/shared/")) return sharedImage(path.substring("/shared/".length()));
-            if (path != null && (path.equals("/index.html") || path.equals("/favicon.svg")
-                    || path.matches("/src/[A-Za-z0-9.-]+"))) {
-                try {
-                    String mime = path.endsWith(".js") ? "text/javascript"
-                            : path.endsWith(".css") ? "text/css"
-                            : path.endsWith(".woff2") ? "font/woff2"
-                            : path.endsWith(".svg") ? "image/svg+xml"
-                            : path.endsWith(".jpg") ? "image/jpeg"
-                            : path.endsWith(".html") ? "text/html" : "text/plain";
-                    return new WebResourceResponse(mime, "UTF-8", 200, "OK",
-                            Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff",
-                                    "Content-Security-Policy", "frame-ancestors 'none'",
-                                    "Referrer-Policy", "no-referrer"),
-                            getAssets().open(path.substring(1)));
-                } catch (IOException missing) {
-                    // A missing bundle resource must never be fetched from the network.
-                }
-            }
-            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
-                    new ByteArrayInputStream(new byte[0]));
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            Uri url = request.getUrl();
-            if (request.isForMainFrame() && localOrigin(url) && "/index.html".equals(url.getPath())) return false;
-            if (request.isForMainFrame() && request.hasGesture() && !localOrigin(url)) openLink(url);
-            return true;
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-            closePort();
-            if (insets != null) insets.reset();
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (port != null || !localOrigin(Uri.parse(url))) return;
-            WebMessagePort[] ports = view.createWebMessageChannel();
-            port = ports[0];
-            port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-                @Override
-                public void onMessage(WebMessagePort source, WebMessage message) {
-                    if (source == port) onWorkspaceMessage(message.getData());
-                }
-            });
-            view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
-            sendKeyboardVisibility();
-            sendBottomSafeInset();
-            sentSoundLevel = -1;
-            sendSoundLevel();
-        }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            closePort();
-            refreshLayout.removeView(view);
-            view.destroy();
-            web = null;
-            recreate();
-            return true;
-        }
-    }
-
-    // A picture shared to Noticas, read by the page from the app's own origin.
-    private WebResourceResponse sharedImage(String id) {
-        File file = new File(sharedImages, id);
-        if (id.matches("[0-9a-f-]{36}") && file.isFile()) {
-            try {
-                return new WebResourceResponse("application/octet-stream", null, 200, "OK",
-                        Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff"), new FileInputStream(file));
-            } catch (IOException gone) {
-                // Answered as missing below.
-            }
-        }
-        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
-                new ByteArrayInputStream(new byte[0]));
-    }
-
-    private class WorkspaceChrome extends WebChromeClient {
-        @Override
-        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
-            if (fileChooser != null) fileChooser.onReceiveValue(null);
-            fileChooser = result;
-            // Add image asks for pictures, several at once, or for a photo; restoring a backup asks for one file of any kind.
-            boolean images = false;
-            for (String type : params.getAcceptTypes()) images |= type != null && type.startsWith("image/");
-            if (images && params.isCaptureEnabled()) {
-                takePhoto();
-                return true;
-            }
-            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(images ? "image/*" : "*/*")
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            try {
-                startActivityForResult(picker, OPEN_BACKUP);
-            } catch (ActivityNotFoundException unavailable) {
-                fileChooser = null;
-                result.onReceiveValue(null);
-                notice("Android Files is unavailable.");
-            }
-            return true;
-        }
-    }
-
-    // The camera app saves the photo into a file of Noticas's own, so it needs no camera permission and the photo
-    // stays out of the gallery.
-    private void takePhoto() {
-        try {
-            if (!photos.isDirectory() && !photos.mkdirs()) throw new IOException("No photo folder");
-            photo = new File(photos, UUID.randomUUID() + ".jpg");
-            Uri output = FileProvider.getUriForFile(this, getPackageName() + ".photos", photo);
-            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                    .putExtra(MediaStore.EXTRA_OUTPUT, output)
-                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            // Some camera apps only find the output through the clip.
-            camera.setClipData(ClipData.newRawUri("", output));
-            startActivityForResult(camera, TAKE_PHOTO);
-        } catch (ActivityNotFoundException | IOException | IllegalArgumentException | SecurityException unavailable) {
-            photo = null;
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            if (callback != null) callback.onReceiveValue(null);
-            notice("No camera app is available to take a photo.");
-        }
-    }
-
-    private void openLink(Uri url) {
-        String scheme = url.getScheme();
-        if (!"https".equals(scheme) && !"http".equals(scheme)) return;
-        if (url.getHost() == null || url.getUserInfo() != null) return;
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
-        } catch (ActivityNotFoundException unavailable) {
-            notice("No browser is available to open this link.");
-        }
-    }
-
-    private void onWorkspaceMessage(String data) {
-        if (data == null) return;
-        try {
-            JSONObject message = new JSONObject(data);
-            switch (message.optString("type")) {
-                case "ready":
-                    boardReady = true;
-                    deliverOpenTask();
-                    deliverReminderActions();
-                    deliverShare();
-                    break;
-                case "refreshReady":
-                    refreshLayout.setEnabled(true);
-                    break;
-                case "refreshFinished":
-                    refreshLayout.setRefreshing(false);
-                    break;
-                case "shareFinished":
-                    if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
-                        Bundle finished = shares.remove(0);
-                        deleteSharedImages(finished);
-                        if (!shares.isEmpty()) deliverShare();
-                        else if (finished.getBoolean("returnAfter")) {
-                            // Shared from another app: go back to it once the task is saved or discarded.
-                            String listName = message.optString("listName");
-                            if (!listName.isEmpty()) notice("Added to " + listName + ".");
-                            moveTaskToBack(true);
-                        }
-                    }
-                    break;
-                case "shareTargets":
-                    JSONArray targets = message.optJSONArray("targets");
-                    if (targets != null) ShareTargets.replace(this, targets);
-                    break;
-                case "exportBackup":
-                    String backup = message.optString("backup");
-                    String filename = message.optString("filename");
-                    if (backup.length() <= MAX_BACKUP_CHARS
-                            && filename.matches("noticas-backup-[0-9-]+(?:-(?:device|cloud|recovery))?\\.json")) {
-                        exportBackup(backup, filename);
-                    } else {
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                // A backup with pictures is a .zip, which arrives in pieces and is saved once the last one is in.
-                case "exportBackupStart":
-                    String zipName = message.optString("filename");
-                    receivingBackup = null;
-                    if (!exportPending && zipName.matches("noticas-backup-[0-9-]+\\.zip")) {
-                        pendingBackup.delete();
-                        receivingBackup = zipName;
-                        receivedBackupBytes = 0;
-                    } else {
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                case "exportBackupPiece":
-                    if (receivingBackup != null && !appendBackup(message.optString("data"))) {
-                        receivingBackup = null;
-                        pendingBackup.delete();
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                case "exportBackupEnd":
-                    if (receivingBackup != null) {
-                        String received = receivingBackup;
-                        receivingBackup = null;
-                        saveBackup(received, "application/zip");
-                    }
-                    break;
-                case "reminders":
-                    JSONArray reminders = message.optJSONArray("reminders");
-                    if (reminders != null) Reminders.replace(this, reminders);
-                    break;
-                case "reminderActionsApplied":
-                    Reminders.applied(this, message.optJSONArray("keys"));
-                    break;
-                case "requestNotifications":
-                    requestNotifications();
-                    break;
-                case "keyboardOverlay":
-                    if (insets != null) insets.setOverlay(message.optBoolean("enabled"));
-                    break;
-                case "haptic":
-                    refreshLayout.performHapticFeedback(hapticFeedback(message.optString("kind")));
-                    break;
-                case "appearance":
-                    String background = message.optString("background");
-                    if (background.matches("#[0-9a-fA-F]{6}")) {
-                        updateAppearance(Color.parseColor(background), message.optBoolean("dark"),
-                                THEME_OVERLAYS.get(message.optString("palette")));
-                    }
-                    break;
-            }
-        } catch (JSONException invalid) {
-            // Only messages from the app's bundled board are part of this protocol.
-        }
-    }
-
-    // The board names the moment; Android picks the matching system feedback, which follows the
-    // system's touch feedback setting.
-    private static int hapticFeedback(String kind) {
-        switch (kind) {
-            case "confirm":
-                return HapticFeedbackConstants.CONFIRM;
-            case "reject":
-                return HapticFeedbackConstants.REJECT;
-            case "pickup":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.DRAG_START : HapticFeedbackConstants.LONG_PRESS;
-            case "slot":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
-            case "step":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
-            case "threshold":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : HapticFeedbackConstants.CONTEXT_CLICK;
-            default:
-                return HapticFeedbackConstants.CLOCK_TICK;
-        }
-    }
-
-    // Asked when someone sets a reminder, so the request explains itself.
-    private void requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
-        } else if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(code, permissions, results);
-        if (code == NOTIFICATIONS && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
-            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-    }
-
-    private void refreshWorkspace() {
-        if (port == null) {
-            refreshLayout.setRefreshing(false);
-            return;
-        }
-        port.postMessage(new WebMessage("{\"type\":\"refresh\"}"));
-    }
-
-    private void updateAppearance(int background, boolean dark, Integer overlay) {
-        // Dialogs and selection handles created from now on read the activity's theme, so they pick this up.
-        if (overlay != null) getTheme().applyStyle(overlay, true);
-        web.setBackgroundColor(background);
-        ((View) refreshLayout.getParent()).setBackgroundColor(background);
-        refreshLayout.setColorSchemeColors(dark ? Color.WHITE : Color.BLACK);
-        refreshLayout.setProgressBackgroundColorSchemeColor(dark ? 0xff333333 : Color.WHITE);
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller == null) return;
-        int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
-    }
-
-    private void exportBackup(String backup, String filename) {
-        if (exportPending) return;
-        try {
-            Files.write(pendingBackup.toPath(), backup.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException error) {
-            pendingBackup.delete();
-            notice("Couldn’t open Android Files to save the backup.");
-            return;
-        }
-        saveBackup(filename, "application/json");
-    }
-
-    // Adds one piece of a .zip backup to the file waiting to be saved; false when it can't be kept.
-    private boolean appendBackup(String base64) {
-        try {
-            byte[] piece = Base64.decode(base64, Base64.DEFAULT);
-            receivedBackupBytes += piece.length;
-            if (piece.length == 0 || receivedBackupBytes > MAX_BACKUP_ZIP_BYTES) return false;
-            Files.write(pendingBackup.toPath(), piece, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            return true;
-        } catch (IOException | IllegalArgumentException error) {
-            return false;
-        }
-    }
-
-    // Asks where to save the backup that is waiting in pendingBackup.
-    private void saveBackup(String filename, String type) {
-        if (exportPending) return;
-        exportPending = true;
-        try {
-            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(type)
-                    .putExtra(Intent.EXTRA_TITLE, filename);
-            startActivityForResult(picker, SAVE_BACKUP);
-        } catch (ActivityNotFoundException | SecurityException error) {
-            pendingBackup.delete();
-            exportPending = false;
-            notice("Couldn’t open Android Files to save the backup.");
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int code, int result, Intent data) {
-        super.onActivityResult(code, result, data);
-        Uri file = result == RESULT_OK && data != null ? data.getData() : null;
-        if (file != null && !"content".equals(file.getScheme())) file = null;
-        if (code == TAKE_PHOTO) {
-            File taken = photo;
-            photo = null;
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            boolean kept = result == RESULT_OK && taken != null && taken.length() > 0;
-            if (!kept && taken != null) taken.delete();
-            if (callback != null) {
-                callback.onReceiveValue(kept ? new Uri[]{FileProvider.getUriForFile(this, getPackageName() + ".photos", taken)} : null);
-            }
-        } else if (code == OPEN_BACKUP && fileChooser != null) {
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            callback.onReceiveValue(chosenFiles(result, data, file));
-        } else if (code == SAVE_BACKUP) {
-            if (file != null && exportPending) {
-                Uri destination = file;
-                new Thread(() -> writeBackup(destination), "noticas-backup").start();
-            } else {
-                pendingBackup.delete();
-                exportPending = false;
-            }
-        }
-    }
-
-    // The files chosen in Android Files: one arrives as the intent's data, several as its clip.
-    private static Uri[] chosenFiles(int result, Intent data, Uri file) {
-        ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
-        if (clip == null) return file == null ? null : new Uri[]{file};
-        List<Uri> files = new ArrayList<>();
-        for (int i = 0; i < clip.getItemCount(); i++) {
-            Uri uri = clip.getItemAt(i).getUri();
-            if (uri != null && "content".equals(uri.getScheme())) files.add(uri);
-        }
-        return files.isEmpty() ? null : files.toArray(new Uri[0]);
-    }
-
-    private void writeBackup(Uri file) {
-        boolean saved;
-        try (OutputStream target = getContentResolver().openOutputStream(file, "wt")) {
-            if (target == null) throw new IOException("Couldn’t open destination");
-            Files.copy(pendingBackup.toPath(), target);
-            saved = true;
-        } catch (IOException | SecurityException error) {
-            saved = false;
-        } finally {
-            pendingBackup.delete();
-        }
-        boolean backupSaved = saved;
-        String message = saved ? "Noticas backup saved." : "Couldn’t save this backup. Try a different location.";
-        runOnUiThread(() -> {
-            exportPending = false;
-            if (backupSaved && port != null) port.postMessage(new WebMessage("{\"type\":\"backupSaved\"}"));
-            if (!isDestroyed()) notice(message);
-        });
-    }
-
-    private void acceptShare(Intent intent) {
-        String action = intent.getAction();
-        if (ShareTargets.ADD_TASK.equals(action)) {
-            // A list shortcut opened from the launcher starts an empty task in that list.
-            String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
-            intent.removeExtra(ShareTargets.EXTRA_LIST);
-            if (listId != null) queueShare("", listId, false);
-            return;
-        }
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
-        String type = intent.getType();
-        boolean images = type != null && type.startsWith("image/");
-        if (type == null || !type.startsWith("text/") && !images) return;
-        String listId = ShareTargets.listId(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID));
-        if (listId != null) ShareTargets.reportUsed(this, listId);
-        boolean returnAfter = !resumed;
-        String text = sharedText(intent);
-        ArrayList<Uri> files = sharedFiles(intent);
-        for (String extra : new String[] {Intent.EXTRA_TEXT, Intent.EXTRA_SUBJECT, Intent.EXTRA_STREAM, Intent.EXTRA_SHORTCUT_ID}) {
-            intent.removeExtra(extra);
-        }
-        if (images) {
-            // Pictures are copied away from the main thread, as they may come from a slow provider. A caption shared
-            // with them fills the new task or note.
-            ArrayList<Uri> pictures = new ArrayList<>(files.subList(0, Math.min(files.size(), MAX_SHARED_IMAGES)));
-            if (files.size() > MAX_SHARED_IMAGES) notice("A note or task holds up to " + MAX_SHARED_IMAGES + " images.");
-            new Thread(() -> {
-                Bundle copied = copyImages(pictures);
-                runOnUiThread(() -> {
-                    ArrayList<String> ids = copied.getStringArrayList("ids");
-                    if (isDestroyed()) {
-                        deleteSharedImages(copied);
-                    } else if (ids == null || ids.isEmpty()) {
-                        notice(pictures.size() == 1 ? "This image couldn’t be added to Noticas." : "These images couldn’t be added to Noticas.");
-                    } else {
-                        if (ids.size() < pictures.size()) notice("Some of these images couldn’t be added to Noticas.");
-                        queueShare(text, listId, returnAfter, copied);
-                        deliverShare();
-                    }
-                });
-            }, "noticas-share").start();
-        } else if (!text.isEmpty()) {
-            queueShare(text, listId, returnAfter);
-        } else if (!files.isEmpty()) {
-            // Text files are read away from the main thread, as they may come from a slow provider.
-            new Thread(() -> {
-                String contents = readFiles(files);
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    if (contents.isEmpty()) notice("This file couldn’t be added to Noticas.");
-                    else {
-                        queueShare(contents, listId, returnAfter);
-                        deliverShare();
-                    }
-                });
-            }).start();
-        }
-    }
-
-    private static String sharedText(Intent intent) {
-        StringBuilder text = new StringBuilder();
-        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            ArrayList<CharSequence> items = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
-            if (items != null) for (CharSequence item : items) {
-                if (item != null && !item.toString().trim().isEmpty()) text.append(text.length() > 0 ? "\n" : "").append(item.toString().trim());
-            }
-            return text.toString();
-        }
-        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        if (body == null || body.toString().trim().isEmpty()) return "";
-        // Browsers share a page's link as the text and its title as the subject.
-        CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
-        String title = subject == null ? "" : subject.toString().trim();
-        return title.isEmpty() || body.toString().contains(title) ? body.toString().trim() : title + "\n" + body.toString().trim();
-    }
-
-    @SuppressWarnings("deprecation") // The typed getters need Android 13.
-    private static ArrayList<Uri> sharedFiles(Intent intent) {
-        ArrayList<Uri> files = new ArrayList<>();
-        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-            if (streams != null) for (Uri stream : streams) if (stream != null) files.add(stream);
-        } else {
-            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (stream != null) files.add(stream);
-        }
-        return files;
-    }
-
-    private String readFiles(List<Uri> files) {
-        StringBuilder text = new StringBuilder();
-        for (Uri file : files) {
-            if (text.length() >= MAX_SHARE_CHARS) break;
-            if (!"content".equals(file.getScheme())) continue;
-            try (InputStream input = getContentResolver().openInputStream(file)) {
-                if (input == null) continue;
-                // Four bytes per character covers the longest UTF-8 text a task can hold.
-                byte[] bytes = new byte[MAX_SHARE_CHARS * 4];
-                int length = 0;
-                for (int read; length < bytes.length && (read = input.read(bytes, length, bytes.length - length)) > 0; ) length += read;
-                String contents = new String(bytes, 0, length, StandardCharsets.UTF_8).replace("\0", "").trim();
-                if (!contents.isEmpty()) text.append(text.length() > 0 ? "\n\n" : "").append(contents);
-            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
-                // Skip a file the sharing app no longer lets Noticas read.
-            }
-        }
-        return text.toString();
-    }
-
-    // Copies shared pictures into the app's cache, under new names the page asks for them by.
-    private Bundle copyImages(List<Uri> pictures) {
-        ArrayList<String> ids = new ArrayList<>();
-        ArrayList<String> types = new ArrayList<>();
-        if (!sharedImages.isDirectory()) sharedImages.mkdirs();
-        for (Uri picture : pictures) {
-            if (!"content".equals(picture.getScheme())) continue;
-            String id = UUID.randomUUID().toString();
-            File copy = new File(sharedImages, id);
-            boolean copied = false;
-            try (InputStream input = getContentResolver().openInputStream(picture);
-                 OutputStream output = Files.newOutputStream(copy.toPath())) {
-                if (input == null) throw new IOException("Unreadable");
-                byte[] buffer = new byte[64 * 1024];
-                long total = 0;
-                for (int read; (read = input.read(buffer)) > 0; ) {
-                    total += read;
-                    if (total > MAX_SHARED_IMAGE_BYTES) throw new IOException("Too large");
-                    output.write(buffer, 0, read);
-                }
-                copied = total > 0;
-            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
-                // Skip a picture the sharing app no longer lets Noticas read.
-            }
-            if (!copied) {
-                copy.delete();
-                continue;
-            }
-            String type = getContentResolver().getType(picture);
-            ids.add(id);
-            types.add(type != null && type.matches("image/[A-Za-z0-9.+-]+") ? type : "image/jpeg");
-        }
-        Bundle images = new Bundle();
-        images.putStringArrayList("ids", ids);
-        images.putStringArrayList("types", types);
-        return images;
-    }
-
-    private void deleteSharedImages(Bundle share) {
-        ArrayList<String> ids = share.getStringArrayList("ids");
-        if (ids != null) for (String id : ids) new File(sharedImages, id).delete();
-    }
-
-    private static void clear(File folder) {
-        File[] files = folder.listFiles();
-        if (files != null) for (File file : files) file.delete();
-    }
-
-    private void queueShare(String text, String listId, boolean returnAfter) {
-        queueShare(text, listId, returnAfter, null);
-    }
-
-    private void queueShare(String text, String listId, boolean returnAfter, Bundle images) {
-        if (shares.size() == MAX_SHARES) {
-            if (images != null) deleteSharedImages(images);
-            notice("Finish the open tasks before sharing more to Noticas.");
-            return;
-        }
-        Bundle share = new Bundle();
-        if (images != null) share.putAll(images);
-        share.putString("id", UUID.randomUUID().toString());
-        share.putString("text", text.substring(0, Math.min(text.length(), MAX_SHARE_CHARS)));
-        if (listId != null) share.putString("listId", listId);
-        share.putBoolean("returnAfter", returnAfter);
-        shares.add(share);
-    }
-
-    private void deliverShare() {
-        if (!boardReady || port == null || shares.isEmpty()) return;
-        Bundle share = shares.get(0);
-        try {
-            JSONObject payload = new JSONObject()
-                    .put("type", "share")
-                    .put("id", share.getString("id"))
-                    .put("text", share.getString("text"));
-            if (share.getString("listId") != null) payload.put("listId", share.getString("listId"));
-            ArrayList<String> ids = share.getStringArrayList("ids");
-            ArrayList<String> types = share.getStringArrayList("types");
-            if (ids != null && types != null) {
-                JSONArray images = new JSONArray();
-                for (int i = 0; i < ids.size(); i++) images.put(new JSONObject().put("id", ids.get(i)).put("type", types.get(i)));
-                payload.put("images", images);
-            }
-            port.postMessage(new WebMessage(payload.toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
     }
 
@@ -1038,109 +147,678 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        acceptShare(intent);
-        acceptOpenTask(intent);
-        deliverOpenTask();
-        deliverShare();
-    }
-
-    private void acceptOpenTask(Intent intent) {
-        if (!Reminders.ACTION_OPEN_TASK.equals(intent.getAction())) return;
-        String id = intent.getStringExtra(Reminders.EXTRA_TASK);
-        intent.removeExtra(Reminders.EXTRA_TASK);
-        if (id != null && id.matches("[a-zA-Z0-9-]{1,80}")) openTask = id;
-    }
-
-    private void deliverOpenTask() {
-        if (!boardReady || port == null || openTask == null) return;
-        try {
-            port.postMessage(new WebMessage(new JSONObject().put("type", "openTask").put("id", openTask).toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
-        }
-        openTask = null;
-    }
-
-    // Done and Later pressed on reminders' notifications, sent until the board says it has dealt with them.
-    private void deliverReminderActions() {
-        if (!boardReady || port == null) return;
-        JSONArray actions = Reminders.actions(this);
-        if (actions.length() == 0) return;
-        try {
-            port.postMessage(new WebMessage(new JSONObject().put("type", "reminderActions").put("actions", actions).toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
-        }
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        state.putParcelableArrayList("shares", shares);
-        state.putString("openTask", openTask);
-        state.putBoolean("exportPending", exportPending);
-        super.onSaveInstanceState(state);
-    }
-
-    private void back() {
-        if (web == null) {
-            moveTaskToBack(true);
-            return;
-        }
-        web.evaluateJavascript("window.noticasBack?.() === true", handled -> {
-            if (!"true".equals(handled)) moveTaskToBack(true);
-        });
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    @SuppressLint("GestureBackNavigation") // Android 13+ uses the platform dispatcher registered in onCreate.
-    public void onBackPressed() {
-        if (Build.VERSION.SDK_INT < 33) back();
-        else super.onBackPressed();
-    }
-
-    @Override
-    protected void onPause() {
-        resumed = false;
-        getContentResolver().unregisterContentObserver(volumeObserver);
-        if (web != null) web.onPause();
-        super.onPause();
+        pendingIntent = intent;
+        if (board != null) handlePendingIntent();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        resumed = true;
-        if (web != null) web.onResume();
-        deliverReminderActions();
-        getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
-        sendSoundLevel();
-    }
-
-    private void closePort() {
-        boardReady = false;
-        if (refreshLayout != null) {
-            refreshLayout.setRefreshing(false);
-            refreshLayout.setEnabled(false);
-        }
-        if (port != null) {
-            port.close();
-            port = null;
+        drainReminderActions();
+        if (BuildConfig.AUTHENTICATED && signedIn) {
+            requestSync();
         }
     }
 
     @Override
     protected void onDestroy() {
-        if (Reminders.actionsListener == reminderActionsListener) Reminders.actionsListener = null;
-        closePort();
-        if (web != null) {
-            refreshLayout.removeView(web);
-            web.destroy();
-        }
+        if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
+        ioPool.shutdownNow();
         super.onDestroy();
     }
 
-    private void notice(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    private boolean isSystemDark() {
+        int mask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void loadLocalAndRender(boolean triggerSync) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED);
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
+                    requestSync();
+                }
+            });
+        });
+    }
+
+    private void applyCoreResponse(String raw) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (!obj.optBoolean("ok")) {
+                Toast.makeText(this, obj.optString("error", "Operation failed"), Toast.LENGTH_LONG).show();
+                if (refreshLayout != null) refreshLayout.setRefreshing(false);
+                return;
+            }
+            JSONObject th = obj.optJSONObject("theme");
+            if (th != null) {
+                themeMode = th.optString("mode", themeMode);
+                lightTheme = th.optString("light", lightTheme);
+                darkTheme = th.optString("dark", darkTheme);
+            }
+            palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+            applyWindowTheme();
+
+            signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
+            accountEmail = obj.optString("email", accountEmail);
+            syncStatus = obj.optString("syncStatus", syncStatus);
+
+            if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
+                Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
+            }
+
+            if (BuildConfig.AUTHENTICATED && !signedIn) {
+                renderAuthScreen();
+                return;
+            }
+
+            if (obj.has("board")) {
+                board = obj.optJSONObject("board");
+            }
+            JSONArray rems = obj.optJSONArray("pendingReminders");
+            if (rems != null) Reminders.replace(this, rems);
+            JSONArray targets = obj.optJSONArray("shareTargets");
+            if (targets != null) ShareTargets.replace(this, targets);
+
+            renderBoard();
+            if (refreshLayout != null) refreshLayout.setRefreshing(false);
+            handlePendingIntent();
+        } catch (JSONException e) {
+            Toast.makeText(this, "Invalid state response", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applyWindowTheme() {
+        Integer overlay = THEME_OVERLAYS.get(palette.id);
+        if (overlay != null) {
+            getTheme().applyStyle(overlay, true);
+        }
+        getWindow().setStatusBarColor(palette.surface);
+        getWindow().setNavigationBarColor(palette.background);
+        WindowInsetsController ctrl = getWindow().getInsetsController();
+        if (ctrl != null) {
+            int lightFlags = palette.dark ? 0
+                    : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            ctrl.setSystemBarsAppearance(lightFlags,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        }
+        rootContainer.setBackgroundColor(palette.background);
+    }
+
+    private void renderAuthScreen() {
+        boardShell = null;
+        rootContainer.removeAllViews();
+        View authView = AuthViews.build(this, palette, monoFont, new AuthViews.Listener() {
+            @Override
+            public void onSignIn(String email, String password) {
+                ioPool.execute(() -> {
+                    String raw = NoticasCore.nativeSignIn(
+                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
+                    mainHandler.post(() -> applyCoreResponse(raw));
+                });
+            }
+
+            @Override
+            public void onSignUp(String email, String password) {
+                ioPool.execute(() -> {
+                    String raw = NoticasCore.nativeSignUp(
+                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
+                    mainHandler.post(() -> applyCoreResponse(raw));
+                });
+            }
+
+            @Override
+            public void onRecover(String email, String code, String newPassword) {
+                ioPool.execute(() -> {
+                    String raw = NoticasCore.nativeRecoverAccount(
+                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                            email, code, newPassword);
+                    mainHandler.post(() -> applyCoreResponse(raw));
+                });
+            }
+        });
+        rootContainer.addView(authView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void ensureBoardShell() {
+        if (boardShell != null) return;
+        int dp = Math.round(getResources().getDisplayMetrics().density);
+        rootContainer.removeAllViews();
+
+        boardShell = new LinearLayout(this);
+        boardShell.setOrientation(LinearLayout.VERTICAL);
+
+        // Top bar
+        headerBar = new LinearLayout(this);
+        headerBar.setOrientation(LinearLayout.HORIZONTAL);
+        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+        headerBar.setPadding(14 * dp, 10 * dp, 10 * dp, 8 * dp);
+
+        TextView title = new TextView(this);
+        title.setText(BuildConfig.AUTHENTICATED ? "Noticas" : "Noticas Demo");
+        title.setTypeface(monoFont, Typeface.BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTag("brand");
+        headerBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        syncStatusView = new TextView(this);
+        syncStatusView.setTypeface(monoFont);
+        syncStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        syncStatusView.setPadding(8 * dp, 4 * dp, 8 * dp, 4 * dp);
+        syncStatusView.setOnClickListener(v -> requestSync());
+        headerBar.addView(syncStatusView);
+
+        TextView searchBtn = new TextView(this);
+        searchBtn.setText("⌕");
+        searchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        searchBtn.setPadding(10 * dp, 4 * dp, 10 * dp, 4 * dp);
+        searchBtn.setTag("icon");
+        searchBtn.setOnClickListener(v -> TaskDialogs.showSearch(this, this));
+        headerBar.addView(searchBtn);
+
+        TextView addListBtn = new TextView(this);
+        addListBtn.setText("+ List");
+        addListBtn.setTypeface(monoFont, Typeface.BOLD);
+        addListBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        addListBtn.setPadding(10 * dp, 4 * dp, 10 * dp, 4 * dp);
+        addListBtn.setTag("accent");
+        addListBtn.setOnClickListener(v -> promptAddList());
+        headerBar.addView(addListBtn);
+
+        TextView menuBtn = new TextView(this);
+        menuBtn.setText("⋮");
+        menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        menuBtn.setPadding(10 * dp, 4 * dp, 8 * dp, 4 * dp);
+        menuBtn.setTag("icon");
+        menuBtn.setOnClickListener(v -> TaskDialogs.showSettings(
+                this, accountEmail, BuildConfig.AUTHENTICATED, themeMode, lightTheme, darkTheme, board, this));
+        headerBar.addView(menuBtn);
+
+        boardShell.addView(headerBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Category strip
+        HorizontalScrollView catScroll = new HorizontalScrollView(this);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        categoryStrip = new LinearLayout(this);
+        categoryStrip.setOrientation(LinearLayout.HORIZONTAL);
+        categoryStrip.setPadding(12 * dp, 6 * dp, 12 * dp, 8 * dp);
+        catScroll.addView(categoryStrip);
+        boardShell.addView(catScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // SwipeRefreshLayout + RecyclerView (LinearLayoutManager set in Java, zero XML reflection)
+        refreshLayout = new SwipeRefreshLayout(this);
+        refreshLayout.setOnRefreshListener(this::requestSync);
+
+        boardRecycler = new RecyclerView(this);
+        boardRecycler.setLayoutManager(new LinearLayoutManager(this));
+        adapter = new BoardAdapter(palette, monoFont, this);
+        boardRecycler.setAdapter(adapter);
+        adapter.createDragHelper().attachToRecyclerView(boardRecycler);
+
+        refreshLayout.addView(boardRecycler, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        boardShell.addView(refreshLayout, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        rootContainer.addView(boardShell, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void renderBoard() {
+        ensureBoardShell();
+        int dp = Math.round(getResources().getDisplayMetrics().density);
+
+        boardShell.setBackgroundColor(palette.background);
+        headerBar.setBackgroundColor(palette.surface);
+        categoryStrip.setBackgroundColor(palette.surface);
+        boardRecycler.setBackgroundColor(palette.background);
+        refreshLayout.setColorSchemeColors(palette.accent);
+        refreshLayout.setProgressBackgroundColorSchemeColor(palette.card);
+
+        for (int i = 0; i < headerBar.getChildCount(); i++) {
+            View child = headerBar.getChildAt(i);
+            if (child instanceof TextView) {
+                TextView tv = (TextView) child;
+                Object tag = tv.getTag();
+                if ("accent".equals(tag)) tv.setTextColor(palette.accentText);
+                else if ("brand".equals(tag) || "icon".equals(tag)) tv.setTextColor(palette.foreground);
+            }
+        }
+        syncStatusView.setTextColor(palette.muted);
+        syncStatusView.setText(BuildConfig.AUTHENTICATED ? syncStatus : "demo");
+
+        // Rebuild category chips
+        categoryStrip.removeAllViews();
+        JSONObject activeCategory = null;
+        if (board != null) {
+            String selId = board.optString("selectedId", "");
+            JSONArray cats = board.optJSONArray("categories");
+            if (cats != null) {
+                for (int i = 0; i < cats.length(); i++) {
+                    JSONObject cat = cats.optJSONObject(i);
+                    if (cat == null) continue;
+                    String cid = cat.optString("id");
+                    String cname = cat.optString("name", "Category");
+                    boolean selected = cid.equals(selId) || (activeCategory == null && i == 0 && selId.isEmpty());
+                    if (selected) activeCategory = cat;
+
+                    TextView chip = new TextView(this);
+                    chip.setText(cname + (!cat.optString("sharedCategoryId").isEmpty() ? " *" : ""));
+                    chip.setTypeface(monoFont, selected ? Typeface.BOLD : Typeface.NORMAL);
+                    chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    chip.setPadding(12 * dp, 6 * dp, 12 * dp, 6 * dp);
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(16 * dp);
+                    bg.setColor(selected ? palette.accent : palette.card);
+                    chip.setBackground(bg);
+                    chip.setTextColor(selected ? (palette.dark ? 0xFF0a0b0c : 0xFFffffff) : palette.foreground);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.rightMargin = 8 * dp;
+                    chip.setOnClickListener(v -> {
+                        try {
+                            dispatch(new JSONObject().put("type", "category.select").put("id", cid));
+                        } catch (JSONException ignored) {}
+                    });
+                    chip.setOnLongClickListener(v -> {
+                        showCategoryMenu(cid, cname, !cat.optString("sharedCategoryId").isEmpty());
+                        return true;
+                    });
+                    categoryStrip.addView(chip, lp);
+                }
+                if (activeCategory == null && cats.length() > 0) {
+                    activeCategory = cats.optJSONObject(0);
+                }
+            }
+        }
+        TextView addCat = new TextView(this);
+        addCat.setText("+");
+        addCat.setTypeface(monoFont, Typeface.BOLD);
+        addCat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        addCat.setTextColor(palette.accentText);
+        addCat.setPadding(12 * dp, 6 * dp, 12 * dp, 6 * dp);
+        addCat.setOnClickListener(v -> TaskDialogs.showTextPrompt(this, "New category", "Category name", "", name -> {
+            if (!name.trim().isEmpty()) {
+                try {
+                    dispatch(new JSONObject().put("type", "category.add").put("name", name));
+                } catch (JSONException ignored) {}
+            }
+        }));
+        categoryStrip.addView(addCat);
+
+        adapter.setPalette(palette);
+        adapter.submitCategory(activeCategory);
+    }
+
+    private void showCategoryMenu(String catId, String catName, boolean shared) {
+        List<String> opts = new ArrayList<>();
+        if (!shared) opts.add("Rename category");
+        opts.add("Move to first");
+        if (!shared) opts.add("Delete category");
+        new AlertDialog.Builder(this)
+                .setTitle(catName)
+                .setItems(opts.toArray(new String[0]), (d, which) -> {
+                    String sel = opts.get(which);
+                    if (sel.startsWith("Rename")) {
+                        TaskDialogs.showTextPrompt(this, "Rename category", "Name", catName, name -> {
+                            try {
+                                dispatch(new JSONObject().put("type", "category.rename").put("id", catId).put("name", name));
+                            } catch (JSONException ignored) {}
+                        });
+                    } else if (sel.startsWith("Move")) {
+                        try {
+                            dispatch(new JSONObject().put("type", "category.move").put("id", catId).put("first", true));
+                        } catch (JSONException ignored) {}
+                    } else if (sel.startsWith("Delete")) {
+                        try {
+                            dispatch(new JSONObject().put("type", "category.delete").put("id", catId));
+                        } catch (JSONException ignored) {}
+                    }
+                })
+                .show();
+    }
+
+    private void promptAddList() {
+        if (board == null) return;
+        String catId = board.optString("selectedId", "");
+        JSONArray cats = board.optJSONArray("categories");
+        if (catId.isEmpty() && cats != null && cats.length() > 0) {
+            catId = cats.optJSONObject(0).optString("id", "");
+        }
+        if (catId.isEmpty()) return;
+        final String targetCat = catId;
+        TaskDialogs.showTextPrompt(this, "New list", "List name", "", name -> {
+            if (!name.trim().isEmpty()) {
+                try {
+                    dispatch(new JSONObject().put("type", "list.add").put("categoryId", targetCat).put("name", name));
+                } catch (JSONException ignored) {}
+            }
+        });
+    }
+
+    private void drainReminderActions() {
+        JSONArray actions = Reminders.actions(this);
+        if (actions.length() == 0) return;
+        ioPool.execute(() -> {
+            String last = null;
+            JSONArray keys = new JSONArray();
+            for (int i = 0; i < actions.length(); i++) {
+                JSONObject a = actions.optJSONObject(i);
+                if (a == null) continue;
+                String key = a.optString("key");
+                String type = a.optString("type");
+                String taskId = a.optString("task");
+                long at = a.optLong("at", System.currentTimeMillis());
+                last = NoticasCore.nativeApplyReminderAction(storageDir, type, taskId, at);
+                keys.put(key);
+            }
+            if (keys.length() > 0) Reminders.applied(this, keys);
+            if (last != null) {
+                final String finalRaw = last;
+                mainHandler.post(() -> {
+                    applyCoreResponse(finalRaw);
+                    if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                });
+            }
+        });
+    }
+
+    private void handlePendingIntent() {
+        Intent intent = pendingIntent;
+        if (intent == null || board == null) return;
+        pendingIntent = null;
+        String action = intent.getAction();
+        if (Reminders.ACTION_OPEN_TASK.equals(action)) {
+            String taskId = intent.getStringExtra(Reminders.EXTRA_TASK);
+            if (taskId != null && !taskId.isEmpty()) openTaskById(taskId);
+            return;
+        }
+        if (ShareTargets.ADD_TASK.equals(action)) {
+            String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
+            if (listId != null && !listId.isEmpty()) {
+                ShareTargets.reportUsed(this, listId);
+                onQuickAdd(listId, false);
+            }
+            return;
+        }
+        if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            String shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID);
+            String targetListId = ShareTargets.listId(shortcutId);
+            if (targetListId != null) ShareTargets.reportUsed(this, targetListId);
+            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            ioPool.execute(() -> {
+                String raw = NoticasCore.nativeIngestShare(
+                        storageDir,
+                        targetListId != null ? targetListId : "",
+                        subject != null ? subject : "",
+                        text != null ? text : "",
+                        "[]",
+                        System.currentTimeMillis());
+                mainHandler.post(() -> {
+                    applyCoreResponse(raw);
+                    Toast.makeText(this, "Saved to Noticas", Toast.LENGTH_SHORT).show();
+                    if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                });
+            });
+        }
+    }
+
+    private void openTaskById(String taskId) {
+        if (board == null) return;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
+                if (tasks == null) continue;
+                for (int k = 0; k < tasks.length(); k++) {
+                    JSONObject t = tasks.optJSONObject(k);
+                    if (t != null && taskId.equals(t.optString("id"))) {
+                        TaskDialogs.showItemEditor(this, l, t, "notes".equals(l.optString("kind")), this);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- BoardAdapter.Listener ----
+
+    @Override
+    public void onListMenu(String listId, String listName, boolean isNotes, boolean isShared) {
+        TaskDialogs.showListMenu(this, listId, listName, isNotes, isShared, this);
+    }
+
+    @Override
+    public void onQuickAdd(String listId, boolean isNotes) {
+        TaskDialogs.showQuickAdd(this, listId, isNotes, this);
+    }
+
+    @Override
+    public void onToggleTask(String taskId) {
+        try {
+            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onOpenItem(String listId, String taskId, boolean isNotes) {
+        openTaskById(taskId);
+    }
+
+    @Override
+    public void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first) {
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "task.move")
+                    .put("id", taskId)
+                    .put("listId", targetListId);
+            if (first) act.put("first", true);
+            else if (afterTaskId != null) act.put("after", afterTaskId);
+            dispatch(act);
+        } catch (JSONException ignored) {}
+    }
+
+    // ---- TaskDialogs.Actions ----
+
+    @Override
+    public void dispatch(JSONObject action) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(action.optString("type"))) {
+                    requestSync();
+                }
+            });
+        });
+    }
+
+    @Override
+    public void requestPickImage(String taskId) {
+        pendingImageTaskId = taskId;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+        startActivityForResult(i, REQ_PICK_IMAGE);
+    }
+
+    @Override
+    public void requestTakePhoto(String taskId) {
+        pendingImageTaskId = taskId;
+        File dir = new File(getCacheDir(), "photos");
+        dir.mkdirs();
+        pendingPhotoFile = new File(dir, UUID.randomUUID() + ".jpg");
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", pendingPhotoFile);
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri);
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(i, REQ_TAKE_PHOTO);
+    }
+
+    @Override
+    public void requestExportBackup(String format) {
+        pendingExportFormat = format;
+        String mime = "markdown".equals(format) ? "text/markdown" : "application/zip";
+        String name = "markdown".equals(format) ? "noticas-notes.md" : "noticas-backup.zip";
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime)
+                .putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(i, REQ_SAVE_BACKUP);
+    }
+
+    @Override
+    public void requestImportBackup() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(i, REQ_OPEN_BACKUP);
+    }
+
+    @Override
+    public void requestGenerateRecoveryCode() {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeGenerateRecoveryCode(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> {
+                try {
+                    JSONObject obj = new JSONObject(raw);
+                    if (obj.optBoolean("ok")) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Recovery code")
+                                .setMessage("Store this code safely:\n\n" + obj.optString("code"))
+                                .setPositiveButton("OK", null)
+                                .show();
+                    } else {
+                        Toast.makeText(this, obj.optString("error", "Failed"), Toast.LENGTH_LONG).show();
+                    }
+                } catch (JSONException ignored) {}
+            });
+        });
+    }
+
+    @Override
+    public void requestSync() {
+        if (!BuildConfig.AUTHENTICATED || !signedIn) {
+            if (refreshLayout != null) refreshLayout.setRefreshing(false);
+            return;
+        }
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeSync(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> applyCoreResponse(raw));
+        });
+    }
+
+    @Override
+    public void requestSignOut() {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeSignOut(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> {
+                board = null;
+                applyCoreResponse(raw);
+            });
+        });
+    }
+
+    @Override
+    public byte[] loadImageSync(String listSharedId, JSONObject imageRef) {
+        return NoticasCore.nativeLoadImage(
+                storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                listSharedId, imageRef.toString());
+    }
+
+    @Override
+    public JSONArray searchSync(String query) {
+        try {
+            JSONObject resp = new JSONObject(NoticasCore.nativeSearch(storageDir, query));
+            return resp.optJSONArray("results");
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    @Override
+    public JSONObject shareActionSync(JSONObject action) {
+        try {
+            return new JSONObject(NoticasCore.nativeShareAction(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    @Override
+    public void jumpToItem(String categoryId, String listId, String taskId, boolean isNote) {
+        try {
+            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+        } catch (JSONException ignored) {}
+        openTaskById(taskId);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK) return;
+        if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingImageTaskId != null) {
+            final String taskId = pendingImageTaskId;
+            final Uri uri = requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null
+                    ? Uri.fromFile(pendingPhotoFile)
+                    : (data != null ? data.getData() : null);
+            if (uri == null) return;
+            ioPool.execute(() -> {
+                try {
+                    ImageShrinker.Shrunk shrunk = ImageShrinker.shrink(getContentResolver(), uri);
+                    String raw = NoticasCore.nativeAttachImage(
+                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                            taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
+                    mainHandler.post(() -> applyCoreResponse(raw));
+                } catch (IOException e) {
+                    mainHandler.post(() -> Toast.makeText(this, "Could not attach image", Toast.LENGTH_SHORT).show());
+                }
+            });
+        } else if (requestCode == REQ_SAVE_BACKUP && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final String fmt = pendingExportFormat;
+            ioPool.execute(() -> {
+                byte[] bytes = NoticasCore.nativeExportBackup(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null && bytes != null) out.write(bytes);
+                    mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
+                } catch (IOException e) {
+                    mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());
+                }
+            });
+        } else if (requestCode == REQ_OPEN_BACKUP && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            ioPool.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) return;
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] tmp = new byte[8192];
+                    int n;
+                    while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
+                    String raw = NoticasCore.nativeImportBackup(storageDir, buf.toByteArray());
+                    mainHandler.post(() -> {
+                        applyCoreResponse(raw);
+                        if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                    });
+                } catch (IOException e) {
+                    mainHandler.post(() -> Toast.makeText(this, "Import failed", Toast.LENGTH_SHORT).show());
+                }
+            });
+        }
     }
 }

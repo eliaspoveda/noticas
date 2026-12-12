@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/noticas-core",
     "crates/noticas-cli",
+    "crates/noticas-android",
 ]
 
 [profile.release]

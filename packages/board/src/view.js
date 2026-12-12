@@ -259,12 +259,25 @@ export function taskHTML(task, listId, parentId) {
   </article>`;
 }
 
-// On the board a note's blank lines become a small gap between paragraphs instead of a whole line each, so the
-// lines the card shows go to text; the editor still shows the note as written.
+// On the board a clamped note collapses blank lines into a small gap between paragraphs so its lines go to text;
+// when a note has room to show whole, `--blank-lines` restores each blank-line gap at full line height.
 export function noteTextHTML(details) {
-  return details.split(/\n(?:[ \t]*\n)+/).filter((paragraph) => paragraph.trim())
-    .map((paragraph) => paragraph.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, ''))
-    .map((paragraph) => `<span class="note-paragraph">${linkify(showBullets(paragraph))}</span>`).join('');
+  const parts = details.split(/(\n(?:[ \t]*\n)+)/);
+  const html = [];
+  let pendingBlankLines = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (i % 2) {
+      if (html.length) pendingBlankLines += part.split('\n').length - 2;
+      continue;
+    }
+    if (!part.trim()) continue;
+    const text = part.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
+    const style = html.length && pendingBlankLines > 1 ? ` style="--blank-lines:${pendingBlankLines}"` : '';
+    html.push(`<span class="note-paragraph"${style}>${linkify(showBullets(text))}</span>`);
+    pendingBlankLines = 0;
+  }
+  return html.join('');
 }
 
 // A note shows its title, if it has one, and the start of its text. The whole card opens the note.

@@ -2784,28 +2784,28 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }
-#category-manager[open] { animation-name:fade-in }
+#category-manager:not(.account-panel-dialog)[open] { animation-name:fade-in }
 :is(#category-manager[data-category-positioned],#editor:has([data-category-name-editor])) {
   --category-dialog-bottom:max(0px,calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height)));
   --compact-dialog-height:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-bottom) - 24px);
   position:fixed; inset:var(--category-dialog-top) 0 var(--category-dialog-bottom); height:max-content; margin:auto
 }
-#category-manager[data-category-positioned] .compact-dialog-body,
-#category-manager[data-category-positioned] .category-manager-categories {
+#category-manager:is([data-category-positioned],.account-panel-dialog) .compact-dialog-body,
+#category-manager:is([data-category-positioned],.account-panel-dialog) .category-manager-categories {
   display:flex; flex-direction:column
 }
-#category-manager[data-category-positioned] .compact-dialog-body > :not(.category-manager-categories) { flex:none }
-#category-manager[data-category-positioned] .category-manager-categories:has(.managed-categories) { min-height:52px }
-/* On phones the list grows with the dialog, which can take the whole screen, and scrolls only once that's full. */
-#category-manager[data-category-positioned] .managed-categories { flex:0 1 auto; min-height:0; max-height:none }
-/* As a dialog the manager shows its title alone and closes with Done; filling a phone's screen it has a close button at
-   its head, as Settings does. */
-#category-manager:not([data-full-screen]) .compact-dialog-heading { display:block; padding:0 }
-#category-manager:not([data-full-screen]) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
-#category-manager:not([data-full-screen]) [data-dialog-control="close"],
-#category-manager[data-full-screen] .dialog-actions>[data-action="category.manage-close"] { display:none }
-/* On phones it's a screen of its own: the whole viewport, sliding up from the bottom (pushing the category bar ahead
-   of it) and sliding back down when closed. */
+#category-manager:is([data-category-positioned],.account-panel-dialog) .compact-dialog-body > :not(.category-manager-categories) { flex:none }
+#category-manager:is([data-category-positioned],.account-panel-dialog) .category-manager-categories:has(.managed-categories) { min-height:52px }
+/* On phones and in Settings the list grows with the dialog, which can take the whole screen, and scrolls only once that's full. */
+#category-manager:is([data-category-positioned],.account-panel-dialog) .managed-categories { flex:0 1 auto; min-height:0; max-height:none }
+/* As a dialog the manager shows its title alone and closes with Done; filling a phone's screen or inside Settings it has
+   a header control instead. */
+#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading { display:block; padding:0 }
+#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
+#category-manager:not([data-full-screen],.account-panel-dialog) [data-dialog-control="close"],
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>[data-action="category.manage-close"] { display:none }
+/* On phones it's a screen of its own: the whole viewport. Holding a category icon on the bottom bar slides it up from
+   the bottom (pushing the category bar ahead of it) and slides it back down when closed. */
 #category-manager[data-category-positioned][data-full-screen] {
   --compact-dialog-height:var(--category-dialog-height);
   inset:var(--category-dialog-top) 0 auto; width:100%; height:var(--category-dialog-height); max-width:none; max-height:none;
@@ -2816,18 +2816,18 @@ dialog.account-panel-dialog[open].dialog-closing {
 #category-manager[data-full-screen]::backdrop { background:transparent }
 #category-manager[data-full-screen]>.compact-dialog { height:100%; max-height:100% }
 #category-manager[data-full-screen] .compact-dialog-heading { padding-inline-start:var(--space-5) }
-#category-manager[data-full-screen] .compact-dialog-body { flex:auto; padding-inline:var(--space-5) }
-#category-manager[data-full-screen] .dialog-actions { padding-inline:var(--space-5) }
+#category-manager:is([data-full-screen],.account-panel-dialog) .compact-dialog-body { flex:auto; padding-inline:var(--space-5) }
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions { padding-inline:var(--space-5) }
 /* Covering the add button and the category bar, it shows its notices just above its own foot instead. */
-:root body #category-manager[data-full-screen] .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
-#category-manager[data-full-screen][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }
-#category-manager[data-full-screen][open].category-manager-closing {
+:root body #category-manager:is([data-full-screen],.account-panel-dialog) .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
+#category-manager[data-full-screen][data-slide-up][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }
+#category-manager[data-full-screen][data-slide-up][open].category-manager-closing {
   animation:none; translate:0 100%; transition:translate var(--duration-medium) var(--ease-exit)
 }
 @keyframes category-manager-slide-in { from { translate:0 100% } to { translate:none } }
 @media (prefers-reduced-motion:reduce) {
-  #category-manager[data-full-screen][open] { animation:fade-in var(--duration-fast) var(--ease) }
-  #category-manager[data-full-screen][open].category-manager-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
+  #category-manager[data-full-screen][data-slide-up][open] { animation:fade-in var(--duration-fast) var(--ease) }
+  #category-manager[data-full-screen][data-slide-up][open].category-manager-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
 }
 #editor[open]:has([data-category-name-editor]) {
   --category-dialog-bottom:calc(100dvh - var(--category-dialog-top) - var(--category-dialog-height));
@@ -2862,29 +2862,30 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 .managed-categories .drop-settling { background:transparent; transition:background-color var(--duration-fast) ease }
 #category-manager>.category-drag-ghost { background:var(--panel); border-top-color:transparent }
+#category-manager.beside>.category-drag-ghost { background:var(--surface) }
 /* Quiet at rest; red only once the finger or pointer is on it. */
 :is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { flex:none; color:var(--muted) }
 .mouse-hover .managed-categories [data-action="category.delete"]:hover,
 .managed-categories [data-action="category.delete"]:active { color:var(--danger) }
-/* Full-screen Manage categories hides Done, leaving New category as its sole footer action; give it a full-width
-   primary fill there, and keep it legible beside Done in the dialog. */
+/* Full-screen and Settings Manage categories hide Done, leaving New category as its sole footer action; give it a
+   full-width primary fill there, and keep it legible beside Done in the dialog. */
 #category-manager .dialog-actions>.category-manager-add {
   display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto;
   border-color:var(--field-line); color:var(--ink); font-weight:600
 }
-#category-manager[data-full-screen] .dialog-actions>.category-manager-add {
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
   width:100%; justify-content:center; margin-inline-end:0;
   border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-weight:700
 }
-.mouse-hover #category-manager[data-full-screen] .dialog-actions>.category-manager-add:enabled:hover,
-#category-manager[data-full-screen] .dialog-actions>.category-manager-add:enabled:active {
+.mouse-hover #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:enabled:hover,
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:enabled:active {
   border-color:var(--primary-fill-pressed); background:var(--primary-fill-pressed); color:var(--primary-ink)
 }
-#category-manager[data-full-screen] .dialog-actions>.category-manager-add:focus-visible {
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:focus-visible {
   outline:var(--focus-ring); outline-offset:3px
 }
 @media(forced-colors:active) {
-  #category-manager[data-full-screen] .dialog-actions>.category-manager-add { border-color:ButtonText }
+  #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add { border-color:ButtonText }
 }
 #category-manager .category-manager-add svg { width:18px; height:18px }
 .danger-button { min-height:var(--control-md); padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
@@ -3574,13 +3575,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
   .workspace-loading .category-bar>* { visibility:hidden }
-  /* As Manage categories slides up from the bottom, it pushes the category bar up ahead of it and brings it back down
-     when closing. */
-  body.category-manager-full-screen .category-bar {
+  /* As Manage categories slides up from the bottom bar, it pushes the category bar up ahead of it and brings it back
+     down when closing. */
+  body.category-manager-slide-up .category-bar {
     z-index:10; translate:0 calc(-1 * var(--category-manager-height,100dvh));
     transition:translate var(--duration-slow) var(--ease); will-change:translate
   }
-  body.category-manager-full-screen.category-manager-closing .category-bar {
+  body.category-manager-slide-up.category-manager-closing .category-bar {
     translate:none; transition:translate var(--duration-medium) var(--ease-exit)
   }
   body:has(.category-bar):not(:has(#board-notices>:not([hidden])),:has(.add-task-fab)) > .toast-stack,
@@ -3594,7 +3595,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   *,*::before,*::after { animation-duration:.001ms!important; animation-iteration-count:1!important; transition-duration:.001ms!important; scroll-behavior:auto!important }
   .board-outgoing,.list-tabs-outgoing { display:none }
   .drag-ghost { will-change:auto }
-  body.category-manager-full-screen .category-bar { translate:none; transition:none; will-change:auto }
+  body.category-manager-slide-up .category-bar { translate:none; transition:none; will-change:auto }
 }
 /* Reminders. A reminder, its bell and its date, takes the colour of the task's description, as one more line of it. */
 .reminder-chip {

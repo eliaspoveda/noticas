@@ -210,6 +210,7 @@ let showNextSyncCheck = true;
 let syncCheckDelay = null;
 let dialogReturn = null;
 let dialogMotion = [];
+let categoryManagerMotion = [];
 let dialogDirty = () => false;
 let settingsScrollTop = 0;
 let accountActionPending = false;
@@ -261,16 +262,20 @@ function updateDialogClasses() {
   const trigger = dialog.open ? dialog.dataset.categoryTrigger : undefined;
   const { classList } = document.body;
   const managerFullScreen = categoryManager.open && categoryManager.hasAttribute('data-full-screen');
+  const managerSlideUp = categoryManager.open && categoryManager.hasAttribute('data-slide-up');
   classList.toggle('category-manager-open', categoryManager.open);
   classList.toggle('category-manager-full-screen', managerFullScreen);
-  classList.toggle('category-manager-closing', managerFullScreen && categoryManager.classList.contains('category-manager-closing'));
+  classList.toggle('category-manager-slide-up', managerSlideUp);
+  classList.toggle('category-manager-closing', managerSlideUp && categoryManager.classList.contains('category-manager-closing'));
   classList.toggle('category-editor-open', Boolean(trigger));
   classList.toggle('category-editor-picker', trigger === 'picker');
-  classList.toggle('account-panel-open', dialog.open && dialog.classList.contains('account-panel-dialog'));
+  classList.toggle('account-panel-open',
+    (dialog.open && dialog.classList.contains('account-panel-dialog'))
+    || (categoryManager.open && categoryManager.classList.contains('account-panel-dialog')));
 }
 const dialogState = new MutationObserver(updateDialogClasses);
 for (const element of [dialog, categoryManager]) {
-  dialogState.observe(element, { attributes: true, attributeFilter: ['open', 'data-category-trigger', 'data-full-screen', 'class'] });
+  dialogState.observe(element, { attributes: true, attributeFilter: ['open', 'data-category-trigger', 'data-full-screen', 'data-slide-up', 'class'] });
 }
 const toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,
@@ -282,8 +287,9 @@ document.addEventListener('close', event => {
 }, true);
 const categoryDialogPosition = createCategoryDialogPosition(categoryManager, dialog, compactCategories, () => narrow.matches);
 const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
-// Done at the manager's foot, or the close button at its head where it fills the screen.
-const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"]')]
+const categoryManagerFromSettings = () => categoryManager.classList.contains('account-panel-dialog');
+// Done at the manager's foot, or the close/back button at its head where it fills the screen or sits in Settings.
+const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"], [data-action="dialog.back"]')]
   .find(button => button.checkVisibility());
 const taskScreen = document.querySelector('#task-screen');
 const noteScreen = document.querySelector('#note-screen');
@@ -2170,7 +2176,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
         return true;
       }
       pulse('pickup');
-      manageCategories();
+      manageCategories({ slideUp: true });
       return true;
     },
   });
@@ -2453,10 +2459,34 @@ function renderCategoryManager(focusId, action) {
     control.focus();
   }
 }
-function manageCategories() {
+function cancelCategoryManagerMotion() {
+  for (const animation of categoryManagerMotion) animation.cancel();
+  categoryManagerMotion = [];
+  categoryManager.classList.remove('page-moving');
+  categoryManager.querySelector(':scope > .account-panel-outgoing')?.remove();
+}
+function manageCategories({ slideUp = false } = {}) {
+  const fromSettings = dialog.open && isSettingsPanel();
+  let outgoing = null;
+  if (fromSettings) {
+    const settingsPage = dialog.querySelector('.settings-page');
+    if (settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
+    if (!reduce.matches) outgoing = snapshotAccountPanel(dialog, dialog.getBoundingClientRect());
+  }
   if (dialog.open) closeDialog(true, { silent: true });
   closeMenu();
-  categoryDialogPosition.prepare();
+  cancelCategoryManagerMotion();
+  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside', 'pointer-over-sidebar');
+  if (fromSettings) {
+    categoryManager.removeAttribute('data-category-positioned');
+    categoryManager.removeAttribute('data-full-screen');
+    categoryManager.removeAttribute('data-slide-up');
+    categoryManager.classList.add('account-panel-dialog', 'dialog-navigating');
+    positionAccountPanel(categoryManager, settingsTrigger());
+  } else {
+    categoryDialogPosition.prepare();
+    categoryManager.toggleAttribute('data-slide-up', Boolean(slideUp && fullScreenManager()));
+  }
   categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
     ${storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
@@ -2464,23 +2494,38 @@ function manageCategories() {
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
   button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"')
     + button('category.manage-close', t.done, null, 'primary-button'),
-  { wide: true, titleId: 'category-manager-title', headerClose: true, closeAction: 'category.manage-close' });
+  { wide: true, titleId: 'category-manager-title', headerBack: fromSettings, headerClose: !fromSettings, closeAction: 'category.manage-close' });
+  if (fromSettings) categoryManager.querySelector('[data-action="dialog.back"]').onclick = () => returnToSettingsFromCategoryManager();
   renderCategoryManager();
   refreshStatus();
   categoryManager.showModal();
-  if (fullScreenManager()) playSound('bladeOpen');
+  if (fromSettings && outgoing) {
+    const motion = categoryManagerMotion = animateAccountPanelNavigation(categoryManager, 'forward', outgoing);
+    categoryManager.classList.add('page-moving');
+    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
+      if (categoryManagerMotion === motion) categoryManager.classList.remove('page-moving');
+    });
+  } else if (!fromSettings && fullScreenManager()) playSound('bladeOpen');
   toasts.render();
-  categoryManager.querySelector('#category-manager-title').focus();
+  categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
   trackOverlayHistory();
 }
-// Where the manager fills the screen it slides away, as Settings does, unless `animate` is false, as when Back in the
-// browser has already gone.
+function returnToSettingsFromCategoryManager() {
+  if (!categoryManager.open || !categoryManagerFromSettings()) return;
+  categoryManagerDrag?.cancel();
+  cancelCategoryManagerMotion();
+  const outgoing = !reduce.matches ? snapshotAccountPanel(categoryManager, categoryManager.getBoundingClientRect()) : null;
+  categoryManager.close();
+  settings('category.manage', { outgoing, fromManager: true });
+}
+// When opened by holding a category icon on the bottom bar, it slides back down unless `animate` is false.
 function closeCategoryManager({ animate = true } = {}) {
   if (!categoryManager.open || categoryManager.classList.contains('category-manager-closing')) return;
   categoryManagerDrag?.cancel();
   const fullScreen = fullScreenManager();
-  if (fullScreen) playSound('bladeClose');
-  if (!fullScreen || !animate) return categoryManager.close();
+  const slideUp = categoryManager.hasAttribute('data-slide-up');
+  if (fullScreen || categoryManagerFromSettings()) playSound('bladeClose');
+  if (!slideUp || !animate) return categoryManager.close();
   categoryManager.classList.add('category-manager-closing');
   categoryManager.firstElementChild.inert = true;
   const finish = () => {
@@ -2534,17 +2579,17 @@ function cancelDialogMotion() {
   dialog.classList.remove('page-moving');
   dialog.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
-function openDialog(content, returnTo, direction, { accountPanel = false } = {}) {
+function openDialog(content, returnTo, direction, { accountPanel = false, outgoing: externalOutgoing = null, navigating: externalNavigating = false } = {}) {
   taskSearch.close(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
-  // A dialog asked from the manager opens over it where it fills the screen, and elsewhere in its place.
-  if (categoryManager.open && categoryManager.contains(dialogReturn) && !fullScreenManager()) categoryManager.close();
+  // A dialog asked from the manager opens over it where it fills the screen or sits in Settings, and elsewhere in its place.
+  if (categoryManager.open && categoryManager.contains(dialogReturn) && !fullScreenManager() && !categoryManagerFromSettings()) categoryManager.close();
   dialog.classList.remove('dialog-closing');
-  const navigating = Boolean(accountPanel && direction && dialog.open);
+  const navigating = Boolean(accountPanel && direction && (dialog.open || externalNavigating));
   // Start from the visible bounds if the user reverses direction mid-transition.
-  const from = navigating && !reduce.matches ? dialog.getBoundingClientRect() : null;
-  const outgoing = from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(dialog, from) : null;
+  const from = navigating && !reduce.matches ? (externalNavigating ? true : dialog.getBoundingClientRect()) : null;
+  const outgoing = externalOutgoing || (from && dialog.classList.contains('account-panel-dialog') ? snapshotAccountPanel(dialog, from) : null);
   cancelDialogMotion();
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
@@ -3475,21 +3520,21 @@ function isSettingsPanel() {
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
-function openSettingsSurface(content, direction) {
+function openSettingsSurface(content, direction, { outgoing = null, navigating = false } = {}) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
-  openDialog(content, settingsTrigger(), direction, { accountPanel: true });
+  openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating });
 }
 function focusSettingsRow(returnAction) {
   const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
   (row || dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
-function settings(returnAction) {
-  const opening = !dialog.open;
+function settings(returnAction, { outgoing = null, fromManager = false } = {}) {
+  const opening = !dialog.open && !fromManager;
   openSettingsSurface(settingsHTML({
     haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
-  }), returnAction ? 'back' : undefined);
+  }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager });
   if (opening && isSettingsPanel()) playSound('bladeOpen');
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
@@ -4695,7 +4740,10 @@ function restoreScreenFromHistory() {
     if (activeNote) activeNote.close();
     else if (dialog.open) {
       if (!dialog.classList.contains('account-panel-dialog') || !goBackInDialog()) closeDialog();
-    } else if (categoryManager.open) closeCategoryManager({ animate: false });
+    } else if (categoryManager.open) {
+      if (categoryManagerFromSettings()) returnToSettingsFromCategoryManager();
+      else closeCategoryManager({ animate: false });
+    }
   }
   restoreTaskScreen();
   if (hasBoardOverlay()) trackOverlayHistory();
@@ -5833,7 +5881,9 @@ document.addEventListener('keydown', event => {
 // never seems dead; a click anywhere else outside a dialog only closes it, so a stray click on the board can't tick a
 // task or open a menu. The account button only closes the blade, as it would without this.
 function sidebarControlBesideBlade({ clientX, clientY }) {
-  const sidebar = dialog.classList.contains('account-panel-dialog') ? sidebarOf(settingsTrigger()) : null;
+  const inBlade = (dialog.open && dialog.classList.contains('account-panel-dialog'))
+    || (categoryManager.open && categoryManagerFromSettings());
+  const sidebar = inBlade ? sidebarOf(settingsTrigger()) : null;
   return sidebar && controlAt(sidebar, clientX, clientY);
 }
 function dismissDialogFromBackdrop(event) {
@@ -5841,6 +5891,28 @@ function dismissDialogFromBackdrop(event) {
   if (!control || control === settingsTrigger()) return dismissDialog();
   closeDialog();
   if (!dialog.open && control.isConnected) control.click();
+}
+function dismissCategoryManagerAsSettingsPanel(event) {
+  const control = event && sidebarControlBesideBlade(event);
+  if (control && control !== settingsTrigger()) {
+    closeCategoryManager({ animate: false });
+    if (!categoryManager.open && control.isConnected) control.click();
+    return;
+  }
+  if (reduce.matches) return closeCategoryManager({ animate: false });
+  if (categoryManager.classList.contains('dialog-closing')) return;
+  categoryManagerDrag?.cancel();
+  cancelCategoryManagerMotion();
+  categoryManager.classList.add('dialog-closing');
+  playSound('bladeClose');
+  const content = categoryManager.firstElementChild;
+  content.inert = true;
+  const animations = [...categoryManager.getAnimations(), ...content.getAnimations()];
+  const finish = () => {
+    if (content.isConnected && categoryManager.classList.contains('dialog-closing')) categoryManager.close();
+  };
+  if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
+  else finish();
 }
 // The blade leaves the sidebar inert, so the browser shows no hover there; the control under the pointer is marked
 // instead and takes the look and cursor a hover gives it.
@@ -5850,20 +5922,26 @@ function markSidebarPointer(control) {
   sidebarPointerControl?.removeAttribute('data-pointer-over');
   sidebarPointerControl = control;
   control?.setAttribute('data-pointer-over', '');
-  dialog.classList.toggle('pointer-over-sidebar', Boolean(control));
+  for (const surface of [dialog, categoryManager]) surface.classList.toggle('pointer-over-sidebar', Boolean(control));
 }
-dialog.addEventListener('pointermove', event => {
-  const { left, right, top, bottom } = dialog.getBoundingClientRect();
-  const outside = event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
-  markSidebarPointer(outside && event.pointerType === 'mouse' && !event.buttons ? sidebarControlBesideBlade(event) || null : null);
-});
-dialog.addEventListener('pointerleave', () => markSidebarPointer(null));
-dialog.addEventListener('close', () => markSidebarPointer(null));
+for (const surface of [dialog, categoryManager]) {
+  surface.addEventListener('pointermove', event => {
+    const { left, right, top, bottom } = surface.getBoundingClientRect();
+    const outside = event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+    markSidebarPointer(outside && event.pointerType === 'mouse' && !event.buttons ? sidebarControlBesideBlade(event) || null : null);
+  });
+  surface.addEventListener('pointerleave', () => markSidebarPointer(null));
+  surface.addEventListener('close', () => markSidebarPointer(null));
+}
 dismissOnBackdrop(dialog, dismissDialogFromBackdrop, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
-dismissOnBackdrop(categoryManager, () => closeCategoryManager());
+dismissOnBackdrop(categoryManager, event => {
+  if (categoryManagerFromSettings()) dismissCategoryManagerAsSettingsPanel(event);
+  else closeCategoryManager();
+});
 categoryManager.addEventListener('cancel', event => {
   event.preventDefault();
-  closeCategoryManager();
+  if (categoryManagerFromSettings()) returnToSettingsFromCategoryManager();
+  else closeCategoryManager();
 });
 dismissOnBackdrop(noteScreen, () => activeNote?.close(), () => true);
 searchScreen.addEventListener('cancel', event => {
@@ -5876,12 +5954,15 @@ dialog.addEventListener('cancel', event => {
 });
 categoryManager.addEventListener('close', () => {
   if (categoryManager.open) return;
-  categoryManager.classList.remove('category-manager-closing');
+  cancelCategoryManagerMotion();
+  const wasSettingsPanel = categoryManagerFromSettings();
+  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside', 'pointer-over-sidebar');
+  categoryManager.removeAttribute('data-slide-up');
   toasts.render();
   if (categoryManager.contains(dialogReturn)) return;
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
-  categoryPickerTrigger()?.focus({ preventScroll: true });
+  if (!dialog.open) (wasSettingsPanel ? settingsTrigger() : categoryPickerTrigger())?.focus({ preventScroll: true });
 });
 for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
 function saveOpenEdits() {
@@ -5916,6 +5997,7 @@ window.addEventListener('resize', () => {
 });
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
+  if (categoryManager.open && categoryManagerFromSettings()) positionAccountPanel(categoryManager, settingsTrigger());
 }
 window.addEventListener('resize', positionFullScreenDialogs);
 window.visualViewport?.addEventListener('resize', positionFullScreenDialogs);
@@ -7091,7 +7173,10 @@ if (android) window.noticasBack = () => {
   else if (listReorderDrag?.isDragging()) listReorderDrag.cancel();
   else if (dialog.open) {
     if (!goBackInDialog()) dismissDialog();
-  } else if (categoryManager.open) closeCategoryManager();
+  } else if (categoryManager.open) {
+    if (categoryManagerFromSettings()) returnToSettingsFromCategoryManager();
+    else closeCategoryManager();
+  }
   else if (menu) closeMenu();
   else if (activeNote) activeNote.close();
   else if (activeTaskScreen) activeTaskScreen.back();

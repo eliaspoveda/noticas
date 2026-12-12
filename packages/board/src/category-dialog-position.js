@@ -16,26 +16,34 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
     place(editor, height, top);
   }
 
-  function prepare() {
-    const compact = isCompact();
-    manager.toggleAttribute('data-category-positioned', compact);
-    manager.toggleAttribute('data-full-screen', compact && isFullScreen());
-    if (!compact) return;
+  function prepareViewport() {
     layoutWidth = document.documentElement.clientWidth;
     const viewport = window.visualViewport;
     const height = viewport?.height ?? window.innerHeight;
     // Reserve space for the keyboard until its height is known at this width.
     const reservedHeight = lastKeyboardViewport?.width === layoutWidth
       ? lastKeyboardViewport.height : Math.max(192, height * .56);
-    position(Math.min(height, reservedHeight), viewport?.offsetTop ?? 0);
-    place(manager, height, viewport?.offsetTop ?? 0);
+    const top = viewport?.offsetTop ?? 0;
+    position(Math.min(height, reservedHeight), top);
+    return { height, top };
+  }
+
+  function prepare() {
+    const compact = isCompact();
+    manager.toggleAttribute('data-category-positioned', compact);
+    manager.toggleAttribute('data-full-screen', compact && isFullScreen());
+    if (!compact) return;
+    const { height, top } = prepareViewport();
+    place(manager, height, top);
     document.body?.style.setProperty('--category-manager-height', `${height}px`);
   }
 
   function prepareEditor() {
     if (!isCompact()) return;
     const width = document.documentElement.clientWidth;
-    if (!manager.open || width !== layoutWidth) prepare();
+    if (manager.classList.contains('account-panel-dialog')) {
+      if (width !== layoutWidth || areaHeight === undefined) prepareViewport();
+    } else if (!manager.open || width !== layoutWidth) prepare();
     const viewport = window.visualViewport;
     const initialHeight = viewport?.height;
     const initialScale = viewport?.scale;
@@ -99,7 +107,8 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
   }
 
   window.addEventListener('resize', () => {
-    if (manager.open && layoutWidth !== document.documentElement.clientWidth) prepare();
+    if (manager.open && !manager.classList.contains('account-panel-dialog')
+        && layoutWidth !== document.documentElement.clientWidth) prepare();
   });
   return { prepare, prepareEditor };
 }

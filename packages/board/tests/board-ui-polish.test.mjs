@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { account } from '../src/account.js';
-import { categoryPanelHTML } from '../src/view.js';
+import { categoryPanelHTML, workspaceHTML } from '../src/view.js';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
@@ -49,4 +49,15 @@ test('styles.css fixes the Settings blade backdrop, secondary-page close, and bo
   assert.ok(css.includes('dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {\n    transition:background-color 180ms var(--ease-exit)\n  }'));
   assert.ok(css.includes('.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after'));
   assert.ok(css.includes('.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)'));
+});
+
+test('the mobile category bar is omitted when there is only one category and rendered with two or more', () => {
+  const first = { id: 'cat-1', name: 'Personal', icon: 'home', lists: [{ id: 'list-1', name: 'Tasks', tasks: [] }] };
+  const second = { id: 'cat-2', name: 'Work', icon: 'briefcase', lists: [{ id: 'list-2', name: 'Tasks', tasks: [] }] };
+
+  const single = workspaceHTML({ categories: [first], selectedId: first.id }, first, new Map());
+  assert.doesNotMatch(single, /class="category-bar"/);
+
+  const multiple = workspaceHTML({ categories: [first, second], selectedId: first.id }, first, new Map());
+  assert.match(multiple, /class="category-bar"/);
 });

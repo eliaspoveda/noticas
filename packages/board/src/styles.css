@@ -3402,7 +3402,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     clip-path:inset(0 0 max(calc(-1 * var(--board-surface-radius)),
       calc(var(--list-card-end) - var(--list-scroll-remaining,100%))) round var(--board-surface-radius))
   }
-  body { --notice-bottom:calc(16px + var(--category-bar-space)) }
+  body { --notice-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom))) }
   /* On phones the corner spans the screen above the category bar. */
   #board-notices { right:max(var(--board-gutter),env(safe-area-inset-right)); justify-items:stretch; max-inline-size:none }
   .storage-warning:not([hidden]) {
@@ -3453,7 +3453,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --fab-height:56px;
-    --fab-bottom:calc(16px + var(--category-bar-space));
+    --fab-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom)));
     /* Measured from the bottom of the board, which ends at the category bar. */
     --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
@@ -3516,13 +3516,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --category-bar-height:56px;
-    --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom))
+    --category-bar-space:0px
   }
+  body:has(.category-bar) { --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom)) }
   /* The board ends at the bar, which keeps the screen's bottom inset itself. */
   main:has(.category-bar) .category-panel { --safe-area-bottom:0px }
-  main:has(.category-bar) .category-picker { display:none }
+  .category-picker { display:none }
   /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
-  main:has(.category-bar) .category-heading {
+  .category-heading {
     position:static; flex:1; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px

@@ -1,4 +1,4 @@
-import { taskCount, serializeBackup, STORAGE_CONFLICT } from './core.js';
+import { itemName, taskCount, serializeBackup, STORAGE_CONFLICT } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
@@ -7,6 +7,172 @@ function count(workspace) {
   const categories = workspace.categories.length;
   const tasks = workspace.categories.reduce((total, category) => total + taskCount(category), 0);
   return `${categories} ${categories === 1 ? 'category' : 'categories'}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}`;
+}
+
+const MAX_DIFF_ITEMS = 30;
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const withoutNext = reminder => {
+  if (!reminder) return null;
+  const { next: _, ...rest } = reminder;
+  return rest;
+};
+const describeReminder = reminder => !reminder ? 'No reminder'
+  : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
+const describeImages = images => !images?.length ? 'No images' : images.length === 1 ? '1 image' : `${images.length} images`;
+const imageIds = images => (images ?? []).map(image => image.id);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function describeCategory(category) {
+  const lists = category.lists.length;
+  if (!lists) return 'Empty category';
+  const tasks = taskCount(category);
+  return `${plural(lists, 'list', 'lists')}, ${plural(tasks, 'item', 'items')}`;
+}
+
+function describeList(list) {
+  if (list.sharedId !== undefined) return 'Shared list';
+  const n = list.tasks.length;
+  if (!n) return list.kind === 'notes' ? 'Empty notes list' : 'Empty list';
+  return list.kind === 'notes' ? plural(n, 'note', 'notes') : plural(n, 'task', 'tasks');
+}
+
+function describeItem(task) {
+  const parts = [];
+  if (task.title) parts.push(task.title);
+  if (task.details) parts.push(task.details);
+  if (task.done) parts.push('Completed');
+  if (task.reminder) parts.push(`Reminder: ${describeReminder(task.reminder)}`);
+  if (task.images?.length) parts.push(describeImages(task.images));
+  return parts.join('\n') || 'Empty';
+}
+
+function indexForDiff(workspace) {
+  const categories = new Map();
+  const lists = new Map();
+  const tasks = new Map();
+  for (const category of workspace?.categories ?? []) {
+    categories.set(category.id, category);
+    for (const list of category.lists) {
+      lists.set(list.id, { list, category });
+      if (list.sharedId !== undefined) continue;
+      for (const task of list.tasks) tasks.set(task.id, { task, list, category });
+    }
+  }
+  return { categories, lists, tasks };
+}
+
+/**
+ * Human-readable differences between the device and cloud workspaces when a whole-workspace choice is required.
+ * @returns {{ title: string, context: string, device: string, cloud: string }[]}
+ */
+export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
+  const device = indexForDiff(deviceWorkspace);
+  const cloud = indexForDiff(cloudWorkspace);
+  const diffs = [];
+
+  for (const id of new Set([...device.categories.keys(), ...cloud.categories.keys()])) {
+    const dev = device.categories.get(id);
+    const cld = cloud.categories.get(id);
+    if (dev && !cld) diffs.push({ title: dev.name, context: 'Category', device: describeCategory(dev), cloud: 'Not in cloud' });
+    else if (!dev && cld) diffs.push({ title: cld.name, context: 'Category', device: 'Not on this device', cloud: describeCategory(cld) });
+    else if (dev.name !== cld.name) diffs.push({ title: dev.name, context: 'Category · Name', device: dev.name, cloud: cld.name });
+  }
+
+  for (const id of new Set([...device.lists.keys(), ...cloud.lists.keys()])) {
+    const dev = device.lists.get(id);
+    const cld = cloud.lists.get(id);
+    if (dev && !cld) {
+      if (!cloud.categories.has(dev.category.id)) continue;
+      diffs.push({ title: dev.list.name, context: `${dev.category.name} · List`, device: describeList(dev.list), cloud: 'Not in cloud' });
+    } else if (!dev && cld) {
+      if (!device.categories.has(cld.category.id)) continue;
+      diffs.push({ title: cld.list.name, context: `${cld.category.name} · List`, device: 'Not on this device', cloud: describeList(cld.list) });
+    } else {
+      const devParts = [];
+      const cldParts = [];
+      if (dev.list.name !== cld.list.name) { devParts.push(`Name: ${dev.list.name}`); cldParts.push(`Name: ${cld.list.name}`); }
+      if (dev.category.id !== cld.category.id) { devParts.push(`Category: ${dev.category.name}`); cldParts.push(`Category: ${cld.category.name}`); }
+      if ((dev.list.kind ?? 'tasks') !== (cld.list.kind ?? 'tasks')) {
+        devParts.push(`Kind: ${dev.list.kind === 'notes' ? 'Notes' : 'Tasks'}`);
+        cldParts.push(`Kind: ${cld.list.kind === 'notes' ? 'Notes' : 'Tasks'}`);
+      }
+      if (devParts.length) diffs.push({ title: dev.list.name, context: `${dev.category.name} · List`, device: devParts.join('\n'), cloud: cldParts.join('\n') });
+    }
+  }
+
+  for (const id of new Set([...device.tasks.keys(), ...cloud.tasks.keys()])) {
+    const dev = device.tasks.get(id);
+    const cld = cloud.tasks.get(id);
+    if (dev && !cld) {
+      if (!cloud.lists.has(dev.list.id)) continue;
+      diffs.push({ title: itemName(dev.task), context: `${dev.category.name} › ${dev.list.name}`, device: describeItem(dev.task), cloud: 'Not in cloud' });
+    } else if (!dev && cld) {
+      if (!device.lists.has(cld.list.id)) continue;
+      diffs.push({ title: itemName(cld.task), context: `${cld.category.name} › ${cld.list.name}`, device: 'Not on this device', cloud: describeItem(cld.task) });
+    } else {
+      const devParts = [];
+      const cldParts = [];
+      if (dev.list.id !== cld.list.id) {
+        devParts.push(`List: ${dev.category.name} › ${dev.list.name}`);
+        cldParts.push(`List: ${cld.category.name} › ${cld.list.name}`);
+      }
+      if ((dev.task.title ?? '') !== (cld.task.title ?? '')) {
+        devParts.push(`Title: ${dev.task.title || 'Empty'}`);
+        cldParts.push(`Title: ${cld.task.title || 'Empty'}`);
+      }
+      if ((dev.task.details ?? '') !== (cld.task.details ?? '')) {
+        devParts.push(`Details: ${dev.task.details || 'Empty'}`);
+        cldParts.push(`Details: ${cld.task.details || 'Empty'}`);
+      }
+      if (Boolean(dev.task.done) !== Boolean(cld.task.done)) {
+        devParts.push(dev.task.done ? 'Completed' : 'Open');
+        cldParts.push(cld.task.done ? 'Completed' : 'Open');
+      }
+      if (!same(withoutNext(dev.task.reminder), withoutNext(cld.task.reminder))) {
+        devParts.push(`Reminder: ${describeReminder(dev.task.reminder)}`);
+        cldParts.push(`Reminder: ${describeReminder(cld.task.reminder)}`);
+      }
+      if (!same(imageIds(dev.task.images), imageIds(cld.task.images))) {
+        devParts.push(describeImages(dev.task.images));
+        cldParts.push(describeImages(cld.task.images));
+      }
+      if ((dev.task.parentId ?? null) !== (cld.task.parentId ?? null)) {
+        devParts.push(dev.task.parentId ? 'Subtask' : 'Top-level task');
+        cldParts.push(cld.task.parentId ? 'Subtask' : 'Top-level task');
+      }
+      if (devParts.length) {
+        diffs.push({
+          title: itemName(dev.task) || itemName(cld.task),
+          context: `${dev.category.name} › ${dev.list.name}`,
+          device: devParts.join('\n'),
+          cloud: cldParts.join('\n'),
+        });
+      }
+    }
+  }
+
+  return diffs;
+}
+
+function diffPreview(deviceWorkspace, cloudWorkspace) {
+  const diffs = workspaceDifferences(deviceWorkspace, cloudWorkspace);
+  if (!diffs.length) {
+    return '<p class="dialog-description">Both copies have the same categories, lists and items (only order or recently deleted items differ).</p>';
+  }
+  const shown = diffs.slice(0, MAX_DIFF_ITEMS);
+  const more = diffs.length > MAX_DIFF_ITEMS
+    ? `<p class="dialog-description">Showing ${MAX_DIFF_ITEMS} of ${diffs.length} differences. Export both copies to compare everything.</p>` : '';
+  return `<section class="sync-diff" aria-label="Differences">
+    <h3 class="sync-diff-heading">Differences (${diffs.length})</h3>
+    ${shown.map(({ title, context, device, cloud }) => `<div class="sync-diff-item">
+      <div class="sync-diff-title">${e(title)} <small>· ${e(context)}</small></div>
+      <div class="sync-change-options">
+        <div class="sync-diff-side"><span>This device</span><span class="sync-change-value">${e(device)}</span></div>
+        <div class="sync-diff-side"><span>Cloud</span><span class="sync-change-value">${e(cloud)}</span></div>
+      </div>
+    </div>`).join('')}
+    ${more}
+  </section>`;
 }
 
 function reviewChanges(issues) {
@@ -90,7 +256,7 @@ export function showSyncDialog(options) {
           : 'This device and the cloud changed before Noticas could establish a shared version.'}
         Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device.`;
     controls = `<p class="dialog-description">${description}</p>
-      ${review ? reviewChanges(review) : ''}
+      ${review ? reviewChanges(review) : diffPreview(workspace, conflict.workspace)}
       <div class="sync-copy"><div><strong>This device</strong><small>${count(workspace)}</small></div>
         <button type="button" id="sync-export-device" class="text-button">Export device copy</button></div>
       <div class="sync-copy"><div><strong>Cloud</strong><small>${count(conflict.workspace)}</small></div>

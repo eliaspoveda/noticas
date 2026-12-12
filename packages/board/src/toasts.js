@@ -146,7 +146,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function startUndoToastTimer(entry, element) {
     const events = new AbortController();
     const options = { signal: events.signal };
-    let remaining = entry.timeRemaining ?? (entry.undoAction ? undoToastDuration : timedToastDuration);
+    let remaining = entry.timeRemaining ?? (entry.undoAction || entry.kept ? undoToastDuration : timedToastDuration);
     let hovering = document.documentElement.classList.contains('mouse-hover') && element.matches(':hover');
     let timeout, startedAt;
 

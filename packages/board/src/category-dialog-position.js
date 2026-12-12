@@ -29,6 +29,7 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
       ? lastKeyboardViewport.height : Math.max(192, height * .56);
     position(Math.min(height, reservedHeight), viewport?.offsetTop ?? 0);
     place(manager, height, viewport?.offsetTop ?? 0);
+    document.body?.style.setProperty('--category-manager-height', `${height}px`);
   }
 
   function prepareEditor() {

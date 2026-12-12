@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { account } from '../src/account.js';
+import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { categoryPanelHTML, workspaceHTML } from '../src/view.js';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -76,4 +77,99 @@ test('Android phones hide the category picker dropdown and Manage categories onl
   assert.ok(css.includes('body.category-manager-slide-up .category-bar {'));
   assert.ok(!css.includes('body.category-manager-full-screen .category-bar {'));
   assert.ok(css.includes('#category-manager:not(.account-panel-dialog)[open] { animation-name:fade-in }'));
+});
+
+test('category manager New category button stays below the last category until the list overflows, then floats at the bottom', () => {
+  const previousGetComputedStyle = globalThis.getComputedStyle;
+  const styles = new WeakMap();
+  globalThis.getComputedStyle = element => styles.get(element) ?? {};
+  try {
+    function makeManager({ open = true, fullScreen = true, accountPanel = false, panelHeight = 600, headingHeight = 56, actionsHeight = 76, listContentHeight = 200, listPaddingBottom = 0, warningHeight = 0 } = {}) {
+      const attrs = new Set(fullScreen ? ['data-full-screen'] : []);
+      const classes = new Set(accountPanel ? ['account-panel-dialog'] : []);
+      const styleMap = new Map();
+      const warning = {
+        classList: { contains: () => false },
+        hidden: warningHeight === 0,
+        offsetHeight: warningHeight,
+      };
+      const categoriesWrap = {
+        classList: { contains: name => name === 'category-manager-categories' },
+        hidden: false,
+        offsetHeight: listContentHeight,
+      };
+      const list = {
+        scrollHeight: listContentHeight + listPaddingBottom,
+      };
+      const heading = { offsetHeight: headingHeight };
+      const actions = { offsetHeight: actionsHeight };
+      const body = {
+        children: [warning, categoriesWrap],
+        querySelector: selector => (selector === '.managed-categories' ? list : null),
+      };
+      const panel = {
+        clientHeight: panelHeight,
+        querySelector: selector => ({
+          ':scope > .compact-dialog-heading': heading,
+          ':scope > .compact-dialog-body': body,
+          ':scope > .dialog-actions': actions,
+        }[selector] ?? null),
+      };
+      styles.set(body, { paddingTop: '3px', paddingBottom: '0px', rowGap: '12px' });
+      styles.set(list, { paddingBottom: `${listPaddingBottom}px` });
+      styles.set(warning, { marginTop: '8px', marginBottom: '0px' });
+      return {
+        open,
+        list,
+        styleMap,
+        classList: { contains: name => classes.has(name) },
+        hasAttribute: name => attrs.has(name),
+        removeAttribute: name => attrs.delete(name),
+        toggleAttribute: (name, force) => (force ? attrs.add(name) : attrs.delete(name)),
+        style: {
+          setProperty: (name, value) => styleMap.set(name, value),
+          removeProperty: name => styleMap.delete(name),
+        },
+        querySelector: selector => (selector === ':scope > .compact-dialog' ? panel : null),
+      };
+    }
+
+    // Short list fits on screen: button stays inline below the last category.
+    const shortManager = makeManager({ panelHeight: 600, listContentHeight: 208 });
+    assert.equal(syncCategoryManagerActions(shortManager), false);
+    assert.equal(shortManager.hasAttribute('data-actions-floating'), false);
+    assert.equal(shortManager.styleMap.has('--category-manager-floating-clearance'), false);
+
+    // Long list overflows screen: button pins to the bottom as a floating button.
+    const longManager = makeManager({ panelHeight: 600, listContentHeight: 520, actionsHeight: 76 });
+    assert.equal(syncCategoryManagerActions(longManager), true);
+    assert.equal(longManager.hasAttribute('data-actions-floating'), true);
+    assert.equal(longManager.styleMap.get('--category-manager-floating-clearance'), '84px');
+
+    // Re-measuring with the floating clearance padding applied stays stable without oscillating.
+    styles.set(longManager.list, { paddingBottom: '84px' });
+    longManager.list.scrollHeight = 520 + 84;
+    assert.equal(syncCategoryManagerActions(longManager), true);
+
+    // Shrinking the list so it fits again returns the button inline below the last category.
+    longManager.list.scrollHeight = 208 + 84;
+    assert.equal(syncCategoryManagerActions(longManager), false);
+    assert.equal(longManager.hasAttribute('data-actions-floating'), false);
+    assert.equal(longManager.styleMap.has('--category-manager-floating-clearance'), false);
+
+    // Settings Manage categories panel uses the same overflow behavior.
+    const settingsManager = makeManager({ fullScreen: false, accountPanel: true, panelHeight: 500, listContentHeight: 450 });
+    assert.equal(syncCategoryManagerActions(settingsManager), true);
+    assert.equal(settingsManager.hasAttribute('data-actions-floating'), true);
+
+    // Compact modal dialog does not switch to floating actions.
+    const modalManager = makeManager({ fullScreen: false, accountPanel: false, panelHeight: 500, listContentHeight: 600 });
+    assert.equal(syncCategoryManagerActions(modalManager), false);
+    assert.equal(modalManager.hasAttribute('data-actions-floating'), false);
+  } finally {
+    globalThis.getComputedStyle = previousGetComputedStyle;
+  }
+
+  assert.match(css, /#category-manager:is\(\[data-full-screen\],\.account-panel-dialog\) \.compact-dialog-body \{\s*flex:0 1 auto; padding-inline:var\(--space-5\); padding-bottom:0\s*\}/);
+  assert.match(css, /#category-manager:is\(\[data-full-screen\],\.account-panel-dialog\)\[data-actions-floating\] \.dialog-actions \{\s*position:absolute; inset:auto 0 0; z-index:2; background:transparent; pointer-events:none\s*\}/);
 });

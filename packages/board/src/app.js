@@ -5724,7 +5724,10 @@ document.addEventListener('click', event => {
         resolved: () => images.collectSoon(),
       });
       break;
-    case 'settings': settings(); break;
+    case 'settings':
+      if (dialog.open && isSettingsPanel()) dismissDialog();
+      else settings();
+      break;
     case 'account.menu': showAccountMenu(); break;
     case 'account.name':
     case 'account.changePassword':

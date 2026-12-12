@@ -458,11 +458,12 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     // The tasks below a deleted one, and the Completed card (not only its contents), slide up into its place.
     : action.type === 'task.delete' ? `[data-list="${CSS.escape(action.listId)}"] :is([data-task],.completed-section-container)`
     : undoKind === 'task' ? '[data-task]'
-    : deletingList && !compact ? '.list, .board-add-list'
+    : deletingList && !compact ? '.list, .board-end-actions'
     : transferringList || deletingList || undoKind === 'list' ? '.list'
     : action.type === 'category.delete' || undoKind === 'category' ? '.category-tab' : null;
   const layoutId = el => el.dataset.task || el.dataset.list || el.dataset.category || el.dataset.action
-    || (el.matches('.completed-section-container') ? `completed-${el.closest('[data-list]').dataset.list}` : undefined);
+    || (el.matches('.completed-section-container') ? `completed-${el.closest('[data-list]').dataset.list}`
+      : el.matches('.board-end-actions') ? 'board-end-actions' : undefined);
   const animateLayout = render && layoutSelector && !reduce.matches;
   const restoringList = undoKind === 'list' && compact;
   const animateListSlide = deletingList || (restoringList && undone.categoryId === state.selectedId);
@@ -3006,7 +3007,7 @@ function editListTitle(listId, { added = false } = {}) {
   const events = watchInlineEdit([input], finish);
   // On a board, Add list makes a task list at once and names it in place, so while a new list is named it also offers
   // to hold notes instead: phones choose on their New list page.
-  const kindPicker = added && !compactCategories() ? newListKindPicker(list, events, finish) : null;
+  const kindPicker = added && !compactCategories() ? newListKindPicker(list, input, events, finish) : null;
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
@@ -3016,9 +3017,9 @@ function editListTitle(listId, { added = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-// The choice sits beside a Create list button, so it is clear how to finish naming the list without knowing that Enter
-// or clicking away does it. `picker` is that row; leaving it and the name finishes too.
-function newListKindPicker(list, events, finish) {
+// The choice sits above a full-width Create list button, so it is clear how to finish naming the list without knowing
+// that Enter or clicking away does it. `picker` is that block; leaving it and the name finishes too.
+function newListKindPicker(list, input, events, finish) {
   list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<div class="new-list-setup"><fieldset class="list-kind-picker new-list-kind">
     <legend class="sr-only">${t.listKind}</legend>
     <div class="theme-picker">
@@ -3026,9 +3027,15 @@ function newListKindPicker(list, events, finish) {
         <input class="sr-only" type="radio" name="new-list-kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
       </label>`).join('')}
     </div>
-  </fieldset><button type="button" class="primary-button new-list-create">${t.createList}</button></div>`);
+  </fieldset><button type="button" class="primary-button new-list-create" disabled>${t.createList}</button></div>`);
   const picker = list.querySelector('.new-list-setup');
   const create = picker.querySelector('.new-list-create');
+  const syncCreate = () => { create.disabled = !input.value.trim(); };
+  syncCreate();
+  input.addEventListener('input', syncCreate, { signal: events.signal });
+  picker.addEventListener('pointerdown', event => {
+    if (event.target === picker || (event.target === create && create.disabled)) event.preventDefault();
+  }, { signal: events.signal });
   events.addControl(create);
   create.addEventListener('click', () => finish({ submit: true }), { signal: events.signal });
   create.addEventListener('keydown', event => {
@@ -5533,7 +5540,12 @@ document.addEventListener('click', event => {
       break;
     case 'list.rename': editListTitle(id); break;
     case 'list.share': showShare(id); break;
-    case 'category.share': closeMenu(); showShareCategory(id); break;
+    case 'category.share': {
+      const trigger = menu?.trigger || target;
+      closeMenu();
+      showShareCategory(id || state.selectedId, trigger);
+      break;
+    }
     case 'category.deleted-lists': closeMenu(); showCategoryDeleted(id); break;
     case 'list.leave': confirmLeaveList(id); break;
     case 'shared.review':
@@ -6388,10 +6400,10 @@ function startSharing() {
 }
 // The Share category page: sharing a category of the person's own with its lists, inviting someone to one they
 // own and taking people out of it, and for a category shared with them, who shared it.
-function showShareCategory(categoryId) {
+function showShareCategory(categoryId, trigger = null) {
   const find = () => state.categories.find(each => each.id === categoryId);
   if (!find() || !shared) return;
-  const returnTo = menu?.trigger;
+  const returnTo = menu?.trigger || trigger;
   let people = null;
   let notice = '';
   let from = '';

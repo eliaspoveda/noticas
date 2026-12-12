@@ -1357,18 +1357,27 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
 /* Add list sits where the next list's header would: the header's height, inset and type size, so its plus and label
    line up with the list titles beside it. */
-.board-add-list {
+.board-end-actions { display:none; flex:none; flex-direction:column; align-items:flex-start }
+.board-end-empty {
+  display:flex; flex:0 0 var(--list-width,316px); flex-direction:column; align-items:flex-start; gap:var(--space-2);
+  width:var(--list-width,316px)
+}
+.board-end-empty>.empty-list-slot { flex:none; width:100% }
+.board-add-list,.board-shared-category {
   display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
   height:60px; padding:0 var(--list-inset); border-radius:0;
   color:var(--quiet-icon); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
-.board-add-list svg { width:20px; height:20px; flex:none }
+.board-shared-category { height:var(--list-add-row-height) }
+.board-add-list svg,.board-shared-category svg { width:20px; height:20px; flex:none }
 /* Quiet like each list's options button, so the lists lead; the shared button highlight shows on hover and the label
    brightens. */
-.board-add-list:focus-visible,.mouse-hover .board-add-list:hover { color:var(--ink) }
+.board-add-list:focus-visible,.mouse-hover .board-add-list:hover,
+.board-shared-category:focus-visible,.mouse-hover .board-shared-category:hover { color:var(--ink) }
 /* The button stays as tall as a list's header so its label lines up with the titles, but its hover highlight is only
    as tall as the list options button beside those titles. */
 .board-add-list::after { inset-block:12px }
+.board-shared-category::after { inset-block:2px }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
   border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
@@ -1539,24 +1548,30 @@ input.list-title-input[type="text"] {
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task { align-self:start }
-/* A new task's highlight reaches up to its card's top edge, as the first task's does. The draft clips its task while
-   it opens and closes, so it clips only below and lets that reach show above. */
-.list:not([data-kind="notes"]) .task-list>.task-draft:first-child {
-  overflow:visible; clip-path:inset(calc(-1 * var(--space-2)) -1px 0)
+/* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
+   The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
+.list:not([data-kind="notes"]) .task-list>.task-draft:is(:first-child,:nth-last-child(1 of :not([hidden]))) {
+  overflow:visible; clip-path:inset(var(--draft-clip-top,0) -1px var(--draft-clip-bottom,0))
 }
+.list:not([data-kind="notes"]) .task-list>.task-draft:first-child { --draft-clip-top:calc(-1 * var(--space-2)) }
+.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden])):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
 .list:not([data-kind="notes"]) .task-list>.task-draft:first-child>.task>.task-highlight::before {
   content:''; position:absolute; inset-inline:0; bottom:100%; height:calc(var(--space-2) + 1px); background:inherit; pointer-events:none
+}
+.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after {
+  content:''; position:absolute; inset-inline:0; top:100%; height:var(--space-2); background:inherit; pointer-events:none
 }
 /* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
    place as the draft grows above it, scrolling the draft's fields back out of view. */
 .list-body:has(.task-draft) { overflow-anchor:none }
 /* While a new list is named on a board, it offers to hold notes instead, above where its first card will be. */
-.new-list-setup { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin:0 0 var(--space-3) }
+.new-list-setup { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2-5); margin:0 0 var(--space-3) }
 .list-kind-picker.new-list-kind { margin:0 }
-.new-list-create { min-height:32px; padding-block:0; padding-inline:var(--space-3); font-size:var(--text-sm) }
+.list-kind-picker.new-list-kind .theme-picker { display:grid; grid-template-columns:1fr 1fr }
+.new-list-create { width:100%; min-height:32px; padding-block:0; padding-inline:var(--space-3); font-size:var(--text-sm) }
 /* Until the new list is named and its kind chosen, it offers no Add task or Add note, which would pre-empt the choice. */
 .list:has(.new-list-kind) .list-head>.task-add-button { display:none }
-.list-kind-picker.new-list-kind .theme-option { height:32px; padding-inline:var(--space-3); font-size:var(--text-sm) }
+.list-kind-picker.new-list-kind .theme-option { width:auto; height:32px; padding-inline:var(--space-3); font-size:var(--text-sm) }
 .list-head {
   --task-highlight-inset:var(--space-1-5);
   --task-highlight-block-padding:var(--space-2);
@@ -2147,12 +2162,14 @@ body.category-manager-open #desktop-category-manage,
 }
 .task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart))
   )>.task-highlight,
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden])):is(.task-editing,.task-edit-panel)
+.list:not([data-kind="notes"])
+  :is(.task-list>.task:nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::after,
 .task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
 }
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden])):is(.task-editing,.task-edit-panel)
+.list:not([data-kind="notes"])
+  :is(.task-list>.task:nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-bottom:0 0 transparent
 }
@@ -2498,10 +2515,13 @@ dialog.account-panel-dialog::backdrop { background:transparent }
      so they can slide in and out of it, the frame's edge hiding whatever is still behind the sidebar. The colour is the
      lists' surface, setting the blade apart from the sidebar. While one page gives way to the next, the frame shows that
      colour behind the two. */
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 44%) }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside::backdrop { inset:0 0 0 var(--account-panel-left,0px) }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.dialog-closing::backdrop { background-color:transparent }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside>.compact-dialog {
     background:var(--surface); box-shadow:inset -1px 0 var(--panel-line)
   }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.dialog-navigating { background:var(--surface) }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving { background:var(--surface) }
   /* The divider is the blade's edge, not part of a page, so it doesn't slide and fade with them: while one page
      gives way to the next, the frame draws it in the same place, above both pages, and the pages leave theirs off. */
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving>.compact-dialog { box-shadow:none }
@@ -2516,8 +2536,11 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   }
   /* The blade closes on Escape or a click outside, so Settings shows its title without a close button, its height
      matching a page's heading with the back button so the title stays put moving between them. */
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading {
+    padding-top:calc(var(--sidebar-padding,0px) + var(--space-2))
+  }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
-    min-height:calc(44px + var(--space-2) + var(--space-1-5)); padding-inline:var(--space-5)
+    min-height:calc(var(--sidebar-padding,0px) + 44px + var(--space-2) + var(--space-1-5)); padding-inline:var(--space-5)
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
@@ -2531,6 +2554,9 @@ dialog.account-panel-dialog::backdrop { background:transparent }
 }
 @media(prefers-reduced-motion:no-preference) {
   #editor::backdrop { transition:background-color var(--duration-medium) var(--ease) }
+  @starting-style {
+    :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open]::backdrop { background-color:transparent }
+  }
 }
 /* Panels slide in from the screen's edge; on desktop the blade beside the sidebar slides out from under it. */
 dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
@@ -2548,6 +2574,9 @@ dialog.account-panel-dialog[open].dialog-closing {
     animation:account-panel-from-sidebar var(--duration-slower) cubic-bezier(.16,1,.3,1)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing { translate:none; transition:none }
+  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {
+    transition:background-color 180ms var(--ease-exit)
+  }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog {
     translate:-100% 0; transition:translate 180ms var(--ease-exit)
   }
@@ -3258,7 +3287,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
   /* The list being carried keeps it lit, as the handle still in hand, until it lands. */
   :root:not([data-platform="android"]) .list.drag-ghost .list-head::before { opacity:1 }
-  :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
+  :root:not([data-platform="android"]) .board-end-actions { display:flex }
+  :root:not([data-platform="android"]) :is(.board-add-list,.board-shared-category) { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
 }

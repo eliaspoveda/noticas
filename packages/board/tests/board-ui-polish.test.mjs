@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { account } from '../src/account.js';
+import { categoryPanelHTML } from '../src/view.js';
+
+const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+
+test('shared categories show a clickable shared-category indicator below Add list when signed in', () => {
+  const previousId = account.id;
+  account.id = 'owner-1';
+  try {
+    const sharedWithLists = {
+      id: 'cat-shared',
+      name: 'Shared',
+      sharedCategoryId: 'sc-1',
+      lists: [{ id: 'list-1', name: 'Tasks', tasks: [] }],
+    };
+    const withListsHtml = categoryPanelHTML(sharedWithLists, new Map());
+    assert.match(
+      withListsHtml,
+      /<div class="board-end-actions">.*?class="board-add-list".*?data-action="category\.share" class="board-shared-category" data-id="cat-shared" aria-haspopup="dialog".*?<\/div>/s,
+    );
+
+    const sharedEmpty = { id: 'cat-empty', name: 'Empty Shared', sharedCategoryId: 'sc-2', lists: [] };
+    const emptyHtml = categoryPanelHTML(sharedEmpty, new Map());
+    assert.match(
+      emptyHtml,
+      /<div class="board-end-empty">.*?class="empty-list-slot".*?data-action="category\.share" class="board-shared-category" data-id="cat-empty" aria-haspopup="dialog".*?<\/div>/s,
+    );
+
+    const ownCategory = { id: 'cat-own', name: 'Own', lists: [{ id: 'list-2', name: 'Tasks', tasks: [] }] };
+    assert.doesNotMatch(categoryPanelHTML(ownCategory, new Map()), /board-shared-category/);
+
+    account.id = null;
+    assert.doesNotMatch(categoryPanelHTML(sharedWithLists, new Map()), /board-shared-category/);
+  } finally {
+    account.id = previousId;
+  }
+});
+
+test('styles.css fixes the Settings blade backdrop, secondary-page close, and bottom task draft spacing', () => {
+  assert.ok(css.includes('dialog.account-panel-dialog.beside.page-moving { background:var(--surface) }'));
+  assert.ok(!css.includes('dialog.account-panel-dialog.beside.dialog-navigating { background:var(--surface) }'));
+  assert.ok(css.includes('dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 44%) }'));
+  assert.ok(css.includes('dialog.account-panel-dialog.beside::backdrop { inset:0 0 0 var(--account-panel-left,0px) }'));
+  assert.ok(css.includes('.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after'));
+  assert.ok(css.includes('.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)'));
+});

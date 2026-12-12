@@ -1294,7 +1294,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
      between its lists. Where a list always keeps its scrollbar's gutter, that gutter is part of the space between
      columns, so the gap gives it back and the cards stay a gutter apart. */
   display:flex; align-items:flex-start; gap:var(--board-gap,calc(var(--board-gutter) - var(--list-gutter,0px))); overflow:auto hidden;
-  padding:0 var(--board-side-padding) var(--board-bottom-inset);
+  padding:0 var(--board-side-padding);
   flex:1; min-height:0; scroll-padding:var(--board-gutter) var(--board-side-padding); overscroll-behavior-x:contain;
   scrollbar-width:none
 }
@@ -3301,7 +3301,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
-  .board { padding-bottom:0 }
   .board > .list[data-overflowing] {
     --list-end-gap:var(--space-3);
     /* How far above the screen's bottom the card ends once the list is scrolled to its end. */

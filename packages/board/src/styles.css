@@ -1466,11 +1466,17 @@ dialog.pointer-over-sidebar { cursor:pointer }
   /* The title only moves the list (renaming is in the list's menu), so the pointer says it can be picked up. */
   text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
 }
-.list-head h2 { font-size:16px; line-height:1.4; font-weight:700; flex:1; min-width:0; margin:0 }
+/* The name starts over the plus on Add task / Add note and the checkboxes below: past the ring's offset in the circle
+   column and the inset of its .84-scaled box (the 1px row border and the letters' ~1px sidebearing cancel out). */
+.list-head h2 {
+  flex:1; min-width:0; margin:0;
+  padding-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)) * .92);
+  font-size:16px; line-height:1.4; font-weight:700
+}
 .list-head h2:has(>.list-title-drag) { display:none }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
 input.list-title-input[type="text"] {
-  min-height:var(--control-md); border:1px solid transparent; border-radius:0; padding:var(--space-1) 0;
+  min-height:var(--control-md); border:1px solid transparent; border-inline:0; border-radius:0; padding:var(--space-1) 0;
   font:inherit; background:transparent; caret-color:var(--ink)
 }
 .list-head>:is(.icon-button,.task-add-button) {

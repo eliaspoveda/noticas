@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { STORAGE_KEY } from '../src/core.js';
+import { STORAGE_KEY, newImage, transition } from '../src/core.js';
+import { noteHTML, taskHTML } from '../src/view.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.
 let fixtureId = 0;
-async function fixture() {
-  const globals = ['document', 'window', 'matchMedia', 'requestAnimationFrame'];
+async function fixture(initialWorkspace = exampleWorkspace()) {
+  const globals = ['document', 'window', 'matchMedia', 'requestAnimationFrame', 'CSS', 'setTimeout'];
   const previous = Object.fromEntries(globals.map(key => [key, globalThis[key]]));
+  const timers = new Set();
+  const realSetTimeout = globalThis.setTimeout;
   const eventTarget = () => ({
     handlers: new Map(),
     addEventListener(type, handler) {
@@ -23,15 +26,67 @@ async function fixture() {
       for (const handler of this.handlers.get(type) || []) handler(event);
     },
   });
-  const node = () => ({
-    ...eventTarget(), dataset: {}, style: {}, attributes: new Map(),
-    classList: { add() {}, remove() {}, toggle() {} }, scrollHeight: 30,
-    setAttribute(key, value) { this.attributes.set(key, value); },
-    removeAttribute(key) { this.attributes.delete(key); },
-    querySelector() { return null; }, querySelectorAll() { return []; },
-    focus() { doc.activeElement = this; },
-    setSelectionRange() {}, scrollIntoView() {},
-  });
+  const node = () => {
+    const classes = new Set();
+    return {
+      ...eventTarget(), dataset: {}, style: {}, attributes: new Map(), children: [],
+      classList: {
+        add(...names) { for (const name of names) classes.add(name); },
+        remove(...names) { for (const name of names) classes.delete(name); },
+        toggle(name, force) {
+          const on = force === undefined ? !classes.has(name) : Boolean(force);
+          if (on) classes.add(name); else classes.delete(name);
+          return on;
+        },
+        contains(name) { return classes.has(name); },
+      },
+      scrollHeight: 30,
+      setAttribute(key, value) { this.attributes.set(key, value); },
+      removeAttribute(key) { this.attributes.delete(key); },
+      toggleAttribute(key, force) {
+        const on = force === undefined ? !this.attributes.has(key) : Boolean(force);
+        if (on) this.attributes.set(key, ''); else this.attributes.delete(key);
+      },
+      append(...items) {
+        for (const item of items) {
+          if (item && typeof item === 'object') item.parentElement = this;
+          this.children.push(item);
+        }
+      },
+      replaceChildren(...items) {
+        this.children = [];
+        this.append(...items);
+      },
+      contains(other) {
+        for (let current = other; current; current = current.parentElement) {
+          if (current === this) return true;
+        }
+        return false;
+      },
+      closest() { return null; },
+      matches() { return false; },
+      getAnimations() { return []; },
+      insertBefore(child) {
+        this.append(child);
+        return child;
+      },
+      insertAdjacentHTML(position, markup) {
+        if (position === 'beforebegin') this.parentElement?.insertAdjacentHTML?.('beforeend', markup);
+      },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      focus() {
+        if (doc.activeElement === this) return;
+        doc.activeElement = this;
+        this.emit('focus');
+      },
+      remove() {
+        if (!this.parentElement?.children) return;
+        const at = this.parentElement.children.indexOf(this);
+        if (at >= 0) this.parentElement.children.splice(at, 1);
+      },
+      setSelectionRange() {}, scrollIntoView() {},
+    };
+  };
   const doc = { ...eventTarget(), body: node(), documentElement: node() };
   doc.activeElement = doc.body;
   const lists = new Map(), addButtons = new Map();
@@ -65,29 +120,32 @@ async function fixture() {
           // Every card here is a draft, and a collapsing one is inert.
           card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
           card.closest = () => null;
-          const fields = Object.fromEntries(['title', 'details'].map(field => {
-            const container = node(), trigger = control('task.inline');
-            trigger.dataset.field = field;
-            trigger.closest = selector => selector === '[data-action]' ? trigger : selector === '[data-task]' ? card : selector === '.task-field' ? container : null;
-            container.replaceChildren = input => { container.input = input; };
-            container.after = error => { card.error = error; error.remove = () => { card.error = null; }; };
-            Object.defineProperty(container, 'outerHTML', { set(html) {
-              if (doc.activeElement === container.input) doc.activeElement = doc.body;
-              container.html = html;
-              container.input = null;
-              if (field === 'details') renderDetails(html);
-            } });
-            return [field, { container, trigger }];
-          }));
+            const taskText = Object.assign(node(), { parentElement: card });
+            card.taskText = taskText;
+            const fields = Object.fromEntries(['title', 'details'].map(field => {
+              const container = Object.assign(node(), { parentElement: taskText }), trigger = control('task.inline');
+              container.closest = selector => selector === '.task-text' ? taskText : null;
+              trigger.dataset.field = field;
+              trigger.closest = selector => selector === '[data-action]' ? trigger : selector === '[data-task]' ? card : selector === '.task-field' ? container : null;
+              container.replaceChildren = input => { container.input = input; if (input) input.parentElement = container; };
+              container.after = error => { card.error = error; error.remove = () => { card.error = null; }; };
+              Object.defineProperty(container, 'outerHTML', { set(html) {
+                if (doc.activeElement === container.input) doc.activeElement = doc.body;
+                container.html = html;
+                container.input = null;
+                if (field === 'details') renderDetails(html);
+              } });
+              return [field, { container, trigger }];
+            }));
           card.fields = fields;
           const inputs = Object.fromEntries(['title', 'details'].map(name => {
-            const placeholder = html.match(new RegExp(`name="${name}"[^>]+placeholder="([^"]+)"`))[1];
-            return [name, Object.assign(node(), { value: '', placeholder })];
+            const placeholder = html.match(new RegExp(`name="${name}"[^>]+placeholder="([^"]+)"`))?.[1] ?? '';
+            return [name, Object.assign(node(), { value: '', placeholder, parentElement: card.taskText })];
           }));
           function renderDetails(markup) {
             const prompt = markup.includes('class="task-details-prompt"');
             const placeholder = markup.match(/name="details"[^>]+placeholder="([^"]+)"/)?.[1];
-            const input = Object.assign(node(), { value: '', placeholder });
+            const input = Object.assign(node(), { value: '', placeholder, parentElement: card.taskText });
             card.details = prompt ? Object.assign(node(), { inert: true, querySelector: () => input }) : null;
             if (prompt) {
               Object.defineProperty(card.details, 'outerHTML', { set(body) {
@@ -97,11 +155,38 @@ async function fixture() {
               } });
             }
           }
+          card.images = [];
+          function syncImages(markup) {
+            const strip = Object.assign(node(), { parentElement: card.taskText });
+            card.imageStrip = markup.includes('class="task-images"') ? strip : null;
+            card.images = [...markup.matchAll(/class="task-image"[^>]*data-image-id="([^"]+)"/g)].map(([, imageId]) => {
+              const tile = Object.assign(node(), { parentElement: strip, dataset: { action: 'image.open', imageId } });
+              tile.closest = selector => (selector === '[data-action]' || selector.startsWith('.task-image')) ? tile
+                : selector === '[data-task]' ? card : null;
+              return tile;
+            });
+            card.removes = [...markup.matchAll(/data-remove-image="([^"]+)"/g)].map(([, removeImage]) => {
+              const button = Object.assign(node(), { parentElement: strip, dataset: { removeImage } });
+              button.closest = selector => selector === '[data-remove-image]' ? button : selector === '[data-task]' ? card : null;
+              return button;
+            });
+          }
+          card.taskText.querySelector = selector => {
+            if (selector === ':scope > .task-images') return card.imageStrip ?? null;
+            if (selector === ':scope > :is(.reminder-chip-row,.task-edit-tools)') {
+              return card.taskText.children.find(child => child?.className === 'task-edit-tools') ?? null;
+            }
+            return null;
+          };
+          card.taskText.querySelectorAll = selector => selector.startsWith('.task-image') ? card.images : [];
+          card.taskText.insertAdjacentHTML = (_position, markup) => syncImages(markup);
+          syncImages(html);
           Object.defineProperty(card, 'outerHTML', { set(markup) {
             if (Object.values(inputs).includes(doc.activeElement)) doc.activeElement = doc.body;
             card.dataset.task = markup.match(/data-task="([^"]+)"/)[1];
             card.html = markup;
             renderDetails(markup);
+            syncImages(markup);
           } });
           function subtaskContainer() {
             const container = node();
@@ -110,7 +195,7 @@ async function fixture() {
               assert.equal(position, 'beforeend');
               assert.match(markup, /class="task-subtask-prompt"/);
               const placeholder = markup.match(/placeholder="([^"]+)"/)[1];
-              const input = Object.assign(node(), { value: '', placeholder });
+              const input = Object.assign(node(), { value: '', placeholder, parentElement: card.taskText });
               container.lastElementChild = { querySelector: () => input, remove: container.replaceChildren };
             };
             return container;
@@ -121,9 +206,12 @@ async function fixture() {
           card.insertAdjacentHTML = (position, markup) => {
             if (position === 'beforeend') {
               assert.match(markup, /\btask-reminder-prompt\b/);
-              const button = node(), label = node();
+              const button = node(), label = node(), addImage = node();
               button.querySelector = () => label;
-              card.reminderRow = card.lastElementChild = Object.assign(node(), { querySelector: () => button });
+              card.reminderRow = card.lastElementChild = Object.assign(node(), {
+                parentElement: card,
+                querySelector: selector => selector === '.image-field-add' ? addImage : button,
+              });
               return;
             }
             assert.equal(position, 'afterend');
@@ -145,8 +233,19 @@ async function fixture() {
             if (selector === '.task-subtask-inputs') return subtasks;
             if (selector === ':scope>.task-reminder-prompt') return card.reminderRow ?? null;
             if (selector === '.task-inline-reminder') return reminderButton;
+            if (selector === '.task-text') return card.taskText;
+            if (selector.startsWith('.task-image')) {
+              const imageId = selector.match(/data-image-id="([^"]+)"/)?.[1];
+              return imageId ? card.images.find(tile => tile.dataset.imageId === imageId) ?? null : card.images[0] ?? null;
+            }
+            if (selector === '.task-edit-tools > .image-field-add') {
+              return card.taskText.children.find(child => child?.className === 'task-edit-tools')?.firstElementChild ?? null;
+            }
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
-            if (name) return inputs[name];
+            if (name) {
+              const live = card.taskText.children.flatMap(child => child?.children ?? []).find(input => input?.name === name);
+              return live ?? inputs[name];
+            }
             if (selector === '.task-title>.task-field') return fields.title.container;
             if (selector === '.task-text>p.task-field') return fields.details.container;
             if (selector === '.task-details-prompt') return card.details;
@@ -166,9 +265,64 @@ async function fixture() {
   const app = node(), board = node(), tabs = node(), dialog = node();
   let renders = 0;
   Object.defineProperty(app, 'innerHTML', { set() { renders++; for (const list of lists.values()) list.cards.length = 0; } });
+  app.querySelector = selector => {
+    const taskId = selector.match(/\[data-task="([^"]+)"\]/)?.[1];
+    if (taskId) {
+      for (const list of lists.values()) {
+        const found = list.cards.find(card => card.dataset.task === taskId);
+        if (found) return selector.endsWith(`[data-task="${taskId}"]`) ? found : found.querySelector(selector);
+      }
+    }
+    return doc.querySelector(selector);
+  };
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
     ...['toast', 'category-manager', 'task-screen', 'note-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer'].map(id => [`#${id}`, node()])]);
-  doc.createElement = () => node();
+  doc.createElement = tag => {
+    const element = Object.assign(node(), { tagName: String(tag).toUpperCase() });
+    if (element.tagName === 'DIALOG') {
+      const controls = new Map();
+      const makeControl = viewer => {
+        const btn = Object.assign(node(), { parentElement: element, dataset: { viewer } });
+        btn.closest = selector => selector === '[data-viewer]' ? btn : selector === 'dialog' ? element : null;
+        controls.set(viewer, btn);
+        return btn;
+      };
+      const img = Object.assign(node(), { parentElement: element });
+      const status = Object.assign(node(), { parentElement: element });
+      const count = Object.assign(node(), { parentElement: element });
+      for (const name of ['close', 'remove', 'previous', 'next']) makeControl(name);
+      element.matches = selector => selector === 'dialog' || (selector === '.image-viewer' && element.className === 'image-viewer');
+      element.querySelector = selector => {
+        if (selector === 'img') return img;
+        if (selector === '.image-viewer-status') return status;
+        if (selector === '.image-viewer-count') return count;
+        const viewer = selector.match(/\[data-viewer="([^"]+)"\]/)?.[1];
+        return viewer ? controls.get(viewer) ?? null : null;
+      };
+      element.showModal = () => {
+        element.open = true;
+        const previous = doc.activeElement;
+        const closeBtn = controls.get('close');
+        doc.activeElement = closeBtn;
+        if (previous && previous !== closeBtn) previous.emit('blur', { relatedTarget: closeBtn });
+      };
+      element.close = () => { element.open = false; };
+      return element;
+    }
+    let markup = '';
+    Object.defineProperty(element, 'innerHTML', {
+      get: () => markup,
+      set(value) {
+        markup = value;
+        if (value.includes('image-field-add')) {
+          const btn = Object.assign(node(), { parentElement: element });
+          element.firstElementChild = btn;
+          element.children = [btn];
+        }
+      },
+    });
+    return element;
+  };
   doc.querySelectorAll = () => [];
   doc.querySelector = selector => {
     if (fixed.has(selector)) return fixed.get(selector);
@@ -180,12 +334,18 @@ async function fixture() {
     }
     return null;
   };
-  const data = new Map([[STORAGE_KEY, JSON.stringify(exampleWorkspace())]]); let writes = 0;
+  const data = new Map([[STORAGE_KEY, JSON.stringify(initialWorkspace)]]); let writes = 0;
   const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
   const win = { ...eventTarget(), localStorage: storage };
   Object.assign(globalThis, {
     document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0,
     MutationObserver: class { observe() {} disconnect() {} },
+    CSS: { escape: value => String(value), supports: () => false },
+    setTimeout(fn, ms, ...args) {
+      const id = realSetTimeout(() => { timers.delete(id); fn(...args); }, ms);
+      timers.add(id);
+      return id;
+    },
   });
   const appUrl = new URL('../src/app.js', import.meta.url);
   const source = (await readFile(appUrl, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(path, appUrl).href}'`);
@@ -212,8 +372,28 @@ async function fixture() {
     },
     key(input, key, extra = {}) { input.emit('keydown', { key, ...extra }); },
     selectCategory(id) { doc.emit('click', { target: control('category.select', id) }); },
+    listFor,
+    viewer: () => doc.body.children.find(child => child?.className === 'image-viewer' && child.open) ?? null,
+    async click(target) {
+      doc.emit('pointerdown', { isPrimary: true, pointerId: 1, button: 0, target });
+      const previous = doc.activeElement;
+      if (previous && previous !== target) {
+        doc.activeElement = target;
+        previous.emit('blur', { relatedTarget: target });
+      }
+      doc.emit('pointerup', { isPrimary: true, pointerId: 1, button: 0, target });
+      doc.emit('click', { detail: 1, target });
+      for (let current = target; current && current !== doc; current = current.parentElement) {
+        current.emit?.('click', { detail: 1, target });
+      }
+      await delay(5);
+    },
     editTitle(card) { doc.emit('click', { target: card.fields.title.trigger }); return card.fields.title.container.input; },
-    cleanup() { for (const key of globals) { if (previous[key] === undefined) delete globalThis[key]; else globalThis[key] = previous[key]; } },
+    cleanup() {
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+      for (const key of globals) { if (previous[key] === undefined) delete globalThis[key]; else globalThis[key] = previous[key]; }
+    },
   };
 }
 
@@ -579,4 +759,110 @@ test('a change from outside waits while a note is open in its editor, and shows 
     await delay(500);
     assert.ok(f.renders() > before, 'the change shows once the note is closed');
   } finally { f.cleanup(); }
+});
+
+test('clicking an image while editing a task opens the viewer and keeps the edit open', async () => {
+  const [first, second] = [newImage(1200, 800), newImage(900, 900)];
+  const initial = transition(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [first, second] });
+  const f = await fixture(initial);
+  try {
+    const task = f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
+    const card = f.list.card(taskHTML(task, f.listId));
+    card.outerHTML = taskHTML(task, f.listId);
+    f.list.cards.push(card);
+
+    const title = f.editTitle(card);
+    assert.equal(card.classList.contains('task-editing'), true);
+    title.value = 'Edited while viewing';
+
+    // Clicking the second image opens it in the viewer without ending or saving the edit yet.
+    await f.click(card.images[1]);
+    const viewer = f.viewer();
+    assert.ok(viewer, 'the image viewer opens');
+    assert.equal(viewer.querySelector('.image-viewer-count').textContent, '2 / 2');
+    assert.equal(card.classList.contains('task-editing'), true);
+    assert.equal(f.writes(), 0);
+
+    // Stepping between images inside the viewer leaves the inline edit open behind it.
+    await f.click(viewer.querySelector('[data-viewer="previous"]'));
+    assert.equal(viewer.querySelector('.image-viewer-count').textContent, '1 / 2');
+    assert.equal(card.classList.contains('task-editing'), true);
+
+    // Closing the viewer puts focus back in the edited field, and finishing saves the typed title with its images.
+    await f.click(viewer.querySelector('[data-viewer="close"]'));
+    assert.equal(f.viewer(), null);
+    assert.equal(card.classList.contains('task-editing'), true);
+    assert.equal(f.doc.activeElement, title);
+
+    f.key(title, 'Enter');
+    const updated = f.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
+    assert.equal(updated.title, 'Edited while viewing');
+    assert.deepEqual(updated.images, [first, second]);
+  } finally { f.cleanup(); }
+});
+
+test('clicking an image while editing a note opens the viewer and keeps unsaved text', async () => {
+  const [first, second, lone] = [newImage(1200, 800), newImage(900, 900), newImage(800, 600)];
+  let initial = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  initial = transition(initial, { type: 'task.images', listId: 'ideas', taskId: 'sketch', images: [first, second] });
+  initial = transition(initial, { type: 'task.add', listId: 'ideas', id: 'photo-only', images: [lone] });
+  const f = await fixture(initial);
+  try {
+    const notesList = f.listFor('ideas');
+    const seedNoteCard = noteId => {
+      const note = f.saved().categories[0].lists.find(list => list.id === 'ideas').tasks.find(item => item.id === noteId);
+      const markup = noteHTML(note, 'ideas');
+      const card = notesList.card(markup);
+      card.dataset.task = note.id;
+      card.classList.add('note');
+      const openTrigger = Object.assign(f.doc.createElement('button'), { parentElement: card, dataset: { action: 'note.open' } });
+      openTrigger.closest = selector => selector === '[data-action]' ? openTrigger : selector === '[data-task]' ? card : null;
+      card.openTrigger = openTrigger;
+      notesList.cards.push(card);
+      return card;
+    };
+
+    const card = seedNoteCard('sketch');
+    await f.click(card.openTrigger);
+    assert.equal(card.classList.contains('note-editing'), true);
+    const details = card.querySelector('[name="details"]');
+    details.focus();
+    details.value = 'Notes taken from the image';
+
+    await f.click(card.images[0]);
+    const viewer = f.viewer();
+    assert.ok(viewer, 'the image viewer opens while editing the note');
+    assert.equal(viewer.querySelector('.image-viewer-count').textContent, '1 / 2');
+    assert.equal(card.classList.contains('note-editing'), true);
+
+    await f.click(viewer.querySelector('[data-viewer="close"]'));
+    assert.equal(f.viewer(), null);
+    assert.equal(card.classList.contains('note-editing'), true);
+    assert.equal(f.doc.activeElement, details);
+
+    f.key(details, 'Escape');
+    const savedNote = f.saved().categories[0].lists.find(list => list.id === 'ideas').tasks.find(item => item.id === 'sketch');
+    assert.equal(savedNote.details, 'Notes taken from the image');
+    assert.deepEqual(savedNote.images, [first, second]);
+
+    // Removing the only image of an image-only note in the viewer keeps the note when words were typed into it.
+    const photoCard = seedNoteCard('photo-only');
+    await f.click(photoCard.openTrigger);
+    const photoDetails = photoCard.querySelector('[name="details"]');
+    photoDetails.value = 'Kept for its words';
+    await f.click(photoCard.images[0]);
+    assert.ok(f.viewer());
+    await f.click(f.viewer().querySelector('[data-viewer="remove"]'));
+    assert.equal(f.viewer(), null);
+    assert.equal(photoCard.classList.contains('note-editing'), true);
+    const keptNote = f.saved().categories[0].lists.find(list => list.id === 'ideas').tasks.find(item => item.id === 'photo-only');
+    assert.equal(keptNote.details, 'Kept for its words');
+    assert.equal(keptNote.images, undefined);
+  } finally { f.cleanup(); }
+});
+
+test('edited and draft cards keep pointer events enabled on their images', async () => {
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.task-editing\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
+  assert.doesNotMatch(css, /\.task-draft\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
 });

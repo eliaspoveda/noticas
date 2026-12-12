@@ -2,7 +2,6 @@
 
 .desktop-category-navigation { display:none }
 .category-picker { display:flex }
-.board { padding-bottom:0 }
 
 dialog { inset-block-end:var(--safe-area-bottom); max-height:calc(100dvh - 24px - var(--safe-area-bottom)) }
 dialog:has(>.compact-dialog) { --compact-dialog-height:calc(100dvh - 24px - var(--safe-area-bottom)) }

@@ -67,3 +67,13 @@ test('the mobile list tabs divider spans edge to edge and the default sidebar wi
   assert.match(css, /\.list-tabs-outgoing \{[^}]*background:linear-gradient\(var\(--panel-line\),var\(--panel-line\)\) no-repeat\s+left bottom \/ 100% 1px,var\(--paper\)/);
   assert.ok(css.includes('--sidebar-width:min(var(--sidebar-chosen-width,170px),100vw / 3);'));
 });
+
+test('Android phones hide the category picker dropdown and Manage categories only slides up on bottom-bar hold', () => {
+  const androidCss = readFileSync(new URL('../../../apps/android/web/src/android.css', import.meta.url), 'utf8');
+  assert.match(androidCss, /@media \(width <= 720px\), \(\(pointer:coarse\) and \(height <= 540px\)\)\s*\{\s*\.category-picker \{ display:none \}\s*\}/);
+  assert.ok(css.includes('#category-manager[data-full-screen][data-slide-up][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }'));
+  assert.ok(!css.includes('#category-manager[data-full-screen][open] { animation:category-manager-slide-in'));
+  assert.ok(css.includes('body.category-manager-slide-up .category-bar {'));
+  assert.ok(!css.includes('body.category-manager-full-screen .category-bar {'));
+  assert.ok(css.includes('#category-manager:not(.account-panel-dialog)[open] { animation-name:fade-in }'));
+});

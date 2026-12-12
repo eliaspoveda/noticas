@@ -412,6 +412,37 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Parent']);
 });
 
+test('an AI app’s show keeps brief and completed when given a category or list ID', async t => {
+  const cloud = await server();
+  const computer = device(t, cloud);
+  await computer.login();
+  const [personal] = (await computer.run(['show'])).json.categories;
+  const list = personal.lists[1].id;
+  await computer.run(['task', 'add', list, 'Detailed', '--details', 'Full notes']);
+  const finished = (await computer.run(['task', 'add', list, 'Finished'])).json.id;
+  await computer.run(['task', 'done', finished]);
+
+  const [byList, byCategory] = await mcp(computer, [
+    call(1, 'show', { id: list, brief: true, completed: true }),
+    call(2, 'show', { id: personal.id, brief: true }),
+  ]);
+  assert.equal(byList.result.isError, false);
+  const shownList = told(byList);
+  const detailedInList = withoutLessons(shownList.tasks).find(task => task.title === 'Detailed');
+  assert.equal(detailedInList.hasDetails, true);
+  assert.equal(detailedInList.details, undefined);
+  assert.deepEqual(withoutLessons(shownList.completed).map(task => task.title), ['Finished']);
+
+  assert.equal(byCategory.result.isError, false);
+  const shownCategory = told(byCategory);
+  const listInCategory = shownCategory.lists[1];
+  const detailedInCategory = withoutLessons(listInCategory.tasks).find(task => task.title === 'Detailed');
+  assert.equal(detailedInCategory.hasDetails, true);
+  assert.equal(detailedInCategory.details, undefined);
+  assert.equal(listInCategory.completed, undefined);
+  assert.equal(listInCategory.completedCount, 1);
+});
+
 test('an AI app sees the images of a task or note it shows on its own', async t => {
   const cloud = await server();
   const computer = device(t, cloud);

@@ -334,11 +334,11 @@ function imageCommand(folder, argv, io) {
   });
 }
 
-// `show` of one task or note, with its images for an AI app to look at. Any other `show` is as in a terminal.
-function showWithImages(folder, io, reference) {
+// `show` with an ID (category, list, task, or note), attaching its images when the target is a task or note.
+function showWithImages(folder, io, line, reference) {
   return withWorkspace(folder, io, async workspace => {
     const scope = readScope(folder);
-    const { output } = execute(workspace.workspace, ['show', '--', reference], { scope: scope && [...scope], about: workspace.about });
+    const { output } = execute(workspace.workspace, line, { scope: scope && [...scope], about: workspace.about });
     // Only a task or note is shown with the list it is in.
     const record = output.list ? itemRecord(workspace.workspace, scope, reference) : null;
     const images = record?.task.images ?? [];
@@ -401,7 +401,7 @@ async function mcpCommand(io) {
       try {
         release = await lockFolder(folder);
         const quiet = { ...io, stderr: { write: text => { notice += text; } } };
-        const { output, pictures = [] } = images ? await showWithImages(folder, quiet, images) : { output: await workspaceCommands(folder, lines, quiet, batch) };
+        const { output, pictures = [] } = images ? await showWithImages(folder, quiet, lines[0], images) : { output: await workspaceCommands(folder, lines, quiet, batch) };
         return {
           text: [notice.trim(), format(output)].filter(Boolean).join('\n'), failed: false,
           images: pictures.map(({ bytes }) => ({ data: Buffer.from(bytes).toString('base64'), mimeType: 'image/jpeg' })),

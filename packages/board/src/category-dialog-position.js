@@ -112,3 +112,40 @@ export function createCategoryDialogPosition(manager, editor, isCompact, isFullS
   });
   return { prepare, prepareEditor };
 }
+
+// In full-screen and Settings Manage categories, New category sits below the last category while everything fits,
+// and pins to the bottom as a floating button once the list would go off-screen.
+export function syncCategoryManagerActions(manager) {
+  const fullHeight = manager.open
+    && (manager.hasAttribute('data-full-screen') || manager.classList.contains('account-panel-dialog'));
+  const panel = fullHeight ? manager.querySelector(':scope > .compact-dialog') : null;
+  const body = panel?.querySelector(':scope > .compact-dialog-body');
+  const actions = panel?.querySelector(':scope > .dialog-actions');
+  const list = body?.querySelector('.managed-categories');
+  if (!panel || !body || !actions || !list || !panel.clientHeight) {
+    manager.removeAttribute('data-actions-floating');
+    manager.style.removeProperty('--category-manager-floating-clearance');
+    return false;
+  }
+  const heading = panel.querySelector(':scope > .compact-dialog-heading');
+  const bodyStyle = getComputedStyle(body);
+  const listStyle = getComputedStyle(list);
+  const rowGap = parseFloat(bodyStyle.rowGap) || 0;
+  let extraBodyHeight = (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
+  for (const child of body.children) {
+    if (child.classList.contains('category-manager-categories') || child.classList.contains('sr-only') || child.hidden) continue;
+    const childHeight = child.offsetHeight;
+    if (childHeight > 0) {
+      const childStyle = getComputedStyle(child);
+      extraBodyHeight += childHeight + (parseFloat(childStyle.marginTop) || 0) + (parseFloat(childStyle.marginBottom) || 0) + rowGap;
+    }
+  }
+  const listContentHeight = Math.max(0, list.scrollHeight - (parseFloat(listStyle.paddingBottom) || 0));
+  const actionsHeight = actions.offsetHeight;
+  const needed = (heading?.offsetHeight ?? 0) + extraBodyHeight + listContentHeight + actionsHeight;
+  const floating = needed > panel.clientHeight + 1;
+  manager.toggleAttribute('data-actions-floating', floating);
+  if (floating) manager.style.setProperty('--category-manager-floating-clearance', `${actionsHeight + 8}px`);
+  else manager.style.removeProperty('--category-manager-floating-clearance');
+  return floating;
+}

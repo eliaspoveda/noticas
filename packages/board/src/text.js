@@ -363,7 +363,7 @@ export const copy = {
   listHandOverWithdrawn: 'Request cancelled. The list is still yours.',
   listHandOverEveryone: 'Or delete it for everyone it is shared with.',
   listHandOverUnknown: 'You can still delete it for everyone it is shared with.',
-  sharedWithYou: 'This list was shared with you.', sharedList: 'Shared list',
+  sharedWithYou: 'This list was shared with you.', sharedList: 'Shared list', sharedCategory: 'Shared category',
   shareDeleteForEveryone: 'Delete for everyone…', shareDeleteTitle: 'Delete this list for everyone?', shareDeleteConfirm: 'Delete for everyone',
   // Deleting an account that shares lists: someone can be asked to take over each list it owns first.
   accountDeleteNobody: 'Nobody else can take it over, so it is deleted with your account for everyone on it.',

@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { TITLE_LIMIT, isNotesList, itemName, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNotesList, isSharedCategory, itemName, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -397,15 +397,20 @@ export function listHTML(list, expanded, emptyHint = '') {
 // maps each list whose Completed section is open to how many of its completed tasks to draw.
 export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '') {
   const hasLists = Boolean(cat?.lists.length);
+  const sharedCategoryButton = cat && account.id && isSharedCategory(cat)
+    ? button('category.share', t.sharedCategory, 'people', 'board-shared-category', `data-id="${cat.id}" aria-haspopup="dialog"`)
+    : '';
   let contents;
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
     contents = cat.lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
-      + button('list.add', t.addList, 'plus', 'board-add-list');
+      + `<div class="board-end-actions">${button('list.add', t.addList, 'plus', 'board-add-list')}${sharedCategoryButton}</div>`;
   } else if (cat) {
     // Sits where the first list will appear, so the new list lands under the pointer.
-    contents = button('list.add', t.addList, 'plus', 'empty-list-slot');
+    contents = sharedCategoryButton
+      ? `<div class="board-end-empty">${button('list.add', t.addList, 'plus', 'empty-list-slot')}${sharedCategoryButton}</div>`
+      : button('list.add', t.addList, 'plus', 'empty-list-slot');
   } else {
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }

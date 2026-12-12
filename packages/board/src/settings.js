@@ -93,8 +93,8 @@ export function storageHTML({ space, imageUsage = undefined, completed = 0, purg
   return compactDialogHTML(t.storage, content, null, { headerBack: true });
 }
 
-// `accountLast`: the panel rises from the account button at the bottom of the desktop sidebar, so the account comes
-// last, beside the button that opened it. Elsewhere the account button is at the top, and so is the account.
+// `accountLast`: the panel rises from Settings at the bottom of the desktop sidebar, so the account comes
+// last, beside the button that opened it. Elsewhere Settings is at the top, and so is the account.
 // `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
 export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false, spaceUsed = 0 }) {
   const summary = storageSummary(spaceUsed, imageUsage);

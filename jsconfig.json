@@ -22,6 +22,7 @@
     "packages/board/src/download.js",
     "packages/board/src/list-scroll.js",
     "packages/board/src/motion.js",
+    "packages/board/src/note-clamp.js",
     "packages/board/src/note-screen.js",
     "packages/board/src/reminder-push.js",
     "packages/board/src/task-search.js"

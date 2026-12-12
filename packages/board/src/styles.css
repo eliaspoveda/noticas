@@ -3879,6 +3879,9 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--note-text-lines,6); overflow:hidden;
   position:relative; z-index:1; pointer-events:none
 }
+/* Notes lists unclamp temporarily while measuring natural heights, and leave notes unclamped when they fit. */
+.list[data-kind="notes"].notes-measuring .note-text-lines,
+.list[data-kind="notes"] .note-text-lines[data-unclamped] { display:block; -webkit-line-clamp:none }
 .note-text-lines a { pointer-events:auto }
 /* On phones a tap on a card's link opens the task or note, as a tap anywhere else on it does: links are easy to hit
    by mistake there, and a card that is mostly an address would be hard to open. Its page has the link as a button. */

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attachListDrag } from '../src/drag.js';
+import { createDragGhost, removeDragGhost } from '../src/drag-input.js';
 
 // Small DOM contract double: tests the controller's order/commit/cancellation behavior.
 // Actual layout, paint, and motion are checked separately in the browser.
@@ -21,7 +22,7 @@ function fixture({ reduced = false, ...options } = {}) {
   }
   const floating = [];
   const body = { classList: classes(), append(el) { floating.push(el); } };
-  const doc = { ...target(), body, activeElement: body, documentElement: { clientWidth: 1280 },
+  const doc = { ...target(), body, activeElement: body, documentElement: { clientWidth: 1280, classList: classes() },
     createElement: () => ({ setAttribute() {} }) };
   const win = target();
   const ticks = new Map(); let frameId = 0;
@@ -283,5 +284,36 @@ test('a list carried into a category and released over that category\'s own tab 
     f.doc.emit('pointerup', { pointerId: 1, clientX: 42, clientY: 50 });
     assert.deepEqual(drops, [['z', 0]]);
     assert.equal(f.controller.isDragging(), false);
+  } finally { f.cleanup(); }
+});
+
+test('a list drag ghost frames the visible header row and cards without the header top padding', () => {
+  const f = fixture();
+  try {
+    const props = new Map();
+    const ghostEl = {
+      classList: { add() {} },
+      setAttribute() {},
+      removeAttribute() {},
+      querySelectorAll: () => [],
+      style: { setProperty(name, value) { props.set(name, value); } },
+      isConnected: true,
+      remove() { this.isConnected = false; },
+    };
+    const head = { style: { paddingTop: '10px' }, getBoundingClientRect: () => ({ top: 100, right: 304 }) };
+    const body = { getBoundingClientRect: () => ({ bottom: 500 }) };
+    const content = { getBoundingClientRect: () => ({ bottom: 420 }) };
+    const list = {
+      matches: selector => selector === '.list',
+      cloneNode: () => ghostEl,
+      querySelectorAll: () => [],
+      querySelector: selector => ({ '.list-head': head, '.list-body': body, '.list-content': content })[selector] ?? null,
+      getBoundingClientRect: () => ({ top: 100, right: 316, bottom: 600, width: 316, height: 500 }),
+    };
+    const ghost = createDragGhost(list, f.doc.body, { width: 316, height: 500 }, 'list-drag-ghost', true);
+    assert.equal(props.get('--ghost-card-top'), '10px');
+    assert.equal(props.get('--ghost-card-end'), '12px');
+    assert.equal(props.get('--ghost-card-bottom'), '180px');
+    removeDragGhost(ghost);
   } finally { f.cleanup(); }
 });

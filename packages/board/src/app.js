@@ -260,14 +260,17 @@ const categoryManager = document.querySelector('#category-manager');
 function updateDialogClasses() {
   const trigger = dialog.open ? dialog.dataset.categoryTrigger : undefined;
   const { classList } = document.body;
+  const managerFullScreen = categoryManager.open && categoryManager.hasAttribute('data-full-screen');
   classList.toggle('category-manager-open', categoryManager.open);
+  classList.toggle('category-manager-full-screen', managerFullScreen);
+  classList.toggle('category-manager-closing', managerFullScreen && categoryManager.classList.contains('category-manager-closing'));
   classList.toggle('category-editor-open', Boolean(trigger));
   classList.toggle('category-editor-picker', trigger === 'picker');
   classList.toggle('account-panel-open', dialog.open && dialog.classList.contains('account-panel-dialog'));
 }
 const dialogState = new MutationObserver(updateDialogClasses);
 for (const element of [dialog, categoryManager]) {
-  dialogState.observe(element, { attributes: true, attributeFilter: ['open', 'data-category-trigger', 'class'] });
+  dialogState.observe(element, { attributes: true, attributeFilter: ['open', 'data-category-trigger', 'data-full-screen', 'class'] });
 }
 const toasts = createToasts({
   notification, app, categoryManager, reducedMotion: () => reduce.matches, hideTooltip, placeOutgoingSurface, fallbackFocus: settingsTrigger,

@@ -113,14 +113,17 @@ export function removeDragGhost(ghost) {
   if (marker) updateGhostMarker(marker);
 }
 
-// A list's box reaches past its cards, into a scrollbar's gutter and the room below them. The dragged copy is
-// painted and stroked only where its header and its visible cards are, so it is told where they end.
+// A list's box reaches past its cards, into the header's top padding, a scrollbar's gutter and the room below them.
+// The dragged copy is painted and stroked only where its header row and visible cards are, so it is told their bounds.
 function frameListGhost(list, ghost) {
   const box = list.getBoundingClientRect();
-  const head = list.querySelector('.list-head')?.getBoundingClientRect();
+  const headEl = list.querySelector('.list-head');
+  const head = headEl?.getBoundingClientRect();
   const body = list.querySelector('.list-body')?.getBoundingClientRect();
   const content = list.querySelector('.list-content')?.getBoundingClientRect();
   if (!head || !body || !content) return;
+  const headTop = head.top + (parseFloat(getComputedStyle(headEl)?.paddingTop) || 0);
+  ghost.style.setProperty('--ghost-card-top', `${Math.max(0, headTop - box.top)}px`);
   ghost.style.setProperty('--ghost-card-end', `${Math.max(0, box.right - head.right)}px`);
   ghost.style.setProperty('--ghost-card-bottom', `${Math.max(0, box.bottom - Math.min(content.bottom, body.bottom))}px`);
 }

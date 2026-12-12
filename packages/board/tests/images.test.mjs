@@ -9,7 +9,11 @@ import {
   createImageFiles, ImageQuotaError, MAX_IMAGE_FILES,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
-import { describeItem, describeList } from '../../../apps/cli/src/workspace.js';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const T = 1_800_000_000_000;
@@ -122,16 +126,32 @@ test('a note moved to a task list or a repeating task done again keeps its image
   assert.ok(validateState(state));
 });
 
-test('the command line says how many images an item has in a list, and lists them for an item shown on its own', () => {
+test('the command line says how many images an item has in a list, and lists them for an item shown on its own', t => {
   const a = image(), b = image();
   const state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
-  const category = state.categories[0];
+  const folder = mkdtempSync(join(tmpdir(), 'noticas-img-cli-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const owner = '223db623-5da8-4fa6-ad77-7e98cbc98e07';
+  const url = 'http://127.0.0.1:1';
+  writeFileSync(join(folder, 'account.json'), JSON.stringify({ id: owner, email: 'img@noticas.test', secrets: 'file', supabaseUrl: url }), { mode: 0o600 });
+  writeFileSync(join(folder, 'secrets.json'), JSON.stringify({
+    'workspace-key': Buffer.alloc(32, 7).toString('base64url'),
+    session: JSON.stringify({ access_token: 'tok', user: { id: owner, email: 'img@noticas.test' } }),
+  }), { mode: 0o600 });
+  mkdirSync(join(folder, 'workspace'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(folder, 'workspace', `noticas.account.${owner}.sync.v1`), JSON.stringify({
+    workspace: state, revision: 'rev-1', generation: 1, pending: null, sent: null,
+  }), { mode: 0o600 });
+  const bin = fileURLToPath(new URL('../../../target/release/noticas', import.meta.url));
+  const env = { ...process.env, NOTICAS_HOME: folder, NOTICAS_SECRETS: 'file', NOTICAS_SUPABASE_URL: url, NOTICAS_PUBLISHABLE_KEY: 'test-key' };
+  const shownList = JSON.parse(execFileSync(bin, ['show', 'today'], { env, encoding: 'utf8' }));
   // Among the items of its list it says how many it has.
-  assert.equal(describeList(list(state, 'today'), id => id).tasks.find(task => task.id === 'draft').images, 2);
+  assert.equal(shownList.tasks.find(task => task.id === 'draft').images, 2);
   // On its own it lists them by the start of their IDs, with their sizes.
-  assert.deepEqual(describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'draft') }, id => id).images,
-    [a, b].map(each => ({ id: each.id.slice(0, 8), width: 1600, height: 900 })));
-  assert.ok(!('images' in describeItem({ category, list: list(state, 'today'), task: item(state, 'today', 'review') }, id => id)));
+  const shownDraft = JSON.parse(execFileSync(bin, ['show', 'draft'], { env, encoding: 'utf8' }));
+  assert.deepEqual(shownDraft.images, [a, b].map(each => ({ id: each.id.slice(0, 8), width: 1600, height: 900 })));
+  const shownReview = JSON.parse(execFileSync(bin, ['show', 'review'], { env, encoding: 'utf8' }));
+  assert.ok(!('images' in shownReview));
 });
 
 test('an image is encrypted with its own key and tied to its ID', async () => {

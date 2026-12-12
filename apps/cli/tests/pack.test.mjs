@@ -7,22 +7,22 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { assemble } from '../scripts/pack.mjs';
 
-test('the npm package holds every file the command line loads, and runs on its own', async t => {
+test('the npm package holds the native binary and runs directly without Node', async t => {
   const output = mkdtempSync(join(tmpdir(), 'noticas-package-'));
   t.after(() => rmSync(output, { recursive: true, force: true }));
   const files = await assemble(output);
-  assert.ok(files.includes('packages/core/src/sync.js'));
-  // Only what the command line uses is shipped, not the app's interface.
-  assert.ok(!files.includes('packages/board/src/app.js'));
+  assert.ok(files.includes('bin/noticas'));
+  // Only the native binary and metadata are shipped — no JS runtime or app interface.
+  assert.ok(!files.some(file => file.endsWith('.js')));
   assert.ok(files.every(file => !file.startsWith('..')));
 
   const manifest = JSON.parse(readFileSync(join(output, 'package.json'), 'utf8'));
   assert.equal(manifest.name, 'noticas');
   assert.equal(manifest.private, undefined);
-  assert.ok(files.includes(manifest.bin.noticas));
-  assert.ok(manifest.dependencies['@supabase/supabase-js']);
+  assert.equal(manifest.bin.noticas, 'bin/noticas');
+  assert.equal(manifest.dependencies, undefined);
 
-  // Away from the repository, a missing file would stop it from starting.
-  const { stdout } = await promisify(execFile)(process.execPath, [join(output, manifest.bin.noticas), 'help'], { cwd: output });
+  // Execute the native binary directly (not via node).
+  const { stdout } = await promisify(execFile)(join(output, manifest.bin.noticas), ['help'], { cwd: output });
   assert.match(stdout, /noticas task add/);
 });

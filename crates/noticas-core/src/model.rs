@@ -325,8 +325,62 @@ pub fn is_shared_list(list: &List) -> bool {
     list.shared_id.is_some()
 }
 
+pub fn in_shared_category(list: &List) -> bool {
+    is_shared_list(list)
+        && list
+            .shared
+            .as_ref()
+            .and_then(|s| s.get("category"))
+            .and_then(|v| v.as_str())
+            .is_some()
+}
+
 pub fn is_shared_category(cat: &Category) -> bool {
     cat.shared_category_id.is_some()
+}
+
+pub fn task_children<'a>(tasks: &'a [Item], parent_id: &str) -> Vec<&'a Item> {
+    tasks
+        .iter()
+        .filter(|t| t.parent_id.as_deref() == Some(parent_id))
+        .collect()
+}
+
+pub fn split_board(board: &Workspace) -> (Workspace, HashMap<String, List>) {
+    let mut lists_out = HashMap::new();
+    let mut ws = board.clone();
+    for cat in &mut ws.categories {
+        for list in &mut cat.lists {
+            if !is_shared_list(list) {
+                continue;
+            }
+            if list.unavailable.is_some() {
+                list.tasks = Vec::new();
+                list.unavailable = None;
+                continue;
+            }
+            if let Some(ref sid) = list.shared_id {
+                lists_out.insert(sid.clone(), list.clone());
+            }
+            let mut rems = serde_json::Map::new();
+            for t in &list.tasks {
+                if !t.done {
+                    if let Some(ref r) = t.reminder {
+                        let own = own_reminder(r);
+                        if let Ok(v) = serde_json::to_value(&own) {
+                            rems.insert(t.id.clone(), v);
+                        }
+                    }
+                }
+            }
+            list.reminders = if rems.is_empty() { None } else { Some(rems) };
+            list.tasks = Vec::new();
+            list.unavailable = None;
+        }
+    }
+    ws.trash.retain(|e| e.shared.is_none());
+    stamp_version(&mut ws);
+    (ws, lists_out)
 }
 
 pub fn sort_order_of(list: &List) -> &'static str {
@@ -1429,6 +1483,50 @@ pub fn group_tasks(tasks: &[Item]) -> GroupedTasks<'_> {
         active,
         completed,
         parents,
+    }
+}
+
+pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTasks<'a> {
+    let grouped = group_tasks(tasks);
+    if sort_order == "manual" {
+        return grouped;
+    }
+    // Group active tasks into (root, children) units and sort roots (and children within each root)
+    let mut units: Vec<(&Item, Vec<&Item>)> = Vec::new();
+    for task in &grouped.active {
+        if grouped.parents.contains_key(&task.id) {
+            if let Some(last) = units.last_mut() {
+                last.1.push(*task);
+            }
+        } else {
+            units.push((*task, Vec::new()));
+        }
+    }
+    let cmp_items = |a: &Item, b: &Item| -> std::cmp::Ordering {
+        if sort_order == "reminder" {
+            match (&a.reminder, &b.reminder) {
+                (Some(ra), Some(rb)) => reminder_key(ra)
+                    .cmp(&reminder_key(rb))
+                    .then_with(|| item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase())),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase()),
+            }
+        } else {
+            item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase())
+        }
+    };
+    units.sort_by(|(a, _), (b, _)| cmp_items(a, b));
+    let mut active = Vec::with_capacity(grouped.active.len());
+    for (root, mut subs) in units {
+        subs.sort_by(|a, b| cmp_items(a, b));
+        active.push(root);
+        active.extend(subs);
+    }
+    GroupedTasks {
+        active,
+        completed: grouped.completed,
+        parents: grouped.parents,
     }
 }
 

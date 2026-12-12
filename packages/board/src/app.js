@@ -2450,6 +2450,7 @@ function renderCategoryManager(focusId, action) {
   }
 }
 function manageCategories() {
+  if (dialog.open) closeDialog(true, { silent: true });
   closeMenu();
   categoryDialogPosition.prepare();
   categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
@@ -2580,7 +2581,7 @@ function confirmDiscard() {
   dialog.append(confirmation);
   confirmation.showModal();
 }
-function closeDialog(force = false) {
+function closeDialog(force = false, { silent = false } = {}) {
   if (accountActionPending) return;
   if (!force && dialogDirty()) {
     confirmDiscard();
@@ -2591,7 +2592,7 @@ function closeDialog(force = false) {
   listReorderDrag = null;
   cancelDialogMotion();
   // Settings closing at once, as when a click on the sidebar goes through it, sounds as its slide away does.
-  if (isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
+  if (!silent && isSettingsPanel() && !dialog.classList.contains('dialog-closing')) playSound('bladeClose');
   dialog.close();
   const returnTo = dialog.classList.contains('account-panel-dialog') ? settingsTrigger() : dialogReturn;
   dialogReturn = null;

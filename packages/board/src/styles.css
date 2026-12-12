@@ -4291,13 +4291,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :is(.task-image,.image-tile).is-preparing::after { animation:image-preparing .8s linear infinite }
 }
 @keyframes image-preparing { to { transform:rotate(1turn) } }
-.task-editing .task-images, .task-draft .task-images { pointer-events:none }
-/* A new task's pictures open whole, where Remove takes one off before it's saved. */
-.task-draft-images .task-images { pointer-events:auto }
-/* A card being edited keeps its images still, apart from their remove buttons. */
 .task-image-frame { position:relative; display:flex; flex:1 1 0; align-items:flex-start; min-width:0 }
 .task-image-frame>.task-image { flex:1 1 auto }
-.task-images .task-image-remove { pointer-events:auto }
 .task-draft-images:empty { display:none }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
 /* A task or note being edited on the board ends with a row of its tools, as icons: Add image, and for a task Add

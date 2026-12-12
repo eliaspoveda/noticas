@@ -16,7 +16,7 @@ import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
 import { icon } from './icons.js';
 import { attachBullets } from './bullets.js';
-import { imageAddHTML } from './image-views.js';
+import { imageAddHTML, imageViewerOpen } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
@@ -34,10 +34,10 @@ export function watchInlineEdit(inputs, finish, onEnter) {
   const fields = new Set();
   let outsidePointer = null, controlPointer = null;
   const capture = { capture: true, signal };
-  const finishIfBlurred = () => { if (!fields.has(document.activeElement)) return finish(); };
   // A press on one of the edit's own controls, or on an icon inside one. Safari and Firefox on
   // macOS don't focus a clicked button, so focus alone can't tell.
   const owns = node => [...fields].some(field => field === node || field.contains?.(node));
+  const finishIfBlurred = () => { if (!owns(document.activeElement)) return finish(); };
   // Keep the fields in place until an outside click has reached its target.
   document.addEventListener('pointerdown', event => {
     if (!event.isPrimary) return;
@@ -64,7 +64,7 @@ export function watchInlineEdit(inputs, finish, onEnter) {
   function addInput(input, onEnter) {
     fields.add(input);
     input.addEventListener('blur', event => {
-      if (outsidePointer === null && controlPointer === null && !fields.has(event.relatedTarget)) finish();
+      if (outsidePointer === null && controlPointer === null && !owns(event.relatedTarget)) finish();
     }, { signal });
     input.addEventListener('keydown', event => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return;
@@ -81,7 +81,19 @@ export function watchInlineEdit(inputs, finish, onEnter) {
   }
   for (const input of inputs) addInput(input, onEnter);
   // A control that belongs to the edit, so moving focus to it keeps the edit open.
-  const addControl = control => fields.add(control);
+  const addControl = control => {
+    fields.add(control);
+    if (!control || control.matches?.('dialog')) return;
+    control.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish({ escape: true });
+    }, { signal });
+    control.addEventListener?.('focusout', () => setTimeout(() => {
+      if (outsidePointer === null && controlPointer === null && !owns(document.activeElement)) finish();
+    }, 0), { signal });
+  };
   return { signal, addInput, addControl, abort: () => events.abort() };
 }
 export function watchSubtaskInputs(group, events) {
@@ -249,10 +261,12 @@ export function createInlineEditing({
       // Tabbing away from the reminder row finishes the edit like leaving its fields.
       control.addEventListener('blur', () => setTimeout(() => {
         const focused = document.activeElement;
-        if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+        if (!reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
       }, 0), { signal });
     }
   }
+
+  let editedField = null;
 
   function editTaskField(trigger) {
     activeEdit()?.();
@@ -322,8 +336,8 @@ export function createInlineEditing({
     let pickingImages = false, refused = false;
     function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
       if (activeEdit() !== finish) return;
-      // Choosing a reminder moves focus into its picker, and pictures into the file picker; the edit stays open meanwhile.
-      if (reminderPickerOpen() || pickingImages) return;
+      // Choosing a reminder moves focus into its picker, and pictures into the file picker or viewer; the edit stays open meanwhile.
+      if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
       if (draftDiscardOpen()) return false;
       const latest = findTask();
       if (!latest) return;
@@ -355,6 +369,7 @@ export function createInlineEditing({
         }
       }
       setActiveEdit(null);
+      editedField = null;
       events.abort();
       const animate = !reduce.matches;
       // A set reminder glides from the reminder row back to its chip.
@@ -426,9 +441,17 @@ export function createInlineEditing({
     const showImageButton = () => { imageButton.hidden = imagesFull(findTask()); };
     showImageButton();
     events.addControl(imageButton);
-    // The field last typed in gets the focus back once the pictures are chosen.
+    // The field last typed in gets the focus back once pictures are chosen or viewed.
     let lastField = input;
+    editedField = target => target === card ? lastField : null;
     for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
+    const taskText = titleField.closest?.('.task-text');
+    if (taskText) {
+      events.addControl(taskText);
+      taskText.addEventListener('click', event => {
+        if (!event.target.closest('a, button, input, label, textarea')) lastField.focus({ preventScroll: true });
+      }, { signal: events.signal });
+    }
     imageButton.addEventListener('click', async event => {
       event.stopPropagation();
       const focused = lastField;
@@ -441,7 +464,7 @@ export function createInlineEditing({
     }, { signal: events.signal });
     imageButton.addEventListener('blur', () => setTimeout(() => {
       const focused = document.activeElement;
-      if (!pickingImages && !reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+      if (!pickingImages && !reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
     }, 0), { signal: events.signal });
     const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
     detailsInput.addEventListener('input', () => {
@@ -462,16 +485,23 @@ export function createInlineEditing({
       }
       showDoneSubtasks(subtaskEditor.querySelector('.task-done-subtasks'),
         editingSubtask || task.done ? [] : findList().tasks.filter(child => child.parentId === subtaskParentId && child.done));
+      subtaskEditor.addEventListener?.('focusin', event => {
+        if (event.target instanceof HTMLTextAreaElement) lastField = event.target;
+      }, { signal: events.signal });
       if (subtaskAnchor !== card) {
         // Existing subtasks have their own controls between these two editor fields.
         const firstSubtaskInput = subtaskEditor.querySelector('.task-done-subtasks:not([hidden]) input, textarea');
-        for (const [from, to, backward] of [[detailsInput, firstSubtaskInput, false], [firstSubtaskInput, detailsInput, true]]) {
-          from.addEventListener('keydown', event => {
-            if (event.key !== 'Tab' || event.shiftKey !== backward) return;
-            event.preventDefault();
-            to.focus();
-          }, { signal: events.signal });
-        }
+        const lastCardStop = () => [...taskText?.querySelectorAll('.task-image[data-image-id]') ?? []].at(-1) ?? detailsInput;
+        (taskText ?? detailsInput).addEventListener('keydown', event => {
+          if (event.key !== 'Tab' || event.shiftKey || (taskText && event.target !== lastCardStop())) return;
+          event.preventDefault();
+          firstSubtaskInput.focus();
+        }, { signal: events.signal });
+        firstSubtaskInput.addEventListener('keydown', event => {
+          if (event.key !== 'Tab' || !event.shiftKey) return;
+          event.preventDefault();
+          lastCardStop().focus();
+        }, { signal: events.signal });
       }
     }
     // A task's completed subtasks show in its edit, ticked; unticking one saves the edit and puts the subtask back
@@ -496,7 +526,7 @@ export function createInlineEditing({
         }, { signal: events.signal });
         check.addEventListener('blur', () => setTimeout(() => {
           const focused = document.activeElement;
-          if (!reminderPickerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
+          if (!reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
         }, 0), { signal: events.signal });
       }
     }
@@ -511,5 +541,5 @@ export function createInlineEditing({
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  return { editTaskField };
+  return { editTaskField, editedTaskField: card => editedField?.(card) ?? null };
 }

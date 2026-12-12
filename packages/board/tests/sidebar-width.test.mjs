@@ -26,10 +26,10 @@ const key = 'noticas.sidebar-width.v1';
 
 test('the sidebar starts at the standard width, and a stored width that is not a number is ignored', () => {
   stored.clear();
-  assert.equal(sidebarWidth(), 200);
+  assert.equal(sidebarWidth(), 170);
   for (const value of ['', 'wide', 'NaN']) {
     stored.set(key, value);
-    assert.equal(sidebarWidth(), 200, value);
+    assert.equal(sidebarWidth(), 170, value);
   }
 });
 
@@ -48,7 +48,7 @@ test('a chosen width is kept for the device, and the standard one clears it', ()
   assert.equal(setSidebarWidth(260), 260);
   assert.equal(stored.get(key), '260');
   assert.equal(properties.get('--sidebar-chosen-width'), '260px');
-  assert.equal(setSidebarWidth(200), 200);
+  assert.equal(setSidebarWidth(170), 170);
   assert.equal(stored.has(key), false);
   assert.equal(properties.has('--sidebar-chosen-width'), false);
 });

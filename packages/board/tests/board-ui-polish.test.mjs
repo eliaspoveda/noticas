@@ -61,3 +61,9 @@ test('the mobile category bar is omitted when there is only one category and ren
   const multiple = workspaceHTML({ categories: [first, second], selectedId: first.id }, first, new Map());
   assert.match(multiple, /class="category-bar"/);
 });
+
+test('the mobile list tabs divider spans edge to edge and the default sidebar width fits the brand title', () => {
+  assert.match(css, /\.list-navigation \{[^}]*background:linear-gradient\(var\(--panel-line\),var\(--panel-line\)\) no-repeat\s+left bottom \/ 100% 1px/);
+  assert.match(css, /\.list-tabs-outgoing \{[^}]*background:linear-gradient\(var\(--panel-line\),var\(--panel-line\)\) no-repeat\s+left bottom \/ 100% 1px,var\(--paper\)/);
+  assert.ok(css.includes('--sidebar-width:min(var(--sidebar-chosen-width,170px),100vw / 3);'));
+});

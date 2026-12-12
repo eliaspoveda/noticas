@@ -3489,7 +3489,6 @@ function settings(returnAction) {
   const opening = !dialog.open;
   openSettingsSurface(settingsHTML({
     haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
-    accountLast: Boolean(sidebarOf(settingsTrigger())),
   }), returnAction ? 'back' : undefined);
   if (opening && isSettingsPanel()) playSound('bladeOpen');
   if (images.synced) showImageUsage();

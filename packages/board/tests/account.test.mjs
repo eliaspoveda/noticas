@@ -185,7 +185,7 @@ test('the board opens Settings with the gear button called Settings, while the u
   assert.ok(board.includes(`aria-label="Settings" data-tooltip="Settings" aria-haspopup="dialog" aria-controls="editor">${icon('gear')}<span>Settings</span></button>`));
 
   const settings = settingsHTML({ haptics: false });
-  assert.match(settings, /class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>/);
+  assert.match(settings, /<div class="settings-page">\s*<section class="settings-actions">\s*<button type="button" class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>[\s\S]*?data-action="settings\.appearance"/);
   assert.match(settings, /data-action="category\.manage"[^>]*aria-haspopup="dialog"[^>]*><span>Manage categories<\/span><\/button>/);
 
   const accountMenu = accountMenuHTML();

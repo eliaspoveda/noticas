@@ -1509,3 +1509,61 @@ test('a new list that nobody finished naming goes into the shared category after
   for (let turn = 0; turn < 4; turn++) await hers.round();
   assert.equal(rowIds(server, categoryId).length, before + 1, 'a hold that is never let go does not keep a list out for good');
 });
+
+test('a notes list added directly to a shared category is sent at once as a notes list on every board', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  const before = rowIds(server, categoryId).length;
+  hers.act({ type: 'list.add', categoryId: 'home', id: 'l9', name: 'Recipes', kind: 'notes' });
+  // Sent straight from save(), without waiting for another check round.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(rowIds(server, categoryId).length, before + 1);
+  const hersList = sharedCategory(hers).lists.find(list => list.name === 'Recipes');
+  assert.ok(hersList?.sharedId);
+  assert.equal(hersList.kind, 'notes');
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  const hisList = sharedCategory(his).lists.find(list => list.name === 'Recipes');
+  assert.ok(hisList?.sharedId);
+  assert.equal(hisList.kind, 'notes');
+});
+
+test('a notes list added to an empty shared category is sent as a notes list on every board', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all(['pat@example.com', 'sam@example.com'].map(address => server.account(address)));
+  const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam)]);
+  hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+  await hers.round();
+  const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+  await hers.round();
+  const [offer] = await his.shared.categoryOffers();
+  assert.equal(await his.shared.acceptCategory(offer), 'added');
+  await his.round();
+  await his.round();
+
+  hers.act({ type: 'list.add', categoryId: 'home', id: 'l1', name: 'Notes', kind: 'notes' });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(rowIds(server, categoryId).length, 1);
+  const hersList = sharedCategory(hers).lists.find(list => list.name === 'Notes');
+  assert.ok(hersList?.sharedId);
+  assert.equal(hersList.kind, 'notes');
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  const hisList = sharedCategory(his).lists.find(list => list.name === 'Notes');
+  assert.ok(hisList?.sharedId);
+  assert.equal(hisList.kind, 'notes');
+});
+
+test('anyone in a shared category can turn an existing list between tasks and notes', async t => {
+  const { hers, his } = await shared(t);
+  const hisCat = sharedCategory(his);
+  const groceries = hisCat.lists.find(list => list.name === 'Groceries');
+  his.act({ type: 'list.kind', categoryId: hisCat.id, listId: groceries.id, kind: 'notes' });
+  await his.round();
+  await hers.round();
+  assert.equal(sharedCategory(hers).lists.find(list => list.name === 'Groceries').kind, 'notes');
+
+  const hersCat = sharedCategory(hers);
+  const hersGroceries = hersCat.lists.find(list => list.name === 'Groceries');
+  hers.act({ type: 'list.kind', categoryId: hersCat.id, listId: hersGroceries.id, kind: 'tasks' });
+  await hers.round();
+  await his.round();
+  assert.equal(sharedCategory(his).lists.find(list => list.name === 'Groceries').kind, undefined);
+});

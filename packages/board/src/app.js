@@ -2357,12 +2357,12 @@ function showMenu(kind, id, trigger, point) {
       ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, null, '', `${attrs} aria-haspopup="dialog"`)
         + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       : '';
-    // A shared list is not one person's to turn into another kind, and only its owner deletes its completed tasks
-    // for good. Someone it was shared with deletes it for themself alone, which takes them off the list. Its
-    // owner is asked which: for themself, which passes the list to someone else on it, or for everyone, which
-    // the Share page offers too.
+    // Only a shared list's owner deletes its completed tasks for good. Someone it was shared with deletes it for
+    // themself alone, which takes them off the list. Its owner is asked which: for themself, which passes the list
+    // to someone else on it, or for everyone, which the Share page offers too.
     // A list in a shared category is deleted for everyone in it, and is shared with the category, not on its own.
     const sharedList = isSharedList(list) && !inSharedCategory(list);
+    const canChangeKind = list && !list.unavailable && (!isSharedList(list) || shared?.role(list.sharedId) !== 'viewer');
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
@@ -2372,7 +2372,7 @@ function showMenu(kind, id, trigger, point) {
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
-      + (list && !isSharedList(list) ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
+      + (canChangeKind ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
         `${attrs} data-kind="${isNotesList(list) ? 'tasks' : 'notes'}"`) : '')
       + sortOptions
       + (deletes ? divider + deletes : '');
@@ -2897,10 +2897,22 @@ function addList(trigger) {
   const categoryId = state.selectedId;
   if (!categoryId) return;
   if (compactCategories()) return newListPage(categoryId, trigger);
+  if (activeInlineEdit?.() === false) return;
+  if (behindOtherTab() && !takeOtherTabWorkspace()) return;
+  takeSharedLists();
   const listId = uid();
-  // In a shared category the list waits for its name before the others get it: editListTitle lets it go.
-  shared?.holdNewList(listId);
-  if (!dispatch({ type: 'list.add', categoryId, id: listId, name: t.newList }, { message: p.created(t.newList) })) return void shared?.releaseNewList(listId);
+  // Keep a new list as an unpersisted draft until it is named and its kind is chosen, so other tabs, other
+  // devices and shared categories never see an unnamed task list before Create list is pressed.
+  const action = { type: 'list.add', categoryId, id: listId, name: t.newList };
+  let draft;
+  try { draft = transition(state, action, {}); }
+  catch (error) {
+    if (error instanceof WorkspaceLimitError) showLimitError(error, action);
+    else showActionError(error.message);
+    return;
+  }
+  state = draft;
+  renderApp(null, { addingList: true });
   playSound('listAdd');
   editListTitle(listId, { added: true });
 }
@@ -2910,9 +2922,11 @@ function editListTitle(listId, { added = false } = {}) {
   const categoryId = state.selectedId;
   const list = document.querySelector(`[data-list="${listId}"]`);
   const title = list?.querySelector('.list-title-drag');
-  // A new list that has its name, or is discarded for want of one, no longer waits out of a shared category.
-  const named = () => { if (added) shared?.releaseNewList(listId); };
-  if (!title) return void named();
+  const dropDraft = () => { state = transition(state, { type: 'list.discard', categoryId, listId }); };
+  if (!title) {
+    if (added) { dropDraft(); renderApp(); }
+    return;
+  }
   closeMenu(false);
   const original = title.textContent;
   const menuButton = document.querySelector(listMenuSelector(listId));
@@ -2936,11 +2950,33 @@ function editListTitle(listId, { added = false } = {}) {
       activeInlineEdit = null;
       events.abort();
       kindPicker?.remove();
-      dispatch({ type: 'list.discard', categoryId, listId }, { message: t.inlineCancelled });
-      named();
+      dropDraft();
+      takeSharedLists();
+      renderApp();
+      announce(t.inlineCancelled);
       const addButton = [...document.querySelectorAll('[data-action="list.add"]')].find(button => button.checkVisibility());
       if (escape) focusQuietly(addButton);
       else if (submit) addButton?.focus({ preventScroll: true });
+      return;
+    }
+    if (added) {
+      const kind = !cancel && kindPicker?.querySelector('input:checked')?.value === 'notes' ? 'notes' : 'tasks';
+      activeInlineEdit = null;
+      events.abort();
+      input.replaceWith(title);
+      kindPicker?.remove();
+      dropDraft();
+      if (!dispatch({ type: 'list.add', categoryId, id: listId, name: name || original, kind }, { message: p.created(name || original) })) {
+        renderApp();
+        return;
+      }
+      if (cancel || escape || (submit && compactCategories())) {
+        const nextTitle = document.querySelector(`[data-list="${listId}"] .list-title-drag`);
+        const nextMenu = document.querySelector(listMenuSelector(listId));
+        const focus = compactCategories() ? nextMenu : nextTitle;
+        if (escape) focusQuietly(focus);
+        else focus?.focus({ preventScroll: true });
+      }
       return;
     }
     if (!cancel && name && name !== original) {
@@ -2955,14 +2991,6 @@ function editListTitle(listId, { added = false } = {}) {
     events.abort();
     input.replaceWith(title);
     kindPicker?.remove();
-    // A new list chosen to hold notes becomes a notes list once it's named.
-    const kind = !cancel && kindPicker?.querySelector('input:checked')?.value;
-    const notes = kind === 'notes' && dispatch({ type: 'list.kind', categoryId, listId, kind }, { message: p.created(name || original) });
-    named();
-    if (notes) {
-      if (escape) focusQuietly(document.querySelector(`[data-list="${listId}"] .list-title-drag`));
-      return;
-    }
     if (cancel || escape || (submit && compactCategories())) {
       const focus = compactCategories() ? menuButton : title;
       if (escape) focusQuietly(focus);

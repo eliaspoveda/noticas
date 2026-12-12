@@ -884,19 +884,24 @@ export function createSharedLists({
   }
 
   // A reminder is the person's own, kept on the pointer by task: one for a task that someone finished or deleted
-  // goes, so it alerts nobody. The reminder is in the workspace and its task in the list, and the two arrive
-  // apart, so only a task this device saw in the list, or sees finished in it, counts: one that isn't there yet
-  // keeps its reminder.
+  // goes, so it alerts nobody, and turning the list into notes clears its reminders and reminder sort order.
+  // The reminder is in the workspace and its task in the list, and the two arrive apart, so only a task this
+  // device saw in the list, or sees finished in it, counts: one that isn't there yet keeps its reminder.
   function dropReminders(sharedId, previous, content) {
-    const reminders = pointerOf(sync.workspace, sharedId)?.reminders;
-    if (!reminders || !content) return;
+    const pointer = pointerOf(sync.workspace, sharedId);
+    if (!pointer || !content) return;
+    const notes = content.kind === 'notes';
+    const reminders = pointer.reminders;
+    const clearSort = notes && pointer.sortOrder === 'reminder';
+    if (!reminders && !clearSort) return;
     const before = new Set(previous?.tasks.map(item => item.id));
     const tasks = new Map(content.tasks.map(item => [item.id, item]));
-    const over = id => tasks.has(id) ? tasks.get(id).done : before.has(id);
-    if (!Object.keys(reminders).some(over)) return;
-    edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, ...list }) => {
+    const over = id => notes || (tasks.has(id) ? tasks.get(id).done : before.has(id));
+    if (!clearSort && (!reminders || !Object.keys(reminders).some(over))) return;
+    edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, sortOrder, ...list }) => {
       const left = Object.fromEntries(Object.entries(kept).filter(([id]) => !over(id)));
-      return Object.keys(left).length ? { ...list, reminders: left } : list;
+      const sort = notes && sortOrder === 'reminder' ? {} : (sortOrder ? { sortOrder } : {});
+      return { ...list, ...sort, ...(Object.keys(left).length ? { reminders: left } : {}) };
     }));
   }
 
@@ -1360,7 +1365,7 @@ export function createSharedLists({
     // its own: saved under the board's, the task would stay behind as a second copy when a move that was still
     // on its way takes the first out of the workspace.
     const split = restorePersonalIds(parted, sync.workspace, renamed);
-    if (!contents.size && !lists.size && split === next) {
+    if (!contents.size && !lists.size && split === next && !sync.workspace.categories.some(isSharedCategory) && !next.categories.some(isSharedCategory)) {
       const saved = sync.saveWorkspace(next, preferenceOnly);
       if (saved) lastBoard = next;
       return saved;
@@ -1420,7 +1425,10 @@ export function createSharedLists({
       behind = true;
     }
     const saved = sameWorkspace(workspace, current) ? true : sync.saveWorkspace(workspace, preferenceOnly);
-    if (saved) lastBoard = next;
+    if (saved) {
+      lastBoard = next;
+      categories.send(current, workspace);
+    }
     if (moves.length) {
       const touched = moves.flatMap(move => [move.from, move.to]).filter(Boolean).map(id => lists.get(id)?.container.flush());
       void Promise.all(touched).then(written => { if (saved && written.every(done => done !== false)) forgetMoves(moves.map(move => move.key)); }, () => {});

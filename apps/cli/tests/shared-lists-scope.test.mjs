@@ -182,7 +182,6 @@ test('what only the apps do with a shared list is refused, and nothing changes',
   const refusals = [
     [['list', 'delete', groceries.id], new RegExp(`^noticas: The shared list ${groceries.id} is shared with other people, so it can only be deleted or left in the Noticas app`)],
     [['category', 'delete', shown.categories[0].id], /holds a list you share with other people, so it can’t be deleted here/],
-    [['list', 'edit', groceries.id, '--kind', 'notes'], new RegExp(`The shared list ${groceries.id} is shared with other people, so it stays a tasks list`)],
     [['task', 'remind', groceries.tasks[0].id, '2031-05-06', '--every', '1', '--unit', 'week'], new RegExp(`so the shared list ${groceries.id} can’t hold a repeating one`)],
     [['share', groceries.id], /Unknown command/],
     [['list', 'share', groceries.id], /Unknown command/],
@@ -202,10 +201,11 @@ test('what only the apps do with a shared list is refused, and nothing changes',
   assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs']);
   assert.equal(theirs.list('Groceries').sharedId, list.id);
 
-  // An editor can rename a shared list, as in the apps.
-  assert.equal((await cli.run('list', 'edit', groceries.id, '--name', 'Food')).code, 0);
+  // An editor can rename a shared list and switch its kind, as in the apps.
+  assert.equal((await cli.run('list', 'edit', groceries.id, '--name', 'Food', '--kind', 'notes')).code, 0);
   await theirs.round();
   assert.ok(theirs.list('Food'));
+  assert.equal(theirs.list('Food').kind, 'notes');
 });
 
 test('someone who can only view a shared list is refused when changing its items, and keeps their own reminders', async t => {

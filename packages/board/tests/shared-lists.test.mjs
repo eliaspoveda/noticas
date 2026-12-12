@@ -306,10 +306,38 @@ test('a pointer is checked like the rest of the workspace, and a shared list is 
   assert.throws(() => his.act({ type: 'list.delete', categoryId: category, listId }), /can’t be moved to the trash/);
   his.board = his.shared.board();
   assert.throws(() => his.act({ type: 'category.delete', categoryId: category }), /shared lists/);
-  his.board = his.shared.board();
-  his.act({ type: 'list.kind', categoryId: category, listId, kind: 'notes' });
-  assert.equal(his.list('Groceries').kind, undefined);
-  assert.equal(his.sync.hasPendingChanges, false, 'nothing changed, so nothing is uploaded');
+});
+
+test('an editor can turn a shared list between tasks and notes, clearing reminders and syncing to everyone', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const list = await makeSharedList(server, pat, [sam], { tasks: [task('milk', { done: true, completedOrder: 1 }), task('eggs')] });
+  const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam)]);
+  for (const each of [hers, his]) { pin(each, list); await each.round(); }
+  // Pat puts a personal reminder on eggs and sorts by reminder.
+  const patCat = hers.board.categories[0].id, patList = hers.list('Groceries').id;
+  hers.act({ type: 'task.reminder', categoryId: patCat, listId: patList, taskId: 'eggs', reminder: { date: '2027-05-01' } });
+  hers.act({ type: 'list.sort', categoryId: patCat, listId: patList, sortOrder: 'reminder' });
+  await hers.round();
+
+  // Sam (an editor) turns the shared list into a notes list.
+  const samCat = his.board.categories[0].id, samList = his.list('Groceries').id;
+  const saved = structuredClone(his.list('Groceries').tasks);
+  his.act({ type: 'list.kind', categoryId: samCat, listId: samList, kind: 'notes' });
+  assert.equal(his.list('Groceries').kind, 'notes');
+  assert.equal(his.list('Groceries').tasks.find(item => item.id === 'milk').done, false);
+  await his.round();
+  await hers.round();
+  assert.equal(hers.list('Groceries').kind, 'notes');
+  assert.equal(hers.list('Groceries').sortOrder, undefined, 'reminder sort order is cleared when a list becomes notes');
+  assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'eggs').reminder, undefined, 'personal reminders are cleared too');
+
+  // Undo (list.restore) puts the shared list back as a task list with completed state restored.
+  his.act({ type: 'list.restore', categoryId: samCat, listId: samList, kind: 'tasks', tasks: saved });
+  await his.round();
+  await hers.round();
+  assert.equal(hers.list('Groceries').kind, undefined);
+  assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'milk').done, true);
 });
 
 test('text two people changed unseen is kept: the one whose device found it is asked, and the other is told where theirs went', async t => {

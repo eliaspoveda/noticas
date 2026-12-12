@@ -293,3 +293,19 @@ test('a shared list is checked as other people’s input when it arrives', () =>
   const fitted = readSharedList(list([{ id: 'n', title: '', details: 'Buy stamps', done: false }]), T);
   assert.equal(fitted.tasks[0].title, 'Buy stamps');
 });
+
+test('changing a shared list’s kind merges with concurrent edits and newer changes win', () => {
+  const base = list([task('milk'), task('eggs')]);
+  const toNotes = edit(base, next => { next.kind = 'notes'; return next; }, T + 10);
+  const completed = edit(base, next => { Object.assign(item(next, 'milk'), { done: true, completedOrder: 1 }); return next; }, T + 20);
+  // One side changed kind while the other only edited a task: the kind change stands in either direction and items fit it.
+  for (const [device, cloud] of [[toNotes, completed], [completed, toNotes]]) {
+    const { content } = merge(base, device, cloud);
+    assert.equal(content.kind, 'notes');
+    assert.equal(item(content, 'milk').done, false);
+  }
+  // When both changed kind, the later one wins.
+  const backToTasks = edit(toNotes, next => { delete next.kind; return next; }, T + 30);
+  assert.equal(merge(base, backToTasks, toNotes).content.kind, undefined);
+  assert.equal(merge(base, toNotes, backToTasks).content.kind, undefined);
+});

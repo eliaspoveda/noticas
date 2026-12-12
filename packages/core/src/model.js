@@ -317,6 +317,7 @@ export function fillSharedList(pointer, content) {
   };
   if (content.kind) filled.kind = content.kind;
   else delete filled.kind;
+  if (content.kind === 'notes' && filled.sortOrder === 'reminder') delete filled.sortOrder;
   if (content.at) filled.at = content.at;
   delete filled.unavailable;
   return filled;
@@ -831,12 +832,11 @@ export function transition(current, action, report) {
       if (!validateState(state)) throw new Error('This list could not be added.');
       break;
     }
-    // A shared list keeps the kind it was shared with: changing it rewrites every item under other people's hands.
-    case 'list.kind': if (list && !isSharedList(list) && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
+    case 'list.kind': if (list && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
     case 'list.restore': {
       // Undo for a change of kind puts the list's items back as they were. Only those still in it: what was moved
       // out or deleted since stays where it went, and what came in since stays too, taking the list's restored form.
-      if (!list || isSharedList(list) || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
+      if (!list || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
       if (action.kind === 'notes') list.kind = 'notes';
       else delete list.kind;
       const saved = new Map(action.tasks.map(item => [item.id, item]));

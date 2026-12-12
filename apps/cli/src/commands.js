@@ -194,7 +194,6 @@ const UNAVAILABLE_CHANGE = 'That shared list isn’t available on this computer 
 // These sentences name a shared list by its ID (`refer`): its name is other people's text, which doesn't belong
 // inside the command line's own words.
 const capital = text => text[0].toUpperCase() + text.slice(1);
-const sharedKind = (list, refer) => `${capital(refer(list))} is shared with other people, so it stays a ${isNotesList(list) ? 'notes' : 'tasks'} list.`;
 const onlyInApp = (list, refer) => `${capital(refer(list))} is shared with other people, so it can only be deleted or left in the Noticas app.`;
 const onlyItems = (category, refer) => `${capital(refer(category))} is shared with other people, so here only the tasks and notes in its lists can be changed. Rename it, and add, rename, move or reorder its lists, in the Noticas app.`;
 const sharedListsOf = state => new Map(state.categories.flatMap(category => category.lists).filter(isSharedList).map(list => [list.sharedId, list]));
@@ -202,8 +201,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Refuses a change to a shared list that the apps wouldn't make for this person: to a list that hasn't loaded or
- * can't be read, which the board holds without its items; to the items of a list they can only view; to the kind
- * of a list, which nobody changes once it is shared.
+ * can't be read, which the board holds without its items; or to the items, name or kind of a list they can only view.
  * Everything else goes to the engine, which saves each list on its own.
  */
 function checkSharedLists(before, after, about, refer) {
@@ -225,7 +223,6 @@ function checkSharedLists(before, after, about, refer) {
     const items = content => content && { name: content.name, kind: content.kind, tasks: content.tasks };
     if (!same(items(from), items(to))) {
       if (about?.(list).role === 'viewer') throw new CommandError(`${capital(refer(list))} was shared with you to view only, so its tasks and notes can’t be changed. Your own reminders on its tasks can.`);
-      if (from?.kind !== to?.kind) throw new CommandError(sharedKind(list, refer));
     }
   }
 }
@@ -356,16 +353,13 @@ const commands = {
   },
   'list edit': {
     usage: 'list edit <id> [--name <name>] [--kind tasks|notes] [--sort manual|name|reminder]', least: 1, options: { name: text, kind: text, sort: text },
-    run({ values, positionals, list, address, apply, refer }) {
+    run({ values, positionals, list, address, apply }) {
       const record = list(positionals[0]);
       if (values.name === undefined && values.kind === undefined && values.sort === undefined) throw new CommandError('Give a new --name, --kind or --sort.');
       if (values.kind !== undefined && !['tasks', 'notes'].includes(values.kind)) throw new CommandError('--kind is tasks or notes.');
       if (values.sort !== undefined && !SORT_ORDERS.includes(values.sort)) throw new CommandError('--sort is manual, name or reminder.');
       if (values.sort === 'reminder' && (values.kind ?? (isNotesList(record.list) ? 'notes' : 'tasks')) === 'notes') {
         throw new CommandError('Notes have no reminders: sort a notes list by manual or name.');
-      }
-      if (values.kind !== undefined && isSharedList(record.list) && values.kind !== (isNotesList(record.list) ? 'notes' : 'tasks')) {
-        throw new CommandError(sharedKind(record.list, refer));
       }
       if (values.name !== undefined) apply({ type: 'list.rename', ...address(record), name: values.name });
       if (values.kind !== undefined) apply({ type: 'list.kind', ...address(record), kind: values.kind });

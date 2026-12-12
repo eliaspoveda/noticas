@@ -135,6 +135,7 @@ export function stampSharedList(previous, next, now = Date.now()) {
   const { at: _, ...content } = next;
   let at = previous?.at;
   if (previous && next.name !== previous.name) at = { ...at, name: Math.max(now, (previous.at?.name ?? 0) + 1) };
+  if (previous && next.kind !== previous.kind) at = { ...at, kind: Math.max(now, (previous.at?.kind ?? 0) + 1) };
   return { ...unknown, ...content, tasks, ...(at && { at }) };
 }
 
@@ -207,7 +208,18 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
       }
     }
   }
-  fitToList({ kind: cloud.kind }, tasks, now);
+  let name = cloud.name, kind = cloud.kind, at = cloud.at;
+  if (device.name !== cloud.name && !(base && device.name === base.name)
+    && ((base && cloud.name === base.name) || newer(device.name, cloud.name, device.at?.name ?? 0, cloud.at?.name ?? 0))) {
+    name = device.name;
+    at = { ...at, name: device.at?.name ?? 0 };
+  }
+  if (device.kind !== cloud.kind && !(base && device.kind === base.kind && (device.at?.kind ?? 0) === (base.at?.kind ?? 0))
+    && ((base && cloud.kind === base.kind && (cloud.at?.kind ?? 0) === (base.at?.kind ?? 0)) || newer(device.kind, cloud.kind, device.at?.kind ?? 0, cloud.at?.kind ?? 0))) {
+    kind = device.kind;
+    at = { ...at, kind: device.at?.kind ?? 0 };
+  }
+  fitToList({ kind }, tasks, now);
 
   // Every deletion from both is kept. One that either side took out of the trash, by restoring it or by deleting
   // it for good, stays out.
@@ -239,15 +251,8 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
       return [children?.length ? { ...rest, children } : rest];
     }).slice(-TRASH_LIMIT);
 
-  let name = cloud.name, at = cloud.at;
-  if (device.name !== cloud.name && !(base && device.name === base.name)
-    && ((base && cloud.name === base.name) || newer(device.name, cloud.name, device.at?.name ?? 0, cloud.at?.name ?? 0))) {
-    name = device.name;
-    at = { ...at, name: device.at?.name ?? 0 };
-  }
-
-  const { at: _, ...rest } = cloud;
-  let content = { ...rest, name, tasks, trash, ...(at && { at }) };
+  const { at: _, kind: _kind, ...rest } = cloud;
+  let content = { ...rest, name, ...(kind && { kind }), tasks, trash, ...(at && { at }) };
   // The oldest deletions give way first.
   while (!sharedListFits(content) && content.trash.length) content = { ...content, trash: content.trash.slice(Math.ceil(content.trash.length / 4)) };
   if (!sharedListFits(content)) {

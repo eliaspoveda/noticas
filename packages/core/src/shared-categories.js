@@ -361,9 +361,12 @@ export function createSharedCategories(env) {
       const live = entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at && (pointers.has(each.id) || !coming.has(each.id)));
       const room = Math.max(0, MAX_LISTS_PER_CATEGORY - live.length);
       aside = own.slice(room);
-      const lists = [...live.map(each => pointers.get(each.id) ?? {
-        id: uid(), name: env.listEntry(each.id)?.container.content?.name ?? 'List', tasks: [], sharedId: each.id,
-        shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
+      const lists = [...live.map(each => {
+        const loaded = env.listEntry(each.id)?.container.content;
+        return pointers.get(each.id) ?? {
+          id: uid(), name: loaded?.name ?? 'List', ...(loaded?.kind ? { kind: loaded.kind } : {}), tasks: [], sharedId: each.id,
+          shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
+        };
       }), ...own.slice(0, room)];
       const name = entry.content.name.slice(0, 100);
       const icon = isCategoryIcon(entry.content.icon) ? entry.content.icon : undefined;
@@ -744,20 +747,28 @@ export function createSharedCategories(env) {
   // ---- Changes the person made on the board ----
 
   /**
-   * What a board saved here changed in its shared categories, between the workspace before and after: a rename, a
-   * new order of the lists, a list deleted. A list of the person's own put into one is added by the next look at
-   * the category, or right away here. A category that went from the workspace is put back: it leaves through
-   * Delete for me or Delete for everyone.
+   * Keeps shared categories in a workspace the board is about to save: a shared category leaves through Delete for
+   * me or Delete for everyone, never by dropping off the workspace.
    */
   function saved(before, after) {
     let workspace = after;
     for (const was of sharedCategories(before)) {
       const categoryId = was.sharedCategoryId;
       const now_ = categoryOf(workspace, categoryId);
-      if (!now_) {
-        workspace = { ...workspace, categories: [...workspace.categories, was] };
-        continue;
-      }
+      if (!now_) workspace = { ...workspace, categories: [...workspace.categories, was] };
+    }
+    return workspace;
+  }
+
+  /**
+   * Sends what a board saved here changed in its shared categories, once the workspace itself has been saved: a
+   * rename, a new order of the lists, a list deleted, or a list of the person's own put into one.
+   */
+  function send(before, after) {
+    for (const was of sharedCategories(before)) {
+      const categoryId = was.sharedCategoryId;
+      const now_ = categoryOf(after, categoryId);
+      if (!now_) continue;
       // A list that came back from Recently deleted into a category shared since it was deleted is everyone's from
       // now on, which the person is told as they are for a move.
       for (const list of now_.lists) {
@@ -784,7 +795,6 @@ export function createSharedCategories(env) {
       }
       if (env.finishes && !beingShared(now_)) for (const list of now_.lists) if (!isSharedList(list) && !adding.has(list.id)) void addList(categoryId, list.id).catch(error => failed(categoryId, error));
     }
-    return workspace;
   }
 
   /** A new list is being named: it stays out of a shared category until `nameList` says it has its name. */
@@ -1877,7 +1887,7 @@ export function createSharedCategories(env) {
 
   return {
     container: { id: 'shared-categories', check, stop() { stopped = true; } },
-    check, saved, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack, shareCheck,
+    check, saved, send, share, invite, people, remove, rotate, offers, accept, decline, leave, deleteForEveryone, deletePlan, takeBack, shareCheck,
     /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
     room: categoryId => entries.get(categoryId)?.room ?? null,
     addList, holdList, nameList, moveOut, restoreList, purgeList, deletedLists, refresh,

@@ -98,6 +98,7 @@ export const copy = {
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
   listMoveHelp: 'Press Space or Enter to pick up this list. Use Left or Right to move it. Press Enter to place or Escape to cancel. Press F2 to rename it.',
   taskTitleRequired: 'Enter a title before saving.',
+  listNameNeedsText: 'Include at least one character besides emojis.',
   inlineTitleKept: 'Title is required. The previous title was kept.', inlineCancelled: 'Edit cancelled.',
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',
   subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtaskMoved: 'Subtask moved.', subtasksAdded: 'Subtasks added.',

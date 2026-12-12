@@ -3,7 +3,7 @@
 //
 // Takeout's Tasks.json: { items: [{ title, items: [{ id, title, notes, status, due, completed,
 // parent, position, hidden, deleted, links, scheduled_time }] }] }. Repeat rules are not exported.
-import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, oneLine, transition, uid } from './model.js';
+import { CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, hasListTitleText, oneLine, transition, uid } from './model.js';
 import { WorkspaceLimitError, encodeWorkspaceData, serializeBackup } from './workspace-backup.js';
 import { isReminderDate, localDate } from './reminders.js';
 import { isZip, readZip } from './backup-archive.js';
@@ -22,7 +22,12 @@ const DETAILS_LIMIT = 10000;
 export class GoogleTasksFileError extends Error {}
 const notGoogleTasks = () => new GoogleTasksFileError('This isn’t a Google Tasks export. Choose the .zip file from Google Takeout, or the Tasks.json inside it.');
 
-const shorten = (value, limit) => value.length > limit ? `${value.slice(0, limit - 1).trimEnd()}…` : value;
+const shorten = (value, limit) => {
+  if (value.length <= limit) return value;
+  let end = limit - 1;
+  if (end > 0 && value.charCodeAt(end - 1) >= 0xD800 && value.charCodeAt(end - 1) <= 0xDBFF) end -= 1;
+  return `${value.slice(0, end).trimEnd()}…`;
+};
 const clean = value => typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
 const timeOf = value => {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
@@ -119,7 +124,9 @@ export function parseGoogleTasks(json) {
       const subtasks = (children.get(root.id) ?? []).sort(byPosition).map(task => convert(task, uid(), id)).filter(Boolean);
       return [[parent, ...subtasks]];
     });
-    return { name: shorten(clean(source.title).replace(/\s+/g, ' ') || 'Untitled list', LIST_NAME_LIMIT), groups };
+    const rawName = clean(source.title).replace(/\s+/g, ' ');
+    const baseName = hasListTitleText(rawName) ? rawName : rawName ? `${rawName} Untitled list` : 'Untitled list';
+    return { name: shorten(baseName, LIST_NAME_LIMIT), groups };
   });
 }
 

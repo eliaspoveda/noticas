@@ -64,7 +64,7 @@
   /* Layers for what floats above the board. Dialogs use the browser's top layer instead. Small z-indexes inside a
      component only order its own parts. */
   --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
-  --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace;
+  --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji";
   --panel-radius:0;
   --hover-highlight-transition:var(--duration-quick) ease;
   --scrollbar-thumb-size:3px;

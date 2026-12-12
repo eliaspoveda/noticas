@@ -1,9 +1,96 @@
 // List scrolling: the custom scrollbar where the browser has no thin one,
 // and the space that keeps the last tasks clear of the floating notice.
+import { prefersReducedMotion } from './motion.js';
 import { updateNoteClamps } from './note-clamp.js';
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
 const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
+/** @type {WeakMap<HTMLElement, symbol>} */
+const completedToggleTokens = new WeakMap();
+/** @type {WeakMap<HTMLElement, string>} */
+const collapsedThumbHeights = new WeakMap();
+
+/** @param {HTMLElement} body */
+function clearCompletedToggle(body) {
+  completedToggleTokens.delete(body);
+  const wasCollapsing = body.classList.contains('completed-collapsing');
+  body.classList.remove('completed-expanding', 'completed-collapsing');
+  if (wasCollapsing && hasListScrollbar) {
+    const control = /** @type {HTMLInputElement | null} */ (body.querySelector('.list-scrollbar'));
+    const thumbHeight = control ? collapsedThumbHeights.get(control) : undefined;
+    if (control && thumbHeight) {
+      collapsedThumbHeights.delete(control);
+      if (!control.hidden) control.style.setProperty('--list-thumb-height', thumbHeight);
+    }
+  }
+}
+
+/** @param {Element} section */
+function completedTransitions(section) {
+  if (typeof section.getAnimations !== 'function') return [];
+  const toggle = section.querySelector(':scope > .completed-toggle');
+  const tasks = section.querySelector(':scope > .completed-task-list');
+  const more = section.querySelector(':scope > .completed-more');
+  return section.getAnimations({ subtree: true }).filter(animation => {
+    const property = /** @type {CSSTransition} */ (animation).transitionProperty;
+    const target = /** @type {KeyframeEffect | null} */ (animation.effect)?.target;
+    return (target === section && property === 'grid-template-rows')
+      || (target === toggle && property === 'transform')
+      || (target === tasks && property === 'translate')
+      || (target === more && property === 'height');
+  });
+}
+
+/**
+ * Hides or fades out a list's scrollbar before `<details class="completed-section">` flips `open`,
+ * so the first frame of expanding never shows a shrinking thumb.
+ * @param {HTMLDetailsElement | null | undefined} section
+ */
+export function prepareCompletedToggle(section) {
+  const body = /** @type {HTMLElement | null | undefined} */ (section?.closest('.list-body'));
+  if (!section || !body) return;
+  if (prefersReducedMotion()) {
+    clearCompletedToggle(body);
+    return;
+  }
+  const expanding = !section.open;
+  const token = Symbol();
+  completedToggleTokens.set(body, token);
+  body.classList.toggle('completed-expanding', expanding);
+  body.classList.toggle('completed-collapsing', !expanding);
+  setTimeout(() => {
+    if (completedToggleTokens.get(body) === token && section.open !== expanding) clearCompletedToggle(body);
+  }, 0);
+}
+
+/**
+ * Keeps a list's scrollbar hidden until its Completed section finishes expanding (then fades it in),
+ * and fades the scrollbar out while the section collapses.
+ * @param {HTMLDetailsElement | null | undefined} section
+ */
+export function syncCompletedToggle(section) {
+  const body = /** @type {HTMLElement | null | undefined} */ (section?.closest('.list-body'));
+  if (!section || !body) return;
+  if (prefersReducedMotion()
+    || section.classList.contains('holds-search-target')
+    || section.parentElement?.classList.contains('is-moving')
+    || document.body?.classList.contains('has-task-drag-ghost')) {
+    clearCompletedToggle(body);
+    return;
+  }
+  const transitions = completedTransitions(section);
+  if (!transitions.length) {
+    clearCompletedToggle(body);
+    return;
+  }
+  const token = Symbol();
+  completedToggleTokens.set(body, token);
+  body.classList.toggle('completed-expanding', section.open);
+  body.classList.toggle('completed-collapsing', !section.open);
+  Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
+    if (completedToggleTokens.get(body) === token) clearCompletedToggle(body);
+  });
+}
 
 // Reading layout after a style change makes the browser lay out the whole board again, so
 // updates for many lists measure them all first and then apply the styles.
@@ -145,14 +232,23 @@ export function observeListPadding(board, { onResize, narrow }) {
       const limit = scrollHeight - clientHeight;
       body.parentElement.toggleAttribute('data-overflowing', mobile && limit > endGap);
       control.hidden = !clientHeight || limit <= 0;
-      if (control.hidden) continue;
+      if (control.hidden) {
+        collapsedThumbHeights.delete(control);
+        continue;
+      }
       control.max = limit;
       control.value = Math.round(scrollTop);
       // Keep the scrollbar inside the content's scrollable extent: it ends where the last card does once the list is
       // scrolled to its end, not in the space below it.
       const trackHeight = Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight);
+      const thumbHeight = `${trackHeight * clientHeight / scrollHeight}px`;
       control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
-      control.style.setProperty('--list-thumb-height', `${trackHeight * clientHeight / scrollHeight}px`);
+      if (body.classList.contains('completed-collapsing') && control.style.getPropertyValue('--list-thumb-height')) {
+        collapsedThumbHeights.set(control, thumbHeight);
+      } else {
+        collapsedThumbHeights.delete(control);
+        control.style.setProperty('--list-thumb-height', thumbHeight);
+      }
     }
     updateListScrolls(listMeasurements.map(({ body }) => body).filter(body => body.parentElement?.hasAttribute('data-overflowing')));
     onResize?.();

@@ -1430,6 +1430,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
       background:var(--list-scrollbar-thumb); border:0; border-radius:0
     }
     .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb) }
+    .list-body:is(.completed-expanding,.completed-collapsing) input.list-scrollbar:not([hidden]) { pointer-events:none }
   }
 }
 @media(any-pointer:coarse) {
@@ -1439,10 +1440,13 @@ dialog.pointer-over-sidebar { cursor:pointer }
 @media(pointer:coarse) {
   :root:not([data-platform="android"]) { --list-header-touch:auto }
 }
+@media (forced-colors:none) {
+  .list-body { transition:--list-scrollbar-opacity var(--duration-fast) ease }
+}
 @media (any-hover:hover) and (forced-colors:none) {
-  .list-body { --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease }
-  .mouse-hover .list:hover>.list-body,
-  :root:not(.pointer-focus) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
+  .list-body { --list-scrollbar-opacity:0 }
+  :where(.mouse-hover) .list:hover>.list-body,
+  :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
 /* The Android app's WebView draws the styled scrollbar all the time, so show it only while a list scrolls,
    and let it linger briefly before fading, like the system's own overlay scrollbars. */
@@ -1450,6 +1454,14 @@ dialog.pointer-over-sidebar { cursor:pointer }
   --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease .5s
 }
 :root[data-platform="android"] .list-body.scrolling { --list-scrollbar-opacity:1; transition-delay:0s }
+/* Hold the scrollbar back while Completed opens so its thumb isn't seen shrinking with the growing list;
+   it fades in once the section settles, and fades out as soon as the section starts to close. */
+@media (forced-colors:none) {
+  :root .list>.list-body.completed-expanding { --list-scrollbar-opacity:0; transition:none }
+  :root .list>.list-body.completed-collapsing {
+    --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-quick) ease-out
+  }
+}
 @supports selector(::-webkit-scrollbar-thumb) {
   .board { --list-gutter:var(--list-scrollbar-width) }
   .list-body { scrollbar-width:auto; scrollbar-color:auto }

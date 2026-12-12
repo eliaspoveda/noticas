@@ -163,6 +163,7 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </label>` : ''}
     </section>
     <section class="settings-actions">
+      ${button('category.manage', t.manageCategories, null, '', 'aria-haspopup="dialog"')}
       <button type="button" data-action="settings.storage" aria-haspopup="dialog">
         <span>${t.storage}</span><span class="settings-value storage-summary"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
       </button>

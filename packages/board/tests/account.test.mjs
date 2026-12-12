@@ -186,6 +186,7 @@ test('the board opens Settings with the gear button called Settings, while the u
 
   const settings = settingsHTML({ haptics: false });
   assert.match(settings, /class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>/);
+  assert.match(settings, /data-action="category\.manage"[^>]*aria-haspopup="dialog"[^>]*><span>Manage categories<\/span><\/button>/);
 
   const accountMenu = accountMenuHTML();
   assert.match(accountMenu, /class="settings-identity">\s*<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>/);

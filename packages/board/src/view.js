@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { TITLE_LIMIT, isNotesList, isSharedCategory, itemName, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNotesList, isSharedCategory, itemName, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -126,7 +126,7 @@ function categoryBarHTML({ categories }, cat, loading = false) {
 function listNavigationHTML(lists) {
   const tabs = lists.map(({ id, name }) =>
     `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
-      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(name)}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
+      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
   ).join('');
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>

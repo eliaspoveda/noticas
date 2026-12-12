@@ -13,6 +13,36 @@ export const taskCount = category => category.lists.reduce((n, list) => n + list
 
 const searchCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
+// Matches emoji sequences: regional-indicator flags, keycaps, tag sequences (subdivision flags), and pictographs
+// (including optional variation selectors, skin-tone modifiers, and ZWJ chains). Copyright, registered, and trademark
+// signs only count as emojis when given the emoji variation selector.
+const EMOJI_PATTERN = /(?:\p{RI}+|[#*0-9]\uFE0F?\u20E3|(?:(?![©®™])\p{Extended_Pictographic}|[©®™]\uFE0F)(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007E}]+\u{E007F})*(?:\u200D(?:\p{RI}+|[#*0-9]\uFE0F?\u20E3|(?:(?![©®™])\p{Extended_Pictographic}|[©®™]\uFE0F)(?:[\uFE0E\uFE0F]|\p{Emoji_Modifier}|[\u{E0020}-\u{E007E}]+\u{E007F})*))*|[\uFE0E\uFE0F\u200D])/gu;
+
+export function stripEmojis(text) {
+  return String(text ?? '').replace(EMOJI_PATTERN, '').replace(/\s+/g, ' ').trim();
+}
+
+export const hasListTitleText = value => stripEmojis(value).length > 0;
+
+// Mobile list tabs leave out emojis from list titles; fall back to the raw name if an older workspace has no text left.
+export function listTabLabel(name) {
+  return stripEmojis(name) || String(name ?? '').trim();
+}
+
+function safeCut(text, limit) {
+  if (text.length <= limit) return text.length;
+  if (searchCharacters) {
+    let end = 0;
+    for (const { index, segment } of searchCharacters.segment(text)) {
+      if (index + segment.length > limit) break;
+      end = index + segment.length;
+    }
+    if (end > 0) return end;
+  }
+  const code = text.charCodeAt(limit - 1);
+  return code >= 0xD800 && code <= 0xDBFF ? limit - 1 : limit;
+}
+
 export function normalizeSearchQuery(query) {
   const term = query.trim().normalize();
   const characters = (searchCharacters?.segment(term) ?? term)[Symbol.iterator]();
@@ -64,7 +94,9 @@ export function searchTasks({ categories }, query) {
         if (start && match && !/\s/u.test(details[start - 1])) {
           start += details.slice(start, match.index).match(/^\S+\s+/u)?.[0].length ?? 0;
         }
-        const end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));
+        let end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));
+        if (start > 0 && details.charCodeAt(start) >= 0xDC00 && details.charCodeAt(start) <= 0xDFFF) start -= 1;
+        if (end < details.length && details.charCodeAt(end - 1) >= 0xD800 && details.charCodeAt(end - 1) <= 0xDBFF) end += 1;
         const preview = details.slice(start, end);
         const excerpt = (start ? '…' : '') + preview + (end < details.length ? '…' : '');
         const titleMatches = searchMatchRanges(title, words);
@@ -235,8 +267,9 @@ function toTask(item) {
   let overflow = '';
   if (title.length > TITLE_LIMIT) {
     const cut = title.lastIndexOf(' ', TITLE_LIMIT);
-    overflow = title.slice(cut > 0 ? cut : TITLE_LIMIT).trim();
-    title = title.slice(0, cut > 0 ? cut : TITLE_LIMIT).trim();
+    const limit = cut > 0 ? cut : safeCut(title, TITLE_LIMIT);
+    overflow = title.slice(limit).trim();
+    title = title.slice(0, limit).trim();
   }
   // A note that is only images has no words to give.
   item.title = title || IMAGE_NAME;
@@ -683,6 +716,11 @@ const nameValue = (value, limit) => {
   if (!name || name.length > limit) throw new Error(`Use a name between 1 and ${limit} characters.`);
   return name;
 };
+const listNameValue = value => {
+  const name = nameValue(value, LIST_NAME_LIMIT);
+  if (!hasListTitleText(name)) throw new Error('Include at least one character besides emojis.');
+  return name;
+};
 // A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
 // the next time it is saved.
 export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
@@ -818,7 +856,7 @@ export function transition(current, action, report) {
     }
     case 'list.add': {
       if (!category) break;
-      const added = createList(nameValue(action.name, LIST_NAME_LIMIT), [], action.id || undefined);
+      const added = createList(listNameValue(action.name), [], action.id || undefined);
       if (action.kind === 'notes') added.kind = 'notes';
       category.lists.push(added);
       break;
@@ -849,7 +887,7 @@ export function transition(current, action, report) {
       if (!validateState(state)) throw new Error('That list could not be put back.');
       break;
     }
-    case 'list.rename': if (list) list.name = nameValue(action.name, LIST_NAME_LIMIT); break;
+    case 'list.rename': if (list) list.name = listNameValue(action.name); break;
     case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder) && !(action.sortOrder === 'reminder' && isNotesList(list))) list.sortOrder = action.sortOrder; break;
     case 'list.delete': {
       if (!list) break;

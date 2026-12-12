@@ -1,6 +1,6 @@
 import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, importGoogleTasks, isNotesList, itemName,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNotesList, itemName, listTabLabel,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, restoredWorkspace, isReminderDate, isReminderTime,
 } from './core.js';
@@ -2879,11 +2879,19 @@ function newListPage(categoryId, trigger) {
   const input = form.querySelector('input');
   const create = form.querySelector('[type="submit"]');
   dialogDirty = () => Boolean(input.value.trim());
-  input.addEventListener('input', () => { create.disabled = !input.value.trim(); });
+  input.addEventListener('input', () => {
+    input.setCustomValidity('');
+    create.disabled = !input.value.trim();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const name = input.value.trim();
     if (!name) return;
+    if (!hasListTitleText(name)) {
+      input.setCustomValidity(t.listNameNeedsText);
+      input.reportValidity();
+      return;
+    }
     const listId = uid();
     const kind = new FormData(form).get('kind');
     if (!dispatch({ type: 'list.add', categoryId, id: listId, name, kind }, { message: p.created(name) })) return;
@@ -2944,12 +2952,13 @@ function editListTitle(listId, { added = false } = {}) {
   input.enterKeyHint = 'done';
   input.setAttribute('aria-label', t.listName);
   input.setAttribute('aria-describedby', 'inline-edit-help');
+  input.addEventListener('input', () => input.setCustomValidity(''));
 
   function finish({ cancel = false, submit = false, escape = false } = {}) {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
     // Like an empty new task, a new list left without a name isn't kept.
-    if (added && !name) {
+    if (added && (!name || ((cancel || escape) && !hasListTitleText(name)))) {
       activeInlineEdit = null;
       events.abort();
       kindPicker?.remove();
@@ -2963,6 +2972,12 @@ function editListTitle(listId, { added = false } = {}) {
       return;
     }
     if (added) {
+      if (!hasListTitleText(name)) {
+        input.setCustomValidity(t.listNameNeedsText);
+        input.reportValidity();
+        input.focus();
+        return false;
+      }
       const kind = !cancel && kindPicker?.querySelector('input:checked')?.value === 'notes' ? 'notes' : 'tasks';
       activeInlineEdit = null;
       events.abort();
@@ -2983,12 +2998,21 @@ function editListTitle(listId, { added = false } = {}) {
       return;
     }
     if (!cancel && name && name !== original) {
-      if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
-      title.textContent = name;
-      title.setAttribute('aria-label', p.drag(name));
-      list.setAttribute('aria-label', name);
-      listTab(listId).firstElementChild.textContent = name;
-      menuButton.setAttribute('aria-label', p.menu(name));
+      if (!hasListTitleText(name)) {
+        if (!escape) {
+          input.setCustomValidity(t.listNameNeedsText);
+          input.reportValidity();
+          input.focus();
+          return false;
+        }
+      } else {
+        if (!dispatch({ type: 'list.rename', categoryId, listId, name }, { render: false, message: p.renamed(name) })) return;
+        title.textContent = name;
+        title.setAttribute('aria-label', p.drag(name));
+        list.setAttribute('aria-label', name);
+        listTab(listId).firstElementChild.textContent = listTabLabel(name);
+        menuButton.setAttribute('aria-label', p.menu(name));
+      }
     }
     activeInlineEdit = null;
     editedNoteField = () => null;

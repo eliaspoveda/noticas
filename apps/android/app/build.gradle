@@ -4,38 +4,44 @@ plugins {
 
 dependencies {
     implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.recyclerview:recyclerview:1.0.0'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 
-abstract class BundleNoticas extends DefaultTask {
-    @Input
-    abstract Property<String> getMode()
+def repoRoot = rootProject.layout.projectDirectory.dir('../..').asFile
+def generatedJniLibsDir = layout.buildDirectory.dir('generated/jniLibs/main')
 
-    @Input
-    abstract Property<String> getNode()
+def buildRustJni = tasks.register('buildRustJni', Exec) {
+    workingDir repoRoot
+    def ndkDir = System.getenv('ANDROID_NDK_HOME')
+        ?: "${System.getenv('ANDROID_HOME') ?: "${System.getProperty('user.home')}/.local/share/android/Sdk"}/ndk/28.2.13676358"
+    environment 'ANDROID_NDK_HOME', ndkDir
+    def pathEnv = System.getenv('PATH') ?: ''
+    def cargoBin = "${System.getProperty('user.home')}/.cargo/bin:${System.getProperty('user.home')}/.local/bin"
+    environment 'PATH', "${cargoBin}:${pathEnv}"
+    commandLine 'cargo', 'ndk', '--platform', '30',
+        '-t', 'arm64-v8a', '-t', 'x86_64',
+        '-o', generatedJniLibsDir.get().asFile.absolutePath,
+        'build', '--release', '-p', 'noticas-android'
+    inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
+    inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
+    inputs.file(new File(repoRoot, 'Cargo.toml'))
+    inputs.file(new File(repoRoot, 'Cargo.lock'))
+    outputs.dir(generatedJniLibsDir)
+}
 
-    @InputFiles
-    @PathSensitive(PathSensitivity.RELATIVE)
-    abstract ConfigurableFileCollection getWebInputs()
-
-    @Input
-    @Optional
-    abstract Property<String> getConfigPath()
-
-    @OutputDirectory
-    abstract DirectoryProperty getOutputDirectory()
-
-    @Inject
-    abstract ExecOperations getExecOperations()
-
-    @TaskAction
-    void bundle() {
-        execOperations.exec {
-            workingDir project.rootDir
-            if (configPath.present) environment 'NOTICAS_CONFIG', configPath.get()
-            commandLine node.get(), 'scripts/build-web.mjs', mode.get(), outputDirectory.get().asFile.absolutePath
-        }
-    }
+def buildHostRustJni = tasks.register('buildHostRustJni', Exec) {
+    workingDir repoRoot
+    def pathEnv = System.getenv('PATH') ?: ''
+    def cargoBin = "${System.getProperty('user.home')}/.cargo/bin:${System.getProperty('user.home')}/.local/bin"
+    environment 'PATH', "${cargoBin}:${pathEnv}"
+    commandLine 'cargo', 'build', '--release', '-p', 'noticas-android'
+    inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
+    inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
+    outputs.file(new File(repoRoot, 'target/release/libnoticas_core.so'))
 }
 
 // VERSION holds the app's version, X.Y.Z. Its versionCode is major × 1,000,000 + minor × 1,000 + patch, so every
@@ -47,6 +53,9 @@ if (versionParts.size() != 3 || !versionParts.every { it ==~ /\d{1,3}/ }) {
 }
 def (major, minor, patch) = versionParts*.toInteger()
 
+def supabaseUrl = System.getenv('NOTICAS_SUPABASE_URL') ?: 'https://yvvuhiqhqhaafekhdxvv.supabase.co'
+def supabaseKey = System.getenv('NOTICAS_PUBLISHABLE_KEY') ?: 'sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM'
+
 android {
     namespace 'com.grupico.noticas'
     compileSdk 36
@@ -57,6 +66,15 @@ android {
         targetSdk 36
         versionCode major * 1000000 + minor * 1000 + patch
         versionName appVersion
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDir(generatedJniLibsDir)
+        }
     }
 
     flavorDimensions += 'workspace'
@@ -64,19 +82,20 @@ android {
         personal {
             dimension 'workspace'
             manifestPlaceholders = [appLabel: 'Noticas']
+            buildConfigField 'boolean', 'AUTHENTICATED', 'true'
+            buildConfigField 'String', 'SUPABASE_URL', "\"${supabaseUrl}\""
+            buildConfigField 'String', 'SUPABASE_PUBLISHABLE_KEY', "\"${supabaseKey}\""
         }
         demo {
             dimension 'workspace'
             applicationIdSuffix '.demo'
             manifestPlaceholders = [appLabel: 'Noticas Demo']
+            buildConfigField 'boolean', 'AUTHENTICATED', 'false'
+            buildConfigField 'String', 'SUPABASE_URL', '""'
+            buildConfigField 'String', 'SUPABASE_PUBLISHABLE_KEY', '""'
         }
     }
 
-    // Keys and their passwords come from Gradle properties outside this repository, such as
-    // ~/.gradle/gradle.properties. The release key signs the APKs people download; Google Play holds
-    // a copy of it and signs what it serves with it, so both kinds of install update each other. The
-    // upload key only signs bundles sent to Play: if it leaks, Google can replace it, but nobody can
-    // replace the release key. A build type whose key isn't set comes out unsigned.
     def keyFrom = { String prefix, String defaultAlias ->
         def storeFile = providers.gradleProperty("noticas${prefix}StoreFile")
         if (!storeFile.present) return null
@@ -96,21 +115,16 @@ android {
     }
 
     buildTypes {
-        // APKs for the download page.
         release {
-            // R8 drops the AndroidX code the app never calls, which was most of the APK. Nothing is reached through
-            // reflection, so the default rules are enough.
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig releaseKey ? signingConfigs.release : null
         }
-        // Bundles for Google Play, signed with the upload key.
         play {
             initWith release
             signingConfig uploadKey ? signingConfigs.upload : null
         }
-        // Signed with the debug key, for quick installs while developing.
         local {
             initWith release
             signingConfig signingConfigs.debug
@@ -124,28 +138,16 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
-androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-    def flavor = variant.flavorName
-    def root = rootProject.layout.projectDirectory
-    def configFile = providers.environmentVariable('NOTICAS_CONFIG')
-        .orElse('../web/dist-hosted/src/auth-config.js')
-    def bundle = tasks.register("bundle${variant.name.capitalize()}Noticas", BundleNoticas) {
-        mode.set(flavor)
-        node.set(providers.environmentVariable('NODE_BINARY').orElse('node'))
-        webInputs.from(root.dir('web'), root.file('scripts/build-web.mjs'), root.file('package-lock.json'))
-        webInputs.from(root.file('../../VERSION'))
-        webInputs.from(root.dir('../../packages/core/src'), root.dir('../../packages/board/src'),
-            root.file('../../packages/board/assets.mjs'), root.file('../../packages/board/auth-assets.mjs'),
-            root.file('../../packages/board/favicon.svg'), root.file('../../packages/board/index.html'))
-        if (flavor == 'personal') {
-            configPath.set(configFile)
-            webInputs.from(configFile.map { root.file(it) })
-            webInputs.from(root.file('node_modules/@supabase/supabase-js/dist/umd/supabase.js'),
-                root.file('node_modules/@supabase/supabase-js/LICENSE'))
-        }
-        outputDirectory.set(layout.buildDirectory.dir("generated/noticas/${variant.name}"))
-    }
-    variant.sources.assets.addGeneratedSourceDirectory(bundle, { it.outputDirectory })
+tasks.named('preBuild') {
+    dependsOn(buildRustJni)
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn(buildHostRustJni)
+    systemProperty 'java.library.path', new File(repoRoot, 'target/release').absolutePath
 }

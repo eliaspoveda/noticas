@@ -165,6 +165,13 @@ final class Reminders {
         } catch (JSONException invalid) {
             throw new IllegalStateException(invalid);
         }
+        try {
+            String kind = ACTION_DONE.equals(type) ? "done" : "later";
+            NoticasCore.nativeApplyReminderAction(
+                    context.getFilesDir().getAbsolutePath(), kind, id, System.currentTimeMillis());
+        } catch (Throwable ignored) {
+            // Fall back to queued delivery on next MainActivity resume.
+        }
         JSONArray kept = new JSONArray();
         for (int i = Math.max(0, actions.length() - MAX_ACTIONS + 1); i < actions.length(); i++) kept.put(actions.opt(i));
         kept.put(action);

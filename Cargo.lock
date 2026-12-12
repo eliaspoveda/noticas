@@ -681,6 +681,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "noticas-android"
+version = "1.1.2"
+dependencies = [
+ "base64 0.22.1",
+ "noticas-core",
+ "oxitls-rustcrypto-provider",
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
+ "zeroize",
+]
+
+[[package]]
 name = "noticas-cli"
 version = "1.1.2"
 dependencies = [

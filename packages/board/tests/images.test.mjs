@@ -421,7 +421,7 @@ test('the starter picture is told from other pictures by its key, whichever acco
   assert.ok(bytes.length <= 1_000_000);
 });
 
-test('a device with no copy of the starter picture shows the app’s own, and uploads it only to the account’s own folder', async () => {
+test('the starter picture is always served from the app’s own copy and never uploaded to or downloaded from the server', async () => {
   const { createImageLibrary } = await import('../src/image-library.js');
   const { starterImage } = await import('../src/core.js');
   const kept = new Map();
@@ -432,14 +432,19 @@ test('a device with no copy of the starter picture shows the app’s own, and up
     list: async () => [...kept].map(([id, { pending, added }]) => ({ id, pending, added })),
     remove: async ids => { for (const id of ids) kept.delete(id); },
   });
-  const uploads = [];
+  const uploads = [], downloads = [], removed = [];
+  const mine = starterImage('a'), theirs = starterImage('someone-else'), other = newImage(600, 901);
+  // Even if the server holds a file encrypted with the starter picture's known key, the app ignores it.
+  const tampered = await encryptImage(mine, new Uint8Array([1, 2, 3, 4]));
   const folder = name => /** @type {any} */ ({
-    download: async () => null, usage: async () => 0,
+    download: async id => { downloads.push([name, id]); return id === mine.id ? tampered : null; },
+    usage: async () => 0,
     upload: async (id, file) => { uploads.push([name, id, file]); },
+    list: async () => name === '' ? [{ id: mine.id, uploaded: 0 }] : [],
+    remove: async ids => { removed.push([name, ...ids]); },
   });
   const bundled = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
   let reads = 0;
-  const mine = starterImage('a'), theirs = starterImage('someone-else'), other = newImage(600, 901);
   const note = (id, images) => ({ id, title: '', details: '', done: false, images });
   const board = {
     categories: [{ id: 'c', name: 'Home', lists: [
@@ -452,19 +457,25 @@ test('a device with no copy of the starter picture shows the app’s own, and up
     owner: 'a', files: folder(''), listFiles: () => folder('shared-list'), workspace: () => board, online: () => true, store,
     starterBytes: async () => { reads++; return bundled.buffer.slice(0); },
   });
-  // Uploading keeps a copy of the starter picture of the account's own lists, and sends it encrypted with its key.
+  // Uploading, copying, and taking never send the starter picture to the server.
   await library.upload();
-  assert.deepEqual(uploads.map(([name, id]) => [name, id]), [['', mine.id]]);
-  assert.deepEqual([...await decryptImage(mine, uploads[0][2])], [...bundled]);
-  assert.equal(kept.get(mine.id).pending, false);
-  // Shown, it comes from that copy; the one from someone else's account, in a shared list, from the app's own,
-  // which is kept here and not uploaded to the list's folder.
+  await library.copy(board.categories[0].lists[0].tasks.slice(0, 1), 'shared-list');
+  await library.take(board.categories[0].lists[1].tasks, 'shared-list');
+  assert.deepEqual(uploads, []);
+  // Showing and exporting (picture) both use the app's own copy without downloading from the server.
   assert.ok(await library.url(mine));
   assert.ok(await library.url(theirs));
-  assert.equal(kept.get(theirs.id).pending, false);
-  await library.upload();
-  assert.equal(uploads.length, 1);
+  assert.deepEqual([...await library.picture(mine)], [...bundled]);
+  assert.deepEqual([...await library.picture(theirs)], [...bundled]);
+  assert.deepEqual(downloads, []);
   assert.equal(reads, 1, 'the app’s copy is read once');
+  // Collecting removes any old starter picture previously uploaded to the server, and does not re-upload it.
+  await library.collect(board, { force: true, now: 100 * 60 * 60 * 1000 });
+  assert.deepEqual(removed, [['', mine.id]]);
+  assert.deepEqual(uploads, []);
+  // Restoring a backup that includes the starter picture does not upload it either.
+  await library.restore(new Map([[mine.id, async () => new Uint8Array([0xff, 0xd8, 9, 9])]]));
+  assert.deepEqual(uploads, []);
   // Any other picture of the same size that no device has is not shown.
   assert.equal(await library.url(other), null);
 });

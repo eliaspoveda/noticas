@@ -116,56 +116,44 @@ export function createBackups({
   }
 
   // Tasks and notes as Markdown files, for other apps. Pictures come along, downloaded first where needed.
-  function showMarkdown(workspace) {
-    const content = `
-      <div class="backups-export">
-        <p class="dialog-description">${t.markdownDetail}</p>
-        <p class="dialog-description">${t.markdownNotBackup}</p>
-        <small id="markdown-status" class="backup-last-export" role="status"></small>
-        <small id="markdown-error" class="danger-text" role="alert" hidden></small>
-      </div>`;
-    const actions = `<button type="button" id="confirm-markdown" class="primary-button">${t.exportMarkdownButton}</button>`;
-    openPanel('backup.markdown', compactDialogHTML(t.exportMarkdown, content, actions, { wide: true, headerBack: true }));
-    const confirm = dialog.querySelector('#confirm-markdown');
-    confirm.focus();
-    confirm.onclick = () => void exportMarkdown(workspace(), confirm);
-  }
-
-  async function exportMarkdown(workspace, button) {
+  async function exportMarkdown(workspace, button = dialog.querySelector('[data-action="backup.markdown"]')) {
     const status = dialog.querySelector('#markdown-status');
     const error = dialog.querySelector('#markdown-error');
-    error.hidden = true;
+    if (error) error.hidden = true;
     if (!canExport()) {
-      error.textContent = t.markdownUnavailable;
-      error.hidden = false;
+      if (error) {
+        error.textContent = t.markdownUnavailable;
+        error.hidden = false;
+      }
       return;
     }
     if (exporting) return;
-    exporting = button.disabled = true;
+    exporting = true;
+    if (button) button.disabled = true;
     try {
       const file = await createMarkdownExport(workspace, picture, {
         describeReminder: reminderText,
-        progress: (done, total) => { if (status.isConnected) status.textContent = p.backupGathering(done, total); },
+        progress: (done, total) => { if (status?.isConnected) status.textContent = p.backupGathering(done, total); },
       });
-      if (status.isConnected) status.textContent = '';
+      if (status?.isConnected) status.textContent = '';
       const gaps = [
         ...(file.unavailable ? [p.markdownSharedMissing(file.unavailable)] : []),
         ...(file.missing ? [p.markdownImagesMissing(file.missing)] : []),
       ];
-      if (gaps.length && error.isConnected) {
+      if (gaps.length && error?.isConnected) {
         error.textContent = gaps.join(' ');
         error.hidden = false;
       }
       download(file.bytes, '', undefined, t.markdownDownloaded, 'noticas-markdown');
     } catch {
-      if (status.isConnected) status.textContent = '';
-      if (error.isConnected) {
+      if (status?.isConnected) status.textContent = '';
+      if (error?.isConnected) {
         error.textContent = t.markdownFailed;
         error.hidden = false;
       }
     } finally {
       exporting = false;
-      if (button.isConnected) button.disabled = false;
+      if (button?.isConnected) button.disabled = false;
     }
   }
 
@@ -308,7 +296,7 @@ export function createBackups({
     };
   }
 
-  return { download, downloadCopy, exportWorkspace, showMarkdown, showRestore, showGoogleTasks, lastExport };
+  return { download, downloadCopy, exportWorkspace, exportMarkdown, showRestore, showGoogleTasks, lastExport };
 }
 
 // A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.

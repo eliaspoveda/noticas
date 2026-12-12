@@ -14,18 +14,27 @@ import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
 
-export function accountMenuHTML() {
+export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
+  const recoveryStatus = recoveryCodeSetUp === null ? '' : recoveryCodeSetUp ? t.recoveryCodeSetUp : t.recoveryCodeNotSetUp;
+  const emailValue = account.emailChangeUnfinished ? t.finishEmailChange : (account.email || '');
+  const nameRow = account.setName ? `<button type="button" data-action="account.name" aria-haspopup="dialog">
+        <span>${t.accountNameLabel}</span><span class="settings-value">${e(account.name || t.accountNameNotSet)}</span>
+      </button>` : account.name ? `<div class="settings-choice">
+        <span>${t.accountNameLabel}</span><span class="settings-value">${e(account.name)}</span>
+      </div>` : '';
+  const emailRow = account.requestEmailChange ? `<button type="button" data-action="account.changeEmail" aria-haspopup="dialog">
+        <span>${t.accountEmail}</span><span class="settings-value${account.emailChangeUnfinished ? ' danger-text' : ''}">${e(emailValue)}</span>
+      </button>` : account.email ? `<div class="settings-choice">
+        <span>${t.accountEmail}</span><span class="settings-value">${e(account.email)}</span>
+      </div>` : '';
   const content = `<div class="settings-page">
-    ${account.email ? `<section class="settings-identity">
-      ${accountAvatarHTML()}
-      <span><small>${t.signedInAs}</small><strong>${e(accountLabel())}</strong>${account.name ? `<small>${e(account.email)}</small>` : ''}</span>
-    </section>` : ''}
     <section class="settings-actions">
-      ${account.setName ? button('account.name', account.name ? t.accountNameChange : t.accountNameAdd, null, '', 'aria-haspopup="dialog"') : ''}
+      ${nameRow}
+      ${emailRow}
       ${account.changePassword ? button('account.changePassword', t.changePassword, null, '', 'aria-haspopup="dialog"') : ''}
-      ${account.requestEmailChange ? button('account.changeEmail', account.emailChangeUnfinished ? t.finishEmailChange : t.changeEmail,
-        null, account.emailChangeUnfinished ? 'danger-text' : '', 'aria-haspopup="dialog"') : ''}
-      ${button('account.recoveryCode', t.recoveryCode, null, '', 'aria-haspopup="dialog"')}
+      <button type="button" data-action="account.recoveryCode" aria-haspopup="dialog">
+        <span>${t.recoveryCode}</span><span class="settings-value recovery-code-status">${e(recoveryStatus)}</span>
+      </button>
     </section>
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
@@ -60,11 +69,11 @@ const meterShare = share => Math.min(1, Math.max(0, share)).toFixed(4);
  * the person's own lists hold, and `purgeable`: how much in Recently deleted they can delete for good. The page offers
  * to delete each.
  */
-export function storageHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
+export function storageSectionsHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
   const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
   const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
-  const content = `<div class="settings-page storage-page">
-    <section class="storage-section">
+  return `<section class="storage-section">
+      <h3>${t.storage}</h3>
       <div class="settings-choice">
         <span>${t.storageTasks}</span>
         <span class="settings-value"${nearlyFull(space.used >= WORKSPACE_NEARLY_FULL)}>${e(p.spaceUsage(space.used))}</span>
@@ -88,28 +97,11 @@ export function storageHTML({ space, imageUsage = undefined, completed = 0, purg
       </div>
       <div class="storage-meter" aria-hidden="true"><span data-part="images" style="--share:${meterShare(imageShare)}"></span></div>
       <p class="dialog-description">${t.storageImagesDetail}</p>
-    </section>`}
-  </div>`;
-  return compactDialogHTML(t.storage, content, null, { headerBack: true });
+    </section>`}`;
 }
 
-// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
-  const summary = storageSummary(spaceUsed, imageUsage);
-  const profile = account.id ? `<section class="settings-actions">
-      <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
-        aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
-        ${accountAvatarHTML()}
-        <strong>${e(accountLabel() || t.account)}</strong>
-      </button>
-    </section>` : '';
+export function dateTimeHTML() {
   const content = `<div class="settings-page">
-    ${profile}
-    <section class="settings-actions">
-      <button type="button" data-action="settings.appearance" aria-haspopup="dialog">
-        <span>${t.appearance}</span><span class="settings-value">${appearanceSummary(currentAppearance())}</span>
-      </button>
-    </section>
     <section class="settings-actions">
       <div class="settings-choice">
         <span id="week-start-label">${t.weekStart}</span>
@@ -135,19 +127,30 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </div>
       <p class="time-format-status theme-status danger-text" role="status"></p>
     </section>
-    <section class="settings-actions list-width-setting">
-      <div class="settings-choice">
-        <span id="list-width-label">${t.listWidth}</span>
-        <div id="list-width-picker" class="theme-picker" role="radiogroup" aria-labelledby="list-width-label">
-          ${listWidthChoices.map(choice => `<label class="theme-option week-start-option">
-            <input type="radio" name="list-width" value="${choice}" class="sr-only"${choice === listWidthChoice() ? ' checked' : ''}>
-            <span>${t.listWidths[choice]}</span>
-          </label>`).join('')}
-        </div>
-      </div>
-      <p class="list-width-status theme-status danger-text" role="status"></p>
-    </section>
+  </div>`;
+  return compactDialogHTML(t.dateTime, content, null, { headerBack: true });
+}
+
+// `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
+  const summary = storageSummary(spaceUsed, imageUsage);
+  const dateTimeSummary = `${t.weekStarts[weekStartChoice()]} · ${t.timeFormats[timeFormatChoice()]}`;
+  const profile = account.id ? `<section class="settings-actions">
+      <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
+        aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
+        ${accountAvatarHTML()}
+        <strong>${e(accountLabel() || t.account)}</strong>
+      </button>
+    </section>` : '';
+  const content = `<div class="settings-page">
+    ${profile}
     <section class="settings-actions">
+      <button type="button" data-action="settings.appearance" aria-haspopup="dialog">
+        <span>${t.appearance}</span><span class="settings-value">${appearanceSummary(currentAppearance())}</span>
+      </button>
+      <button type="button" data-action="settings.dateTime" aria-haspopup="dialog">
+        <span>${t.dateTime}</span><span class="settings-value">${e(dateTimeSummary)}</span>
+      </button>
       <label class="settings-toggle">
         <span id="sounds-label">${t.sounds}</span>
         <input type="checkbox" role="switch" id="sounds-toggle" class="sr-only" aria-labelledby="sounds-label" ${soundsEnabled() ? 'checked' : ''}>
@@ -162,18 +165,14 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
     </section>
     <section class="settings-actions">
       ${button('category.manage', t.manageCategories, null, '', 'aria-haspopup="dialog"')}
-      <button type="button" data-action="settings.storage" aria-haspopup="dialog">
-        <span>${t.storage}</span><span class="settings-value storage-summary"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
-      </button>
       <button type="button" data-action="settings.trash" aria-haspopup="dialog">
         <span>${t.recentlyDeleted}</span><span class="settings-value">${p.trashCount(trashCount)}</span>
       </button>
-      ${button('settings.backups', t.backups, null, '', 'aria-haspopup="dialog"')}
+      <button type="button" data-action="settings.backups" aria-haspopup="dialog">
+        <span>${t.dataAndBackups}</span><span class="settings-value storage-summary"${nearlyFull(summary.nearlyFull)}>${summary.nearlyFull ? e(p.spaceUsage(summary.share)) : ''}</span>
+      </button>
     </section>
     <footer class="settings-actions">
-      ${isAndroid || !account.id ? '' : `<button type="button" data-action="settings.download">
-        <span>${t.getTheApp}</span><span class="settings-value settings-download">${icon('download')}</span>
-      </button>`}
       ${isAndroid && androidUpdate() ? `<button type="button" data-action="settings.about" aria-haspopup="dialog" aria-label="${t.about}, ${t.newVersionAvailable}">
         <span>${t.about}<span class="update-dot" aria-hidden="true"></span></span>
       </button>` : button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
@@ -182,22 +181,28 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
 
-export function backupsHTML({ hasRecoveryCopies, lastExport }) {
+export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
   const content = `<div class="settings-page backups-page">
     <section class="backups-export">
       <p class="dialog-description">${t.backupsDetail}</p>
-      <button type="button" data-action="backup.export" class="primary-button" aria-describedby="backup-last-export">${t.exportBackup}</button>
+      <div class="backups-export-actions">
+        <button type="button" data-action="backup.export" class="primary-button" aria-describedby="backup-last-export">${t.exportBackup}</button>
+        <button type="button" data-action="backup.markdown" class="secondary-button" aria-describedby="markdown-hint">${t.exportMarkdown}</button>
+      </div>
       <small id="backup-last-export" class="backup-last-export">${e(lastExport)}</small>
       <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
+      <small id="markdown-hint" class="backup-last-export">${t.markdownHint}</small>
+      <small id="markdown-status" class="backup-last-export" role="status"></small>
+      <small id="markdown-error" class="danger-text" role="alert" hidden></small>
     </section>
     <section class="settings-actions">
       ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
       ${button('backup.googleTasks', t.googleTasks, null, '', 'aria-haspopup="dialog"')}
-      ${button('backup.markdown', t.exportMarkdown, null, '', 'aria-haspopup="dialog"')}
       ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
     </section>
+    ${space ? storageSectionsHTML({ space, imageUsage, completed, purgeable }) : ''}
   </div>`;
-  return compactDialogHTML(t.backups, content, null, { headerBack: true });
+  return compactDialogHTML(t.dataAndBackups, content, null, { headerBack: true });
 }
 
 // Light and dark when the mode follows the device, otherwise only the one in use.
@@ -227,7 +232,7 @@ export function appearanceHTML() {
         </label>`).join('')}
       </div>
     </section>
-    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ''}>
+    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ' hidden'}>
       <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
       <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
         ${colorThemes[mode].map(theme => `<label class="theme-card">
@@ -239,6 +244,18 @@ export function appearanceHTML() {
         </label>`).join('')}
       </div>
     </section>`).join('')}
+    <section class="settings-actions list-width-setting">
+      <div class="settings-choice">
+        <span id="list-width-label">${t.listWidth}</span>
+        <div id="list-width-picker" class="theme-picker" role="radiogroup" aria-labelledby="list-width-label">
+          ${listWidthChoices.map(choice => `<label class="theme-option week-start-option">
+            <input type="radio" name="list-width" value="${choice}" class="sr-only"${choice === listWidthChoice() ? ' checked' : ''}>
+            <span>${t.listWidths[choice]}</span>
+          </label>`).join('')}
+        </div>
+      </div>
+      <p class="list-width-status theme-status danger-text" role="status"></p>
+    </section>
     <p class="theme-status danger-text" role="status"></p>
   </div>`;
   return compactDialogHTML(t.appearance, content, null, { headerBack: true });
@@ -313,6 +330,8 @@ export function updateSettingsTheme(dialog) {
   if (summary) summary.innerHTML = appearanceSummary(appearance);
   const inUse = modesInUse(appearance.mode);
   for (const section of dialog.querySelectorAll('.theme-cards-section')) {
-    section.toggleAttribute('data-in-use', inUse.includes(section.querySelector('.theme-cards').dataset.mode));
+    const active = inUse.includes(section.querySelector('.theme-cards').dataset.mode);
+    section.toggleAttribute('data-in-use', active);
+    section.hidden = !active;
   }
 }

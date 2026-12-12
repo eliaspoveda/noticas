@@ -1627,7 +1627,7 @@ body.category-manager-open #desktop-category-manage,
   border-start-start-radius:0; border-end-start-radius:0;
   color:var(--hover-highlight); background:currentColor
 }
-:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) .task-highlight,
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) :is(.task-highlight,.completed-toggle),
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {
   transition:none
@@ -1667,14 +1667,21 @@ body.category-manager-open #desktop-category-manage,
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
   min-height:var(--control-md); padding:var(--space-1-5) calc(var(--list-inset) + 1px); list-style:none;
-  color:var(--task-ink); font-size:var(--text-md); cursor:pointer
+  color:var(--quiet-icon); font-size:var(--text-md); cursor:pointer;
+  transition:color var(--duration-fast)
 }
+/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at,
+   focusing or holding a dragged task over the heading lights its triangle and label. */
+:where(.mouse-hover) .completed-toggle:hover { color:var(--task-ink) }
+:where(.mouse-hover :is(.scrolling,.layout-settling)) .completed-toggle:hover { color:var(--quiet-icon) }
+:where(:root:not(.pointer-focus)) .completed-toggle:focus-visible,
+.completed-drop-target>.completed-toggle { color:var(--task-ink) }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;
   margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)));
-  border-block:4px solid transparent; border-left:6px solid var(--subtle)
+  border-block:4px solid transparent; border-left:6px solid currentColor
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
 .completed-task-list { padding-block:var(--space-2) }

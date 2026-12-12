@@ -916,6 +916,12 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-change :is([type="radio"],textarea) { margin:0 }
 .sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
 .sync-combine { display:flex; gap:var(--space-1-5); align-items:center; min-height:var(--control-lg); cursor:pointer }
+.sync-diff { margin-block:var(--space-2) }
+.sync-diff-heading { margin:0 0 var(--space-1-5); font-size:var(--text-sm); font-weight:600; color:var(--muted) }
+.sync-diff-item { padding:var(--space-2) 0 var(--space-3); border-bottom:1px solid var(--line) }
+.sync-diff-title { margin-bottom:var(--space-1-5); overflow-wrap:anywhere; font-weight:600 }
+.sync-diff-title small { font-weight:400; color:var(--muted) }
+.sync-diff-side { display:grid; align-content:start; gap:var(--space-1); padding:var(--space-2); border:1px solid var(--line) }
 /* Deleting a category that holds shared lists: each list with what can happen to it, each answer saying what it
    means for the other people on the list. */
 .category-shared { min-width:0; margin:0; padding:var(--space-2) 0 var(--space-3); border:0; border-bottom:1px solid var(--line) }

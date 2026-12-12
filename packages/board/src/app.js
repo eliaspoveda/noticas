@@ -935,12 +935,12 @@ function refreshSyncStatus() {
   // The Android app looks for a newer version, and links to its APK once there is one.
   const offerDownload = isAndroid && needsAttention && mode === 'update' && Boolean(androidUpdate());
   if (isAndroid && needsAttention && mode === 'update') void checkAndroidRelease({ urgent: true });
-  // Reloading is offered wherever the banner asks for it: once the newer release is stored, or on a web page that
-  // can't watch for one. A watched page still waiting says it resumes by itself, and the Android app is updated or
-  // reopened, not reloaded. Details would only repeat the banner, so these show no Details.
-  const offerReload = !isAndroid && (pausedForRelease ? releaseReady() : mode === 'update' || mode === 'reload') && needsAttention;
+  // Reloading is offered on the web whenever sync needs an update or a reload (including while waiting for a new
+  // release, since reloading lets the browser check for it right away). The Android app is updated or reopened,
+  // not reloaded. Details would only repeat the banner, so these show no Details.
+  const offerReload = !isAndroid && (mode === 'update' || mode === 'reload') && needsAttention;
   const offerDetails = needsReview || (needsAttention && mode !== 'update' && !offerReload);
-  const attentionNotice = pausedForRelease ? (offerReload ? t.syncPausedReload : t.syncPausedWaiting)
+  const attentionNotice = pausedForRelease ? (releaseReady() ? t.syncPausedReload : t.syncPausedWaiting)
     : mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
     : mode === 'reload' ? `${detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : detail || label;
   const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? attentionNotice
@@ -6044,7 +6044,7 @@ function sharedListNotice(notice) {
     : notice.kind === 'category-list-restored' ? p.movedIntoSharedCategory(notice.list, notice.name)
     : notice.kind === 'category-change-failed' ? `${p.categoryChangeFailed(notice.name)} ${sharingError({ code: notice.code })}` : '';
   if (categoryMessage) {
-    toasts.show({ message: categoryMessage, wrap: true, kept: true, inCategoryManager: categoryManager.open });
+    toasts.show({ message: categoryMessage, wrap: true, kept: true, timed: true, inCategoryManager: categoryManager.open });
     announce(categoryMessage);
     return;
   }
@@ -6073,7 +6073,8 @@ function sharedListNotice(notice) {
     : notice.kind === 'take-over-blocked' ? p.takeOverBlocked(notice.name, notice.reason) : '';
   if (!message) return;
   // The changes this is about are drawn right after it is said, which tidies other toasts away: this one stays.
-  toasts.show({ message, wrap: true, kept: true, inCategoryManager: categoryManager.open, ...(action && { action }) });
+  // Notices without an action leave on a timer once visible; actionable ones stay until acted on or dismissed.
+  toasts.show({ message, wrap: true, kept: true, ...(!action && { timed: true }), inCategoryManager: categoryManager.open, ...(action && { action }) });
   announce(message);
 }
 // Asks which text to keep where this person and someone else changed the same one unseen. The newer edit is

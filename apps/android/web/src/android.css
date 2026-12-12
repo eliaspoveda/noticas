@@ -2,6 +2,10 @@
 
 .desktop-category-navigation { display:none }
 .category-picker { display:flex }
+/* Phones use the bottom category bar and top-left heading, so keep the picker hidden there. */
+@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
+  .category-picker { display:none }
+}
 
 dialog { inset-block-end:var(--safe-area-bottom); max-height:calc(100dvh - 24px - var(--safe-area-bottom)) }
 dialog:has(>.compact-dialog) { --compact-dialog-height:calc(100dvh - 24px - var(--safe-area-bottom)) }

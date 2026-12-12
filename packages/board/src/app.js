@@ -40,7 +40,7 @@ import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from 
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { CLEARED_LENGTH, CLEARED_PAUSE, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -75,7 +75,7 @@ import {
 } from './image-views.js';
 import { lookForRelease, noteQuietReload, onRelease, quietReloadAllowed, releaseReady, releasesWatched } from './release-update.js';
 import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-update.js';
-import { createBannerMotion, slideOut } from './banner-motion.js';
+import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
 import { ease } from './motion.js';
@@ -770,6 +770,7 @@ function refreshLoading() {
   const text = app.querySelector('.board-loading');
   if (text && text.textContent !== status) text.textContent = status;
 }
+let stopShareInviteSound = () => {};
 // Slides a banner in when it comes on screen and out once it goes, in its two places: the floating notices in the
 // corner, and an invite at the top of the board.
 const noticesChanged = createBannerMotion({
@@ -777,7 +778,18 @@ const noticesChanged = createBannerMotion({
     { banners: () => app.querySelector('#board-notices')?.children },
     { banners: () => [app.querySelector('#share-invite')] },
   ],
-  leave: (banner, live) => slideOut(banner, live, app),
+  enter: banner => {
+    if (banner.id !== 'share-invite') return;
+    stopShareInviteSound();
+    if (!banner.dataset.mode?.startsWith('offer:')) return;
+    pulseBanner(banner);
+    // Synced with #share-invite.banner-pulsing::after in styles.css: after the slide-in when motion is on, at once when reduced.
+    stopShareInviteSound = playSound('shareInvite', reduce.matches ? 0 : SHARE_INVITE_DELAY_MS);
+  },
+  leave: (banner, live) => {
+    if (banner.id === 'share-invite') stopShareInviteSound();
+    slideOut(banner, live, app);
+  },
 });
 function refreshStatus() {
   noticesChanged();

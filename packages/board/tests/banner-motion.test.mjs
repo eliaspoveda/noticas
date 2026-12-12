@@ -1,7 +1,7 @@
 // A banner slides in once when it appears, not again each time the board redraws it, and slides out once it goes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBannerMotion } from '../src/banner-motion.js';
+import { createBannerMotion, pulseBanner } from '../src/banner-motion.js';
 
 function banner(id, { hidden = true, mode } = {}) {
   const classes = new Set(), listeners = [];
@@ -10,9 +10,18 @@ function banner(id, { hidden = true, mode } = {}) {
     classList: {
       add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name),
     },
-    addEventListener: (type, listener) => listeners.push(listener),
+    addEventListener: (type, listener) => listeners.push({ type, listener }),
+    removeEventListener: (type, listener) => {
+      const index = listeners.findIndex(each => each.type === type && each.listener === listener);
+      if (index >= 0) listeners.splice(index, 1);
+    },
     entering: () => classes.has('banner-entering'),
-    finish: () => { for (const listener of listeners.splice(0)) listener(); },
+    pulsing: () => classes.has('banner-pulsing'),
+    finish: (animationName, type = 'animationend') => {
+      for (const each of [...listeners]) {
+        if (each.type === type) each.listener(animationName ? { animationName } : undefined);
+      }
+    },
   };
 }
 
@@ -21,19 +30,20 @@ const TOP = ['share-invite'];
 
 function board() {
   let corner = [], top = [], drawn = true;
-  const runs = [], left = [];
+  const runs = [], entered = [], left = [];
   const changed = createBannerMotion({
     places: [{ banners: () => (drawn ? corner : null) }, { banners: () => (drawn ? top : []) }],
     schedule: run => runs.push(run),
+    enter: arrived => entered.push({ id: arrived.id, mode: arrived.dataset.mode }),
     leave: (gone, live) => left.push({ id: gone.id, live: live.hidden, mode: gone.dataset.mode }),
   });
   return {
-    left,
+    entered, left,
     // A render draws every banner anew, hidden until the board's status shows the right ones.
-    render(shown, mode) {
+    render(shown, mode, shareMode) {
       drawn = true;
       corner = CORNER.map(id => banner(id, { mode: id === 'sync-notice' ? mode : undefined }));
-      top = TOP.map(id => banner(id));
+      top = TOP.map(id => banner(id, { mode: id === 'share-invite' ? shareMode : undefined }));
       for (const element of [...corner, ...top]) if (shown.includes(element.id)) element.hidden = false;
       changed();
       changed();
@@ -104,4 +114,31 @@ test('a banner that goes with the board does not slide out', () => {
   view.render(['share-invite', 'whats-new-notice']);
   view.remove();
   assert.deepEqual(view.left, []);
+});
+
+test('enter runs once for each share invite offer, not on redraws, and pulse finishes independently of slide-in', () => {
+  const view = board();
+  const first = view.render(['share-invite'], undefined, 'offer:list-1')['share-invite'];
+  assert.deepEqual(view.entered, [{ id: 'share-invite', mode: 'offer:list-1' }]);
+  pulseBanner(first);
+  assert.equal(first.entering(), true);
+  assert.equal(first.pulsing(), true);
+  // Finishing banner-enter leaves banner-pulsing running.
+  first.finish('banner-enter');
+  assert.equal(first.entering(), false);
+  assert.equal(first.pulsing(), true);
+  // Finishing share-invite-pulse clears banner-pulsing.
+  first.finish('share-invite-pulse');
+  assert.equal(first.pulsing(), false);
+  // Redrawing the same offer does not re-enter.
+  view.render(['share-invite'], undefined, 'offer:list-1');
+  assert.equal(view.entered.length, 1);
+  // Switching to the answer or the next offer notifies enter again.
+  view.render(['share-invite'], undefined, 'answer:list-1');
+  view.render(['share-invite'], undefined, 'offer:list-2');
+  assert.deepEqual(view.entered, [
+    { id: 'share-invite', mode: 'offer:list-1' },
+    { id: 'share-invite', mode: 'answer:list-1' },
+    { id: 'share-invite', mode: 'offer:list-2' },
+  ]);
 });

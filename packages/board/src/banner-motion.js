@@ -5,6 +5,7 @@
 
 const ENTERING = 'banner-entering';
 const LEAVING = 'banner-leaving';
+const PULSING = 'banner-pulsing';
 
 /** What a banner says, as far as sliding it in again goes: which banner, the sync state it shows, and a stale tab. */
 function bannerKey(banner) {
@@ -16,12 +17,14 @@ function bannerKey(banner) {
  * @param {{
  *   places: Place[],
  *   schedule?: (run: () => void) => void,
+ *   enter?: (banner: any) => void,
  *   leave?: (banner: any, live: any) => void,
  * }} options
+ * `enter` runs when a banner comes on screen or changes what it says.
  * `leave` shows a banner that has gone sliding out, given the banner as it was last on screen and the element now
  * drawn for it, hidden. It isn't called when the banner went with the board itself.
  */
-export function createBannerMotion({ places, schedule = queueMicrotask, leave = () => {} }) {
+export function createBannerMotion({ places, schedule = queueMicrotask, enter = () => {}, leave = () => {} }) {
   const shown = places.map(() => ({ key: null, banner: null }));
   let pending = false;
 
@@ -44,7 +47,13 @@ export function createBannerMotion({ places, schedule = queueMicrotask, leave = 
       shown[index] = { key, banner };
       if (!banner) return;
       banner.classList.add(ENTERING);
-      banner.addEventListener('animationend', () => banner.classList.remove(ENTERING), { once: true });
+      const finishEnter = event => {
+        if (event?.animationName && event.animationName !== 'banner-enter') return;
+        banner.classList.remove(ENTERING);
+        banner.removeEventListener?.('animationend', finishEnter);
+      };
+      banner.addEventListener('animationend', finishEnter);
+      enter(banner);
     });
   }
 
@@ -72,7 +81,7 @@ export function slideOut(banner, live, anchor) {
   if (!bounds.width || !bounds.height) return;
   const copy = /** @type {HTMLElement} */ (banner.cloneNode(true));
   copy.hidden = false;
-  copy.classList.remove(ENTERING);
+  copy.classList.remove(ENTERING, PULSING);
   copy.classList.add(LEAVING);
   copy.setAttribute('aria-hidden', 'true');
   copy.inert = true;
@@ -87,4 +96,20 @@ export function slideOut(banner, live, anchor) {
   copy.addEventListener('animationcancel', remove, { once: true });
   // In case the animation never runs, the copy still goes.
   setTimeout(remove, 1000);
+}
+
+/**
+ * Pulses a banner once to draw the eye when it arrives, in step with its sound effect.
+ * @param {HTMLElement} banner
+ */
+export function pulseBanner(banner) {
+  banner.classList.add(PULSING);
+  const finish = event => {
+    if (event?.animationName && !event.animationName.startsWith('share-invite-pulse')) return;
+    banner.classList.remove(PULSING);
+    banner.removeEventListener?.('animationend', finish);
+    banner.removeEventListener?.('animationcancel', finish);
+  };
+  banner.addEventListener('animationend', finish);
+  banner.addEventListener('animationcancel', finish);
 }

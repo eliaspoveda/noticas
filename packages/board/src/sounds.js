@@ -31,6 +31,12 @@ const STREAK_MS = 1200;
 // A new theme is revealed by a square growing from the option picked, over THEME_REVEAL_MS on the --ease-move curve.
 // Keep in step with .theme-revealing in styles.css; a test checks it.
 export const THEME_REVEAL_MS = 1200;
+// An invite to a shared list or category slides in over SHARE_INVITE_DELAY_MS (--duration-slow in styles.css), then
+// rings two warm notes SHARE_INVITE_STEP apart while the banner pulses twice over SHARE_INVITE_PULSE_MS.
+// Keep in step with #share-invite.banner-pulsing::after in styles.css; a test checks it.
+export const SHARE_INVITE_DELAY_MS = 260;
+export const SHARE_INVITE_STEP_MS = 140;
+export const SHARE_INVITE_PULSE_MS = 800;
 // The time a CSS animation frame takes to reach the screen: about two frames.
 const VISUAL_LAG = 0.033;
 
@@ -154,22 +160,22 @@ function startTime(ac, at) {
   return ac.currentTime + LEAD + Math.max(0, at - Math.max(0, audioLag - VISUAL_LAG));
 }
 
-function envelope(ac, start, peak, attack, length) {
+function envelope(ac, start, peak, attack, length, destination = output) {
   const gain = ac.createGain();
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(peak, start + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  gain.connect(output);
+  gain.connect(destination);
   return gain;
 }
 
-function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = length, gain, attack = 0.004 }) {
+function tone(ac, { at = 0, type = 'sine', from, to = from, length, glide = length, gain, attack = 0.004, destination = output }) {
   const start = startTime(ac, at);
   const oscillator = ac.createOscillator();
   oscillator.type = type;
   oscillator.frequency.setValueAtTime(from, start);
   if (to !== from) oscillator.frequency.exponentialRampToValueAtTime(to, start + glide);
-  oscillator.connect(envelope(ac, start, gain, attack, length));
+  oscillator.connect(envelope(ac, start, gain, attack, length, destination));
   oscillator.start(start);
   oscillator.stop(start + length + 0.02);
 }
@@ -454,6 +460,22 @@ const sounds = {
   move(ac) {
     tone(ac, { from: 1200, to: 480, length: 0.13, gain: 0.4, attack: 0.006 });
   },
+  // Someone shared a list or category, or asked this person to take a list over: two warm bell-like notes rising a
+  // fourth (G5 to C6), each paired with a pulse of the invite banner, then decaying together over SHARE_INVITE_PULSE_MS.
+  // Lower and warmer than the task-complete ring so an arrival from someone else never sounds like a ticked box.
+  shareInvite(ac) {
+    const fade = ac.createGain();
+    fade.connect(/** @type {GainNode} */ (output));
+    const step = SHARE_INVITE_STEP_MS / 1000;
+    const tail = (SHARE_INVITE_PULSE_MS - SHARE_INVITE_STEP_MS) / 1000;
+    tone(ac, { from: 784, length: 0.28, gain: 0.34, attack: 0.006, destination: fade });
+    tone(ac, { from: 1568, length: 0.14, gain: 0.07, attack: 0.004, destination: fade });
+    tone(ac, { at: step, from: 1046, length: tail, gain: 0.4, attack: 0.006, destination: fade });
+    tone(ac, { at: step, from: 2093, length: 0.28, gain: 0.08, attack: 0.004, destination: fade });
+    return () => {
+      fade.gain.setTargetAtTime(0, ac.currentTime, 0.015);
+    };
+  },
 };
 
 /**
@@ -522,10 +544,14 @@ function play(name, delay, detail = undefined) {
   try {
     const ac = audio();
     if (!ac) return stop;
+    // A sound that isn't following a press (such as an arriving share invite) cannot wake a page's audio before the
+    // person has interacted with it; waiting on resume() would only play it late, on their first click.
+    if (ac.state !== 'running' && /** @type {any} */ (navigator).userActivation?.hasBeenActive === false) return stop;
+    const askedAt = performance.now();
     const start = () => {
       if (stopped) return;
       try {
-        soundDelay = delay / 1000;
+        soundDelay = Math.max(0, delay - (performance.now() - askedAt)) / 1000;
         const result = sounds[name](ac, detail);
         if (typeof result === 'function') stopSound = result;
       } catch { /* Sound is never required for an interaction. */ }

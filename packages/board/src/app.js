@@ -28,7 +28,9 @@ import {
 } from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
-import { captureListScroll, observeListPadding, restoreListScroll, updateListScroll } from './list-scroll.js';
+import {
+  captureListScroll, observeListPadding, prepareCompletedToggle, restoreListScroll, syncCompletedToggle, updateListScroll,
+} from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
@@ -5399,7 +5401,9 @@ function contextMenuTarget(target) {
 }
 // A Completed section opened some other way, such as by the browser's find in page, gets its cards too.
 document.addEventListener('toggle', event => {
-  if (event.target.matches?.('.completed-section[open]')) drawCompleted(event.target.closest('[data-list]'));
+  if (!event.target.matches?.('.completed-section')) return;
+  if (event.target.open) drawCompleted(event.target.closest('[data-list]'));
+  syncCompletedToggle(event.target);
 }, true);
 document.addEventListener('contextmenu', event => {
   if (event.defaultPrevented || event.pointerType === 'touch' || dragController?.isDragging()) return;
@@ -5473,6 +5477,7 @@ document.addEventListener('click', event => {
   // opens and falling as it closes. The keyboard's Enter and Space click it too.
   const completedToggle = event.target.closest('.completed-toggle');
   if (completedToggle && !completedToggle.parentElement.open) drawCompleted(completedToggle.closest('[data-list]'));
+  if (completedToggle && !event.defaultPrevented) prepareCompletedToggle(completedToggle.closest('.completed-section'));
   if (completedToggle && !(event.ctrlKey || event.metaKey)) {
     pulse();
     playSound(completedToggle.closest('.completed-section')?.open ? 'completedClose' : 'completedOpen');

@@ -2916,12 +2916,6 @@ dialog.account-panel-dialog[open].dialog-closing {
 .settings-profile .account-avatar { color:var(--muted) }
 .settings-profile .account-avatar svg { width:var(--text-xl); height:var(--text-xl) }
 .settings-profile strong { font-size:var(--text-md); font-weight:600; overflow-wrap:anywhere }
-.settings-identity { display:flex; align-items:center; gap:var(--space-2-5); min-width:0 }
-.settings-identity .account-avatar { --avatar-size:36px; color:var(--muted) }
-.settings-identity .account-avatar svg { width:18px; height:18px }
-.settings-identity>span { display:grid; gap:var(--space-0-5); min-width:0 }
-.settings-identity small { color:var(--muted); font-size:var(--text-xs) }
-.settings-identity strong { font-size:var(--text-md); font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:var(--space-4) }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:var(--space-4) }
 .settings-page h3 { margin:0 0 var(--space-1-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
@@ -2935,13 +2929,13 @@ dialog.account-panel-dialog[open].dialog-closing {
 .about-details dt { color:var(--muted); font-size:var(--text-sm) }
 .about-details dd { margin:0; overflow-wrap:anywhere }
 .about-details a { color:inherit; text-decoration:underline }
-.about-changes { margin-top:var(--space-5); padding-top:var(--space-4); border-top:1px solid var(--line) }
-.about-changes>h3 { margin:0 0 var(--space-3); font-size:var(--text-lg); font-weight:700 }
+.about-price-note { margin:var(--space-3) 0 0; font-size:var(--text-sm); line-height:1.5 }
 .whats-new-list { display:grid; gap:var(--space-4); margin:0; padding:0; list-style:none; line-height:1.45 }
 .whats-new-list h3 { margin:0 0 var(--space-1); color:var(--muted); font-size:var(--text-sm); font-weight:500 }
 .whats-new-list ul { display:grid; gap:var(--space-2); margin:0; padding-inline-start:var(--space-4) }
 .whats-new-tag { color:var(--accent); font-size:var(--text-sm); font-weight:600 }
 .settings-value { margin-inline-start:auto; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere; text-align:end }
+.settings-value:empty { display:none }
 .settings-value[data-nearly-full] { color:var(--danger) }
 /* Storage: a bar of the space each part takes, of the whole, with a row naming each part in the bar's colours. */
 .storage-section { display:grid; gap:var(--space-2) }
@@ -3056,10 +3050,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   .settings-switch::before { width:20px; height:20px }
   .settings-actions>button.settings-profile { gap:var(--space-3); min-height:64px }
   .settings-profile .account-avatar svg { width:var(--text-2xl); height:var(--text-2xl) }
-  .settings-profile strong,.settings-identity strong { font-size:var(--text-lg) }
-  .settings-identity .account-avatar { --avatar-size:44px }
-  .settings-identity .account-avatar svg { width:22px; height:22px }
-  .settings-identity small { font-size:var(--text-sm) }
+  .settings-profile strong { font-size:var(--text-lg) }
   .theme-status { font-size:var(--text-sm) }
 }
 .toast-stack {
@@ -3910,8 +3901,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backup-picker[data-state="ready"]>svg { color:var(--accent) }
 .backup-picker[data-state="invalid"] { border-style:solid; border-color:var(--danger) }
 .backups-export { display:grid; justify-items:start; gap:var(--space-3) }
+.backups-export-actions { display:flex; flex-wrap:wrap; gap:var(--space-2) }
 .backups-export>.dialog-description { margin:0; line-height:1.5 }
 .backups-export>small:not([hidden]) { font-size:var(--text-xs); line-height:1.5 }
+.backups-export>small:empty { display:none }
 .backup-last-export { color:var(--muted); font-size:var(--text-sm) }
 .google-tasks-steps { display:grid; gap:var(--space-1); margin:0; padding-inline-start:var(--space-5); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 .google-tasks-steps a { color:var(--ink) }

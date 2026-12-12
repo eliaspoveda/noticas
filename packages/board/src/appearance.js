@@ -19,7 +19,7 @@ export function appearanceSummary(appearance) {
 }
 
 // The mode first, then each theme as a small board in its own colours: a list with Add task and two tasks.
-export function appearanceHTML(dialogOptions = { headerBack: true }) {
+export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '') {
   const appearance = currentAppearance();
   const inUse = modesInUse(appearance.mode);
   const content = `<div class="settings-page appearance-page">
@@ -32,7 +32,7 @@ export function appearanceHTML(dialogOptions = { headerBack: true }) {
         </label>`).join('')}
       </div>
     </section>
-    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ''}>
+    ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ' hidden'}>
       <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
       <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
         ${colorThemes[mode].map(theme => `<label class="theme-card">
@@ -44,6 +44,7 @@ export function appearanceHTML(dialogOptions = { headerBack: true }) {
         </label>`).join('')}
       </div>
     </section>`).join('')}
+    ${extra}
     <p class="theme-status danger-text" role="status"></p>
   </div>`;
   return compactDialogHTML(t.appearance, content, null, dialogOptions);
@@ -67,7 +68,9 @@ export function updateThemePicker(dialog) {
   }
   const inUse = modesInUse(appearance.mode);
   for (const section of dialog.querySelectorAll('.theme-cards-section')) {
-    section.toggleAttribute('data-in-use', inUse.includes(section.querySelector('.theme-cards').dataset.mode));
+    const active = inUse.includes(section.querySelector('.theme-cards').dataset.mode);
+    section.toggleAttribute('data-in-use', active);
+    section.hidden = !active;
   }
   return appearance;
 }

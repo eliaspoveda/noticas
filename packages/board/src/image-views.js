@@ -316,7 +316,8 @@ export function closeImageViewer() {
  * Shows images whole, one at a time, over whatever is open.
  * @param {{
  *   library: ReturnType<typeof import('./image-library.js').createImageLibrary>, images: import('./core.js').ImageRef[],
- *   index?: number, remove?: ((image: import('./core.js').ImageRef) => boolean) | null, returnTo?: HTMLElement | null,
+ *   index?: number, remove?: ((image: import('./core.js').ImageRef) => boolean) | null,
+ *   returnTo?: HTMLElement | (() => HTMLElement | null) | null,
  * }} options
  * `remove` takes the shown image off its note or task and says whether it could; without it the viewer only shows.
  */
@@ -368,7 +369,8 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
     viewer = null;
     dialog.close();
     dialog.remove();
-    if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+    const target = typeof returnTo === 'function' ? returnTo() : returnTo;
+    if (target && target.isConnected !== false) target.focus({ preventScroll: true });
   }
   const handle = { close };
 

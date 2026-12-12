@@ -1,11 +1,11 @@
 // The picture in a new workspace's notes. Its file, starter-daisies.jpg beside this module, ships with the apps and
-// the command line, so a device that finds no copy of it on this device or the server uses its own and uploads it.
+// the command line, and every device serves its own bundled copy directly: it is never uploaded to or downloaded from
+// the server, so it uses no storage quota, leaks no server-side metadata, and cannot be substituted on the server.
 //
 // Its reference is worked out like the starter workspace's IDs: the ID from the account's ID, so every device of the
-// account refers to the same file, and the key from the ID, so any device can tell the picture from the others, the
-// devices of the people a list with it is shared with included. That key is no secret, which is fine for a picture
-// anyone can download with the apps, and only for it: every other picture gets a random key. A workspace kept on
-// one device only uses the reference worked out for 'local'.
+// account refers to the same image, and the key from the ID, so any device can tell the picture from the others, the
+// devices of the people a list with it is shared with included. Every other picture gets a random key. A workspace
+// kept on one device only uses the reference worked out for 'local'.
 import { seededUuid, seededWords } from './seeded.js';
 
 export const STARTER_IMAGE_FILE = 'starter-daisies.jpg';

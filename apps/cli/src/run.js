@@ -263,10 +263,11 @@ function backupCommand(folder, argv, io) {
     if (!restoring) {
       // With images, the backup is a .zip that holds the pictures too, downloaded and decrypted here.
       const backup = await createBackupFile(ownWorkspace(workspace.ownLists), async image => {
+        // The starter picture ships with the command line and is never kept on the server.
+        if (isStarterImage(image)) return starterImageBytes();
         if (workspace.state !== 'synced') return null;
         const encrypted = await workspace.images.download(image.id);
-        // The starter picture ships with the command line, so it is in the backup even before an app uploaded it.
-        return encrypted ? decryptImage(image, encrypted) : isStarterImage(image) ? starterImageBytes() : null;
+        return encrypted ? decryptImage(image, encrypted) : null;
       });
       const file = resolve(argv[0] ?? `noticas-backup-${new Date().toISOString().slice(0, 10)}.${backup.zip ? 'zip' : 'json'}`);
       writeFileSync(file, backup.bytes, { mode: 0o600 });
@@ -278,11 +279,15 @@ function backupCommand(folder, argv, io) {
     catch (error) { throw new CommandError(error.code === 'ENOENT' ? `There is no file at ${resolve(argv[1])}.` : error.message); }
     // The pictures the server lacks go up first, so the restored workspace never refers to one that isn't there.
     let uploaded = 0;
-    if (restored.pictures.size) {
+    const images = workspaceImages(restored.workspace);
+    const toUpload = [...restored.pictures].filter(([id]) => {
+      const image = images.get(id);
+      return image && !isStarterImage(image);
+    });
+    if (toUpload.length) {
       if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} Nothing was changed.`);
       const onServer = new Set((await workspace.images.list()).map(file => file.id));
-      const images = workspaceImages(restored.workspace);
-      for (const [id, read] of restored.pictures) {
+      for (const [id, read] of toUpload) {
         if (onServer.has(id)) continue;
         try { await workspace.images.upload(id, await encryptImage(images.get(id), await read())); }
         catch (error) {
@@ -300,11 +305,13 @@ function backupCommand(folder, argv, io) {
 
 // The images of one task or note, downloaded and decrypted. They are kept only on the server, not in the workspace.
 async function downloadImages(workspace, images, list) {
-  if (workspace.state !== 'synced') throw new CommandError(`${OFFLINE} The images are kept on the server.`);
-  const files = workspace.imagesOf(list);
+  const needsServer = images.some(image => !isStarterImage(image));
+  if (needsServer && workspace.state !== 'synced') throw new CommandError(`${OFFLINE} The images are kept on the server.`);
+  const files = needsServer ? workspace.imagesOf(list) : null;
   const found = await Promise.all(images.map(async image => {
+    if (isStarterImage(image)) return { image, bytes: starterImageBytes() };
     const file = await files.download(image.id);
-    if (!file) return isStarterImage(image) ? { image, bytes: starterImageBytes() } : null;
+    if (!file) return null;
     return { image, bytes: await decryptImage(image, file) };
   }));
   const missing = found.filter(entry => !entry).length;

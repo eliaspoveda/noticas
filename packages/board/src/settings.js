@@ -93,10 +93,8 @@ export function storageHTML({ space, imageUsage = undefined, completed = 0, purg
   return compactDialogHTML(t.storage, content, null, { headerBack: true });
 }
 
-// `accountLast`: the panel rises from Settings at the bottom of the desktop sidebar, so the account comes
-// last, beside the button that opened it. Elsewhere Settings is at the top, and so is the account.
 // `spaceUsed`: how much of its size limit the workspace takes, from 0 to 1. `imageUsage`: as storageSummary takes it.
-export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, accountLast = false, spaceUsed = 0 }) {
+export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, spaceUsed = 0 }) {
   const summary = storageSummary(spaceUsed, imageUsage);
   const profile = account.id ? `<section class="settings-actions">
       <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
@@ -106,7 +104,7 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </button>
     </section>` : '';
   const content = `<div class="settings-page">
-    ${accountLast ? '' : profile}
+    ${profile}
     <section class="settings-actions">
       <button type="button" data-action="settings.appearance" aria-haspopup="dialog">
         <span>${t.appearance}</span><span class="settings-value">${appearanceSummary(currentAppearance())}</span>
@@ -180,7 +178,6 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
         <span>${t.about}<span class="update-dot" aria-hidden="true"></span></span>
       </button>` : button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
-    ${accountLast ? profile : ''}
   </div>`;
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }

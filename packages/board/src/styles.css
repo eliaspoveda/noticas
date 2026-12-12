@@ -1242,14 +1242,14 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .category-panel {
   position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
 }
-/* The list tabs sit on a hairline that spans the card's width, with the selected tab's bar resting on it. The line closes the
+/* The list tabs sit on a hairline that runs edge to edge, with the selected tab's bar resting on it. The line closes the
    header and ties the tabs to the card they switch, so the two header rows don't read as one loose block. It is painted as
    a background so the tabs and their bar draw over it. */
 .list-navigation {
   display:none; flex-shrink:0; padding-inline-end:var(--board-gutter);
   margin-block:var(--space-1) var(--space-2);
   background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
-    left var(--board-gutter) bottom / calc(100% - 2 * var(--board-gutter)) 1px
+    left bottom / 100% 1px
 }
 .list-tabs {
   --tab-fade-width:24px;
@@ -1313,7 +1313,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .list-tabs-outgoing {
   margin:0;
   background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
-    left var(--board-gutter) bottom / calc(100% - var(--board-gutter)) 1px,var(--paper)
+    left bottom / 100% 1px,var(--paper)
 }
 .board-navigation {
   --board-chevron-size:36px; --board-chevron-padding:var(--space-0-5);
@@ -4122,7 +4122,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) {
     /* The width someone dragged the sidebar's edge to (sidebar.js), held to a third of the window so the lists keep
        most of a narrow one. */
-    --sidebar-width:min(var(--sidebar-chosen-width,200px),100vw / 3);
+    --sidebar-width:min(var(--sidebar-chosen-width,170px),100vw / 3);
     --sidebar-collapsed-width:60px;
     --sidebar-padding:var(--space-2-5);
     /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */

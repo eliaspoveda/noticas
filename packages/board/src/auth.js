@@ -1,4 +1,5 @@
 import { aboutHTML } from './about.js';
+import { appearanceHTML, attachThemePicker, updateThemePicker } from './appearance.js';
 import { account, accountInitial, endLogin, reauthenticate, signOutAccount } from './account.js';
 import { createImageStore } from './image-store.js';
 import { clearRecords } from './list-records.js';
@@ -636,35 +637,56 @@ const authPageHTML = notice => `<div class="signin-column">
       </div>
     </div>`;
 
-// The footer of the pages shown before signing in, and the About dialog it opens. The web pages also link to the
-// download page; the Android app is already installed.
+// The footer of the pages shown before signing in, and the Appearance and About dialogs it opens. The web pages also
+// link to the download page; the Android app is already installed.
 const pageFooterHTML = ({ download = !isAndroid } = {}) => `<footer class="signin-footer">
       <span>© ${new Date().getFullYear()} <a href="https://grupico.com" target="_blank" rel="noopener">Grupico</a></span>
       ${download ? `<a href="./download">${t.getTheApp}</a>` : ''}
+      <button type="button" class="text-button" id="signin-appearance-button" data-open-appearance aria-haspopup="dialog">${t.appearance}</button>
       <button type="button" class="text-button" id="signin-about-button" aria-haspopup="dialog">${t.about}</button>
     </footer>
+    <dialog id="signin-appearance" aria-labelledby="signin-appearance-title">${appearanceHTML({ headerClose: true, wide: true, titleId: 'signin-appearance-title' })}</dialog>
     <dialog id="signin-about" aria-labelledby="signin-about-title">${aboutHTML({ headerClose: true, titleId: 'signin-about-title' })}</dialog>`;
+
+function bindModalDialog(dialog) {
+  dialog.querySelector('[data-action="dialog.close"]').onclick = () => dialog.close();
+  // A click on the backdrop closes the dialog; a drag that starts inside it (selecting text) does not.
+  let pressedOutside = false;
+  const outside = event => {
+    const bounds = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom);
+  };
+  dialog.onpointerdown = event => { pressedOutside = outside(event); };
+  dialog.onclick = event => {
+    if (pressedOutside && outside(event)) dialog.close();
+  };
+}
 
 function bindPageFooter() {
   const about = app.querySelector('#signin-about');
+  const appearance = app.querySelector('#signin-appearance');
   app.querySelector('#signin-about-button').onclick = () => {
     about.showModal();
     about.querySelector('#signin-about-title').focus();
   };
-  about.querySelector('[data-action="dialog.close"]').onclick = () => about.close();
-  // A click on the backdrop closes the dialog; a drag that starts inside it (selecting text) does not.
-  let pressedOutsideAbout = false;
-  const outsideAbout = event => {
-    const bounds = about.getBoundingClientRect();
-    return event.target === about && (event.clientX < bounds.left || event.clientX > bounds.right
-      || event.clientY < bounds.top || event.clientY > bounds.bottom);
-  };
-  about.onpointerdown = event => { pressedOutsideAbout = outsideAbout(event); };
-  about.onclick = event => {
-    if (pressedOutsideAbout && outsideAbout(event)) about.close();
-  };
-  return about;
+  for (const button of app.querySelectorAll('[data-open-appearance]')) {
+    button.onclick = () => {
+      updateThemePicker(appearance);
+      appearance.showModal();
+      appearance.querySelector('#signin-appearance-title').focus();
+    };
+  }
+  bindModalDialog(about);
+  bindModalDialog(appearance);
+  attachThemePicker(appearance);
+  return { about, appearance };
 }
+
+document.addEventListener('noticas-themechange', () => {
+  const appearance = app.querySelector('#signin-appearance');
+  if (appearance?.open) updateThemePicker(appearance);
+});
 
 // The download page is open to everyone: a signed-in visitor sees it too, and its header opens Noticas instead of
 // Sign in. Its Sign in opens the Sign in page in place, at the site's root, so browser Back returns to the download page.
@@ -694,9 +716,13 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
     ${landing ? landingHTML() : authPageHTML(details?.notice)}
     ${pageFooterHTML()}
   </main>`;
-  const about = bindPageFooter();
+  const { about, appearance } = bindPageFooter();
   if (isAndroid) {
     window.noticasBack = () => {
+      if (appearance.open) {
+        appearance.close();
+        return true;
+      }
       if (about.open) {
         about.close();
         return true;

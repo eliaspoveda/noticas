@@ -475,6 +475,12 @@ a { color:inherit; text-underline-offset:3px }
 }
 .mouse-hover .landing-header .landing-sign-in:hover { color:var(--accent-text) }
 .landing-nav { display:flex; align-items:center; gap:var(--space-2) }
+.landing-header .landing-theme {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); min-height:var(--control-md); padding-inline:var(--space-3);
+  color:var(--muted); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
+}
+.landing-header .landing-theme svg { width:18px; height:18px }
+.mouse-hover .landing-header .landing-theme:hover { color:var(--ink) }
 .landing-header .landing-get-app {
   display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-md); padding-inline:var(--space-3) var(--space-4);
   border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
@@ -485,11 +491,13 @@ a { color:inherit; text-underline-offset:3px }
    download page keeps its link to Noticas, which is all its header holds. */
 @media (width <= 600px) {
   .landing-nav .landing-sign-in { display:none }
+  .landing-header .landing-theme { padding-inline:var(--space-2-5) }
+  .landing-header .landing-theme span { display:none }
   /* The download page's link keeps its 48px to tap, but takes the 40px of Get the app, so its header is as tall. */
   .landing-header .landing-sign-in { margin-block:calc(-1 * var(--space-1)); font-size:var(--text-md) }
 }
 @media(forced-colors:active) {
-  .landing-header .landing-get-app { border-color:ButtonText }
+  .landing-header .landing-get-app,.landing-header .landing-theme { border-color:ButtonText }
 }
 .landing-header a.signin-brand { color:var(--ink); text-decoration:none }
 .landing-header a.signin-brand:focus-visible { outline:var(--focus-ring); outline-offset:4px }

@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "cf": "1.0.0-rc.0",
+    "esbuild": "0.28.2",
     "supabase": "3.5.0"
   }
 }

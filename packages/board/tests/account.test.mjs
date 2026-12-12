@@ -167,3 +167,26 @@ test('every password the open session saves is sent with the current one', async
   assert.equal(credentials.length, 3);
   for (const save of credentials) assert.match(save, /current_password: \w/);
 });
+
+test('the board opens Settings with the gear button called Settings, while the user entry in Settings keeps the avatar', async t => {
+  const { account, accountInitial } = await import('../src/account.js');
+  const { icon } = await import('../src/icons.js');
+  const { workspaceHTML } = await import('../src/view.js');
+  const { accountMenuHTML, settingsHTML } = await import('../src/settings.js');
+  const before = { id: account.id, email: account.email, name: account.name, initial: account.initial };
+  t.after(() => Object.assign(account, before));
+
+  Object.assign(account, {
+    id: owner, email: 'owner@noticas.test', name: 'Pat Smith', initial: accountInitial('Pat Smith', 'owner@noticas.test'),
+  });
+  const workspace = exampleWorkspace();
+  const board = workspaceHTML(workspace, workspace.categories[0], new Map());
+  assert.ok(!board.includes('account-avatar'));
+  assert.ok(board.includes(`aria-label="Settings" data-tooltip="Settings" aria-haspopup="dialog" aria-controls="editor">${icon('gear')}<span>Settings</span></button>`));
+
+  const settings = settingsHTML({ haptics: false });
+  assert.match(settings, /class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>/);
+
+  const accountMenu = accountMenuHTML();
+  assert.match(accountMenu, /class="settings-identity">\s*<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>/);
+});

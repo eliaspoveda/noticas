@@ -4,7 +4,7 @@ import { copy as t } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 
-export async function showRecoveryCodeSettings({ dialog, open, client, owner }) {
+export async function showRecoveryCodeSettings({ dialog, open, client, owner, onSaved }) {
   const content = `
     <div role="status">
       <div id="recovery-code-saved" class="recovery-saved" hidden>
@@ -80,8 +80,11 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
   if (!isOpen()) return;
   generate.disabled = false;
   if (previous) {
+    onSaved?.(true);
     showSaved('Recovery code is set up', 'You can use your saved code to unlock your notes. Creating a new code replaces it.');
     generate.textContent = 'Replace recovery code';
+  } else {
+    onSaved?.(false);
   }
 
   generate.onclick = async () => {
@@ -134,6 +137,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner }) 
       generate.hidden = generate.disabled = false;
       generate.textContent = 'Replace recovery code';
       showSaved('Recovery code saved', 'Keep it in your password manager. You’ll need it to unlock your notes if you forget your password.', true);
+      onSaved?.(true);
       generate.focus();
     } catch {
       if (isOpen()) showError('Couldn’t save your recovery code. Check your connection and try again.');

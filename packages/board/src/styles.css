@@ -3882,6 +3882,11 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 /* Notes lists unclamp temporarily while measuring natural heights, and leave notes unclamped when they fit. */
 .list[data-kind="notes"].notes-measuring .note-text-lines,
 .list[data-kind="notes"] .note-text-lines[data-unclamped] { display:block; -webkit-line-clamp:none }
+/* When a note has room to show whole, keep its blank lines at full line height instead of collapsing them. */
+.list[data-kind="notes"].notes-measuring .note-paragraph+.note-paragraph,
+.list[data-kind="notes"] .note-text-lines[data-unclamped] .note-paragraph+.note-paragraph {
+  margin-block-start:calc(var(--blank-lines,1) * var(--task-detail-line-height))
+}
 .note-text-lines a { pointer-events:auto }
 /* On phones a tap on a card's link opens the task or note, as a tap anywhere else on it does: links are easy to hit
    by mistake there, and a card that is mostly an address would be hard to open. Its page has the link as a button. */

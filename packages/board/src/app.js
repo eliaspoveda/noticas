@@ -12,7 +12,7 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
   categoryPanelHTML, firstTaskHint, noteHTML, resizeTaskInput, showTaskTitleRequired,
-  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML, accountButton,
+  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
 import { icon } from './icons.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
@@ -5662,7 +5662,7 @@ document.addEventListener('click', event => {
       ({ 'account.name': showAccountName, 'account.changePassword': showChangePassword, 'account.changeEmail': showChangeEmail })[action]({
         open: content => { openAccountDetails(action, content); return dialog; },
         setPending: pending => { accountActionPending = pending; },
-        done: message => { refreshAccountButton(); showAccountMenu(action); confirmChange(message); },
+        done: message => { showAccountMenu(action); confirmChange(message); },
       });
       break;
     case 'account.signOut': confirmSignOut(); break;
@@ -6288,16 +6288,6 @@ async function answerShareInvite(accept, categoryId = state.selectedId ?? state.
     void checkShareInvites(true);
   }
 }
-// The account's name changed: the button that shows it is drawn again.
-function refreshAccountButton() {
-  const { label, shown, content } = accountButton();
-  for (const each of app.querySelectorAll('[data-action="settings"]')) {
-    if (!each.querySelector('.account-avatar')) continue;
-    each.setAttribute('aria-label', label);
-    each.dataset.tooltip = shown;
-    each.innerHTML = content;
-  }
-}
 // Someone who starts sharing lists without a name is offered one, once on each device: the people they share
 // with otherwise see only their address. Settings has the same field at any time.
 const nameOfferedKey = id => `noticas.name-offered.${id}`;
@@ -6329,7 +6319,6 @@ function offerAccountName() {
       return;
     }
     closeDialog(true);
-    refreshAccountButton();
     confirmChange(t.accountNameSaved);
   };
 }
@@ -6591,7 +6580,6 @@ function showShare(listId) {
     if (ownName.trim()) {
       const problem = await account.setName(ownName);
       if (problem) return draw(problem, address, ownName);
-      refreshAccountButton();
     }
     // A list that was taken back while this screen was open is shared anew.
     if (sharedId && !shared.pins(sharedId)) sharedId = null;

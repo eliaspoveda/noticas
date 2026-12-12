@@ -43,7 +43,10 @@ test('styles.css fixes the Settings blade backdrop, secondary-page close, and bo
   assert.ok(css.includes('dialog.account-panel-dialog.beside.page-moving { background:var(--surface) }'));
   assert.ok(!css.includes('dialog.account-panel-dialog.beside.dialog-navigating { background:var(--surface) }'));
   assert.ok(css.includes('dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 44%) }'));
-  assert.ok(css.includes('dialog.account-panel-dialog.beside::backdrop { inset:0 0 0 var(--account-panel-left,0px) }'));
+  assert.ok(css.includes('box-sizing:border-box; padding-left:var(--account-panel-left,0px); background-clip:content-box'));
+  assert.ok(!css.includes('dialog.account-panel-dialog.beside::backdrop { inset:0 0 0 var(--account-panel-left,0px) }'));
+  assert.ok(css.includes('dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)::backdrop {\n    animation:fade-in var(--duration-slower) cubic-bezier(.16,1,.3,1)\n  }'));
+  assert.ok(css.includes('dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {\n    transition:background-color 180ms var(--ease-exit)\n  }'));
   assert.ok(css.includes('.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after'));
   assert.ok(css.includes('.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)'));
 });

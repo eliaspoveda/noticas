@@ -969,7 +969,8 @@ function refreshSyncStatus() {
 // with New category below them.
 function categoryPickerTrigger() {
   if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(state.selectedId) : categoryBar.more;
-  return document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
+  const trigger = document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
+  return trigger?.offsetParent === null ? settingsTrigger() : trigger;
 }
 function focusCategory(id = state.selectedId) {
   const tab = categoryBar?.shown() ? categoryBar.tab(id)

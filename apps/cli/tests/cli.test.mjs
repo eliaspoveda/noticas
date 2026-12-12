@@ -259,12 +259,12 @@ test('a backup file restores the whole workspace', async t => {
   const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
   await computer.run(['task', 'add', list, 'Kept']);
   const file = join(computer.folder, 'export.zip');
-  // The starter picture ships with the command line, so it is in the backup though no app has uploaded it yet.
+  // The starter picture ships with the command line, so it is in the backup and never uploaded to the server.
   assert.deepEqual((await computer.run(['backup', file])).json, { saved: file, images: 1 });
   await computer.run(['list', 'delete', list]);
-  // Restoring uploads the picture the server lacks.
-  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true, images: 1, uploaded: 1 });
-  assert.equal(cloud.files.size, 1);
+  // Restoring keeps the starter picture local-only and uploads nothing to the server.
+  assert.deepEqual((await computer.run(['backup', 'restore', file])).json, { restored: true, images: 1, uploaded: 0 });
+  assert.equal(cloud.files.size, 0);
   assert.deepEqual(taskTitles((await computer.run(['show', list])).json), ['Kept']);
   writeFileSync(file, '{}');
   assert.match((await computer.run(['backup', 'restore', file])).err, /Choose a backup exported from Noticas/);

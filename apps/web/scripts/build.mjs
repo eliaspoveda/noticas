@@ -87,7 +87,7 @@ if (hosted) {
   const html = withApk(preloadModules(authenticatedIndex(await readBoardIndex({ installable: true }), SUPABASE_URL), signInModules), apk)
     .replace('href="./apple-touch-icon.png"', `href="./${icons['apple-touch-icon.png']}"`);
   const worker = await readFile('scripts/sw.js', 'utf8');
-  const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2)$/.test(file)).sort();
+  const sourceAssets = (await readdir(`${output}/src`)).filter(file => /\.(js|css|woff2|jpg)$/.test(file)).sort();
   const staticAssets = ['favicon.svg', ...installAssets, ...Object.values(icons)];
   const shell = [...staticAssets, ...sourceAssets.map(file => `src/${file}`)];
   const hash = createHash('sha256').update(worker).update(html);

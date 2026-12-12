@@ -5,9 +5,9 @@ import { rmSync } from 'node:fs';
 import { ensureAccountKeyPairs, hasPasswordKey, unlockPasswordKey } from '../../../packages/board/src/account-keys.js';
 import {
   base64url, boardImages, createImageFiles, createSharedLists, ImageQuotaError, createSync, deriveAccountKeys, followSessionTime, fromBase64url, isSharedCategory, isSharedList,
-  encryptImage, isStarterImage, normalizeAccountEmail, pendingReminders, reminderSchedule, restoredWorkspace, stampVersion, trustSavedSession, validateState,
+  isStarterImage, normalizeAccountEmail, pendingReminders, reminderSchedule, restoredWorkspace, stampVersion, trustSavedSession, validateState,
 } from '../../../packages/core/src/core.js';
-import { fileRecordStore, fileStorage, readJSON, starterImageBytes, writePrivateFile } from './files.js';
+import { fileRecordStore, fileStorage, readJSON, writePrivateFile } from './files.js';
 import { chooseSecretStore, secretStore } from './secrets.js';
 
 // The hosted Noticas. The key is the publishable one every copy of the web app carries.
@@ -316,13 +316,12 @@ export async function openWorkspace(folder, { env = process.env, connect = creat
   async function copyMovedImages(before, after) {
     const was = boardImages(before);
     for (const [id, { image, folders }] of boardImages(after)) {
+      if (isStarterImage(image)) continue;
       const from = was.get(id)?.folders;
       if (!from) continue;
       for (const folder of folders.filter(each => !from.includes(each))) {
         let file = null;
         for (const source of from) if (!file) file = await filesOf(source).download(id);
-        // The starter picture ships with the command line, so it goes along even before an app uploaded it.
-        if (!file && isStarterImage(image)) file = await encryptImage(image, starterImageBytes());
         if (!file) continue;
         try { await filesOf(folder).upload(id, file); }
         catch (error) {

@@ -151,17 +151,10 @@ export function createImageLibrary({
 
   /** @type {Promise<ArrayBuffer> | null} */
   let starter = null;
-  /**
-   * Keeps the app's own copy of the starter picture on this device, for a board that refers to it where no copy
-   * could be found. It waits to be uploaded while the account's own lists hold it; one that only a shared list
-   * holds is left to the list's folder, which the people who can edit the list fill when they move it there.
-   * @param {import('./core.js').ImageRef} image @param {string[]} folders
-   */
-  async function keepStarter(image, folders) {
+  /** The app's own copy of the starter picture, read once and reused. Never uploaded to or downloaded from the server. */
+  async function readStarter() {
     const reading = starter ??= starterBytes().catch(error => { starter = null; throw error; });
-    const bytes = await reading;
-    await store.put(image.id, bytes.slice(0), folders.includes('')).catch(() => { /* Shown all the same. */ });
-    return bytes.slice(0);
+    return (await reading).slice(0);
   }
 
   // The encrypted file of an image, from this device's copy or from a folder that holds it.
@@ -172,12 +165,12 @@ export function createImageLibrary({
       const file = await filesOf(folder)?.download(image.id);
       if (file) return file;
     }
-    if (isStarterImage(image)) return encryptImage(image, await keepStarter(image, onBoard().get(image.id)?.folders ?? []));
     return null;
   }
 
   // Puts an image's file in a folder. Returns false when no copy of it could be found.
   async function place(image, folder, sources) {
+    if (isStarterImage(image)) return true;
     const to = filesOf(folder);
     if (!to) return true;
     const file = await encrypted(image, sources.filter(source => source !== folder));
@@ -210,16 +203,11 @@ export function createImageLibrary({
   }
 
   async function fetchImage(image) {
+    if (isStarterImage(image)) return remember(image.id, await readStarter());
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return remember(image.id, kept.bytes);
     const file = await download(image);
-    if (!file) {
-      if (!isStarterImage(image)) return null;
-      const folders = onBoard().get(image.id)?.folders ?? [];
-      const bytes = await keepStarter(image, folders);
-      if (folders.includes('')) void upload();
-      return remember(image.id, bytes);
-    }
+    if (!file) return null;
     const bytes = await decryptImage(image, file);
     await store.put(image.id, bytes.buffer, false).catch(() => { /* It still shows; it is fetched again next time. */ });
     return remember(image.id, bytes);
@@ -267,15 +255,12 @@ export function createImageLibrary({
       do {
         again = false;
         const referenced = onBoard();
-        // The starter picture is the app's own: a device that has no copy of it keeps one, to upload where the
-        // account's own lists hold it. The server takes it as done when another device uploaded it first.
-        const kept = new Set((await store.list()).map(entry => entry.id));
-        for (const [id, { image, folders }] of referenced) {
-          if (!kept.has(id) && folders.includes('') && isStarterImage(image)) await keepStarter(image, folders).catch(() => {});
-        }
-        const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id));
+        const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id) && !isStarterImage(referenced.get(entry.id).image));
         // A copy is only owed while the board still has the image in that folder.
-        const copies = readCopies().filter(copy => referenced.get(copy.id)?.folders.includes(copy.folder));
+        const copies = readCopies().filter(copy => {
+          const known = referenced.get(copy.id);
+          return known && !isStarterImage(known.image) && known.folders.includes(copy.folder);
+        });
         setWaiting(due.length + copies.length);
         // Offline, the pictures wait, and are counted so the app can say so.
         if (!online()) { writeCopies(copies); break; }
@@ -334,7 +319,10 @@ export function createImageLibrary({
       if (!force && !soon && now - last < COLLECT_EVERY_MS) return;
     } catch { /* Check now. */ }
     // The account's own folder holds the pictures of its own lists; a shared list's are in the list's folder.
-    const referenced = new Map([...boardImages(synced)].filter(([, { folders }]) => folders.includes('')).map(([id, { image }]) => [id, image]));
+    // The starter picture is bundled with every app and never kept on the server.
+    const referenced = new Map([...boardImages(synced)]
+      .filter(([, { image, folders }]) => folders.includes('') && !isStarterImage(image))
+      .map(([id, { image }]) => [id, image]));
     const spared = await keepCopied();
     const lost = await clearFolder(files, referenced, now, spared);
     const kept = await store.list();
@@ -358,7 +346,7 @@ export function createImageLibrary({
     if (!copied.size) return copied;
     const here = new Set((await store.list()).map(entry => entry.id));
     for (const [id, { image, folders }] of copied) {
-      if (here.has(id)) continue;
+      if (isStarterImage(image) || here.has(id)) continue;
       try {
         for (const folder of folders) {
           const file = await filesOf(folder)?.download(id);
@@ -402,7 +390,7 @@ export function createImageLibrary({
     if (!force && now - Number(read(key)) < COLLECT_EVERY_MS) return;
     const referenced = new Map();
     for (const item of [...content.tasks, ...content.trash.flatMap(entry => [entry.entity, ...entry.children ?? []])]) {
-      for (const image of item.images ?? []) referenced.set(image.id, image);
+      for (const image of item.images ?? []) if (!isStarterImage(image)) referenced.set(image.id, image);
     }
     let spared;
     try { spared = kept(); } catch { spared = new Map(); }
@@ -464,7 +452,8 @@ export function createImageLibrary({
     left = new Map([...before].filter(([id]) => !after.has(id)).map(([id, { folders }]) => [id, folders]));
     const copies = readCopies();
     let found = false;
-    for (const [id, { folders: now }] of after) {
+    for (const [id, { image, folders: now }] of after) {
+      if (isStarterImage(image)) continue;
       const was = before.get(id)?.folders ?? between.get(id);
       if (!was) continue;
       for (const folder of now) {
@@ -480,6 +469,7 @@ export function createImageLibrary({
 
   /** The picture itself, from this device or the server; null when it can't be had now. @returns {Promise<Uint8Array | null>} */
   async function picture(image) {
+    if (isStarterImage(image)) return new Uint8Array(await readStarter());
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return new Uint8Array(kept.bytes);
     const file = await download(image);
@@ -499,6 +489,8 @@ export function createImageLibrary({
       try { onServer = new Set((await files.list()).map(file => file.id)); } catch { /* Offer them all. */ }
     }
     for (const [id, read] of pictures) {
+      const known = find(id);
+      if (known && isStarterImage(known)) continue;
       try {
         const lacking = !onServer?.has(id);
         const kept = await store.get(id).catch(() => undefined);

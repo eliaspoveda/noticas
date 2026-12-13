@@ -204,7 +204,13 @@ final class UiStyle {
 
     /** The screen rectangle of the card just tapped, taken by the page that opens next. */
     static android.graphics.Rect pendingCard;
+    private static String pendingTaskId;
+    private static java.lang.ref.WeakReference<View> pendingCardView;
     private static final java.util.WeakHashMap<Dialog, android.graphics.Rect> pageCards = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Dialog, String> pageTaskIds = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Dialog, java.lang.ref.WeakReference<View>> pageCardViews = new java.util.WeakHashMap<>();
+    private static String hiddenCardTaskId;
+    private static java.lang.ref.WeakReference<View> hiddenCardView;
 
     // The parts that travel on their own from the card to the page: checkbox, title and text (card-page-motion.js
     // PARTS). Each is kept as left, top, width, height, padding left, padding top and text size on the screen.
@@ -239,26 +245,71 @@ final class UiStyle {
             new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f);
 
     static void noteCard(View card) {
+        noteCard(card, null);
+    }
+
+    static void noteCard(View card, String taskId) {
         int[] loc = new int[2];
         card.getLocationOnScreen(loc);
         pendingCard = new android.graphics.Rect(loc[0], loc[1], loc[0] + card.getWidth(), loc[1] + card.getHeight());
+        pendingTaskId = taskId;
+        pendingCardView = new java.lang.ref.WeakReference<>(card);
         pendingParts = new java.util.HashMap<>();
         collectParts(card, pendingParts);
+    }
+
+    private static void setCardContentVisibility(View card, int visibility) {
+        if (!(card instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) card;
+        for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setVisibility(visibility);
+    }
+
+    /** Hides a newly bound card's contents while its full-screen page is open or closing back into it. */
+    static void applyCardHiddenState(String taskId, View card) {
+        if (taskId != null && taskId.equals(hiddenCardTaskId)) {
+            hiddenCardView = new java.lang.ref.WeakReference<>(card);
+            setCardContentVisibility(card, View.INVISIBLE);
+        }
+    }
+
+    private static void hideCard(String taskId, View card) {
+        if (hiddenCardTaskId != null && !hiddenCardTaskId.equals(taskId)) revealHiddenCard();
+        hiddenCardTaskId = taskId;
+        if (card != null) {
+            hiddenCardView = new java.lang.ref.WeakReference<>(card);
+            setCardContentVisibility(card, View.INVISIBLE);
+        }
+    }
+
+    static void revealHiddenCard() {
+        hiddenCardTaskId = null;
+        if (hiddenCardView != null) {
+            View v = hiddenCardView.get();
+            hiddenCardView = null;
+            if (v != null) setCardContentVisibility(v, View.VISIBLE);
+        }
     }
 
     /** Call before show(): the page grows out of the card noted last, if one was. */
     static void growFromCard(Dialog d) {
         android.graphics.Rect card = pendingCard;
+        String taskId = pendingTaskId;
+        java.lang.ref.WeakReference<View> cardViewRef = pendingCardView;
         pendingCard = null;
+        pendingTaskId = null;
+        pendingCardView = null;
         Window w = d.getWindow();
         if (w == null || card == null) return;
         pageCards.put(d, card);
+        if (taskId != null) pageTaskIds.put(d, taskId);
+        if (cardViewRef != null) pageCardViews.put(d, cardViewRef);
         cardParts.put(d, pendingParts);
         pendingParts = new java.util.HashMap<>();
         w.setWindowAnimations(0);
         w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         View decor = w.getDecorView();
         decor.setAlpha(0f);
+        hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
         decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
@@ -272,8 +323,17 @@ final class UiStyle {
     /** Closes the page into the card it came from, or at once if it came from none. */
     static void shrinkIntoCard(Dialog d, Runnable dismiss) {
         android.graphics.Rect card = pageCards.remove(d);
+        String taskId = pageTaskIds.remove(d);
+        java.lang.ref.WeakReference<View> cardViewRef = pageCardViews.remove(d);
         Window w = d.getWindow();
-        if (card == null || w == null || !d.isShowing()) { dismiss.run(); return; }
+        if (card == null || w == null || !d.isShowing()) {
+            revealHiddenCard();
+            dismiss.run();
+            return;
+        }
+        if (hiddenCardTaskId == null && (taskId != null || cardViewRef != null)) {
+            hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
+        }
         View focus = d.getCurrentFocus();
         if (focus != null) {
             android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
@@ -325,7 +385,7 @@ final class UiStyle {
             clip.set(Math.round(from.left + (full.left - from.left) * f), Math.round(from.top + (full.top - from.top) * f),
                     Math.round(from.right + (full.right - from.right) * f), Math.round(from.bottom + (full.bottom - from.bottom) * f));
             decor.setClipBounds(clip);
-            decor.setAlpha(Math.min(1f, f * 2.5f));
+            decor.setAlpha(opening ? Math.min(1f, f * 2.5f) : 1f);
             for (int i = 0; i < movers.size(); i++) {
                 float[] o = offsets.get(i);
                 View m = movers.get(i);
@@ -347,6 +407,8 @@ final class UiStyle {
                         m.setScaleX(1);
                         m.setScaleY(1);
                     }
+                } else {
+                    revealHiddenCard();
                 }
                 if (end != null) end.run();
             }

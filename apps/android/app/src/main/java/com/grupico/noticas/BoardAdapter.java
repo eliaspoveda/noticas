@@ -405,6 +405,29 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> addedTasks.removeAll(ids), 1500);
     }
 
+    /** Scrolls a list to the newly added task (at the top for manual lists, or its sorted spot) so it is in view. */
+    void scrollToAddedTask(String listId, String taskId) {
+        SingleListAdapter page = pagesByList.get(listId);
+        if (page == null || page.recycler == null || page.currentList == null
+                || !listId.equals(page.currentList.optString("id"))) return;
+        RecyclerView rv = page.recycler;
+        rv.post(() -> {
+            if (!rv.isAttachedToWindow()) return;
+            int pos = 0;
+            if (taskId != null && !taskId.isEmpty()) {
+                for (int i = 0; i < page.rows.size(); i++) {
+                    if (taskId.equals(page.rows.get(i).taskId)) {
+                        pos = i;
+                        break;
+                    }
+                }
+            }
+            RecyclerView.LayoutManager lm = rv.getLayoutManager();
+            if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(pos, 0);
+            else rv.scrollToPosition(pos);
+        });
+    }
+
     /** The cleared list's celebration, on its open tasks' card while the last row waits to move. */
     void celebrateCleared(String listId) {
         SingleListAdapter page = pagesByList.get(listId);
@@ -1447,8 +1470,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            UiStyle.applyCardHiddenState(row.taskId, slice);
             slice.setOnClickListener(v -> {
-                UiStyle.noteCard(v);
+                UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, false);
             });
             root.addView(slice, new LinearLayout.LayoutParams(
@@ -1506,8 +1530,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 card.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
             }
 
+            UiStyle.applyCardHiddenState(row.taskId, card);
             card.setOnClickListener(v -> {
-                UiStyle.noteCard(v);
+                UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, true);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

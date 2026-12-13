@@ -24,9 +24,9 @@ export function stripEmojis(text) {
 
 export const hasListTitleText = value => stripEmojis(value).length > 0;
 
-// Mobile list tabs leave out emojis from list titles; fall back to the raw name if an older workspace has no text left.
+// Mobile list tabs show the list title as written, emojis included.
 export function listTabLabel(name) {
-  return stripEmojis(name) || String(name ?? '').trim();
+  return String(name ?? '').trim();
 }
 
 function safeCut(text, limit) {

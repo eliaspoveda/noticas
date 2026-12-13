@@ -1455,13 +1455,17 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
     pulse('reject');
     return false;
   }
-  if (batch.length && changesKind([taskId, ...batch], current()?.lists.find(list => list.id === toListId))) return rejectKindChange();
   const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
   // Dropping a selected task where it was still gathers the others beside it.
   if (!drop) return batch.length > 0;
   const { source, destination, task, action, changesStatus, peers, childIds } = drop;
   const converts = isNotesList(source) !== isNotesList(destination);
+  const batchConverts = batch.length > 0 && (converts || batch.some(id => {
+    const item = locateTask(id);
+    return item && isNotesList(item.list) !== isNotesList(destination);
+  }));
   const restore = converts ? savedItems(source, task) : null;
+  const primaryOrigin = batchConverts ? { ...taskOrigin(current(), source, task), ...(restore ? { restore } : {}) } : null;
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompleted : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
@@ -1469,6 +1473,12 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
     render: false,
     message,
   })) return false;
+  if (batchConverts && pendingTaskBatch?.primaryId === taskId) {
+    pendingTaskBatch.conversion = {
+      destinationName: destination.name, toNotes: isNotesList(destination), moves: [primaryOrigin],
+    };
+    return true;
+  }
   if (converts) {
     // The card lands first; then both lists are drawn again and it changes into its new form, with an Undo.
     const text = isNotesList(destination) ? p.movedAsNote(destination.name) : p.movedAsTask(destination.name);
@@ -1507,17 +1517,6 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
   return true;
 }
 
-// A task dropped among notes becomes a note and loses its completion, reminder and nesting; Undo puts one such
-// item back exactly. Several carried at once would each need that, so a stack only moves between lists of its
-// own kind.
-function changesKind(ids, destination) {
-  return ids.some(id => isNotesList(locateTask(id)?.list) !== isNotesList(destination));
-}
-function rejectKindChange() {
-  announce(t.kindChangeOneAtATime);
-  pulse('reject');
-  return false;
-}
 // The copies of an item and its subtasks, and where they sit, that put them back after a change of form.
 function savedItems(list, task) {
   return { index: list.tasks.indexOf(task), items: structuredClone([task, ...taskChildren(list.tasks, task.id)]) };
@@ -1579,10 +1578,6 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
     type: 'task.move', categoryId: source.id, listId: sourceList.id, taskId: task.id, toCategoryId: target.id, toListId,
     index: savedIndex, done, parentId, completedIndex: done ? index : undefined, withSubtasks,
   };
-  if (carried.batch?.length && changesKind([task.id, ...carried.batch], destination)) {
-    rejectKindChange();
-    return null;
-  }
   const moves = [taskOrigin(source, sourceList, task)];
   if (isNotesList(sourceList) !== isNotesList(destination)) moves[0].restore = savedItems(sourceList, task);
   if (!dispatch(action)) return null;
@@ -1750,6 +1745,7 @@ function moveTasksToList(taskIds, toCategoryId, toListId) {
     const from = locateTask(taskId);
     if (!from) continue;
     const origin = taskOrigin(from.category, from.list, from.task);
+    if (isNotesList(from.list) !== isNotesList(destination)) origin.restore = savedItems(from.list, from.task);
     const action = {
       type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
       ...(from.category !== target && { toCategoryId }),
@@ -1813,6 +1809,7 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
     ...(crossing && { categoryId: fromCategory.id, toCategoryId: target.id }),
   };
   const origin = record && taskOrigin(fromCategory, source, task);
+  if (origin && isNotesList(source) !== isNotesList(destination)) origin.restore = savedItems(source, task);
   if (!dispatch(action, { render: false })) return null;
   record?.push(origin);
   return [source.id, destination.id];
@@ -1844,11 +1841,22 @@ function placeTaskBatch(primaryId, record = null) {
   return [...touched];
 }
 function dropTaskBatch(primaryId) {
-  const lists = placeTaskBatch(primaryId);
+  const conversion = pendingTaskBatch?.primaryId === primaryId ? pendingTaskBatch.conversion : null;
+  const lists = placeTaskBatch(primaryId, conversion?.moves ?? null);
   if (!lists.length) return;
   const onBoard = new Set(current()?.lists.map(list => list.id));
   const listIds = lists.filter(id => onBoard.has(id));
   slideTaskRows(listIds, () => renderApp(null, { listIds }));
+  if (conversion) {
+    const count = conversion.moves.length;
+    const message = conversion.toNotes
+      ? `${count} moved to “${conversion.destinationName}” as notes.`
+      : `${count} moved to “${conversion.destinationName}” as tasks.`;
+    const banner = { message, undoAction: 'task.undo-move', taskMoves: conversion.moves, wrap: true };
+    toasts.stage(banner);
+    toasts.reveal(banner);
+    announce(`${message} Undo is available.`);
+  }
 }
 // The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
 // around them slide over instead of jumping.
@@ -3426,6 +3434,10 @@ function addTask(listId, { after = '' } = {}) {
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
+  if (!anchor) {
+    const body = draft.closest('.list-body');
+    if (body) body.scrollTop = 0;
+  }
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   if (anchor) followOpeningDraft(draft, draftCard, () => activeInlineEdit === finish);
   // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
@@ -4656,6 +4668,8 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     // Measure the collapsed layout before starting the first transition.
     if (!reduce.matches) draft.getBoundingClientRect();
     draft.inert = false;
+    const body = draft.closest('.list-body');
+    if (body) body.scrollTop = 0;
     card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   } else {
     revealTask(card);

@@ -1299,24 +1299,29 @@ public final class MainActivity extends Activity
         boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
         int baseBottom = catVisible ? (UiStyle.dp(this, 56) + insetBottom) : 0;
 
+        FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
+        flp.rightMargin = UiStyle.dp(this, 24);
+        flp.bottomMargin = baseBottom + UiStyle.dp(this, 16);
+        fabView.setLayoutParams(flp);
+
+        boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
+        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 56) + UiStyle.dp(this, 12))
+                : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
+
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
+        int toastBottom = fabTop;
         if (bannerVisible) {
             FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) noticeBanner.getLayoutParams();
             blp.leftMargin = UiStyle.dp(this, 12);
             blp.rightMargin = UiStyle.dp(this, 12);
-            blp.bottomMargin = baseBottom + UiStyle.dp(this, catVisible ? 16 : 24);
+            blp.bottomMargin = fabTop;
             noticeBanner.setLayoutParams(blp);
+            toastBottom = fabTop + noticeBanner.getHeight() + UiStyle.dp(this, 12);
         }
 
-        FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
-        flp.rightMargin = UiStyle.dp(this, 24);
-        int bannerRoom = bannerVisible ? noticeBanner.getHeight() + UiStyle.dp(this, 12) : 0;
-        flp.bottomMargin = baseBottom + UiStyle.dp(this, 16) + bannerRoom;
-        fabView.setLayoutParams(flp);
-        // Toasts float 12dp above the + button (styles.css: --fab-bottom + --fab-height + 12px).
+        // Toasts float 12dp above the banner if visible, otherwise 12dp above the + button.
         if (toasts != null) {
-            toasts.place(flp.bottomMargin + UiStyle.dp(this, 56) + UiStyle.dp(this, 12),
-                    getResources().getDisplayMetrics().widthPixels);
+            toasts.place(toastBottom, getResources().getDisplayMetrics().widthPixels);
         }
     }
 
@@ -2480,6 +2485,10 @@ public final class MainActivity extends Activity
                     java.util.Set<String> added = allTaskIds();
                     added.removeAll(before);
                     boardAdapter.markAdded(added);
+                    String listId = action.optString("listId");
+                    String addedId = action.optString("id");
+                    if (addedId.isEmpty() && !added.isEmpty()) addedId = added.iterator().next();
+                    if (!listId.isEmpty()) boardAdapter.scrollToAddedTask(listId, addedId);
                 }
                 // A theme or a category chosen is a preference: it starts no sync (app.js persist(preferenceOnly)).
                 String type = action.optString("type");

@@ -306,6 +306,12 @@ public final class MainActivity extends Activity
     // Wakes the audio as a press begins, so the sound for the tap that follows starts on time (primeSounds).
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        lastRawX = event.getRawX();
+        lastRawY = event.getRawY();
+        if (carry != null) {
+            carryTouch(event);
+            return true;
+        }
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
             Sounds.prime();
             // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
@@ -1207,10 +1213,207 @@ public final class MainActivity extends Activity
 
     @Override
     public String dragOverListTab(float rawX, float rawY, String fromListId) {
+        // The finger itself, as a row that only moves up and down reports no sideways movement.
+        rawX = lastRawX;
+        rawY = lastRawY;
         String id = fromListId == null || isTabletMode() ? null : listTabBar.tabIdAt(rawX, rawY);
         if (id != null && id.equals(fromListId)) id = null;
         listTabBar.setDropTarget(id);
+        if (fromListId == null) clearCarryHover();
+        else carryHover(rawX, rawY);
         return id;
+    }
+
+    // ---- Carrying a task to another list or category (task-drag.js hoverListTab, frame's paging, category-carry.js) ----
+    // Held 500ms over another list's tab or a category, or at the side of the board, the drag shows that list or
+    // category and goes on there; the activity then follows the finger with the card itself.
+    private float lastRawX, lastRawY;
+    private BoardAdapter.Carry carry;
+    private android.graphics.drawable.BitmapDrawable carryGhost;
+    private String hoverKey;
+    private Runnable hoverFire;
+    private long pagedAt = Long.MIN_VALUE / 2;
+    private long edgeSeenAt = Long.MIN_VALUE / 2;
+
+    private String visibleListId() {
+        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        JSONObject l = lists != null ? lists.optJSONObject(currentListIndex) : null;
+        return l != null ? l.optString("id") : null;
+    }
+
+    private void clearCarryHover() {
+        if (hoverFire != null) mainHandler.removeCallbacks(hoverFire);
+        hoverFire = null;
+        hoverKey = null;
+        if (categoryBar != null) categoryBar.setDropTarget(null);
+    }
+
+    private void carryHover(float x, float y) {
+        if (isTabletMode() || boardRecycler == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        String key = null;
+        long delay = 0;
+        Runnable action = null;
+        String tab = listTabBar.tabIdAt(x, y);
+        String cat = tab == null && categoryBar != null ? categoryBar.categoryIdAt(x, y) : null;
+        String currentCat = currentCategory != null ? currentCategory.optString("id") : null;
+        if (cat != null && cat.equals(currentCat)) cat = null;
+        categoryBar.setDropTarget(cat);
+        if (tab != null && !tab.equals(visibleListId())) {
+            final String id = tab;
+            key = "tab:" + id;
+            delay = 500;
+            action = () -> showListForCarry(id);
+        } else if (cat != null) {
+            final String id = cat;
+            key = "cat:" + id;
+            delay = 500;
+            action = () -> {
+                if (!startCarry()) return;
+                onSelectCategory(id);
+            };
+        } else if (tab == null) {
+            int[] at = new int[2];
+            boardRecycler.getLocationOnScreen(at);
+            int margin = UiStyle.dp(this, 65);
+            int dir = 0;
+            if (y >= at[1] && y <= at[1] + boardRecycler.getHeight()) {
+                if (x < at[0] + margin) dir = -1;
+                else if (x > at[0] + boardRecycler.getWidth() - margin) dir = 1;
+            }
+            JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+            int next = currentListIndex + dir;
+            if (dir != 0) edgeSeenAt = now;
+            else if (now - edgeSeenAt > 250) pagedAt = Long.MIN_VALUE / 2;
+            if (dir != 0 && lists != null && next >= 0 && next < lists.length()) {
+                final String id = lists.optJSONObject(next).optString("id");
+                key = "edge:" + id;
+                delay = Math.max(0, 650 - (now - pagedAt));
+                action = () -> {
+                    pagedAt = android.os.SystemClock.uptimeMillis();
+                    showListForCarry(id);
+                };
+            }
+        }
+        if (java.util.Objects.equals(key, hoverKey)) return;
+        if (hoverFire != null) mainHandler.removeCallbacks(hoverFire);
+        hoverFire = null;
+        hoverKey = key;
+        if (action == null) return;
+        final Runnable run = action;
+        hoverFire = () -> {
+            hoverFire = null;
+            hoverKey = null;
+            run.run();
+            // Still held there, the side of the board turns another page after a pause.
+            if (carry != null) boardRecycler.postDelayed(() -> {
+                if (carry != null) carryMove(lastRawX, lastRawY);
+            }, 40);
+        };
+        mainHandler.postDelayed(hoverFire, delay);
+    }
+
+    private void showListForCarry(String listId) {
+        if (!startCarry()) return;
+        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        int index = lists != null ? indexOfListOrMinus(lists, listId) : -1;
+        if (index < 0) return;
+        if (hapticsEnabled) boardRecycler.performHapticFeedback(UiStyle.haptic("step"));
+        onSelectList(index, listId);
+    }
+
+    /** Takes the drag over from the list it started in; false when that list can't hand it over. */
+    private boolean startCarry() {
+        if (carry != null) return true;
+        if (boardAdapter == null) return false;
+        BoardAdapter.Carry c = boardAdapter.handOffDrag();
+        if (c == null) return false;
+        carry = c;
+        carryGhost = new android.graphics.drawable.BitmapDrawable(getResources(), c.shot);
+        getWindow().getDecorView().getOverlay().add(carryGhost);
+        placeGhost(lastRawX, lastRawY);
+        // The list's own drag ends here; what follows comes to carryTouch.
+        long t = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                android.view.MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
+
+    private void placeGhost(float x, float y) {
+        if (carryGhost == null || carry == null) return;
+        // Lifted as the held row was: 1.04 about the finger.
+        float k = 1.04f;
+        int w = carry.shot.getWidth(), h = carry.shot.getHeight();
+        int left = Math.round(x - carry.offX * k), top = Math.round(y - carry.offY * k);
+        carryGhost.setBounds(left, top, left + Math.round(w * k), top + Math.round(h * k));
+        getWindow().getDecorView().invalidate();
+    }
+
+    private void carryTouch(android.view.MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_MOVE:
+                carryMove(e.getRawX(), e.getRawY());
+                break;
+            case android.view.MotionEvent.ACTION_UP:
+                finishCarry(false);
+                break;
+            case android.view.MotionEvent.ACTION_CANCEL:
+                finishCarry(true);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void carryMove(float x, float y) {
+        placeGhost(x, y);
+        carryHover(x, y);
+        String tab = listTabBar.tabIdAt(x, y);
+        listTabBar.setDropTarget(tab);
+        int[] at = new int[2];
+        boardRecycler.getLocationOnScreen(at);
+        boolean overBoard = tab == null && y >= at[1] && y <= at[1] + boardRecycler.getHeight();
+        View page = overBoard ? boardLayoutManager.findViewByPosition(currentListIndex) : null;
+        boolean moved = page != null
+                ? boardAdapter.moveCarrySlot(boardRecycler.getChildViewHolder(page), y)
+                : boardAdapter.clearCarrySlot() && false;
+        if (moved && hapticsEnabled) boardRecycler.performHapticFeedback(UiStyle.haptic("slot"));
+    }
+
+    private void finishCarry(boolean cancelled) {
+        BoardAdapter.Carry c = carry;
+        if (c == null) return;
+        clearCarryHover();
+        String tab = cancelled ? null : listTabBar.tabIdAt(lastRawX, lastRawY);
+        listTabBar.setDropTarget(null);
+        String[] drop = cancelled || tab != null ? null : boardAdapter.carryDrop();
+        getWindow().getDecorView().getOverlay().remove(carryGhost);
+        carryGhost = null;
+        carry = null;
+        c.shot.recycle();
+        if (tab == null && drop == null) {
+            boardAdapter.endCarry();
+            return;
+        }
+        if (hapticsEnabled) boardRecycler.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+        if (tab != null) {
+            onDropOnListTab(c.taskId, tab);
+        } else {
+            JSONObject target = findListObj(drop[0]);
+            try {
+                JSONObject act = new JSONObject().put("type", "task.move").put("id", c.taskId).put("listId", drop[0]);
+                if (drop[1] != null) act.put("after", drop[1]);
+                else act.put("first", true);
+                if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+                dispatch(act);
+            } catch (JSONException ignored) {}
+        }
+        // Shown again once the board has it where it landed: after the move's own render, which queues first.
+        ioPool.execute(() -> mainHandler.post(() -> {
+            if (carry == null && boardAdapter != null) boardAdapter.endCarry();
+        }));
     }
 
     @Override

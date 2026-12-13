@@ -179,6 +179,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // Rows make way for a dragged one in 160ms, as the web's do.
         rowAnimator.setMoveDuration(160);
         rv.setItemAnimator(rowAnimator);
+        liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();
         dragHelper.attachToRecyclerView(rv);
         // drag-input.js: a touch held still for 350ms picks the card up, whatever the phone's long-press delay.
@@ -485,6 +486,88 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private static final int ITEM_COMPLETED_HEADER = 3;
     private static final int ITEM_EMPTY = 4;
     private static final int ITEM_SHOW_MORE = 5;
+    // The empty slot a task carried in from another list will land in (.task-drop-placeholder).
+    private static final int ITEM_SLOT = 6;
+
+    // ---- A task carried to another list or category (task-drag.js carry, onListOpen, onCategoryOpen) ----
+    static final class Carry {
+        String taskId;
+        String listId;
+        boolean note;
+        android.graphics.Bitmap shot;
+        float offX, offY;
+        int height;
+    }
+
+    private String carryTaskId;
+    private String carrySlotList;
+    private int carrySlotIndex = -1;
+    private int carrySlotHeight;
+    private final Set<SingleListAdapter> liveLists = new HashSet<>();
+    private java.util.function.Supplier<Carry> handOff;
+
+    /** Takes the task being dragged in a list out of that list's drag, to be carried on by the activity. */
+    Carry handOffDrag() {
+        java.util.function.Supplier<Carry> h = handOff;
+        Carry c = h != null ? h.get() : null;
+        if (c == null) return null;
+        carryTaskId = c.taskId;
+        carrySlotHeight = c.height;
+        for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
+        return c;
+    }
+
+    boolean isCarrying() { return carryTaskId != null; }
+
+    /** Opens the slot in the list shown by this page where the finger is; true when it moved. */
+    boolean moveCarrySlot(RecyclerView.ViewHolder page, float rawY) {
+        if (carryTaskId == null || !(page instanceof PageHolder)) return clearCarrySlot();
+        SingleListAdapter a = ((PageHolder) page).listAdapter;
+        if (a.currentList == null || !a.currentList.optString("unavailable", "").isEmpty()
+                || (a.currentList.optJSONObject("shared") != null
+                    && a.currentList.optJSONObject("shared").optBoolean("viewer", false))) return clearCarrySlot();
+        String listId = a.currentList.optString("id");
+        int index = a.slotIndexAt(rawY);
+        if (listId.equals(carrySlotList) && index == carrySlotIndex) return false;
+        String was = carrySlotList;
+        carrySlotList = listId;
+        carrySlotIndex = index;
+        for (SingleListAdapter l : new ArrayList<>(liveLists)) {
+            String id = l.currentList != null ? l.currentList.optString("id") : null;
+            if (id != null && (id.equals(was) || id.equals(listId))) l.rebuild();
+        }
+        return true;
+    }
+
+    boolean clearCarrySlot() {
+        if (carrySlotList == null) return false;
+        String was = carrySlotList;
+        carrySlotList = null;
+        carrySlotIndex = -1;
+        for (SingleListAdapter l : new ArrayList<>(liveLists)) {
+            if (l.currentList != null && was.equals(l.currentList.optString("id"))) l.rebuild();
+        }
+        return true;
+    }
+
+    /** Where a carried task let go now lands: {listId, after task id or null}, or null when nowhere. */
+    String[] carryDrop() {
+        if (carryTaskId == null || carrySlotList == null) return null;
+        for (SingleListAdapter l : liveLists) {
+            if (l.currentList != null && carrySlotList.equals(l.currentList.optString("id"))) {
+                return new String[]{carrySlotList, l.afterForSlot(carrySlotIndex)};
+            }
+        }
+        return null;
+    }
+
+    void endCarry() {
+        if (carryTaskId == null) return;
+        carryTaskId = null;
+        carrySlotList = null;
+        carrySlotIndex = -1;
+        for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
+    }
 
     private static final class Row {
         final int type;
@@ -763,6 +846,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
             }
 
+            applyCarry(next);
             if (freshRebuild) {
                 rows.clear();
                 rows.addAll(next);
@@ -800,6 +884,74 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             rows.addAll(next);
             diff.dispatchUpdatesTo(this);
             if (recycler != null) recycler.post(this::updateNoteClamps);
+        }
+
+        // The carried task, and its subtasks, leave the list they came from; the list it is over opens a slot.
+        private void applyCarry(List<Row> next) {
+            if (carryTaskId == null) return;
+            for (int i = 0; i < next.size(); i++) {
+                Row r = next.get(i);
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || !carryTaskId.equals(r.taskId)) continue;
+                int end = i + 1;
+                if (!r.isSubtask) {
+                    while (end < next.size() && next.get(end).type == ITEM_TASK && next.get(end).isSubtask
+                            && next.get(end).done == r.done) end++;
+                }
+                next.subList(i, end).clear();
+                break;
+            }
+            if (currentList == null || carrySlotIndex < 0 || !currentList.optString("id").equals(carrySlotList)) return;
+            next.removeIf(r -> r.type == ITEM_EMPTY);
+            int open = 0;
+            while (open < next.size() && (next.get(open).type == ITEM_TASK || next.get(open).type == ITEM_NOTE)
+                    && !next.get(open).done) open++;
+            next.add(Math.min(carrySlotIndex, open), new Row(ITEM_SLOT, "carry-slot", carrySlotList, "", false,
+                    true, true, false, "", "", "", false, false, "", false, false, null, carrySlotHeight, false));
+        }
+
+        private List<Row> openRows() {
+            List<Row> open = new ArrayList<>();
+            for (Row r : rows) {
+                if (r.type == ITEM_SLOT) continue;
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done) break;
+                open.add(r);
+            }
+            return open;
+        }
+
+        /** How many open rows lie above the screen height rawY; never between a parent and its subtasks. */
+        int slotIndexAt(float rawY) {
+            if (recycler == null) return 0;
+            int[] loc = new int[2];
+            recycler.getLocationOnScreen(loc);
+            float y = rawY - loc[1];
+            RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+            int firstVisible = lm instanceof LinearLayoutManager
+                    ? ((LinearLayoutManager) lm).findFirstVisibleItemPosition() : 0;
+            int idx = 0;
+            for (int pos = 0; pos < rows.size(); pos++) {
+                Row r = rows.get(pos);
+                if (r.type == ITEM_SLOT) continue;
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done) break;
+                View v = lm != null ? lm.findViewByPosition(pos) : null;
+                if (v == null) {
+                    if (pos < firstVisible) { idx++; continue; }
+                    break;
+                }
+                if (y > v.getTop() + v.getHeight() / 2f) idx++;
+                else break;
+            }
+            List<Row> open = openRows();
+            while (idx < open.size() && open.get(idx).isSubtask) idx++;
+            return idx;
+        }
+
+        /** The row the slot follows, the last subtask of a group included, or null at the top. Subtasks belong to
+         *  the task just above them, so following the group's parent would land between it and them. */
+        String afterForSlot(int idx) {
+            List<Row> open = openRows();
+            int k = Math.min(idx, open.size()) - 1;
+            return k >= 0 ? open.get(k).taskId : null;
         }
 
         // note-clamp.js: a notes list shares its height among its notes' text. Notes that fit show whole; when they
@@ -1009,6 +1161,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.root.animate().cancel();
             h.root.setTag(null);
             h.root.setAlpha(1f);
+            // A row that was held is drawn at rest again, whatever its lift animation had reached.
+            h.root.setScaleX(1f);
+            h.root.setScaleY(1f);
+            h.root.setForeground(null);
             h.root.setTranslationY(0f);
             if (togglingOpen && row.listId.equals(togglingList) && inCompletedSection(position)
                     && android.os.SystemClock.uptimeMillis() - toggleAt < 200) {
@@ -1021,7 +1177,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
             h.root.setBackgroundColor(palette.background);
 
-            if (row.type == ITEM_EMPTY) {
+            if (row.type == ITEM_SLOT) {
+                View slot = new View(ctx);
+                slot.setBackgroundColor(palette.surface);
+                h.root.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        Math.max(UiStyle.dp(ctx, 48), row.completedCount)));
+            } else if (row.type == ITEM_EMPTY) {
                 TextView empty = new TextView(ctx);
                 empty.setText(row.title);
                 empty.setTypeface(fonts.regular);
@@ -1405,6 +1566,37 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private NoticasIcons.IconView nestArrow;
                 private final Paint slotPaint = new Paint();
                 private float arrowShown;
+                private View draggedView;
+                private boolean handedOff;
+
+                // The row, with the subtasks it carries, drawn as the activity's floating card.
+                private Carry doHandOff() {
+                    if (dragRow == null || draggedView == null || dragRow.done || handedOff) return null;
+                    View v = draggedView;
+                    int w = v.getWidth(), h0 = v.getHeight();
+                    if (w <= 0 || h0 <= 0) return null;
+                    int h = h0;
+                    for (android.graphics.Bitmap b : carriedShots) h += b.getHeight();
+                    android.graphics.Bitmap shot = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                    Canvas c = new Canvas(shot);
+                    float y = h0;
+                    for (android.graphics.Bitmap b : carriedShots) {
+                        c.drawBitmap(b, 0, y, null);
+                        y += b.getHeight();
+                    }
+                    v.draw(c);
+                    Carry carry = new Carry();
+                    carry.taskId = dragRow.taskId;
+                    carry.listId = dragRow.listId;
+                    carry.note = dragRow.type == ITEM_NOTE;
+                    carry.shot = shot;
+                    carry.offX = touchOffX;
+                    carry.offY = touchOffY;
+                    carry.height = h;
+                    handedOff = true;
+                    v.setAlpha(0f);
+                    return carry;
+                }
 
                 private boolean isOpenTask(int i) {
                     return i >= 0 && i < rows.size() && rows.get(i).type == ITEM_TASK && !rows.get(i).done;
@@ -1457,6 +1649,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
                         int pos = viewHolder.getAdapterPosition();
                         dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
+                        draggedView = v;
+                        handedOff = false;
+                        handOff = this::doHandOff;
                         dragDx = 0;
                         shownOffset = 0;
                         origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
@@ -1577,6 +1772,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder src,
                                       @NonNull RecyclerView.ViewHolder dst) {
+                    if (handedOff) return false;
                     int from = src.getAdapterPosition();
                     int to = dst.getAdapterPosition();
                     if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) return false;
@@ -1596,11 +1792,27 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 @Override public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int direction) {}
 
+                // Handed off, the row doesn't glide back to its place: it is already the floating card.
+                @Override
+                public long getAnimationDuration(@NonNull RecyclerView rv, int type, float dx, float dy) {
+                    return handedOff ? 0 : super.getAnimationDuration(rv, type, dx, dy);
+                }
+
                 @Override
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
                     vh.itemView.setForeground(null);
                     vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(EASE_MOVE).start();
+                    if (handedOff) {
+                        // The activity carries the task on; this list only puts its rows back. The row stays
+                        // hidden: binding it again shows it.
+                        vh.itemView.animate().cancel();
+                        vh.itemView.setScaleX(1f);
+                        vh.itemView.setScaleY(1f);
+                        resetDrag();
+                        rebuild();
+                        return;
+                    }
                     int at = vh.getAdapterPosition();
                     Row moved = dragRow;
                     if (at < 0 || moved == null || at >= rows.size() || rows.get(at) != moved) {
@@ -1683,6 +1895,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 private void resetDrag() {
                     arrowShown = 0f;
+                    handedOff = false;
+                    draggedView = null;
+                    handOff = null;
                     if (overTab != null) listener.dragOverListTab(-1, -1, null);
                     overTab = null;
                     dragFrom = -1;

@@ -37,15 +37,18 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       its card and shrinks back into it on Back, its checkbox, title and text each travelling and scaling between their
       place on the card and on the page (a note with pictures keeps its text in the face).
 - [x] List picker and category manager slide up from the bottom (200ms/260ms --ease).
-- [~] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
+- [x] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
       the task page, a parent carries its subtasks drawn under it, sideways indent (40px) / outdent (20px) with the
       row snapping to the subtask indent, and the web's nesting rule (dropped inside a group it joins it; a parent stays
       top level and goes past another's subtasks), the nesting arrow (muted, fading in at the parent's check column), a 350ms hold to pick up whatever the phone's long-press
       delay, the slot it will land in kept in the card's surface (.task-drop-placeholder). A completed task dragged up
       out of Completed is reopened where it is let go (a completed parent with subtasks stays put). A task dragged past its list's Completed header
       (step haptic) is completed where it is let go. A card let go over another list's tab (lit with the hover
-      highlight) goes to the top of that list; still open: holding there 500ms to open the list, categories, edge
-      paging 650ms. List tabs are draggable: a 350ms hold lifts a tab, the others make way in 190ms, and a hold that
+      highlight) goes to the top of that list. Held there 500ms the list opens, held over another category 500ms that
+      category opens, and held within 65px of the board's side the next list turns into view (again every 650ms while
+      held): the card then floats on above the board, the list under it opens an empty slot where it will land, and it
+      lands there at the top level (onListOpen, onCategoryOpen, frame's paging). Let go over a category it never
+      opened, or cancelled, it stays where it was. List tabs are draggable: a 350ms hold lifts a tab, the others make way in 190ms, and a hold that
       never moves opens Reorder lists (drag.js onTabHold). After any list reorder the open list stays open (it used to
       jump to whichever list took its place), and a page given another list redraws (an off-screen page kept showing
       the old list's rows).

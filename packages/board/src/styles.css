@@ -3597,7 +3597,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
   }
   .category-bar-tab[aria-current] { color:var(--ink) }
-  /* One highlight, placed by category-bar.js under the open tab's icon; it pulses in from its middle on a change. */
+  /* One highlight, placed by category-bar.js under the open tab's icon; on a change it shows at once as the icon pulses. */
   .category-bar-indicator {
     position:absolute; z-index:-1; inset-block-start:var(--space-2); inset-inline-start:0;
     height:calc(var(--category-bar-height) - 2 * var(--space-2)); background:var(--selected); pointer-events:none;

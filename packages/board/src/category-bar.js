@@ -4,7 +4,7 @@ const inlinePadding = element => {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
 };
-// The selection pulse: a quick swell to its peak, then a slower settle back to rest. The haptic tick fires as the
+// The selection pulse, on the tab's icon: a quick swell to its peak, then a slower settle back to rest. The haptic tick fires as the
 // swell starts and is over in a few tens of milliseconds, so the peak comes soon after (90ms in) and the eye reads
 // the tick and the swell as one beat; the settle that follows is what the finger no longer feels.
 const PULSE_DURATION = 340;
@@ -15,8 +15,9 @@ const PULSE_SETTLE = easeMove;
 // Fits the phone category bar to its width. Each category gets an equal slot for its icon. When they don't all fit,
 // More takes the last slot and the rest go behind it, while the open one always keeps a place, in the last slot left
 // if need be. When they all fit, More is hidden: holding a category opens Manage categories, as More's menu does.
-// One highlight sits under the open tab's icon. When the selection changes it leaves the old tab at once and pulses
-// in on the new one, rather than travelling across the tabs in between.
+// One highlight sits under the open tab's icon. When the selection changes it leaves the old tab at once and shows on
+// the new one, rather than travelling across the tabs in between, while the new tab's icon pulses. A tap on the open
+// category pulses its icon too, so every tap on a category is answered.
 // A long press on a category (a touch that stays put for HOLD_DELAY) calls onHold instead of opening it.
 const HOLD_DELAY = 500;
 const HOLD_SLOP = 10;
@@ -74,10 +75,10 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     if (changed) onChange();
   }
 
-  // A change of category is felt as one haptic tick, with reduced motion too. With `animate`, the new tab also gives
-  // one pulse in step with it: its highlight swells in from the icon's middle while the icon grows, both peaking
-  // together just past full size, then settling. The icon starts from its resting size so nothing jumps on the first
-  // frame. A tab that comes out from behind More fades in where it lands.
+  // A change of category is felt as one haptic tick, with reduced motion too. With `animate`, the new tab's icon also
+  // gives one pulse in step with it, growing just past full size, then settling; its highlight shows at once. The icon
+  // starts from its resting size so nothing jumps on the first frame. A tab that comes out from behind More fades in
+  // where it lands.
   function select(id, { animate = false } = {}) {
     const previous = selectedTab();
     const wasShown = new Set(tabs.filter(tab => !tab.hidden));
@@ -90,15 +91,6 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
     if (!current || current === previous || !bar.offsetWidth) return;
     onSelect?.();
     if (!animate) return;
-    const to = indicatorBox();
-    if (to) {
-      const at = `translateX(${to.x}px)`;
-      indicator.animate([
-        { transform: `${at} scale(.6)`, opacity: 0, easing: PULSE_OUT },
-        { transform: `${at} scale(1.08)`, opacity: 1, offset: PULSE_PEAK, easing: PULSE_SETTLE },
-        { transform: `${at} scale(1)`, opacity: 1 },
-      ], { duration: PULSE_DURATION });
-    }
     pulseIcon(current.querySelector('.category-icon'));
     for (const tab of tabs) {
       if (!tab.hidden && !wasShown.has(tab)) tab.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
@@ -151,8 +143,16 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
       && Math.hypot(event.clientX - press.x, event.clientY - press.y) > HOLD_SLOP) endPress();
   };
   // The tap that ends a hold doesn't also open the category, and the browser's own long-press menu stays away.
+  // A tap on the open category, which has nothing to open, gives the tick and the icon's pulse a change would.
   const click = event => {
-    if (!suppressClick) return;
+    if (!suppressClick) {
+      const tab = event.target.closest('.category-bar-tab');
+      if (tab?.hasAttribute('aria-current')) {
+        onSelect?.();
+        if (!prefersReducedMotion()) pulseIcon(tab.querySelector('.category-icon'));
+      }
+      return;
+    }
     suppressClick = false;
     event.preventDefault();
     event.stopImmediatePropagation();

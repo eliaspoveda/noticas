@@ -44,11 +44,13 @@ final class CategoryBarView extends LinearLayout {
     private String shownSignature;
     // The categories behind More, as the last render had them.
     private List<JSONObject> overflowCategories = new ArrayList<>();
-    // The selection pulse, kept apart from the views it plays on so a redraw of the tabs carries it on: the category it
-    // plays for, when it started (-1 while waiting for its first frame), and the views it plays on now.
+    // The icon's pulse, kept apart from the view it plays on so a redraw of the tabs carries it on: the category it
+    // plays for, when it started (-1 while waiting for its first frame), whether it waits for a frame to be drawn
+    // first, and the icon it plays on now.
     private String pulseId;
     private long pulseStartNanos = -1;
-    private View pulseHighlight, pulseIcon;
+    private boolean pulseAfterDraw;
+    private View pulseIcon;
     private boolean pulseFrameQueued;
 
     CategoryBarView(Context ctx, ThemePalette palette, Listener listener) {
@@ -229,12 +231,14 @@ final class CategoryBarView extends LinearLayout {
             if (!isActive) dropPills.put(cid, pill);
 
             if (isActive) {
-                if (selectionChanged) startPulse(highlight, icon);
-                else if (lastSelectedId.equals(pulseId)) followPulse(highlight, icon);
+                if (selectionChanged) startPulse(icon, true);
+                else if (lastSelectedId.equals(pulseId)) followPulse(icon);
             }
 
             slot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
+                // The open category has nothing to open, but its icon still answers the tap.
+                if (cid.equals(lastSelectedId)) startPulse(icon, false);
                 listener.onSelectCategory(cid);
             });
             slot.setOnLongClickListener(v -> {
@@ -296,8 +300,8 @@ final class CategoryBarView extends LinearLayout {
         canvas.drawRect(0, 0, getWidth(), h, hairlinePaint);
     }
 
-    // category-bar.js select: the new tab's highlight swells in from the middle (.6 → 1.08 → 1, fading in) while its
-    // icon grows (1 → 1.16 → 1), both peaking at 90ms of 340ms, then settling.
+    // category-bar.js select: the newly opened tab's icon, or the open one's when it is tapped again, grows
+    // (1 → 1.16 → 1), peaking at 90ms of 340ms, then settling; the highlight under it shows at once.
     private static final android.view.animation.Interpolator PULSE_OUT =
             new android.view.animation.PathInterpolator(.2f, .7f, .3f, 1f);
     private static final android.view.animation.Interpolator PULSE_SETTLE =
@@ -311,21 +315,22 @@ final class CategoryBarView extends LinearLayout {
     }
 
     // A new selection pulses from its first frame on screen, as the web's does once the switched board is drawn: the
-    // frame that draws the new category can take a while, and a clock started before it would skip the swell.
-    private void startPulse(View highlight, View icon) {
-        if (highlight == null || icon == null) return;
+    // frame that draws the new category can take a while, and a clock started before it would skip the swell. A tap
+    // on the open category pulses from the next frame.
+    private void startPulse(View icon, boolean afterDraw) {
+        if (icon == null) return;
+        if (pulseIcon != null && pulseIcon != icon) applyPulse(1f);
         pulseId = lastSelectedId;
         pulseStartNanos = -1;
-        pulseHighlight = highlight;
+        pulseAfterDraw = afterDraw;
         pulseIcon = icon;
         applyPulse(0f);
         queuePulseFrame();
     }
 
-    // The tabs drawn again mid-pulse: the new ones take it on where it is.
-    private void followPulse(View highlight, View icon) {
+    // The tabs drawn again mid-pulse: the new icon takes it on where it is.
+    private void followPulse(View icon) {
         if (pulseId == null) return;
-        pulseHighlight = highlight;
         pulseIcon = icon;
         applyPulse(pulseStartNanos < 0 ? 0f : Math.min(1f, (System.nanoTime() - pulseStartNanos) / (float) PULSE_NANOS));
     }
@@ -333,7 +338,6 @@ final class CategoryBarView extends LinearLayout {
     private void stopPulse() {
         if (pulseId != null) applyPulse(1f);
         pulseId = null;
-        pulseHighlight = null;
         pulseIcon = null;
     }
 
@@ -351,7 +355,7 @@ final class CategoryBarView extends LinearLayout {
             pulseFrameQueued = false;
             if (pulseId == null) { drawn = false; return; }
             if (pulseStartNanos < 0) {
-                if (!drawn) {
+                if (pulseAfterDraw && !drawn) {
                     drawn = true;
                     queuePulseFrame();
                     return;
@@ -364,31 +368,18 @@ final class CategoryBarView extends LinearLayout {
             if (t < 1f) queuePulseFrame();
             else {
                 pulseId = null;
-                pulseHighlight = null;
                 pulseIcon = null;
             }
         }
     };
 
     private void applyPulse(float t) {
-        if (pulseHighlight == null || pulseIcon == null) return;
+        if (pulseIcon == null) return;
         final float peak = 90f / 340f;
-        float hs, is, alpha;
-        if (t < peak) {
-            float k = PULSE_OUT.getInterpolation(t / peak);
-            hs = .6f + (1.08f - .6f) * k;
-            is = 1f + .16f * k;
-            alpha = k;
-        } else {
-            float k = PULSE_SETTLE.getInterpolation((t - peak) / (1f - peak));
-            hs = 1.08f + (1f - 1.08f) * k;
-            is = 1.16f + (1f - 1.16f) * k;
-            alpha = 1f;
-        }
-        pulseHighlight.setScaleX(hs);
-        pulseHighlight.setScaleY(hs);
-        pulseHighlight.setAlpha(alpha);
-        pulseIcon.setScaleX(is);
-        pulseIcon.setScaleY(is);
+        float scale = t < peak
+                ? 1f + .16f * PULSE_OUT.getInterpolation(t / peak)
+                : 1.16f - .16f * PULSE_SETTLE.getInterpolation((t - peak) / (1f - peak));
+        pulseIcon.setScaleX(scale);
+        pulseIcon.setScaleY(scale);
     }
 }

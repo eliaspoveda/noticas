@@ -149,6 +149,10 @@ public final class MainActivity extends Activity
     private String syncStatus = "local";
     private boolean sessionEnded;
     private long boardStamp;
+    private long boardRenderGen = 0;
+    private String lastTopBarSignature;
+    private String lastAppliedRemindersJson;
+    private String lastAppliedShareTargetsJson;
     private boolean hasPendingSync = false;
     // What keeps sync from going on until the person acts (sync.js attention), said in the notice at the top.
     private String syncError = "";
@@ -314,6 +318,8 @@ public final class MainActivity extends Activity
     protected void onResume() {
         super.onResume();
         inView = true;
+        lastAppliedRemindersJson = null;
+        lastAppliedShareTargetsJson = null;
         drainReminderActions();
         if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
@@ -355,11 +361,11 @@ public final class MainActivity extends Activity
         started = false;
         // Out of view, nothing is in the way of what a sync brought.
         if (heldSync != null) {
-            String raw = heldSync;
+            JSONObject held = heldSync;
             heldSync = null;
             heldSyncStamp = -1;
             mainHandler.removeCallbacks(showHeldSync);
-            applyCoreResponse(raw);
+            applyCoreResponse(held);
         }
         // The audio device is released at once while Noticas is out of view, as the web app did when hidden.
         Sounds.release();
@@ -437,11 +443,20 @@ public final class MainActivity extends Activity
         }
     }
 
+    private static JSONObject parseCoreJson(String raw) {
+        if (raw == null) return null;
+        try {
+            return new JSONObject(raw);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
     private void loadLocalAndRender(boolean triggerSync) {
         ioPool.execute(() -> {
-            String raw = NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED);
+            JSONObject obj = parseCoreJson(NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED));
             mainHandler.post(() -> {
-                applyCoreResponse(raw);
+                applyCoreResponse(obj);
                 if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
                     requestSync(true);
                 }
@@ -449,100 +464,114 @@ public final class MainActivity extends Activity
         });
     }
 
-    private void applyCoreResponse(String raw) {
-        try {
-            JSONObject obj = new JSONObject(raw);
-            if (!obj.optBoolean("ok")) {
-                String error = obj.optString("error", "Operation failed");
-                if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showTimed(error, true);
-                else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
-                if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
-                return;
-            }
-            // Drop a held sync board only when this response carries a board at least as new as the held one.
-            long incomingStamp = obj.optLong("stamp", -1);
-            if (heldSync != null && !raw.equals(heldSync) && obj.has("board")
-                    && (heldSyncStamp < 0 || incomingStamp < 0 || incomingStamp >= heldSyncStamp)) {
-                dropHeldBoard();
-            }
-            JSONObject th = obj.optJSONObject("theme");
-            if (th != null) {
-                themeMode = th.optString("mode", themeMode);
-                lightTheme = th.optString("light", lightTheme);
-                darkTheme = th.optString("dark", darkTheme);
-            }
-            palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
-
-            signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
-            accountEmail = obj.optString("email", accountEmail);
-            accountName = obj.optString("accountName", accountName);
-            accountId = obj.optString("accountId", accountId);
-            // "unchanged": a change only this device keeps, which says nothing about sync.
-            String status = obj.optString("syncStatus", syncStatus);
-            if (!"unchanged".equals(status)) syncStatus = status;
-            hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
-            if (obj.has("syncError")) syncError = obj.optString("syncError", "");
-            if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");
-
-            if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
-                Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
-            }
-
-            if (BuildConfig.AUTHENTICATED && !signedIn) {
-                applyWindowTheme(true);
-                renderAuthScreen();
-                return;
-            }
-
-            applyWindowTheme(false);
-            // A board from an older save of this device's copy than the one shown, as a sync that started before an
-            // edit, is never shown over it; the rest of what it says still counts.
-            long stamp = obj.optLong("stamp", -1);
-            if (obj.has("board") && stamp >= 0 && stamp < boardStamp) obj.remove("board");
-            if (obj.has("board") && stamp >= 0) boardStamp = stamp;
-            if (obj.has("board")) {
-                board = obj.optJSONObject("board");
-                if (board != null && selectingCategoryId != null) {
-                    try {
-                        board.put("selectedId", selectingCategoryId);
-                    } catch (JSONException ignored) {}
-                }
-                hapticsEnabled = board == null || board.optBoolean("haptics", true);
-                UiStyle.hapticsOn = hapticsEnabled;
-            }
-            JSONArray rems = obj.optJSONArray("pendingReminders");
-            if (rems != null) Reminders.replace(this, rems);
-            syncConflict = obj.optJSONObject("conflict");
-            JSONArray copies = obj.optJSONArray("recoveries");
-            recoveryCopies = copies != null ? copies : new JSONArray();
-            JSONArray targets = obj.optJSONArray("shareTargets");
-            if (targets != null) ShareTargets.replace(this, orderedShareTargets(obj.optJSONObject("board"), targets));
-
-            renderBoard();
-            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
-            // A shared list that went from the board says why, as the web's sharedListNotice does.
-            JSONArray notices = obj.optJSONArray("notices");
-            for (int i = 0; notices != null && i < notices.length(); i++) {
-                JSONObject n = notices.optJSONObject(i);
-                String message = n != null ? n.optString("message") : notices.optString(i);
-                if (message.isEmpty() || toasts == null) continue;
-                // One that kept a recovery copy leads to it, and stays until acted on, as on the web.
-                if (n != null && n.optBoolean("copies")) {
-                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecoveryCopies(this, this));
-                } else if (n != null && n.optJSONArray("review") != null) {
-                    // Clashes found here are asked about (the web's shared.review).
-                    JSONArray review = n.optJSONArray("review");
-                    toasts.showKept(message, "Review", () -> SyncConflictDialog.showClashes(this, this, review));
-                } else if (n != null && !n.optString("replaced").isEmpty()) {
-                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecentlyDeleted(this, this));
-                } else {
-                    notice(message);
-                }
-            }
-            handlePendingIntent();
-        } catch (JSONException e) {
+    private void applyCoreResponse(JSONObject obj) {
+        if (obj == null) {
             Toast.makeText(this, "Invalid state response", Toast.LENGTH_SHORT).show();
+            return;
         }
+        if (!obj.optBoolean("ok")) {
+            String error = obj.optString("error", "Operation failed");
+            if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showTimed(error, true);
+            else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+            return;
+        }
+        // Drop a held sync board only when this response carries a board at least as new as the held one.
+        long incomingStamp = obj.optLong("stamp", -1);
+        if (heldSync != null && obj != heldSync && obj.has("board")
+                && (heldSyncStamp < 0 || incomingStamp < 0 || incomingStamp >= heldSyncStamp)) {
+            dropHeldBoard();
+        }
+        JSONObject th = obj.optJSONObject("theme");
+        if (th != null) {
+            themeMode = th.optString("mode", themeMode);
+            lightTheme = th.optString("light", lightTheme);
+            darkTheme = th.optString("dark", darkTheme);
+        }
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+
+        signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
+        accountEmail = obj.optString("email", accountEmail);
+        accountName = obj.optString("accountName", accountName);
+        accountId = obj.optString("accountId", accountId);
+        // "unchanged": a change only this device keeps, which says nothing about sync.
+        String status = obj.optString("syncStatus", syncStatus);
+        if (!"unchanged".equals(status)) syncStatus = status;
+        hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+        if (obj.has("syncError")) syncError = obj.optString("syncError", "");
+        if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");
+
+        if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
+            Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
+        }
+
+        if (BuildConfig.AUTHENTICATED && !signedIn) {
+            boardRenderGen++;
+            applyWindowTheme(true);
+            renderAuthScreen();
+            return;
+        }
+
+        applyWindowTheme(false);
+        // A board from an older save of this device's copy than the one shown, as a sync that started before an
+        // edit, is never shown over it; the rest of what it says still counts.
+        long stamp = obj.optLong("stamp", -1);
+        if (obj.has("board") && stamp >= 0 && stamp < boardStamp) obj.remove("board");
+        if (obj.has("board") && stamp >= 0) boardStamp = stamp;
+        if (obj.has("board")) {
+            boardRenderGen++;
+            board = obj.optJSONObject("board");
+            if (board != null && selectingCategoryId != null) {
+                try {
+                    board.put("selectedId", selectingCategoryId);
+                } catch (JSONException ignored) {}
+            }
+            hapticsEnabled = board == null || board.optBoolean("haptics", true);
+            UiStyle.hapticsOn = hapticsEnabled;
+        }
+        JSONArray rems = obj.optJSONArray("pendingReminders");
+        if (rems != null) {
+            String remsKey = rems.toString();
+            if (!remsKey.equals(lastAppliedRemindersJson)) {
+                lastAppliedRemindersJson = remsKey;
+                Reminders.replace(this, rems);
+            }
+        }
+        syncConflict = obj.optJSONObject("conflict");
+        JSONArray copies = obj.optJSONArray("recoveries");
+        recoveryCopies = copies != null ? copies : new JSONArray();
+        JSONArray targets = obj.optJSONArray("shareTargets");
+        if (targets != null) {
+            JSONArray ordered = orderedShareTargets(obj.optJSONObject("board"), targets);
+            String targetsKey = ordered.toString();
+            if (!targetsKey.equals(lastAppliedShareTargetsJson)) {
+                lastAppliedShareTargetsJson = targetsKey;
+                ShareTargets.replace(this, ordered);
+            }
+        }
+
+        renderBoard();
+        if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+        // A shared list that went from the board says why, as the web's sharedListNotice does.
+        JSONArray notices = obj.optJSONArray("notices");
+        for (int i = 0; notices != null && i < notices.length(); i++) {
+            JSONObject n = notices.optJSONObject(i);
+            String message = n != null ? n.optString("message") : notices.optString(i);
+            if (message.isEmpty() || toasts == null) continue;
+            // One that kept a recovery copy leads to it, and stays until acted on, as on the web.
+            if (n != null && n.optBoolean("copies")) {
+                toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecoveryCopies(this, this));
+            } else if (n != null && n.optJSONArray("review") != null) {
+                // Clashes found here are asked about (the web's shared.review).
+                JSONArray review = n.optJSONArray("review");
+                toasts.showKept(message, "Review", () -> SyncConflictDialog.showClashes(this, this, review));
+            } else if (n != null && !n.optString("replaced").isEmpty()) {
+                toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecentlyDeleted(this, this));
+            } else {
+                notice(message);
+            }
+        }
+        handlePendingIntent();
     }
 
     private void applyWindowTheme(boolean authScreen) {
@@ -567,6 +596,7 @@ public final class MainActivity extends Activity
 
     private void renderAuthScreen() {
         boardOverlay = null;
+        lastTopBarSignature = null;
         rootContainer.removeAllViews();
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
@@ -581,19 +611,18 @@ public final class MainActivity extends Activity
                     } else {
                         raw = NoticasCore.nativeAuthStep(storageDir, url, key, args.toString());
                     }
+                    JSONObject parsed = parseCoreJson(raw);
+                    if (parsed == null) {
+                        parsed = new JSONObject();
+                        try { parsed.put("ok", false).put("error", "Something went wrong. Try again."); }
+                        catch (JSONException ignored) { /* Literal keys. */ }
+                    }
+                    final JSONObject obj = parsed;
                     mainHandler.post(() -> {
-                        JSONObject obj;
-                        try {
-                            obj = new JSONObject(raw);
-                        } catch (JSONException e) {
-                            obj = new JSONObject();
-                            try { obj.put("ok", false).put("error", "Something went wrong. Try again."); }
-                            catch (JSONException ignored) { /* Literal keys. */ }
-                        }
                         result.accept(obj);
                         if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
                             authBack = null;
-                            applyCoreResponse(raw);
+                            applyCoreResponse(obj);
                         }
                     });
                 });
@@ -677,6 +706,10 @@ public final class MainActivity extends Activity
         boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
         boardRecycler.setLayoutManager(boardLayoutManager);
         boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        RecyclerView.ItemAnimator pageAnim = boardRecycler.getItemAnimator();
+        if (pageAnim instanceof androidx.recyclerview.widget.SimpleItemAnimator) {
+            ((androidx.recyclerview.widget.SimpleItemAnimator) pageAnim).setSupportsChangeAnimations(false);
+        }
         boardAdapter = new BoardAdapter(palette, fonts, this);
         boardRecycler.setAdapter(boardAdapter);
         snapHelper = new ListSnapHelper(this);
@@ -759,10 +792,11 @@ public final class MainActivity extends Activity
             @Override public void showList(String categoryId, String listId) {
                 activeListByCategory.put(categoryId, listId);
                 uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
-                try {
-                    dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
-                } catch (JSONException ignored) {}
-                renderBoard();
+                if (board != null && categoryId.equals(board.optString("selectedId"))) {
+                    renderBoard();
+                } else {
+                    onSelectCategory(categoryId);
+                }
             }
             @Override public void actionError(String message) { if (toasts != null) toasts.showTimed(message, true); }
             @Override public boolean haptics() { return hapticsEnabled; }
@@ -894,6 +928,9 @@ public final class MainActivity extends Activity
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
         boardAdapter.update(lists, tabletMode, "wide".equals(listWidth), use24Hour, anyTasks, palette, hapticsEnabled);
+        if (categoryChanged && boardRecycler.getItemAnimator() != null) {
+            boardRecycler.getItemAnimator().endAnimations();
+        }
         // Another category's open list is in place on the first frame, not after a frame of the old page's position.
         if (categoryChanged && !tabletMode && listCount > 0) {
             boardLayoutManager.scrollToPositionWithOffset(currentListIndex, 0);
@@ -935,6 +972,20 @@ public final class MainActivity extends Activity
     }
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
+        StringBuilder sig = new StringBuilder();
+        sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName);
+        if (tabletMode && cats != null) {
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c == null) continue;
+                sig.append('|').append(c.optString("id")).append(':').append(c.optString("name", "Category"))
+                        .append(':').append(NoticasIcons.resolveCategoryIcon(c));
+            }
+        }
+        String nextSig = sig.toString();
+        if (nextSig.equals(lastTopBarSignature) && topBar.getChildCount() > 0) return;
+        lastTopBarSignature = nextSig;
+
         topBar.removeAllViews();
         if (tabletMode) {
             topBar.setBackgroundColor(palette.surface);
@@ -1769,14 +1820,54 @@ public final class MainActivity extends Activity
         try {
             board.put("selectedId", categoryId);
         } catch (JSONException ignored) {}
+        final long genAtStart = ++boardRenderGen;
         renderBoard();
         ioPool.execute(() -> {
-            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (categoryId.equals(selectingCategoryId)) selectingCategoryId = null;
-                applyCoreResponse(raw);
+                if (canSkipOptimisticRedraw(obj, genAtStart)
+                        && board != null && categoryId.equals(board.optString("selectedId"))) {
+                    applyOptimisticMetadata(obj);
+                    return;
+                }
+                applyCoreResponse(obj);
             });
         });
+    }
+
+    private boolean canSkipOptimisticRedraw(JSONObject obj, long genAtStart) {
+        if (obj == null || !obj.optBoolean("ok") || boardRenderGen != genAtStart) return false;
+        if (BuildConfig.AUTHENTICATED && !obj.optBoolean("signedIn", false)) return false;
+        JSONArray notices = obj.optJSONArray("notices");
+        return notices == null || notices.length() == 0;
+    }
+
+    private void applyOptimisticMetadata(JSONObject obj) {
+        long stamp = obj.optLong("stamp", -1);
+        if (stamp >= 0 && stamp > boardStamp) boardStamp = stamp;
+        String status = obj.optString("syncStatus", syncStatus);
+        boolean noticeChanged = false;
+        if (!"unchanged".equals(status) && !status.equals(syncStatus)) {
+            syncStatus = status;
+            noticeChanged = true;
+        }
+        hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+        if (obj.has("syncError")) {
+            String err = obj.optString("syncError", "");
+            if (!err.equals(syncError)) {
+                syncError = err;
+                noticeChanged = true;
+            }
+        }
+        if (obj.has("sessionEnded")) {
+            boolean ended = obj.optBoolean("sessionEnded");
+            if (ended != sessionEnded) {
+                sessionEnded = ended;
+                noticeChanged = true;
+            }
+        }
+        if (noticeChanged) refreshNotices();
     }
 
     // A category chosen and shown before the core has saved it: a board the core sends meanwhile, from a change made
@@ -1815,9 +1906,10 @@ public final class MainActivity extends Activity
             }
             if (keys.length() > 0) Reminders.applied(this, keys);
             if (last != null) {
-                final String finalRaw = last;
+                final JSONObject finalObj = parseCoreJson(last);
                 mainHandler.post(() -> {
-                    applyCoreResponse(finalRaw);
+                    lastAppliedRemindersJson = null;
+                    applyCoreResponse(finalObj);
                     if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
                 });
             }
@@ -2298,9 +2390,9 @@ public final class MainActivity extends Activity
     // A change whose sound and toast were already given.
     private void dispatchQuietly(JSONObject action) {
         ioPool.execute(() -> {
-            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
-                applyCoreResponse(raw);
+                applyCoreResponse(obj);
                 if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
             });
         });
@@ -2428,19 +2520,67 @@ public final class MainActivity extends Activity
         lightTheme = light;
         darkTheme = dark;
         palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
-        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
+        boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
+        applyWindowTheme(onAuth);
+        final long genAtStart = ++boardRenderGen;
+        if (onAuth) {
+            renderAuthScreen();
+        } else if (board != null) {
+            renderBoard();
+        }
+        JSONObject action;
         try {
-            dispatch(new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark));
-        } catch (JSONException ignored) {}
+            action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark);
+        } catch (JSONException e) {
+            return;
+        }
+        ioPool.execute(() -> {
+            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            mainHandler.post(() -> {
+                if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
+                        && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)) {
+                    JSONArray notices = obj.optJSONArray("notices");
+                    if (notices == null || notices.length() == 0) {
+                        applyOptimisticMetadata(obj);
+                        return;
+                    }
+                }
+                applyCoreResponse(obj);
+            });
+        });
     }
 
     @Override
     public void setHapticsEnabled(boolean enabled) {
         hapticsEnabled = enabled;
         UiStyle.hapticsOn = enabled;
+        if (board != null) {
+            try {
+                board.put("haptics", enabled);
+            } catch (JSONException ignored) {}
+        }
+        if (listTabBar != null) listTabBar.setHapticsEnabled(enabled);
+        if (categoryBar != null) categoryBar.setHapticsEnabled(enabled);
+        if (boardAdapter != null) boardAdapter.setHapticsEnabled(enabled);
+        final long genAtStart = ++boardRenderGen;
+        JSONObject action;
         try {
-            dispatch(new JSONObject().put("type", "haptics").put("enabled", enabled));
-        } catch (JSONException ignored) {}
+            action = new JSONObject().put("type", "haptics").put("enabled", enabled);
+        } catch (JSONException e) {
+            return;
+        }
+        ioPool.execute(() -> {
+            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            mainHandler.post(() -> {
+                if (canSkipOptimisticRedraw(obj, genAtStart) && enabled == hapticsEnabled) {
+                    applyOptimisticMetadata(obj);
+                    if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
+                    return;
+                }
+                applyCoreResponse(obj);
+                if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
+            });
+        });
     }
 
     @Override
@@ -2478,9 +2618,9 @@ public final class MainActivity extends Activity
         if (toast != null) mainHandler.postDelayed(toast, 60);
         final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
         ioPool.execute(() -> {
-            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
-                applyCoreResponse(raw);
+                applyCoreResponse(obj);
                 if (before != null && boardAdapter != null) {
                     java.util.Set<String> added = allTaskIds();
                     added.removeAll(before);
@@ -2743,9 +2883,9 @@ public final class MainActivity extends Activity
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                         taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
             }
-            final String finalRaw = lastRaw;
+            final JSONObject finalObj = parseCoreJson(lastRaw);
             mainHandler.post(() -> {
-                if (finalRaw != null) applyCoreResponse(finalRaw);
+                if (finalObj != null) applyCoreResponse(finalObj);
                 if (onDone != null) onDone.run();
                 if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
             });
@@ -2769,12 +2909,11 @@ public final class MainActivity extends Activity
     @Override
     public void coreAction(JSONObject action, Consumer<JSONObject> onResult) {
         ioPool.execute(() -> {
-            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            JSONObject parsed = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            final JSONObject res = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
-                JSONObject res;
-                try { res = new JSONObject(raw); } catch (JSONException e) { res = new JSONObject(); }
                 if (res.optBoolean("ok")) {
-                    applyCoreResponse(raw);
+                    applyCoreResponse(res);
                     refreshNotices();
                     if ("pending".equals(res.optString("syncStatus")) && BuildConfig.AUTHENTICATED && signedIn) requestSync();
                 }
@@ -2837,8 +2976,8 @@ public final class MainActivity extends Activity
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
         netPool.execute(() -> {
-            String raw = NoticasCore.nativeSync(
-                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            JSONObject obj = parseCoreJson(NoticasCore.nativeSync(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
                 if (syncInFlightCount == 0) {
@@ -2848,9 +2987,9 @@ public final class MainActivity extends Activity
                 if (canApplySync()) {
                     heldSync = null;
                     heldSyncStamp = -1;
-                    applyCoreResponse(raw);
+                    applyCoreResponse(obj);
                 } else {
-                    holdSync(raw);
+                    holdSync(obj);
                 }
                 refreshOffersCountIfDue();
             });
@@ -2862,7 +3001,7 @@ public final class MainActivity extends Activity
     // It is saved on this device already; only showing it waits. Reminders are set at once all the same.
     private boolean touching;
     private long lastTouchAt;
-    private String heldSync;
+    private JSONObject heldSync;
     private long heldSyncStamp = -1;
 
     private boolean canApplySync() {
@@ -2875,20 +3014,21 @@ public final class MainActivity extends Activity
         return boardRecycler == null || boardRecycler.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
     }
 
-    private void holdSync(String raw) {
-        try {
-            JSONObject obj = new JSONObject(raw);
-            long incomingStamp = obj.optLong("stamp", -1);
-            if (heldSync != null && incomingStamp >= 0 && heldSyncStamp > incomingStamp) {
-                return;
+    private void holdSync(JSONObject obj) {
+        if (obj == null) return;
+        long incomingStamp = obj.optLong("stamp", -1);
+        if (heldSync != null && incomingStamp >= 0 && heldSyncStamp > incomingStamp) {
+            return;
+        }
+        heldSync = obj;
+        heldSyncStamp = incomingStamp;
+        JSONArray rems = obj.optJSONArray("pendingReminders");
+        if (rems != null) {
+            String remsKey = rems.toString();
+            if (!remsKey.equals(lastAppliedRemindersJson)) {
+                lastAppliedRemindersJson = remsKey;
+                Reminders.replace(this, rems);
             }
-            heldSync = raw;
-            heldSyncStamp = incomingStamp;
-            JSONArray rems = obj.optJSONArray("pendingReminders");
-            if (rems != null) Reminders.replace(this, rems);
-        } catch (JSONException ignored) {
-            heldSync = raw;
-            heldSyncStamp = -1;
         }
         mainHandler.removeCallbacks(showHeldSync);
         mainHandler.postDelayed(showHeldSync, 470L);
@@ -2901,10 +3041,10 @@ public final class MainActivity extends Activity
                 mainHandler.postDelayed(this, 470L);
                 return;
             }
-            String raw = heldSync;
+            JSONObject obj = heldSync;
             heldSync = null;
             heldSyncStamp = -1;
-            applyCoreResponse(raw);
+            applyCoreResponse(obj);
         }
     };
 
@@ -2912,17 +3052,12 @@ public final class MainActivity extends Activity
     private void dropHeldBoard() {
         if (heldSync == null) return;
         mainHandler.removeCallbacks(showHeldSync);
-        try {
-            JSONObject held = new JSONObject(heldSync);
-            heldSync = null;
-            heldSyncStamp = -1;
-            held.remove("board");
-            held.remove("pendingReminders");
-            if (board != null) applyCoreResponse(held.toString());
-        } catch (JSONException ignored) {
-            heldSync = null;
-            heldSyncStamp = -1;
-        }
+        JSONObject held = heldSync;
+        heldSync = null;
+        heldSyncStamp = -1;
+        held.remove("board");
+        held.remove("pendingReminders");
+        if (board != null) applyCoreResponse(held);
     }
 
     @Override
@@ -2986,12 +3121,15 @@ public final class MainActivity extends Activity
     @Override
     public void requestSignOut() {
         netPool.execute(() -> {
-            String raw = NoticasCore.nativeSignOut(
-                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            JSONObject obj = parseCoreJson(NoticasCore.nativeSignOut(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 board = null;
                 heldSync = null;
                 heldSyncStamp = -1;
+                lastTopBarSignature = null;
+                lastAppliedRemindersJson = null;
+                lastAppliedShareTargetsJson = null;
                 mainHandler.removeCallbacks(showHeldSync);
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
@@ -3001,7 +3139,7 @@ public final class MainActivity extends Activity
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
-                applyCoreResponse(raw);
+                applyCoreResponse(obj);
             });
         });
     }
@@ -3123,18 +3261,14 @@ public final class MainActivity extends Activity
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
         netPool.execute(() -> {
-            String raw = NoticasCore.nativeShareAction(
-                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString());
+            JSONObject parsed = parseCoreJson(NoticasCore.nativeShareAction(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
+            final JSONObject obj = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
-                try {
-                    JSONObject obj = new JSONObject(raw);
-                    if (obj.optBoolean("ok") && obj.has("board")) {
-                        applyCoreResponse(raw);
-                    }
-                    onResult.accept(obj);
-                } catch (JSONException e) {
-                    onResult.accept(new JSONObject());
+                if (obj.optBoolean("ok") && obj.has("board")) {
+                    applyCoreResponse(obj);
                 }
+                onResult.accept(obj);
             });
         });
     }
@@ -3180,9 +3314,13 @@ public final class MainActivity extends Activity
             activeListByCategory.put(categoryId, listId);
             uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
         }
-        try {
-            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
-        } catch (JSONException ignored) {}
+        if (categoryId != null && !categoryId.isEmpty()) {
+            if (board != null && categoryId.equals(board.optString("selectedId"))) {
+                renderBoard();
+            } else {
+                onSelectCategory(categoryId);
+            }
+        }
         openTaskById(taskId);
     }
 
@@ -3247,9 +3385,9 @@ public final class MainActivity extends Activity
                     byte[] tmp = new byte[8192];
                     int n;
                     while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
-                    String raw = NoticasCore.nativeImportBackup(storageDir, buf.toByteArray());
+                    JSONObject obj = parseCoreJson(NoticasCore.nativeImportBackup(storageDir, buf.toByteArray()));
                     mainHandler.post(() -> {
-                        applyCoreResponse(raw);
+                        applyCoreResponse(obj);
                         if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
                     });
                 } catch (IOException e) {

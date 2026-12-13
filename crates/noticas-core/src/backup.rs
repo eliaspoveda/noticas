@@ -39,6 +39,61 @@ fn from_wire_category(cat: &mut Value) {
     }
 }
 
+/// Computes the exact serialized byte length of `serialize_backup(workspace)` without allocating
+/// an intermediate `serde_json::Value` tree or output `String`.
+pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
+    struct ByteCounter(usize);
+    impl std::io::Write for ByteCounter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, workspace)
+        .map_err(|_| CoreError::InvalidInput("Failed to serialize workspace.".to_string()))?;
+
+    // Envelope: `{"format":"noticas-backup","version":1,"workspace":` (51 bytes) + `}` (1 byte) = 52 bytes.
+    // Every Category renames `"lists"` (5) -> `"columns"` (7) = +2 bytes.
+    let mut total = counter.0 + 52 + workspace.categories.len() * 2;
+    let mut needs_exact_fallback = false;
+    for entry in &workspace.trash {
+        match entry.kind.as_str() {
+            "category" => {
+                if let Some(obj) = entry.entity.as_object() {
+                    if obj.contains_key("columns") {
+                        needs_exact_fallback = true;
+                        break;
+                    }
+                    if obj.contains_key("lists") {
+                        total += 2;
+                    }
+                }
+            }
+            "list" => {
+                // `"list"` (4) -> `"column"` (6)
+                total += 2;
+            }
+            "task" => {
+                if entry.list_id.is_some() {
+                    // `"listId"` (6) -> `"columnId"` (8)
+                    total += 2;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if needs_exact_fallback || total + 256 >= MAX_WORKSPACE_BYTES {
+        return Ok(serialize_backup(workspace)?.len());
+    }
+    Ok(total)
+}
+
 /// Serializes a workspace into the `noticas-backup` v1 JSON envelope with legacy `columns`/`column`/`columnId` wire keys.
 pub fn serialize_backup(workspace: &Workspace) -> CoreResult<String> {
     let mut ws_val = serde_json::to_value(workspace)
@@ -707,5 +762,31 @@ fn unique_name(used: &mut HashSet<String>, base: &str) -> String {
             return candidate;
         }
         n += 1;
+    }
+}
+
+#[cfg(test)]
+mod backup_len_tests {
+    use super::*;
+    use crate::model::{initial_state, transition};
+    use serde_json::json;
+
+    #[test]
+    fn serialized_backup_len_matches_serialize_backup_exactly() {
+        let mut ws = initial_state(Some("me"));
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        // Exercise task, list, and category trash entries as well
+        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        ws = transition(&ws, &json!({ "type": "task.delete", "id": task_id }), 100).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        let list_id = ws.categories[0].lists[1].id.clone();
+        ws = transition(&ws, &json!({ "type": "list.delete", "id": list_id }), 200).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        let cat_id = ws.categories[2].id.clone();
+        ws = transition(&ws, &json!({ "type": "category.delete", "id": cat_id }), 300).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
     }
 }

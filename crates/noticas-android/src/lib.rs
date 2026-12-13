@@ -167,6 +167,86 @@ static LONG_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static JOURNAL: std::sync::Mutex<Option<Vec<(Value, i64)>>> = std::sync::Mutex::new(None);
 static STORE_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    fn from_meta(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            dev: meta.dev(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+            #[cfg(unix)]
+            ctime: meta.ctime(),
+            #[cfg(unix)]
+            ctime_nsec: meta.ctime_nsec(),
+        }
+    }
+}
+
+const MAX_CACHED_STORES: usize = 16;
+static STORE_CACHE: std::sync::Mutex<Option<HashMap<PathBuf, (FileStamp, LocalStore)>>> =
+    std::sync::Mutex::new(None);
+
+fn canonical_dir(dir: &Path) -> PathBuf {
+    fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+fn invalidate_store_cache_key(key: &Path) {
+    if let Some(map) = hold(&STORE_CACHE).as_mut() {
+        map.remove(key);
+    }
+}
+
+fn invalidate_store_cache(dir: &Path) {
+    let key = canonical_dir(dir);
+    if let Some(map) = hold(&STORE_CACHE).as_mut() {
+        map.remove(&key);
+        map.remove(dir);
+    }
+}
+
+fn put_cached_store(key: PathBuf, file_stamp: FileStamp, store: &LocalStore) {
+    let mut guard = hold(&STORE_CACHE);
+    let map = guard.get_or_insert_with(HashMap::new);
+    if !map.contains_key(&key) && map.len() >= MAX_CACHED_STORES {
+        if let Some(evict) = map.keys().next().cloned() {
+            map.remove(&evict);
+        }
+    }
+    map.insert(key, (file_stamp, store.clone()));
+}
+
+#[cfg(test)]
+fn clear_store_cache() {
+    if let Some(map) = hold(&STORE_CACHE).as_mut() {
+        map.clear();
+    }
+}
+
+fn same_except_selected(a: &Workspace, b: &Workspace) -> bool {
+    a.version == b.version
+        && a.haptics == b.haptics
+        && a.categories == b.categories
+        && a.trash == b.trash
+}
+
 fn hold<T>(m: &'static std::sync::Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -212,7 +292,7 @@ pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), Str
             }
         }
         // Which category is open is saved but sends nothing.
-        if (Workspace { selected_id: before.selected_id.clone(), ..ws.clone() }) != before {
+        if !same_except_selected(&ws, &before) {
             if store.base.is_none() {
                 if let Some(rev) = &store.revision {
                     store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&before).0 });
@@ -272,27 +352,59 @@ fn read_local_store_locked(dir: &Path) -> Option<LocalStore> {
 }
 
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
-    let Ok(text) = fs::read_to_string(dir.join("workspace.json")) else {
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let Ok(meta) = fs::metadata(&ws_path) else {
         // No saved copy: a fresh one may be started.
+        invalidate_store_cache_key(&key);
         set_local_unreadable(None);
         return None;
     };
-    let newer = serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|v| v.get("workspace")?.get("version")?.as_u64())
-        .is_some_and(|v| v > noticas_core::model::WORKSPACE_VERSION);
-    if newer {
-        set_local_unreadable(Some(SAVED_BY_NEWER));
-        return None;
+    let file_stamp = FileStamp::from_meta(&meta);
+    {
+        let guard = hold(&STORE_CACHE);
+        if let Some((cached_stamp, cached_store)) = guard.as_ref().and_then(|m| m.get(&key)) {
+            if *cached_stamp == file_stamp {
+                set_local_unreadable(None);
+                let store = cached_store.clone();
+                store.stamp.set(STORE_STAMP.load(std::sync::atomic::Ordering::SeqCst));
+                return Some(store);
+            }
+        }
     }
+
+    let Ok(text) = fs::read_to_string(&ws_path) else {
+        invalidate_store_cache_key(&key);
+        set_local_unreadable(None);
+        return None;
+    };
     match serde_json::from_str::<LocalStore>(&text) {
+        Ok(store) if store.workspace.version > noticas_core::model::WORKSPACE_VERSION => {
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(Some(SAVED_BY_NEWER));
+            None
+        }
         Ok(store) => {
             set_local_unreadable(None);
             store.stamp.set(STORE_STAMP.load(std::sync::atomic::Ordering::SeqCst));
+            put_cached_store(key, file_stamp, &store);
             Some(store)
         }
         Err(_) => {
-            set_local_unreadable(Some(SAVED_UNREADABLE));
+            invalidate_store_cache_key(&key);
+            #[derive(Deserialize)]
+            struct WorkspaceVersionProbe {
+                version: Option<u64>,
+            }
+            #[derive(Deserialize)]
+            struct VersionProbe {
+                workspace: Option<WorkspaceVersionProbe>,
+            }
+            let newer = serde_json::from_str::<VersionProbe>(&text)
+                .ok()
+                .and_then(|p| p.workspace?.version)
+                .is_some_and(|v| v > noticas_core::model::WORKSPACE_VERSION);
+            set_local_unreadable(Some(if newer { SAVED_BY_NEWER } else { SAVED_UNREADABLE }));
             None
         }
     }
@@ -302,9 +414,26 @@ pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), St
     if let Some(why) = local_unreadable() {
         return Err(why.to_string());
     }
-    let text = serde_json::to_string(store).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("workspace.json"), text.as_bytes())?;
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let hint = {
+        let guard = hold(&STORE_CACHE);
+        guard
+            .as_ref()
+            .and_then(|m| m.get(&key))
+            .map(|(st, _)| st.len as usize + 512)
+            .unwrap_or(4096)
+    };
+    let mut buf = Vec::with_capacity(hint);
+    serde_json::to_writer(&mut buf, store).map_err(|e| e.to_string())?;
+    write_atomic(&ws_path, &buf)?;
     store.stamp.set(STORE_STAMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
+    let final_key = canonical_dir(dir);
+    if let Ok(meta) = fs::metadata(&ws_path) {
+        put_cached_store(final_key, FileStamp::from_meta(&meta), store);
+    } else {
+        invalidate_store_cache_key(&final_key);
+    }
     Ok(())
 }
 
@@ -314,7 +443,54 @@ fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
     Ok(Zeroizing::new(arr))
 }
 
-fn pending_reminders_json(ws: &Workspace) -> Value {
+#[derive(Serialize)]
+struct PendingReminderItem<'a> {
+    id: &'a str,
+    title: &'a str,
+    details: &'a str,
+    date: &'a str,
+    time: &'a str,
+}
+
+#[derive(Serialize)]
+struct ShareTargetItem<'a> {
+    id: &'a str,
+    label: &'a str,
+    #[serde(rename = "longLabel")]
+    long_label: String,
+}
+
+#[derive(Serialize)]
+struct BoardResponse<'a> {
+    ok: bool,
+    #[serde(rename = "signedIn")]
+    signed_in: bool,
+    email: &'a str,
+    #[serde(rename = "accountName")]
+    account_name: &'a str,
+    #[serde(rename = "accountId")]
+    account_id: &'a str,
+    #[serde(rename = "hasPendingSync")]
+    has_pending_sync: bool,
+    stamp: u64,
+    #[serde(rename = "syncStatus")]
+    sync_status: &'a str,
+    #[serde(rename = "syncError")]
+    sync_error: String,
+    #[serde(rename = "sessionEnded")]
+    session_ended: bool,
+    board: &'a Workspace,
+    theme: ThemePrefs,
+    #[serde(rename = "pendingReminders")]
+    pending_reminders: Vec<PendingReminderItem<'a>>,
+    #[serde(rename = "shareTargets")]
+    share_targets: Vec<ShareTargetItem<'a>>,
+    notices: Vec<Value>,
+    recoveries: Vec<Value>,
+    conflict: Value,
+}
+
+fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
     let mut out = Vec::new();
     for cat in &ws.categories {
         for list in &cat.lists {
@@ -323,38 +499,43 @@ fn pending_reminders_json(ws: &Workspace) -> Value {
                     continue;
                 }
                 let Some(ref rem) = task.reminder else { continue };
-                out.push(json!({
-                    "id": task.id,
-                    "title": task.title,
-                    "details": task.details,
-                    "date": rem.date,
-                    "time": rem.time.clone().unwrap_or_default(),
-                }));
+                out.push(PendingReminderItem {
+                    id: &task.id,
+                    title: &task.title,
+                    details: &task.details,
+                    date: &rem.date,
+                    time: rem.time.as_deref().unwrap_or(""),
+                });
             }
         }
     }
-    Value::Array(out)
+    out
 }
 
-fn share_targets_json(ws: &Workspace) -> Value {
+fn share_targets_list(ws: &Workspace) -> Vec<ShareTargetItem<'_>> {
     let mut out = Vec::new();
     for cat in &ws.categories {
         for list in &cat.lists {
             if list.unavailable.is_some() {
                 continue;
             }
-            out.push(json!({
-                "id": list.id,
-                "label": list.name,
-                "longLabel": format!("{} ({})", list.name, cat.name),
-            }));
+            out.push(ShareTargetItem {
+                id: &list.id,
+                label: &list.name,
+                long_label: format!("{} ({})", list.name, cat.name),
+            });
         }
     }
-    Value::Array(out)
+    out
 }
 
-pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
-    let theme = read_theme(dir);
+fn ok_board_response_with_theme(
+    dir: &Path,
+    store: &LocalStore,
+    acc: Option<&AccountState>,
+    sync_status: &str,
+    theme: ThemePrefs,
+) -> String {
     let account_name = acc
         .and_then(|a| a.session.get("user"))
         .and_then(|u| u.get("user_metadata"))
@@ -362,27 +543,43 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         .and_then(|v| v.as_str())
         .map(|s| s.trim())
         .unwrap_or("");
-    json!({
-        "ok": true,
-        "signedIn": acc.is_some(),
-        "email": acc.map(|a| a.email.as_str()).unwrap_or(""),
-        "accountName": account_name,
-        "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
+    let unreadable = local_unreadable();
+    let trouble = sync_trouble();
+    let effective_status = if unreadable.is_some() || trouble.is_some() {
+        "error"
+    } else {
+        sync_status
+    };
+    let session_ended = unreadable.is_none() && trouble.as_ref().is_some_and(|t| t.1);
+    let sync_error = unreadable
+        .map(str::to_string)
+        .or_else(|| trouble.map(|t| t.0))
+        .unwrap_or_default();
+    let resp = BoardResponse {
+        ok: true,
+        signed_in: acc.is_some(),
+        email: acc.map(|a| a.email.as_str()).unwrap_or(""),
+        account_name,
+        account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
         // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
-        "hasPendingSync": store.pending || crate::images::waiting(dir) > 0,
-        "stamp": store.stamp.get(),
-        "syncStatus": if local_unreadable().is_some() || sync_trouble().is_some() { "error" } else { sync_status },
-        "syncError": local_unreadable().map(str::to_string).or_else(|| sync_trouble().map(|t| t.0)).unwrap_or_default(),
-        "sessionEnded": local_unreadable().is_none() && sync_trouble().is_some_and(|t| t.1),
-        "board": store.workspace,
-        "theme": theme,
-        "pendingReminders": pending_reminders_json(&store.workspace),
-        "shareTargets": share_targets_json(&store.workspace),
-        "notices": crate::sharing::take_gone_notices(),
-        "recoveries": acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
-        "conflict": crate::conflict::summary(dir, &store.workspace),
-    })
-    .to_string()
+        has_pending_sync: store.pending || crate::images::waiting(dir) > 0,
+        stamp: store.stamp.get(),
+        sync_status: effective_status,
+        sync_error,
+        session_ended,
+        board: &store.workspace,
+        theme,
+        pending_reminders: pending_reminders_list(&store.workspace),
+        share_targets: share_targets_list(&store.workspace),
+        notices: crate::sharing::take_gone_notices(),
+        recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
+        conflict: crate::conflict::summary(dir, &store.workspace),
+    };
+    serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
+}
+
+pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
+    ok_board_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
 }
 
 pub(crate) fn err_json(msg: &str) -> String {
@@ -423,26 +620,26 @@ fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
             s
         }
     };
-    ok_board_response(&dir, &store, acc.as_ref(), if demo_mode { "demo" } else { "local" })
+    ok_board_response_with_theme(&dir, &store, acc.as_ref(), if demo_mode { "demo" } else { "local" }, theme)
 }
 
 fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String {
     let dir = dir_path(storage_dir);
-    let kind_of = serde_json::from_str::<Value>(action_json)
-        .ok()
-        .and_then(|a| a.get("type").and_then(|v| v.as_str()).map(str::to_string))
-        .unwrap_or_default();
-    // What can't be made again on top of a sync's result waits for it.
-    let _gate = matches!(
-        kind_of.as_str(),
-        "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
-    )
-    .then(|| hold(&LONG_GATE));
-    let _store = hold(&STORE_LOCK);
     let mut action: Value = match serde_json::from_str(action_json) {
         Ok(v) => v,
         Err(e) => return err_json(&format!("Invalid action JSON: {e}")),
     };
+    let kind_of = action
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    // What can't be made again on top of a sync's result waits for it.
+    let _gate = matches!(
+        kind_of,
+        "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
+    )
+    .then(|| hold(&LONG_GATE));
+    let _store = hold(&STORE_LOCK);
     let acc = read_account(&dir);
     if action.get("type").and_then(|v| v.as_str()) == Some("theme") {
         let mut theme = read_theme(&dir);
@@ -468,7 +665,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
             shared_categories: HashMap::new(),
             stamp: Default::default(),
         });
-        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+        return ok_board_response_with_theme(&dir, &store, acc.as_ref(), "local", theme);
     }
 
     let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
@@ -559,7 +756,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
     };
     // Which category is open is this device's own choice: it is saved here but sends nothing (sync.js
     // saveWorkspace preferenceOnly), so another device's choice never moves this one.
-    if (Workspace { selected_id: store.workspace.selected_id.clone(), ..next_ws.clone() }) == store.workspace {
+    if same_except_selected(&next_ws, &store.workspace) {
         store.workspace = next_ws;
         if let Err(e) = write_local_store(&dir, &store) {
             return err_json(&e);
@@ -719,34 +916,77 @@ fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &st
     transition_impl(storage_dir, &act.to_string(), now)
 }
 
+#[derive(Serialize)]
+struct SearchResultItem<'a> {
+    #[serde(rename = "taskId")]
+    task_id: &'a str,
+    #[serde(rename = "listId")]
+    list_id: &'a str,
+    #[serde(rename = "categoryId")]
+    category_id: &'a str,
+    title: &'a str,
+    details: &'a str,
+    excerpt: String,
+    done: bool,
+    #[serde(rename = "isNote")]
+    is_note: bool,
+    #[serde(rename = "listName")]
+    list_name: &'a str,
+    #[serde(rename = "categoryName")]
+    category_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct SearchResponse<'a> {
+    ok: bool,
+    results: Vec<SearchResultItem<'a>>,
+}
+
 fn search_impl(storage_dir: &str, query: &str) -> String {
     let dir = dir_path(storage_dir);
     let Some(store) = read_local_store_locked(&dir) else {
-        return json!({ "ok": true, "results": [] }).to_string();
+        return "{\"ok\":true,\"results\":[]}".to_string();
     };
     let hits = search_tasks(&store.workspace, query);
-    let mut results = Vec::new();
-    for h in hits {
-        for cat in &store.workspace.categories {
-            for list in &cat.lists {
-                if let Some(task) = list.tasks.iter().find(|t| t.id == h.task_id) {
-                    results.push(json!({
-                        "taskId": task.id,
-                        "listId": list.id,
-                        "categoryId": cat.id,
-                        "title": task.title,
-                        "details": task.details,
-                        "excerpt": h.excerpt,
-                        "done": task.done,
-                        "isNote": is_notes_list(list),
-                        "listName": list.name,
-                        "categoryName": cat.name,
-                    }));
-                }
+    if hits.is_empty() {
+        return "{\"ok\":true,\"results\":[]}".to_string();
+    }
+    let total_tasks: usize = store
+        .workspace
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .map(|l| l.tasks.len())
+        .sum();
+    let mut index: HashMap<&str, (&noticas_core::model::Item, &List, &noticas_core::model::Category, bool)> =
+        HashMap::with_capacity(total_tasks);
+    for cat in &store.workspace.categories {
+        for list in &cat.lists {
+            let is_note = is_notes_list(list);
+            for task in &list.tasks {
+                index.entry(task.id.as_str()).or_insert((task, list, cat, is_note));
             }
         }
     }
-    json!({ "ok": true, "results": results }).to_string()
+    let mut results = Vec::with_capacity(hits.len());
+    for h in hits {
+        if let Some(&(task, list, cat, is_note)) = index.get(h.task_id.as_str()) {
+            results.push(SearchResultItem {
+                task_id: &task.id,
+                list_id: &list.id,
+                category_id: &cat.id,
+                title: &task.title,
+                details: &task.details,
+                excerpt: h.excerpt,
+                done: task.done,
+                is_note,
+                list_name: &list.name,
+                category_name: &cat.name,
+            });
+        }
+    }
+    serde_json::to_string(&SearchResponse { ok: true, results })
+        .unwrap_or_else(|_| "{\"ok\":true,\"results\":[]}".to_string())
 }
 
 fn ingest_share_impl(
@@ -862,9 +1102,11 @@ fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &st
     // Changes this account left unsynced when it signed out here come back and sync now.
     let (kept, kept_images) = kept_paths(&dir, &acc.id);
     if kept.exists() {
+        let _store = hold(&STORE_LOCK);
         let _ = fs::remove_dir_all(dir.join("images"));
         if fs::rename(&kept, dir.join("workspace.json")).is_ok() {
             let _ = fs::rename(&kept_images, dir.join("images"));
+            invalidate_store_cache(&dir);
         }
     }
     sync_impl(storage_dir, supabase_url, pub_key)
@@ -1190,6 +1432,7 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
     }
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
+    invalidate_store_cache(&dir);
     let _ = fs::remove_file(dir.join("reminders_published"));
     crate::images::forget(&dir);
     let _ = fs::remove_dir_all(dir.join("images"));
@@ -2072,8 +2315,10 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             .unwrap_or(&token);
         match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
             Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
+                let _store = hold(&STORE_LOCK);
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
+                invalidate_store_cache(&dir);
                 let _ = fs::remove_file(dir.join("reminders_published"));
                 crate::images::forget(&dir);
                 let _ = fs::remove_dir_all(dir.join("images"));
@@ -2272,6 +2517,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
     let dir = dir_path(storage_dir);
     let _round = begin_long();
     let _store = hold(&STORE_LOCK);
+    invalidate_store_cache(&dir);
     let acc = read_account(&dir);
     let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
@@ -2927,5 +3173,450 @@ mod carry_tests {
         assert_eq!(cloud.categories[0].lists[0].tasks.len(), tasks.len());
         // An own list is the cloud's to say.
         assert_eq!(cloud.categories[0].lists[1].tasks.len(), local.categories[0].lists[1].tasks.len());
+    }
+
+    #[test]
+    fn store_cache_stays_coherent_across_external_writes_deletes_and_newer_versions() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-cache-coh-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+
+        // Populate cache via open_local
+        let resp1: Value = serde_json::from_str(&open_local_impl(&dir_str, true)).unwrap();
+        assert_eq!(resp1["ok"], true);
+        let list_id = resp1["board"]["categories"][0]["lists"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Mutate through transition_impl (write-through cache update)
+        let added: Value = serde_json::from_str(&transition_impl(
+            &dir_str,
+            &json!({ "type": "task.add", "listId": list_id, "id": "cache-t1", "title": "Cached Title" }).to_string(),
+            100,
+        ))
+        .unwrap();
+        assert_eq!(added["ok"], true);
+
+        // External write directly to workspace.json (bypassing Rust API)
+        let mut raw_store: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("workspace.json")).unwrap()).unwrap();
+        raw_store["workspace"]["categories"][0]["lists"][0]["tasks"][0]["title"] =
+            json!("Externally Modified Title XYZ");
+        fs::write(dir.join("workspace.json"), serde_json::to_string(&raw_store).unwrap()).unwrap();
+
+        // Search and open_local must immediately observe the external modification
+        let search_resp: Value =
+            serde_json::from_str(&search_impl(&dir_str, "Externally Modified Title XYZ")).unwrap();
+        assert_eq!(search_resp["results"].as_array().unwrap().len(), 1);
+        let open_after_ext: Value = serde_json::from_str(&open_local_impl(&dir_str, true)).unwrap();
+        assert_eq!(
+            open_after_ext["board"]["categories"][0]["lists"][0]["tasks"][0]["title"],
+            "Externally Modified Title XYZ"
+        );
+
+        // Newer version (valid schema) must report SAVED_BY_NEWER
+        raw_store["workspace"]["version"] = json!(noticas_core::model::WORKSPACE_VERSION + 5);
+        fs::write(dir.join("workspace.json"), serde_json::to_string(&raw_store).unwrap()).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), Some(SAVED_BY_NEWER));
+
+        // Newer version (incompatible schema) must also report SAVED_BY_NEWER via single-pass fallback
+        let bad_newer = json!({ "workspace": { "version": noticas_core::model::WORKSPACE_VERSION + 9, "categories": "not-an-array" } });
+        fs::write(dir.join("workspace.json"), bad_newer.to_string()).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), Some(SAVED_BY_NEWER));
+
+        // Corrupt JSON must report SAVED_UNREADABLE
+        fs::write(dir.join("workspace.json"), "{not-valid-json").unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), Some(SAVED_UNREADABLE));
+
+        // External deletion clears cache and unreadable state
+        fs::remove_file(dir.join("workspace.json")).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod bench_tests {
+    use super::*;
+    use noticas_core::model::{Category, Item, WORKSPACE_VERSION};
+    use noticas_core::reminders::{Reminder, Repeat};
+    use std::time::Instant;
+
+    fn bench_uuid(idx: usize) -> String {
+        format!("00000000-0000-4000-8000-{idx:012x}")
+    }
+
+    pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String, String, String, String) {
+        let cat_specs = [
+            ("Personal", "home"),
+            ("Work", "briefcase"),
+            ("Engineering", "code"),
+            ("Product", "target"),
+            ("Travel", "plane"),
+        ];
+        let mut next_id = 1usize;
+        let mut alloc_id = || {
+            let id = bench_uuid(next_id);
+            next_id += 1;
+            id
+        };
+
+        let mut categories = Vec::with_capacity(5);
+        let mut category_ids = Vec::with_capacity(5);
+        let mut first_task_list_id = String::new();
+        let mut second_task_list_id = String::new();
+        let mut toggle_task_id = String::new();
+        let mut move_task_id = String::new();
+        let mut global_item = 0usize;
+
+        for (ci, (cat_name, icon)) in cat_specs.iter().enumerate() {
+            let cid = alloc_id();
+            category_ids.push(cid.clone());
+            let mut lists = Vec::with_capacity(4);
+            for li in 0..4 {
+                let lid = alloc_id();
+                let is_notes = li == 3;
+                if ci == 0 && li == 0 {
+                    first_task_list_id = lid.clone();
+                } else if ci == 0 && li == 1 {
+                    second_task_list_id = lid.clone();
+                }
+                let list_name = if is_notes {
+                    format!("{cat_name} Notes")
+                } else {
+                    format!("{cat_name} List {}", li + 1)
+                };
+
+                let mut tasks = Vec::with_capacity(50);
+                if is_notes {
+                    for ni in 0..50 {
+                        global_item += 1;
+                        let nid = alloc_id();
+                        let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
+                        let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                        tasks.push(Item {
+                            id: nid,
+                            title: format!("Note {ci}-{ni}: Architecture summary{selective}"),
+                            details: format!(
+                                "Detailed project notes for {cat_name} item {ni}.{broad} Includes UTF-16 check 🚀 and café notes.\n- Review metrics\n- Verify sync compatibility"
+                            ),
+                            done: false,
+                            created: Some(1_790_000_000_000 + (global_item as i64) * 1000),
+                            edited: Some(1_790_000_000_000 + (global_item as i64) * 1000),
+                            completed_order: None,
+                            parent_id: None,
+                            reminder: None,
+                            images: None,
+                            at: None,
+                        });
+                    }
+                } else {
+                    // 50 tasks per task list:
+                    // - 36 open tasks structured as 12 parents (each with 2 subtasks) = 36 items
+                    // - 14 completed tasks (top-level) = 14 items
+                    // Total = 50 items per list.
+                    let mut completed_ord = 1i64;
+                    for gi in 0..12 {
+                        global_item += 1;
+                        let pid = alloc_id();
+                        if ci == 0 && li == 0 && gi == 0 {
+                            toggle_task_id = pid.clone();
+                        }
+                        if ci == 0 && li == 0 && gi == 1 {
+                            move_task_id = pid.clone();
+                        }
+                        let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
+                        let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                        let reminder = if gi % 3 == 0 {
+                            Some(Reminder {
+                                date: format!("2031-06-{:02}", 10 + (gi % 18)),
+                                time: Some("09:30".to_string()),
+                                repeat: if gi % 6 == 0 {
+                                    Some(Repeat {
+                                        every: 1,
+                                        unit: "week".to_string(),
+                                        weekdays: None,
+                                        start: None,
+                                        until: None,
+                                        count: None,
+                                    })
+                                } else {
+                                    None
+                                },
+                                occurrence: None,
+                                next: None,
+                            })
+                        } else {
+                            None
+                        };
+                        tasks.push(Item {
+                            id: pid.clone(),
+                            title: format!("Task {ci}-{li}-{gi}: Deliver milestone{selective}"),
+                            details: format!("Context for {cat_name} list {li} group {gi}.{broad} Follow up with team."),
+                            done: false,
+                            created: None,
+                            edited: None,
+                            completed_order: None,
+                            parent_id: None,
+                            reminder,
+                            images: None,
+                            at: None,
+                        });
+                        for si in 0..2 {
+                            global_item += 1;
+                            let sid = alloc_id();
+                            let sub_broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                            tasks.push(Item {
+                                id: sid,
+                                title: format!("Subtask {si} for group {gi}"),
+                                details: format!("Subtask detail step {si}.{sub_broad}"),
+                                done: false,
+                                created: None,
+                                edited: None,
+                                completed_order: None,
+                                parent_id: Some(pid.clone()),
+                                reminder: None,
+                                images: None,
+                                at: None,
+                            });
+                        }
+                    }
+                    for di in 0..14 {
+                        global_item += 1;
+                        let did = alloc_id();
+                        let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
+                        let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                        tasks.push(Item {
+                            id: did,
+                            title: format!("Completed {ci}-{li}-{di}: Archived item{selective}"),
+                            details: format!("Finished work record {di}.{broad}"),
+                            done: true,
+                            created: None,
+                            edited: None,
+                            completed_order: Some(completed_ord),
+                            parent_id: None,
+                            reminder: None,
+                            images: None,
+                            at: None,
+                        });
+                        completed_ord += 1;
+                    }
+                }
+
+                lists.push(List {
+                    id: lid,
+                    name: list_name,
+                    kind: if is_notes { Some("notes".to_string()) } else { None },
+                    sort_order: None,
+                    tasks,
+                    shared_id: None,
+                    shared: None,
+                    reminders: None,
+                    sharing: None,
+                    unavailable: None,
+                });
+            }
+            categories.push(Category {
+                id: cid,
+                name: (*cat_name).to_string(),
+                icon: Some((*icon).to_string()),
+                lists,
+                shared_category_id: None,
+                shared_category: None,
+                sharing: None,
+            });
+        }
+
+        let ws = Workspace {
+            version: WORKSPACE_VERSION,
+            categories,
+            selected_id: Some(category_ids[0].clone()),
+            haptics: true,
+            trash: Vec::new(),
+        };
+        let ws = normalize_workspace(ws).expect("large benchmark fixture must be valid");
+        (ws, category_ids, first_task_list_id, second_task_list_id, toggle_task_id, move_task_id)
+    }
+
+    fn percentile_ms(samples_ns: &mut [u128], pct: f64) -> f64 {
+        samples_ns.sort_unstable();
+        let idx = (((samples_ns.len() - 1) as f64) * pct).round() as usize;
+        samples_ns[idx] as f64 / 1_000_000.0
+    }
+
+    fn measure<F: FnMut(usize)>(warmup: usize, iters: usize, mut f: F) -> (f64, f64) {
+        for i in 0..warmup {
+            f(i);
+        }
+        let mut samples = Vec::with_capacity(iters);
+        for i in 0..iters {
+            let t0 = Instant::now();
+            f(warmup + i);
+            samples.push(t0.elapsed().as_nanos());
+        }
+        let med = percentile_ms(&mut samples, 0.50);
+        let p95 = percentile_ms(&mut samples, 0.95);
+        (med, p95)
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_android_hot_paths() {
+        let dir = std::env::temp_dir().join(format!("noticas-bench-{}", random_uuid()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+
+        let (ws, cat_ids, list0, list1, toggle_id, move_id) = build_large_fixture_workspace();
+        let total_tasks: usize = ws
+            .categories
+            .iter()
+            .flat_map(|c| c.lists.iter())
+            .map(|l| l.tasks.len())
+            .sum();
+        assert_eq!(ws.categories.len(), 5);
+        assert_eq!(ws.categories.iter().map(|c| c.lists.len()).sum::<usize>(), 20);
+        assert_eq!(total_tasks, 1000);
+
+        let base_store = LocalStore {
+            workspace: ws,
+            revision: Some("rev-bench-1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &base_store).unwrap();
+        let ws_bytes = fs::metadata(dir.join("workspace.json")).unwrap().len();
+
+        if let Ok(dump_path) = std::env::var("NOTICAS_DUMP_FIXTURE") {
+            if !dump_path.is_empty() {
+                if let Some(parent) = Path::new(&dump_path).parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                fs::copy(dir.join("workspace.json"), &dump_path).unwrap();
+            }
+        }
+
+        let warmup = 10;
+        let iters = 60;
+        let base_now = 1_800_000_000_000i64;
+
+        // 1. open_local (cold: uncached disk read + parse)
+        let (open_cold_med, open_cold_p95) = measure(warmup, iters, |_| {
+            clear_store_cache();
+            let resp = open_local_impl(&dir_str, true);
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 2. open_local (warm: validated in-memory LocalStore cache)
+        let (open_warm_med, open_warm_p95) = measure(warmup, iters, |_| {
+            let resp = open_local_impl(&dir_str, true);
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 3. transition: task.toggle
+        let toggle_act = json!({ "type": "task.toggle", "id": toggle_id }).to_string();
+        let (toggle_med, toggle_p95) = measure(warmup, iters, |i| {
+            let resp = transition_impl(&dir_str, &toggle_act, base_now + (i as i64) * 10);
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 4. transition: task.add (resetting store outside timed window to keep exact 1,000-item fixture)
+        for i in 0..warmup {
+            write_local_store(&dir, &base_store).unwrap();
+            let add_act = json!({
+                "type": "task.add",
+                "listId": list0,
+                "id": format!("bench-add-warm-{i}"),
+                "title": "Benchmark added task",
+                "details": "Added during warmup"
+            })
+            .to_string();
+            let resp = transition_impl(&dir_str, &add_act, base_now + (i as i64) * 10);
+            assert!(resp.starts_with("{\"ok\":true"));
+        }
+        let mut add_samples = Vec::with_capacity(iters);
+        for i in 0..iters {
+            write_local_store(&dir, &base_store).unwrap();
+            let add_act = json!({
+                "type": "task.add",
+                "listId": list0,
+                "id": format!("bench-add-{i}"),
+                "title": "Benchmark added task",
+                "details": "Added during timed iteration"
+            })
+            .to_string();
+            let t0 = Instant::now();
+            let resp = transition_impl(&dir_str, &add_act, base_now + (i as i64) * 10);
+            add_samples.push(t0.elapsed().as_nanos());
+            assert!(resp.starts_with("{\"ok\":true"));
+        }
+        let add_med = percentile_ms(&mut add_samples, 0.50);
+        let add_p95 = percentile_ms(&mut add_samples, 0.95);
+
+        // Restore exact 1,000-item store before remaining benchmarks
+        write_local_store(&dir, &base_store).unwrap();
+
+        // 5. transition: category.select
+        let cat_acts: Vec<String> = cat_ids
+            .iter()
+            .map(|id| json!({ "type": "category.select", "id": id }).to_string())
+            .collect();
+        let (catsel_med, catsel_p95) = measure(warmup, iters, |i| {
+            let resp = transition_impl(&dir_str, &cat_acts[i % cat_acts.len()], base_now + (i as i64) * 10);
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 6. transition: task.move (alternating between list0 and list1)
+        let move_to_1 = json!({ "type": "task.move", "id": move_id, "listId": list1, "first": true }).to_string();
+        let move_to_0 = json!({ "type": "task.move", "id": move_id, "listId": list0, "first": true }).to_string();
+        let (move_med, move_p95) = measure(warmup, iters, |i| {
+            let act = if i % 2 == 0 { &move_to_1 } else { &move_to_0 };
+            let resp = transition_impl(&dir_str, act, base_now + (i as i64) * 10);
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 7. search (selective: ~12 hits)
+        let selective_resp: Value = serde_json::from_str(&search_impl(&dir_str, "quantum-ledger")).unwrap();
+        let selective_hits = selective_resp["results"].as_array().unwrap().len();
+        assert!(selective_hits >= 5 && selective_hits <= 30, "unexpected selective hits: {selective_hits}");
+        let (search_sel_med, search_sel_p95) = measure(warmup, iters, |_| {
+            let resp = search_impl(&dir_str, "quantum-ledger");
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        // 8. search (broad: ~250 hits)
+        let broad_resp: Value = serde_json::from_str(&search_impl(&dir_str, "roadmap")).unwrap();
+        let broad_hits = broad_resp["results"].as_array().unwrap().len();
+        assert!(broad_hits >= 150, "unexpected broad hits: {broad_hits}");
+        let (search_broad_med, search_broad_p95) = measure(warmup, iters, |_| {
+            let resp = search_impl(&dir_str, "roadmap");
+            assert!(resp.starts_with("{\"ok\":true"));
+        });
+
+        println!("\n=== Noticas Android Rust Hot-Path Benchmark ===");
+        println!("Fixture: 5 categories, 20 lists, 1,000 items ({ws_bytes} bytes workspace.json), {warmup} warmup + {iters} timed iters");
+        println!("| Operation | Median (ms) | p95 (ms) |");
+        println!("|---|---:|---:|");
+        println!("| `open_local` (cold) | {open_cold_med:.3} | {open_cold_p95:.3} |");
+        println!("| `open_local` (warm) | {open_warm_med:.3} | {open_warm_p95:.3} |");
+        println!("| `transition` (`task.toggle`) | {toggle_med:.3} | {toggle_p95:.3} |");
+        println!("| `transition` (`task.add`) | {add_med:.3} | {add_p95:.3} |");
+        println!("| `transition` (`category.select`) | {catsel_med:.3} | {catsel_p95:.3} |");
+        println!("| `transition` (`task.move`) | {move_med:.3} | {move_p95:.3} |");
+        println!("| `search` (selective, {selective_hits} hits) | {search_sel_med:.3} | {search_sel_p95:.3} |");
+        println!("| `search` (broad, {broad_hits} hits) | {search_broad_med:.3} | {search_broad_p95:.3} |");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -101,6 +101,45 @@ public final class NoticasCoreJniTest {
     }
 
     @Test
+    public void externalWorkspaceFileEditsInvalidateJniCacheImmediately() throws Exception {
+        File dir = tempDir();
+        String path = dir.getAbsolutePath();
+        long now = 1_800_000_000_000L;
+
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertTrue(opened.getBoolean("ok"));
+        String listId = opened.getJSONObject("board")
+                .getJSONArray("categories").getJSONObject(0)
+                .getJSONArray("lists").getJSONObject(0).getString("id");
+
+        JSONObject added = new JSONObject(NoticasCore.nativeTransition(
+                path,
+                new JSONObject().put("type", "task.add").put("listId", listId).put("id", "ext-t1").put("title", "Before External Edit").toString(),
+                now));
+        assertTrue(added.getBoolean("ok"));
+
+        // Modify workspace.json directly from Java without calling JNI
+        File wsFile = new File(dir, "workspace.json");
+        String raw = new String(Files.readAllBytes(wsFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(raw.contains("Before External Edit"));
+        String updated = raw.replace("Before External Edit", "After Direct Java File Write");
+        Files.write(wsFile.toPath(), updated.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        JSONObject search = new JSONObject(NoticasCore.nativeSearch(path, "After Direct Java File Write"));
+        assertTrue(search.getBoolean("ok"));
+        assertEquals(1, search.getJSONArray("results").length());
+
+        JSONObject reopened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertTrue(reopened.getBoolean("ok"));
+        assertEquals(
+                "After Direct Java File Write",
+                reopened.getJSONObject("board")
+                        .getJSONArray("categories").getJSONObject(0)
+                        .getJSONArray("lists").getJSONObject(0)
+                        .getJSONArray("tasks").getJSONObject(0).getString("title"));
+    }
+
+    @Test
     public void sharedListFullLifecycleAndCryptoOverJni() throws Exception {
         try (MockSupabaseServer cloud = new MockSupabaseServer()) {
             String url = cloud.baseUrl();

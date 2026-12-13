@@ -130,6 +130,27 @@ impl SupabaseClient {
                 r.send(payload.as_bytes())
                     .map_err(|e| HttpError::Unreachable(e.to_string()))?
             }
+            "DELETE" => {
+                let mut r = self
+                    .agent
+                    .delete(&url)
+                    .header("apikey", &self.apikey);
+                if let Some(ref a) = auth_val {
+                    r = r.header("Authorization", a);
+                }
+                for (k, v) in extra_headers {
+                    r = r.header(*k, *v);
+                }
+                if let Some(b) = body {
+                    let payload = serde_json::to_string(b).unwrap_or_else(|_| "{}".to_string());
+                    r.header("Content-Type", "application/json")
+                        .force_send_body()
+                        .send(payload.as_bytes())
+                        .map_err(|e| HttpError::Unreachable(e.to_string()))?
+                } else {
+                    r.call().map_err(|e| HttpError::Unreachable(e.to_string()))?
+                }
+            }
             _ => return Err(HttpError::Unreachable("unsupported method".to_string())),
         };
         let status = resp.status().as_u16();
@@ -300,6 +321,61 @@ impl SupabaseClient {
                 return Ok(());
             }
             return Err(HttpError::Status { status, body });
+        }
+        Ok(())
+    }
+
+    pub fn invoke_function(&self, token: &str, name: &str, body: &Value) -> Result<Value, HttpError> {
+        let path = format!("/functions/v1/{name}");
+        let (_, text) = self.send_json("POST", &path, Some(token), Some(body), &[])?;
+        if text.trim().is_empty() {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    pub fn list_images(&self, token: &str, folder: &str) -> Result<Vec<String>, HttpError> {
+        let mut out = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let (_, text) = self.send_json(
+                "POST",
+                "/storage/v1/object/list/noticas-images",
+                Some(token),
+                Some(&json!({
+                    "prefix": folder,
+                    "limit": 1000,
+                    "offset": offset,
+                    "sortBy": { "column": "name", "order": "asc" }
+                })),
+                &[],
+            )?;
+            let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+            let count = arr.len();
+            for item in arr {
+                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                    if !name.is_empty() {
+                        out.push(name.to_string());
+                    }
+                }
+            }
+            if count < 1000 {
+                break;
+            }
+            offset += 1000;
+        }
+        Ok(out)
+    }
+
+    pub fn remove_images(&self, token: &str, paths: &[String]) -> Result<(), HttpError> {
+        for chunk in paths.chunks(100) {
+            let _ = self.send_json(
+                "DELETE",
+                "/storage/v1/object/noticas-images",
+                Some(token),
+                Some(&json!({ "prefixes": chunk })),
+                &[],
+            )?;
         }
         Ok(())
     }

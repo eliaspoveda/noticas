@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -32,6 +33,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONArray;
@@ -49,12 +51,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
  * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
  * Directly drives platform Views + RecyclerView backed by `libnoticas_core.so` via JNI.
  */
-public final class MainActivity extends Activity implements BoardAdapter.Listener, TaskDialogs.Actions {
+public final class MainActivity extends Activity
+        implements BoardAdapter.Listener, TaskDialogs.Actions, SharingDialogs.Host {
     private static final int REQ_OPEN_BACKUP = 1;
     private static final int REQ_SAVE_BACKUP = 2;
     private static final int REQ_NOTIFICATIONS = 3;
@@ -96,17 +100,23 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
     private FrameLayout rootContainer;
     private LinearLayout boardShell;
     private LinearLayout headerBar;
+    private View headerDivider;
     private LinearLayout categoryStrip;
+    private TextView offersBanner;
     private TextView syncStatusView;
     private SwipeRefreshLayout refreshLayout;
     private RecyclerView boardRecycler;
     private BoardAdapter adapter;
     private Typeface monoFont;
+    private int currentSpanCount = 1;
 
     private String storageDir;
     private boolean signedIn;
     private String accountEmail = "";
+    private String accountId = "";
     private String syncStatus = "local";
+    private int pendingOffersCount = 0;
+    private boolean hapticsEnabled = true;
     private String themeMode = "auto";
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
@@ -161,6 +171,16 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (board != null) {
+            palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+            applyWindowTheme();
+            renderBoard();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
         ioPool.shutdownNow();
@@ -203,6 +223,7 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
 
             signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
             accountEmail = obj.optString("email", accountEmail);
+            accountId = obj.optString("accountId", accountId);
             syncStatus = obj.optString("syncStatus", syncStatus);
 
             if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
@@ -216,6 +237,7 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
 
             if (obj.has("board")) {
                 board = obj.optJSONObject("board");
+                hapticsEnabled = board == null || board.optBoolean("haptics", true);
             }
             JSONArray rems = obj.optJSONArray("pendingReminders");
             if (rems != null) Reminders.replace(this, rems);
@@ -324,10 +346,13 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         TextView addListBtn = new TextView(this);
         addListBtn.setText("+ List");
         addListBtn.setTypeface(monoFont, Typeface.BOLD);
-        addListBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        addListBtn.setPadding(10 * dp, 4 * dp, 10 * dp, 4 * dp);
-        addListBtn.setTag("accent");
-        addListBtn.setOnClickListener(v -> promptAddList());
+        addListBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        addListBtn.setPadding(10 * dp, 5 * dp, 10 * dp, 5 * dp);
+        addListBtn.setTag("add_pill");
+        addListBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            promptAddList();
+        });
         headerBar.addView(addListBtn);
 
         TextView menuBtn = new TextView(this);
@@ -335,6 +360,7 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         menuBtn.setPadding(10 * dp, 4 * dp, 8 * dp, 4 * dp);
         menuBtn.setTag("icon");
+        menuBtn.setContentDescription("Settings");
         menuBtn.setOnClickListener(v -> TaskDialogs.showSettings(
                 this, accountEmail, BuildConfig.AUTHENTICATED, themeMode, lightTheme, darkTheme, board, this));
         headerBar.addView(menuBtn);
@@ -347,16 +373,32 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         catScroll.setHorizontalScrollBarEnabled(false);
         categoryStrip = new LinearLayout(this);
         categoryStrip.setOrientation(LinearLayout.HORIZONTAL);
-        categoryStrip.setPadding(12 * dp, 6 * dp, 12 * dp, 8 * dp);
+        categoryStrip.setPadding(12 * dp, 6 * dp, 12 * dp, 10 * dp);
         catScroll.addView(categoryStrip);
         boardShell.addView(catScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // SwipeRefreshLayout + RecyclerView (LinearLayoutManager set in Java, zero XML reflection)
+        headerDivider = new View(this);
+        boardShell.addView(headerDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp)));
+
+        offersBanner = new TextView(this);
+        offersBanner.setTypeface(monoFont, Typeface.BOLD);
+        offersBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        offersBanner.setPadding(16 * dp, 9 * dp, 16 * dp, 9 * dp);
+        offersBanner.setVisibility(View.GONE);
+        offersBanner.setOnClickListener(v -> openSharingOffers());
+        boardShell.addView(offersBanner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // SwipeRefreshLayout + RecyclerView (responsive 1/2/3 columns)
         refreshLayout = new SwipeRefreshLayout(this);
         refreshLayout.setOnRefreshListener(this::requestSync);
 
         boardRecycler = new RecyclerView(this);
+        boardRecycler.setClipToPadding(false);
+        boardRecycler.setPadding(0, 4 * dp, 0, 24 * dp);
+        currentSpanCount = 1;
         boardRecycler.setLayoutManager(new LinearLayoutManager(this));
         adapter = new BoardAdapter(palette, monoFont, this);
         boardRecycler.setAdapter(adapter);
@@ -378,6 +420,7 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         boardShell.setBackgroundColor(palette.background);
         headerBar.setBackgroundColor(palette.surface);
         categoryStrip.setBackgroundColor(palette.surface);
+        headerDivider.setBackgroundColor(palette.muted & 0x26FFFFFF);
         boardRecycler.setBackgroundColor(palette.background);
         refreshLayout.setColorSchemeColors(palette.accent);
         refreshLayout.setProgressBackgroundColorSchemeColor(palette.card);
@@ -387,12 +430,29 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
             if (child instanceof TextView) {
                 TextView tv = (TextView) child;
                 Object tag = tv.getTag();
-                if ("accent".equals(tag)) tv.setTextColor(palette.accentText);
+                if ("add_pill".equals(tag)) {
+                    tv.setTextColor(palette.accentText);
+                    GradientDrawable pillBg = new GradientDrawable();
+                    pillBg.setCornerRadius(14 * dp);
+                    pillBg.setColor(palette.accent & 0x22FFFFFF);
+                    pillBg.setStroke(dp, palette.accent & 0x55FFFFFF);
+                    tv.setBackground(pillBg);
+                } else if ("accent".equals(tag)) tv.setTextColor(palette.accentText);
                 else if ("brand".equals(tag) || "icon".equals(tag)) tv.setTextColor(palette.foreground);
             }
         }
-        syncStatusView.setTextColor(palette.muted);
-        syncStatusView.setText(BuildConfig.AUTHENTICATED ? syncStatus : "demo");
+        String statusDot = "synced".equals(syncStatus) ? "● " : ("pending".equals(syncStatus) ? "◐ " : "○ ");
+        syncStatusView.setTextColor("synced".equals(syncStatus) ? palette.success : palette.muted);
+        syncStatusView.setText(BuildConfig.AUTHENTICATED ? (statusDot + syncStatus) : "demo");
+
+        if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
+            offersBanner.setText("● " + pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites") + " — Tap to review");
+            offersBanner.setTextColor(palette.accentText);
+            offersBanner.setBackgroundColor(palette.accent & 0x1EFFFFFF);
+            offersBanner.setVisibility(View.VISIBLE);
+        } else {
+            offersBanner.setVisibility(View.GONE);
+        }
 
         // Rebuild category chips
         categoryStrip.removeAllViews();
@@ -406,29 +466,34 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
                     if (cat == null) continue;
                     String cid = cat.optString("id");
                     String cname = cat.optString("name", "Category");
+                    boolean isSharedCat = !cat.optString("sharedCategoryId").isEmpty();
                     boolean selected = cid.equals(selId) || (activeCategory == null && i == 0 && selId.isEmpty());
                     if (selected) activeCategory = cat;
 
                     TextView chip = new TextView(this);
-                    chip.setText(cname + (!cat.optString("sharedCategoryId").isEmpty() ? " *" : ""));
+                    chip.setText(cname + (isSharedCat ? " ⇄" : ""));
                     chip.setTypeface(monoFont, selected ? Typeface.BOLD : Typeface.NORMAL);
                     chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    chip.setPadding(12 * dp, 6 * dp, 12 * dp, 6 * dp);
+                    chip.setPadding(13 * dp, 7 * dp, 13 * dp, 7 * dp);
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(16 * dp);
                     bg.setColor(selected ? palette.accent : palette.card);
+                    if (!selected) bg.setStroke(dp, palette.muted & 0x2AFFFFFF);
                     chip.setBackground(bg);
                     chip.setTextColor(selected ? (palette.dark ? 0xFF0a0b0c : 0xFFffffff) : palette.foreground);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     lp.rightMargin = 8 * dp;
                     chip.setOnClickListener(v -> {
+                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         try {
                             dispatch(new JSONObject().put("type", "category.select").put("id", cid));
                         } catch (JSONException ignored) {}
                     });
+                    final JSONObject catFinal = cat;
                     chip.setOnLongClickListener(v -> {
-                        showCategoryMenu(cid, cname, !cat.optString("sharedCategoryId").isEmpty());
+                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        showCategoryMenu(catFinal);
                         return true;
                     });
                     categoryStrip.addView(chip, lp);
@@ -443,7 +508,8 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         addCat.setTypeface(monoFont, Typeface.BOLD);
         addCat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         addCat.setTextColor(palette.accentText);
-        addCat.setPadding(12 * dp, 6 * dp, 12 * dp, 6 * dp);
+        addCat.setPadding(12 * dp, 7 * dp, 12 * dp, 7 * dp);
+        addCat.setContentDescription("Add category");
         addCat.setOnClickListener(v -> TaskDialogs.showTextPrompt(this, "New category", "Category name", "", name -> {
             if (!name.trim().isEmpty()) {
                 try {
@@ -453,20 +519,49 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         }));
         categoryStrip.addView(addCat);
 
+        // Responsive tablet / landscape multi-column board layout
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        int listCount = activeCategory != null && activeCategory.optJSONArray("lists") != null
+                ? activeCategory.optJSONArray("lists").length() : 0;
+        int targetSpans = 1;
+        if (widthDp >= 960 && listCount >= 2) targetSpans = Math.min(3, listCount);
+        else if (widthDp >= 600 && listCount >= 2) targetSpans = 2;
+
+        if (targetSpans != currentSpanCount) {
+            currentSpanCount = targetSpans;
+            if (targetSpans > 1) {
+                boardRecycler.setPadding(8 * dp, 6 * dp, 8 * dp, 24 * dp);
+                boardRecycler.setLayoutManager(new StaggeredGridLayoutManager(targetSpans, StaggeredGridLayoutManager.VERTICAL));
+            } else {
+                boardRecycler.setPadding(0, 4 * dp, 0, 24 * dp);
+                boardRecycler.setLayoutManager(new LinearLayoutManager(this));
+            }
+        }
+        adapter.setHapticsEnabled(hapticsEnabled);
+        adapter.setMultiColumn(targetSpans > 1);
         adapter.setPalette(palette);
         adapter.submitCategory(activeCategory);
     }
 
-    private void showCategoryMenu(String catId, String catName, boolean shared) {
+    private void showCategoryMenu(JSONObject cat) {
+        if (cat == null) return;
+        String catId = cat.optString("id");
+        String catName = cat.optString("name", "Category");
+        boolean shared = !cat.optString("sharedCategoryId").isEmpty();
         List<String> opts = new ArrayList<>();
-        if (!shared) opts.add("Rename category");
+        if (BuildConfig.AUTHENTICATED && signedIn) {
+            opts.add(shared ? "Sharing & people…" : "Share category…");
+        }
+        opts.add("Rename category");
         opts.add("Move to first");
         if (!shared) opts.add("Delete category");
         new AlertDialog.Builder(this)
                 .setTitle(catName)
                 .setItems(opts.toArray(new String[0]), (d, which) -> {
                     String sel = opts.get(which);
-                    if (sel.startsWith("Rename")) {
+                    if (sel.startsWith("Share") || sel.startsWith("Sharing")) {
+                        SharingDialogs.showCategorySharingDialog(this, cat, this);
+                    } else if (sel.startsWith("Rename")) {
                         TaskDialogs.showTextPrompt(this, "Rename category", "Name", catName, name -> {
                             try {
                                 dispatch(new JSONObject().put("type", "category.rename").put("id", catId).put("name", name));
@@ -596,9 +691,38 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
 
     // ---- BoardAdapter.Listener ----
 
+    private JSONObject findListObj(String listId) {
+        if (board == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return l;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void onListMenu(String listId, String listName, boolean isNotes, boolean isShared) {
-        TaskDialogs.showListMenu(this, listId, listName, isNotes, isShared, this);
+        JSONObject l = findListObj(listId);
+        JSONObject sh = l != null ? l.optJSONObject("shared") : null;
+        String inCat = sh != null ? sh.optString("category", "") : "";
+        String sid = l != null ? l.optString("sharedId", "") : "";
+        TaskDialogs.showListMenu(
+                this, listId, listName, isNotes, isShared,
+                BuildConfig.AUTHENTICATED && signedIn, inCat, sid, this);
+    }
+
+    @Override
+    public void onListShare(String listId) {
+        if (BuildConfig.AUTHENTICATED && signedIn) {
+            openListSharing(listId);
+        }
     }
 
     @Override
@@ -716,7 +840,10 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
-            mainHandler.post(() -> applyCoreResponse(raw));
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                refreshOffersCount();
+            });
         });
     }
 
@@ -727,16 +854,20 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
                 board = null;
+                pendingOffersCount = 0;
                 applyCoreResponse(raw);
             });
         });
     }
 
     @Override
-    public byte[] loadImageSync(String listSharedId, JSONObject imageRef) {
-        return NoticasCore.nativeLoadImage(
-                storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                listSharedId, imageRef.toString());
+    public void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded) {
+        ioPool.execute(() -> {
+            byte[] bytes = NoticasCore.nativeLoadImage(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                    listSharedId, imageRef.toString());
+            mainHandler.post(() -> onLoaded.accept(bytes));
+        });
     }
 
     @Override
@@ -750,13 +881,92 @@ public final class MainActivity extends Activity implements BoardAdapter.Listene
     }
 
     @Override
-    public JSONObject shareActionSync(JSONObject action) {
+    public void openSharingOffers() {
+        SharingDialogs.showOffersDialog(this, this);
+    }
+
+    @Override
+    public void openListSharing(String listId) {
+        JSONObject l = findListObj(listId);
+        if (l != null) SharingDialogs.showListSharingDialog(this, l, this);
+    }
+
+    @Override
+    public void deleteListInSharedCategory(String sharedCategoryId, String sharedId) {
         try {
-            return new JSONObject(NoticasCore.nativeShareAction(
-                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
-        } catch (JSONException e) {
-            return new JSONObject();
-        }
+            runShareAction(new JSONObject()
+                    .put("type", "delete_category_list")
+                    .put("sharedCategoryId", sharedCategoryId)
+                    .put("sharedId", sharedId), r -> {
+                if (!r.optBoolean("ok")) {
+                    Toast.makeText(this, r.optString("error", "Could not delete list"), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (JSONException ignored) {}
+    }
+
+    // ---- SharingDialogs.Host ----
+
+    @Override
+    public ThemePalette palette() {
+        return palette;
+    }
+
+    @Override
+    public Typeface monoFont() {
+        return monoFont;
+    }
+
+    @Override
+    public String accountId() {
+        return accountId;
+    }
+
+    @Override
+    public JSONObject currentBoard() {
+        return board;
+    }
+
+    @Override
+    public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeShareAction(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString());
+            mainHandler.post(() -> {
+                try {
+                    JSONObject obj = new JSONObject(raw);
+                    if (obj.optBoolean("ok") && obj.has("board")) {
+                        applyCoreResponse(raw);
+                    }
+                    onResult.accept(obj);
+                } catch (JSONException e) {
+                    onResult.accept(new JSONObject());
+                }
+            });
+        });
+    }
+
+    @Override
+    public void refreshOffersCount() {
+        if (!BuildConfig.AUTHENTICATED || !signedIn) return;
+        ioPool.execute(() -> {
+            try {
+                String raw = NoticasCore.nativeShareAction(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                        new JSONObject().put("type", "offers").toString());
+                JSONObject obj = new JSONObject(raw);
+                if (!obj.optBoolean("ok")) return;
+                int count = (obj.optJSONArray("listOffers") != null ? obj.optJSONArray("listOffers").length() : 0)
+                        + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
+                        + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
+                mainHandler.post(() -> {
+                    if (count != pendingOffersCount) {
+                        pendingOffersCount = count;
+                        if (board != null) renderBoard();
+                    }
+                });
+            } catch (JSONException ignored) {}
+        });
     }
 
     @Override
